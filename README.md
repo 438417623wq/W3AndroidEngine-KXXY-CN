@@ -6,7 +6,7 @@
 
 <p align="center">
   <img alt="Platform: Windows and Android" src="https://img.shields.io/badge/platform-Windows%20%7C%20Android%208.0%2B-3DDC84?logo=android&logoColor=white">
-  <img alt="Version 0.5.132" src="https://img.shields.io/badge/version-0.5.132-blue">
+  <img alt="Version 0.5.133-rts" src="https://img.shields.io/badge/version-0.5.133--rts-blue">
   <img alt="Licence: AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-orange">
   <img alt="Engine: Warsmash" src="https://img.shields.io/badge/engine-Warsmash-8a2be2">
   <img alt="Languages: Java 17, JASS2, GLSL" src="https://img.shields.io/badge/code-Java%2017%20%7C%20JASS2%20%7C%20GLSL-lightgrey">
@@ -29,6 +29,7 @@
 - [Requirements](#requirements)
 - [Installing and supplying the game files](#installing-and-supplying-the-game-files)
 - [How it fits together](#how-it-fits-together)
+- [RTS touch overlay](#rts-touch-overlay)
 - [Building](#building)
 - [Tests](#tests)
 - [Project layout](#project-layout)
@@ -96,7 +97,8 @@ Legend: **Working** — used in the regular test runs or played on real devices 
 | Game | Save and load, also from the main menu | Working | |
 | Game | Cinematics: campaign intro, opening and ending movies | Working | Windows x64 and Android |
 | Graphics | Classic, HD and Reforged graphics sets | Working | Custom games use the chosen set; campaigns follow the campaign version; model-shaped shadows in HD |
-| Controls | Full touch control; S Pen | Working | |
+| Controls | Full touch control; S Pen | Working | Three control schemes: native mouse and keyboard, native touch, and the RTS overlay |
+| Controls | RTS overlay: key layer, control groups, modifiers, box selection | Working | Drawn over the game, editable in place; see [RTS touch overlay](#rts-touch-overlay). Labels are Chinese |
 | Rules | Unit behaviour, combat, spells, abilities and timings | In progress | Measured against the original and calibrated step by step |
 | Simulation | Determinism and replays | In progress | |
 | Performance | Frame rate on phones and tablets | In progress | |
@@ -188,6 +190,27 @@ flowchart LR
   packaged; the launcher builds its skins, fonts and buttons on the device from the player's files.
 - The simulation is kept separate from rendering and input, which is the basis for save games, replays and LAN games.
 
+## RTS touch overlay
+
+A third control scheme for playing real-time strategy on a phone or tablet. It puts a small floating ball and a layer
+of real keys over the game, so hotkeys, control groups, Shift and Ctrl combinations and building placement are within
+reach of a thumb without a keyboard.
+
+- **Key layer** — up to 16 keys per layout, each one sending a real key press, a mouse button or a control group;
+  drag them where your thumbs rest. Up to 16 named layouts, kept as fractions of the screen so they fit any device.
+- **Triggers** — *Tap* presses and releases, *Latch* (long press) holds a key down until you tap it again and lights
+  it while it is held, *Delay* waits for a deliberate press. Latched keys are listed in the control centre with one
+  `Release all` button, and are released automatically when you switch scheme, leave the game or open the editor.
+- **Modifiers** — Shift, Ctrl and Alt are real modifier states shared with the keyboard and the S Pen, so an
+  on-screen `Ctrl+1` binds a control group exactly like the keyboard does, and a held `Alt` shows health bars.
+- **Gestures** — one finger pans, hold then drag box-selects, a tap clicks, two taps on the same spot right-click,
+  two fingers zoom. Building placement takes a single tap and keeps the ghost when the spot is illegal.
+- **Editor** — add, move, resize, copy and delete keys in place; the panel can be dragged and pinched so it never
+  covers what you are placing.
+
+The scheme is chosen in **Options**, or inside a game from the floating ball, and switching does not need a restart.
+Details, the full trigger table and the input plumbing are in [`docs/rts-touch.md`](docs/rts-touch.md).
+
 ## Building
 
 | Path | State |
@@ -220,9 +243,9 @@ Engine unit tests ([JUnit](https://junit.org/)) run on the host:
 ./gradlew core:test
 ```
 
-180 tests at the time of writing: determinism (simulation checksums, `StrictMath`, handle allocation, static state),
-replays, saved games, path finding, player commands and selection, timers, sound timing, data sources and the
-launcher's campaign and result logic.
+466 tests at the time of writing: determinism (simulation checksums, `StrictMath`, handle allocation, static state),
+replays, saved games, path finding, player commands and selection, timers, sound timing, data sources, touch input and
+key layouts, and the launcher's campaign and result logic.
 
 Game rules are also checked against measurements of the original game, and the Android builds are checked on real
 devices before every version; those tools are not part of this repository.
@@ -233,6 +256,7 @@ devices before every version; those tools are not part of this repository.
 core/                   engine: simulation, JASS2 interpreter, rendering, launcher logic shared by both platforms
   src/com/etheller/warsmash/launcher/    launch request, game result, campaigns, skins, profiles
   src/com/etheller/warsmash/viewer5/     model and terrain rendering, game simulation
+  src/com/etheller/warsmash/input/touch/ control schemes, touch and S Pen input, RTS key layer
   assets/               engine settings, shaders, icons
   test/                 unit tests
 android/                Android app: launcher pages, data folder screen, engine activity
@@ -244,15 +268,17 @@ fdfparser/              FDF interface definition grammar (ANTLR)
 resources/              engine-side scripts and interface files
 jars/                   bundled libraries
 docs/images/            images used in this file
+docs/rts-touch.md       the RTS overlay, its triggers, gestures and input plumbing
 ```
 
 ## Status and roadmap
 
-Current version: **v0.5.132**
+Current version: **v0.5.133-rts**
 
 - **Custom games:** work end-to-end.
 - **Campaigns:** Reign of Chaos and The Frozen Throne can be completed to the end. Tweaking required.
-- **Controls:** full touch screen control, with S Pen support.
+- **Controls:** full touch screen control, with S Pen support, and an RTS overlay with an editable key layer, control
+  groups, held modifiers, box selection and one-tap building placement.
 - **Launcher:** built from your own game data, with Campaign, Custom Campaigns, Custom Game, Load Game and Options; the same
   launcher on Android and Windows.
 - **Cinematics:** campaign intro, opening and ending movies play from the game data (Windows x64 and Android).
