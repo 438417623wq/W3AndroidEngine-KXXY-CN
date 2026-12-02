@@ -14,6 +14,10 @@ public final class ControlTips {
 		{ "options_tip_shift", "options_tip_shift_line" }, { "options_tip_two", "options_tip_two_line" },
 		{ "options_tip_pinch", "options_tip_pinch_line" }, { "options_tip_minimap", "options_tip_minimap_line" },
 		{ "options_tip_skip", "options_tip_skip_line" } };
+	private static final String[][] RTS = { { "options_tip_rts_pan", "options_tip_rts_pan_line" },
+		{ "options_tip_rts_hold", "options_tip_rts_hold_line" }, { "options_tip_tap", "options_tip_tap_line" },
+		{ "options_tip_rts_keys", "options_tip_rts_keys_line" }, { "options_tip_two", "options_tip_two_line" },
+		{ "options_tip_pinch", "options_tip_pinch_line" }, { "options_tip_minimap", "options_tip_minimap_line" } };
 
 	private ControlTips() {
 	}
@@ -24,8 +28,11 @@ public final class ControlTips {
 	 */
 	public static String tip(final ControlScheme scheme, final TouchStyle style, final Function<String, String> strings) {
 		final boolean mouse = scheme == ControlScheme.MOUSE_KEYBOARD;
-		final StringBuilder tip = new StringBuilder(strings.apply(mouse ? "options_mouse_note" : "options_touch_note"));
-		for (final String[] line : mouse ? MOUSE : TOUCH) {
+		final String note = scheme == ControlScheme.RTS ? "options_rts_note"
+				: mouse ? "options_mouse_note" : "options_touch_note";
+		final String[][] lines = scheme == ControlScheme.RTS ? RTS : mouse ? MOUSE : TOUCH;
+		final StringBuilder tip = new StringBuilder(strings.apply(note));
+		for (final String[] line : lines) {
 			final String gesture = line[0] != null ? line[0]
 					: style == TouchStyle.DOUBLE_TAP ? "options_style_double" : "options_style_hold";
 			tip.append('\n').append(strings.apply(gesture)).append(" – ").append(strings.apply(line[1]));

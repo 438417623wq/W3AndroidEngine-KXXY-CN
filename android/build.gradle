@@ -29,8 +29,8 @@ android {
         applicationId = "com.etheller.warsmash.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5132
-        versionName = "0.5.132"
+        versionCode = 5133
+        versionName = "0.5.133-rts"
         // The ABIs of the libGDX natives below; the project's own small library is built for the same ones.
         ndk {
             abiFilters "armeabi-v7a", "arm64-v8a", "x86_64"
@@ -60,6 +60,13 @@ android {
     }
 
     buildTypes {
+        // The debug build uses the same key as the release one when the key is present, so a locally built APK
+        // upgrades the installed game instead of being refused for a changed signature.
+        debug {
+            if (signingFile.isFile()) {
+                signingConfig = signingConfigs.release
+            }
+        }
         release {
             if (signingFile.isFile()) {
                 signingConfig = signingConfigs.release

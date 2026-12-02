@@ -3,7 +3,6 @@ package com.etheller.warsmash.android;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 
-import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.input.touch.PointerEvent;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.input.touch.VirtualCursor;
@@ -75,7 +74,7 @@ final class AndroidPointerSource {
 			return false;
 		}
 		VirtualCursor.mouseGone();
-		if ((tool == MotionEvent.TOOL_TYPE_FINGER) && (this.router.scheme() != ControlScheme.TOUCH)) {
+		if ((tool == MotionEvent.TOOL_TYPE_FINGER) && !this.router.scheme().usesFingers()) {
 			return false;
 		}
 		final int masked = event.getActionMasked();

@@ -21,7 +21,10 @@ public final class TouchInputRouter {
 	private int shiftPointerId = -1;
 
 	private final Queue<PointerEvent> events = new ConcurrentLinkedQueue<>();
+	private final Queue<Runnable> commands = new ConcurrentLinkedQueue<>();
 	private final GestureRecognizer recognizer;
+	private final GestureRecognizer rtsRecognizer;
+	private final RtsGestureListener rtsListener;
 	private final PalmFilter palmFilter;
 	private final LongSupplier clock;
 	private final boolean debugLog;
@@ -32,6 +35,7 @@ public final class TouchInputRouter {
 	private volatile TouchStyle style;
 	private volatile PenButton penButton;
 	private volatile boolean resetRequested;
+	private int appliedZoomSteps;
 
 	/**
 	 * @param clock the time base of the events, for example Android uptime
@@ -41,6 +45,8 @@ public final class TouchInputRouter {
 		this.doubleTap = new DoubleTapMapper(this.adapter, settings, TouchInputRouter::currentTarget, clock,
 				debugLog);
 		this.recognizer = new GestureRecognizer(settings, this.doubleTap);
+		this.rtsListener = new RtsGestureListener(settings, this.adapter, RtsOverlayState.get());
+		this.rtsRecognizer = new GestureRecognizer(settings, this.rtsListener);
 		this.penMouse = new PenMouse(settings);
 		this.scheme = settings.controlScheme;
 		this.style = settings.touchStyle;
@@ -58,16 +64,16 @@ public final class TouchInputRouter {
 
 	public static void install(final TouchInputRouter router) {
 		installed = router;
-		VirtualCursor.setTouchDevice((router != null) && (router.scheme == ControlScheme.TOUCH));
+		VirtualCursor.setTouchDevice((router != null) && router.scheme.usesFingers());
 	}
 
 	/**
-	 * @return whether the touch scheme is in force, which is what the interface asks to hide keyboard hints and to
-	 *         draw no cursor
+	 * @return whether a finger-driven scheme is in force, which is what the interface asks to hide keyboard hints, to
+	 *         draw no cursor and to show the on-screen Shift
 	 */
 	public static boolean isActive() {
 		final TouchInputRouter router = installed;
-		return (router != null) && (router.scheme == ControlScheme.TOUCH);
+		return (router != null) && router.scheme.usesFingers();
 	}
 
 	public static TouchInputRouter installedRouter() {
@@ -84,9 +90,45 @@ public final class TouchInputRouter {
 			this.scheme = scheme;
 			this.resetRequested = true;
 			if (installed == this) {
-				VirtualCursor.setTouchDevice(scheme == ControlScheme.TOUCH);
+				VirtualCursor.setTouchDevice(scheme.usesFingers());
 			}
 		}
+	}
+
+	/**
+	 * A custom RTS key was pressed or released. The command runs on the render thread, where the engine's input
+	 * processor lives, so a key from the overlay acts exactly like one from a keyboard.
+	 */
+	public void pressKey(final int keycode) {
+		if (keycode != 0) {
+			this.commands.add(() -> {
+				final InputProcessor processor = Gdx.input.getInputProcessor();
+				if (processor != null) {
+					processor.keyDown(keycode);
+				}
+			});
+		}
+	}
+
+	public void releaseKey(final int keycode) {
+		if (keycode != 0) {
+			this.commands.add(() -> {
+				final InputProcessor processor = Gdx.input.getInputProcessor();
+				if (processor != null) {
+					processor.keyUp(keycode);
+				}
+			});
+		}
+	}
+
+	/** A custom key that stands for a mouse button, clicked where the cursor rests. */
+	public void clickMouse(final int button) {
+		this.commands.add(() -> this.adapter.clickAtCursor(button));
+	}
+
+	/** Runs an arbitrary action on the render thread, for the overlay's own controls. */
+	public void postCommand(final Runnable command) {
+		this.commands.add(command);
 	}
 
 	/** @param style how orders are given: by holding, or by a double tap that also takes over the pen */
@@ -130,17 +172,51 @@ public final class TouchInputRouter {
 			this.events.clear();
 			this.recognizer.onEvent(new PointerEvent(0, PointerEvent.Tool.UNKNOWN, PointerEvent.Action.CANCEL, 0, 0, 0,
 					0, 0, 0, this.clock.getAsLong()));
+			this.rtsRecognizer.onEvent(new PointerEvent(0, PointerEvent.Tool.UNKNOWN, PointerEvent.Action.CANCEL, 0,
+					0, 0, 0, 0, 0, this.clock.getAsLong()));
 			VirtualModifiers.setPenButtonHeld(false, this.penButton);
+		}
+		Runnable command;
+		while ((command = this.commands.poll()) != null) {
+			command.run();
+		}
+		final boolean rts = this.scheme == ControlScheme.RTS;
+		final GestureRecognizer active = rts ? this.rtsRecognizer : this.recognizer;
+		if (rts) {
+			this.rtsRecognizer.setLongPressMs(RtsOverlayState.get().boxHoldMs());
 		}
 		PointerEvent event;
 		while ((event = this.events.poll()) != null) {
 			dispatch(event);
 		}
 		final long now = this.clock.getAsLong();
-		this.recognizer.update(now);
+		active.update(now);
 		this.doubleTap.update(now);
 		this.adapter.update();
 		this.penMouse.update(now);
+		applyZoom();
+	}
+
+	/**
+	 * The zoom slider moves the camera in whole presets, once per change, so zooming by hand keeps working. It waits
+	 * until a game screen owns input: before that the wheel would only reach a menu, and the request would be lost.
+	 */
+	private void applyZoom() {
+		final RtsOverlayState state = RtsOverlayState.get();
+		if (!state.zoomDirty()) {
+			return;
+		}
+		final InputProcessor processor = Gdx.input.getInputProcessor();
+		if (!(processor instanceof TouchTarget)) {
+			return;
+		}
+		final int target = state.zoomSteps();
+		final int delta = target - this.appliedZoomSteps;
+		this.appliedZoomSteps = target;
+		state.clearZoomDirty();
+		if (delta != 0) {
+			processor.scrolled(0, -delta);
+		}
 	}
 
 	/**
@@ -271,7 +347,12 @@ public final class TouchInputRouter {
 			if (this.debugLog && (event.action != PointerEvent.Action.MOVE)) {
 				Gdx.app.log(LOG_TAG, event.toString());
 			}
-			this.recognizer.onEvent(event);
+			if (this.scheme == ControlScheme.RTS) {
+				this.rtsRecognizer.onEvent(event);
+			}
+			else {
+				this.recognizer.onEvent(event);
+			}
 			break;
 		}
 	}

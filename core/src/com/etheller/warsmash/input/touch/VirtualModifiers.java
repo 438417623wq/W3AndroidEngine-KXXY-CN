@@ -1,15 +1,25 @@
 package com.etheller.warsmash.input.touch;
 
+import com.badlogic.gdx.Input;
+
 /**
- * The on-screen Shift for touch play. It is held like the key: down while a finger rests on it, so orders and
- * selections given with other fingers meanwhile are queued or added.
+ * The modifiers the layer and the pen hold for the player, since the game reads them from libGDX's own keyboard state,
+ * which a touch never changes.
+ * <p>
+ * Three sources add up: the on-screen Shift of the native interface (down while a finger rests on it), the buttons of
+ * the custom key layer (down while their key is pressed, which a locking button keeps pressed), and the pen's side
+ * button. Each reports what it holds, and the game asks whether the modifier is down at all.
+ * </p>
  */
 public final class VirtualModifiers {
 	public enum ShiftState {
 		OFF, HELD
 	}
 
-	private static volatile ShiftState shift = ShiftState.OFF;
+	private static volatile boolean fingerShift;
+	private static volatile boolean keyShift;
+	private static volatile boolean keyCtrl;
+	private static volatile boolean keyAlt;
 	private static volatile boolean penButtonShift;
 	private static volatile boolean penButtonCtrl;
 
@@ -17,15 +27,36 @@ public final class VirtualModifiers {
 	}
 
 	public static boolean isShiftDown() {
-		return (shift == ShiftState.HELD) || penButtonShift;
+		return fingerShift || keyShift || penButtonShift;
 	}
 
 	public static ShiftState getShiftState() {
-		return shift;
+		return isShiftDown() ? ShiftState.HELD : ShiftState.OFF;
 	}
 
 	public static boolean isControlDown() {
-		return penButtonCtrl;
+		return keyCtrl || penButtonCtrl;
+	}
+
+	public static boolean isAltDown() {
+		return keyAlt;
+	}
+
+	/** Whether the given modifier key is held, by any of the sources above. */
+	public static boolean isDown(final int keycode) {
+		switch (keycode) {
+		case Input.Keys.SHIFT_LEFT:
+		case Input.Keys.SHIFT_RIGHT:
+			return isShiftDown();
+		case Input.Keys.CONTROL_LEFT:
+		case Input.Keys.CONTROL_RIGHT:
+			return isControlDown();
+		case Input.Keys.ALT_LEFT:
+		case Input.Keys.ALT_RIGHT:
+			return isAltDown();
+		default:
+			return false;
+		}
 	}
 
 	/** The pen's side button acts as Shift or Ctrl while it is held, as the player chose; as drag it is no key. */
@@ -36,16 +67,44 @@ public final class VirtualModifiers {
 
 	/** What is held now, to give a click later the way it was meant when it was made. */
 	static int snapshot() {
-		return ((shift == ShiftState.HELD) ? 1 : 0) | (penButtonShift ? 2 : 0) | (penButtonCtrl ? 4 : 0);
+		return (fingerShift ? 1 : 0) | (penButtonShift ? 2 : 0) | (penButtonCtrl ? 4 : 0) | (keyShift ? 8 : 0)
+				| (keyCtrl ? 16 : 0) | (keyAlt ? 32 : 0);
 	}
 
 	static void restore(final int held) {
-		shift = (held & 1) != 0 ? ShiftState.HELD : ShiftState.OFF;
+		fingerShift = (held & 1) != 0;
 		penButtonShift = (held & 2) != 0;
 		penButtonCtrl = (held & 4) != 0;
+		keyShift = (held & 8) != 0;
+		keyCtrl = (held & 16) != 0;
+		keyAlt = (held & 32) != 0;
 	}
 
-	static void setShiftHeld(final boolean held) {
-		shift = held ? ShiftState.HELD : ShiftState.OFF;
+	/** The on-screen Shift of the native interface holds the key while a finger rests on it. */
+	public static void setShiftHeld(final boolean held) {
+		fingerShift = held;
+	}
+
+	/**
+	 * A custom key holds or lets go of a modifier. A key that is pressed and never released keeps the modifier down,
+	 * which is what a locking button does.
+	 */
+	public static void setHeld(final int keycode, final boolean held) {
+		switch (keycode) {
+		case Input.Keys.SHIFT_LEFT:
+		case Input.Keys.SHIFT_RIGHT:
+			keyShift = held;
+			break;
+		case Input.Keys.CONTROL_LEFT:
+		case Input.Keys.CONTROL_RIGHT:
+			keyCtrl = held;
+			break;
+		case Input.Keys.ALT_LEFT:
+		case Input.Keys.ALT_RIGHT:
+			keyAlt = held;
+			break;
+		default:
+			break;
+		}
 	}
 }

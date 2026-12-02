@@ -125,6 +125,15 @@ public final class RtsTouchAdapter implements GestureListener {
 
 	@Override
 	public void tap(final float x, final float y, final boolean pen) {
+		tap(x, y, pen, false);
+	}
+
+	/**
+	 * @param placeAtOnce true under the RTS scheme, where one tap is one click: a building goes down where the finger
+	 *            fell instead of taking a second tap to confirm. A spot the game refuses leaves the ghost standing, so
+	 *            the player can simply tap somewhere else.
+	 */
+	public void tap(final float x, final float y, final boolean pen, final boolean placeAtOnce) {
 		final InputProcessor processor = processor();
 		final TouchTarget target = target();
 		final int slot = (target == null) ? -1 : target.touchOverlaySlotAt(Math.round(x), Math.round(y));
@@ -148,7 +157,15 @@ public final class RtsTouchAdapter implements GestureListener {
 			else {
 				moveTo(processor, x, y);
 				putGhost(target, x, y);
-				log("ghost moved to " + (int) x + "," + (int) y);
+				if (placeAtOnce) {
+					click(processor, x, y, Input.Buttons.LEFT);
+					this.ghostPlaced = target.isPlacingBuilding();
+					log("tap -> build at " + (int) x + "," + (int) y
+							+ (this.ghostPlaced ? " refused, ghost kept" : ""));
+				}
+				else {
+					log("ghost moved to " + (int) x + "," + (int) y);
+				}
 			}
 			return;
 		}
@@ -170,6 +187,15 @@ public final class RtsTouchAdapter implements GestureListener {
 			moveTo(processor, x, y);
 			click(processor, x, y, Input.Buttons.RIGHT);
 			log("pen button tap " + (int) x + "," + (int) y + " -> right click");
+		}
+	}
+
+	/** A custom key that stands for a mouse button clicks where the cursor is, as the real button would. */
+	public void clickAtCursor(final int button) {
+		final InputProcessor processor = processor();
+		if (processor != null) {
+			click(processor, VirtualCursor.getX(), VirtualCursor.getY(), button);
+			log("key click button " + button + " at " + VirtualCursor.getX() + "," + VirtualCursor.getY());
 		}
 	}
 

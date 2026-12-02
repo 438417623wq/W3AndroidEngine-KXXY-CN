@@ -277,10 +277,13 @@ final class OptionsPage extends LauncherViews {
 			schemeTips[scheme.ordinal()] = ControlTips.tip(scheme, engine.touchStyle(), this::stringNamed);
 		}
 		radioRow(rows, R.string.options_control_scheme,
-				new String[] { getString(R.string.options_scheme_mouse), getString(R.string.options_scheme_touch) },
+				new String[] { getString(R.string.options_scheme_mouse), getString(R.string.options_scheme_touch),
+						getString(R.string.options_scheme_rts) },
 				null, engine.controlScheme(ControlScheme.TOUCH).ordinal(),
 				choice -> {
 					engine.setControlScheme(ControlScheme.values()[choice]);
+					// The in-game ball remembers its own choice; it must agree with the options or it would win.
+					new RtsOverlaySettings(this.activity).setScheme(ControlScheme.values()[choice]);
 					final TouchInputRouter router = TouchInputRouter.installedRouter();
 					if (router != null) {
 						router.setScheme(ControlScheme.values()[choice]);

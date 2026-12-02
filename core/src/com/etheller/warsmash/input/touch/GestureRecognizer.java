@@ -20,6 +20,7 @@ public final class GestureRecognizer {
 	private final TouchSettings settings;
 	private final GestureListener listener;
 	private final Map<Integer, float[]> pointers = new LinkedHashMap<>();
+	private long longPressMs;
 
 	private State state = State.IDLE;
 	private int primaryId;
@@ -52,6 +53,15 @@ public final class GestureRecognizer {
 		this.settings = settings;
 		this.listener = listener;
 		this.penButton = settings.penButton;
+		this.longPressMs = settings.longPressMs;
+	}
+
+	/**
+	 * Changes how long a press must hold still before it counts as a long press. The RTS scheme sets this from its own
+	 * slider, so the selection box can be made more or less eager without rebuilding the recognizer.
+	 */
+	public void setLongPressMs(final long longPressMs) {
+		this.longPressMs = Math.max(1, longPressMs);
 	}
 
 	public void setPenButton(final PenButton penButton) {
@@ -91,7 +101,7 @@ public final class GestureRecognizer {
 			twoFingerMoved();
 		}
 		this.twoFingerDirty = false;
-		if ((this.state == State.PENDING) && ((nowMillis - this.downTime) >= this.settings.longPressMs)) {
+		if ((this.state == State.PENDING) && ((nowMillis - this.downTime) >= this.longPressMs)) {
 			this.state = State.LONG;
 			final float[] position = this.pointers.get(this.primaryId);
 			this.listener.longPress(position[0], position[1]);

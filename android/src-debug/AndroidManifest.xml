@@ -8,6 +8,14 @@
             android:authorities="${applicationId}.debugcrashlog"
             android:exported="false"
             android:initOrder="1000" />
+
+        <!-- Shows the key editor alone, so its layout can be checked without loading a map. -->
+        <activity
+            android:name=".DebugKeyEditorActivity"
+            android:exported="true"
+            android:label="按键编辑预览"
+            android:screenOrientation="landscape"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
     </application>
 
 </manifest>

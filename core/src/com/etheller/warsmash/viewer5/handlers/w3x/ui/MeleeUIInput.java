@@ -467,10 +467,16 @@ final class MeleeUIInput {
 		return grid && (keycode == gridKeycode);
 	}
 
-	/** The character of a one-character key, a space for the others; libGDX has no name for some key codes. */
+	/**
+	 * The character of a one-character key, or nothing. Space is the only key whose name is longer than one letter that
+	 * still stands for a hotkey: without saying so, Shift or an arrow key would answer a button whose hotkey is space.
+	 */
 	static char keyLetter(final int keycode) {
+		if (keycode == Input.Keys.SPACE) {
+			return ' ';
+		}
 		final String keyString = Input.Keys.toString(keycode);
-		return (keyString != null) && (keyString.length() == 1) ? keyString.charAt(0) : ' ';
+		return ((keyString != null) && (keyString.length() == 1)) ? keyString.charAt(0) : 0;
 	}
 
 	static int virtualKeyToKeycode(final int virtualKey) {
@@ -1595,7 +1601,8 @@ final class MeleeUIInput {
 	}
 
 	static boolean isAltDown() {
-		return Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.ALT_RIGHT);
+		return Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.ALT_RIGHT)
+				|| VirtualModifiers.isAltDown();
 	}
 
 	public boolean isOverSlider(final int screenX, final int screenY) {

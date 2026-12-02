@@ -9,6 +9,8 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.viewport.ExtendViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
+import com.etheller.warsmash.input.touch.ControlScheme;
+import com.etheller.warsmash.input.touch.RtsOverlayState;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.input.touch.VirtualModifiers;
 import com.etheller.warsmash.input.touch.VirtualModifiers.ShiftState;
@@ -106,19 +108,37 @@ final class ControlGroupBar {
 		return idleBottom + ((idleSize - shiftHeight()) / 2);
 	}
 
+	/** The RTS overlay may take the whole column away, so its own keys can sit on the right edge instead. */
+	private static boolean rtsMode() {
+		final TouchInputRouter router = TouchInputRouter.installedRouter();
+		return (router != null) && (router.scheme() == ControlScheme.RTS);
+	}
+
+	private static boolean barHidden() {
+		return rtsMode() && !RtsOverlayState.get().groupBarVisible();
+	}
+
+	private static boolean shiftHidden() {
+		return rtsMode() && !RtsOverlayState.get().shiftVisible();
+	}
+
 	/**
 	 * @return the slot under the screen point: 0 to 9 for the groups in key order 1..9, 0, {@link #SHIFT_SLOT} for
 	 *         Shift, {@link #PLUS_SLOT} for the plus button, -1 for none
 	 */
 	int slotAt(final int screenX, final int screenY) {
+		// A hidden bar must not keep invisible hit areas over the world.
+		if (barHidden()) {
+			return -1;
+		}
 		this.temp.set(screenX, screenY);
 		this.uiViewport.unproject(this.temp);
 		final float size = rowHeight();
 		final float right = columnRight();
 		final float shiftBottom = shiftBottom();
 		final float shiftX = shiftX();
-		if (TouchInputRouter.isActive() && (this.temp.x >= shiftX) && (this.temp.x <= (shiftX + shiftWidth()))
-				&& (this.temp.y >= shiftBottom)
+		if (TouchInputRouter.isActive() && !shiftHidden() && (this.temp.x >= shiftX)
+				&& (this.temp.x <= (shiftX + shiftWidth())) && (this.temp.y >= shiftBottom)
 				&& (this.temp.y <= (shiftBottom + shiftHeight()))) {
 			return SHIFT_SLOT;
 		}
@@ -140,6 +160,10 @@ final class ControlGroupBar {
 	}
 
 	void render(final SpriteBatch batch, final BitmapFont font, final int[] groupSizes, final Texture[] groupIcons) {
+		if (barHidden()) {
+			font.setColor(Color.WHITE);
+			return;
+		}
 		final float size = rowHeight();
 		final float x = columnRight() - size;
 		final float inset = size * ICON_INSET;
@@ -167,7 +191,7 @@ final class ControlGroupBar {
 				batch.draw(this.plusIcon, x, bottom, size, size);
 			}
 		}
-		if (!TouchInputRouter.isActive()) {
+		if (!TouchInputRouter.isActive() || shiftHidden()) {
 			font.setColor(Color.WHITE);
 			return;
 		}

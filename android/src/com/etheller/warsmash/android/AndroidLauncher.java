@@ -36,6 +36,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -59,6 +60,7 @@ import com.etheller.warsmash.datasources.GraphicsSettings;
 import com.etheller.warsmash.input.touch.CapturedMouse;
 import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.input.touch.OnscreenKeyboard;
+import com.etheller.warsmash.input.touch.RtsOverlayState;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.input.touch.TouchSettings;
 import com.etheller.warsmash.lan.LanHeadless;
@@ -120,6 +122,8 @@ public class AndroidLauncher extends AndroidApplication {
 	static final String EXTRA_MEMORY_TIER = "memtier";
 	private AndroidPointerSource pointerSource;
 	private AndroidMouseCapture mouseCapture;
+	/** The floating layer over the game: scheme switch, feel sliders and the custom RTS keys. */
+	private RtsOverlay rtsOverlay;
 	/** Started by the launcher: the game begins at once and the launcher comes back when it ends. */
 	private boolean fromLauncher;
 	private volatile boolean resultWritten;
@@ -328,6 +332,7 @@ public class AndroidLauncher extends AndroidApplication {
 		final WarsmashGdxMultiScreenGame game = new WarsmashGdxMultiScreenGame();
 		initialize(GlContextWatch.watch(game, () -> contextLost(game, warsmashIni, fileToLoad)), config);
 		keepSystemBarsHidden();
+		installRtsOverlay(router);
 		this.initialized = true;
 		if (getIntent().getStringExtra(LaunchContract.EXTRA_REPLAY_FILE) != null) {
 			// A replay is watched without touching the screen, which must not go dark under it.
@@ -585,6 +590,10 @@ public class AndroidLauncher extends AndroidApplication {
 	@Override
 	protected void onPause() {
 		MemoryState.noteAsync(this, "game paused");
+		// A key held when the app leaves must not stay down for the game behind it.
+		if (this.rtsOverlay != null) {
+			this.rtsOverlay.releaseAll();
+		}
 		// The backend pauses only the music and sounds it made itself.
 		PreparedMusic.pauseAll();
 		PooledSounds.pauseAll();
@@ -715,6 +724,7 @@ public class AndroidLauncher extends AndroidApplication {
 		this.game = null;
 		this.pointerSource = null;
 		this.mouseCapture = null;
+		this.rtsOverlay = null;
 	}
 
 	/**
@@ -754,6 +764,36 @@ public class AndroidLauncher extends AndroidApplication {
 		catch (final ReflectiveOperationException e) {
 			Log.w(TAG, "Unable to stand in for the keyboard height provider", e);
 		}
+	}
+
+	/**
+	 * Puts the floating layer over the game surface. It is a plain view of this activity, so it needs no overlay
+	 * permission, goes away with the game and cannot take touches that belong to another app.
+	 */
+	private void installRtsOverlay(final TouchInputRouter router) {
+		final RtsOverlaySettings overlaySettings = new RtsOverlaySettings(this);
+		overlaySettings.loadInto(RtsOverlayState.get());
+		// Every game starts on the left button, so a right click is never sent by surprise.
+		RtsOverlayState.get().setRightButton(false);
+		final ControlScheme scheme = overlaySettings.scheme(router.scheme());
+		router.setScheme(scheme);
+		final RtsOverlay overlay = new RtsOverlay(this, router, overlaySettings, new RtsOverlay.Listener() {
+			@Override
+			public void onSchemeChanged(final ControlScheme chosen) {
+				router.setScheme(chosen);
+				new EngineSettings(AndroidLauncher.this).setControlScheme(chosen);
+				LanSessions.onControlSchemeChanged(chosen);
+			}
+
+			@Override
+			public void onStateChanged() {
+				// The interface reads RtsOverlayState as it draws, so hiding a native bar needs no further push.
+			}
+		});
+		this.rtsOverlay = overlay;
+		addContentView(overlay, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+				FrameLayout.LayoutParams.MATCH_PARENT));
+		overlay.applyScheme(scheme);
 	}
 
 	/**
@@ -874,6 +914,20 @@ public class AndroidLauncher extends AndroidApplication {
 
 	@Override
 	public boolean dispatchTouchEvent(final MotionEvent event) {
+		if ((this.rtsOverlay != null) && this.rtsOverlay.handleEvent(event, this::dispatchToGame)) {
+			return true;
+		}
+		if ((this.pointerSource != null) && this.pointerSource.onTouchEvent(event)) {
+			return true;
+		}
+		return super.dispatchTouchEvent(event);
+	}
+
+	/**
+	 * The part of a touch that belongs to the game rather than to the floating layer: the touch router takes it when
+	 * fingers drive the game, and the normal view hierarchy takes it otherwise, as it did before the layer existed.
+	 */
+	private boolean dispatchToGame(final MotionEvent event) {
 		if ((this.pointerSource != null) && this.pointerSource.onTouchEvent(event)) {
 			return true;
 		}

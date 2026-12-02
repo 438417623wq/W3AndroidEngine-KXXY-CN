@@ -269,8 +269,9 @@ class StaticStateTest {
 			"core.input.touch.VirtualCursor#mouseX", "core.input.touch.VirtualCursor#mouseY", "core.input.touch.VirtualCursor#touchDevice", "core.input.touch.VirtualCursor#mouseCaptured",
 			"core.input.touch.CapturedMouse#samples", "core.input.touch.CapturedMouse#active", "core.input.touch.CapturedMouse#activeChanged",
 			"core.input.touch.CapturedMouse#x", "core.input.touch.CapturedMouse#y", "core.input.touch.CapturedMouse#buttons", "core.input.touch.CapturedMouse#sensitivity", "core.input.touch.CapturedMouse#SENSITIVITY_FACTORS",
-			"core.input.touch.VirtualModifiers#shift", "core.input.touch.VirtualModifiers#penButtonShift",
-			"core.input.touch.VirtualModifiers#penButtonCtrl",
+			"core.input.touch.VirtualModifiers#fingerShift", "core.input.touch.VirtualModifiers#penButtonShift",
+			"core.input.touch.VirtualModifiers#penButtonCtrl", "core.input.touch.VirtualModifiers#keyShift",
+			"core.input.touch.VirtualModifiers#keyCtrl", "core.input.touch.VirtualModifiers#keyAlt",
 			// The one LAN session of the process (it belongs to the player, not to a game), and the test program's
 			// view of it.
 			"core.lan.LanSessions#current", "core.lan.LanSessions#network", "core.lan.LanSessions#rejoinStore", "core.lan.LanProperties#applied",
@@ -284,6 +285,12 @@ class StaticStateTest {
 			"core.launcher.GlueText#OWN_KEYS",
 			// The fixed lines of the control scheme tips.
 			"core.launcher.ControlTips#MOUSE", "core.launcher.ControlTips#TOUCH",
+			"core.launcher.ControlTips#RTS",
+			// The key table of the on screen key layer, filled once from constants and only ever read afterwards; it
+			// belongs to the player's controls, not to a game.
+			"core.input.touch.RtsKeyCatalog#ENTRIES", "core.input.touch.RtsKeyCatalog#BY_ACTION",
+			"core.input.touch.RtsKeyCatalog#CODES", "core.input.touch.RtsKeyCatalog#GROUP_LABELS",
+			"core.input.touch.RtsKeyCatalog#KEY_LABELS",
 			// The classic portraits' wire names, read from the skin's fixed item list once.
 			"core.launcher.lan.LanPortraitId#classicKeys", "core.launcher.lan.LanPortraitId#classicIndexes",
 			// Fixed classic/Reforged portrait pairs for LAN, built once.

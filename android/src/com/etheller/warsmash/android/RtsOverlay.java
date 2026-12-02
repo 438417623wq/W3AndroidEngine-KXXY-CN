@@ -1,0 +1,1575 @@
+package com.etheller.warsmash.android;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+import android.animation.ValueAnimator;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.util.SparseBooleanArray;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.badlogic.gdx.Input;
+import com.etheller.warsmash.input.touch.ControlScheme;
+import com.etheller.warsmash.input.touch.RtsKeyBinding;
+import com.etheller.warsmash.input.touch.RtsKeyLayout;
+import com.etheller.warsmash.input.touch.RtsLayoutBook;
+import com.etheller.warsmash.input.touch.RtsOverlayState;
+import com.etheller.warsmash.input.touch.TouchInputRouter;
+import com.etheller.warsmash.input.touch.VirtualModifiers;
+
+/**
+ * The floating layer over the running game: a ball that can be dragged and tucked against the edge, a control centre
+ * that switches schemes and tunes the feel, and the custom key layer. It is a plain view over the game surface, so it
+ * needs no permission to draw over other apps and disappears with the game.
+ * <p>
+ * Touches are split by pointer: a finger on the ball, the panel or a key belongs to the layer, every other finger goes
+ * to the game. That is what lets one hand hold Shift while the other sweeps the camera.
+ */
+final class RtsOverlay extends FrameLayout {
+	interface Listener {
+		/** The player picked another scheme; the game applies it at once. */
+		void onSchemeChanged(ControlScheme scheme);
+
+		/** A native control was hidden or shown, or the key layer moved; the interface redraws from the new state. */
+		void onStateChanged();
+	}
+
+	/** Where the fingers that do not belong to the layer go. */
+	interface GameSink {
+		boolean dispatch(MotionEvent event);
+	}
+
+	private interface BoolSink {
+		void accept(boolean value);
+	}
+
+	private interface FloatSink {
+		void accept(float value);
+	}
+
+	private static final int CARD = 0xFF141C1F;
+	private static final int ACCENT = 0xFF2FD8CB;
+	private static final int TEXT = 0xFFE8F1F2;
+	private static final int TEXT_DIM = 0xFF8FA3A8;
+	private static final int WARN = 0xFFFF9E5E;
+	private static final float BALL_DP = 52;
+	private static final long COLLAPSE_DELAY_MS = 3000;
+	/** The game looks at held keys once a frame, so a tap keeps its key down at least this long. */
+	private static final int TAP_PRESS_MS = 90;
+	/** A direction key is held longer, so one tap moves the camera far enough to be seen. */
+	private static final int PAN_PRESS_MS = 180;
+
+	private final TouchInputRouter router;
+	private final RtsOverlaySettings settings;
+	private final RtsOverlayState state = RtsOverlayState.get();
+	private final Listener listener;
+	private final float density;
+
+	private final BallView ball;
+	private final FrameLayout panelHolder;
+	private final MaxHeightScrollView panelScroll;
+	private final LinearLayout panel;
+	private final FrameLayout keyLayer;
+	private final LinearLayout editBar;
+	private final TextView editHint;
+	private final RtsKeyEditor editor;
+	private final List<RtsKeyView> keyViews = new ArrayList<>();
+	private final Set<Integer> heldKeys = new HashSet<>();
+	private final Map<Integer, Integer> modRefs = new HashMap<>();
+	/** Buttons whose key stays down after the finger lifts, until the button is tapped again. */
+	private final Set<RtsKeyBinding> latchedKeys = new HashSet<>();
+	/** Keys let go a moment after the tap that sent them, so one frame of the game sees them held. */
+	private final Map<Integer, Runnable> pendingRelease = new HashMap<>();
+	private final SparseBooleanArray overlayPointers = new SparseBooleanArray();
+	private final Runnable collapseRunnable = this::collapse;
+	private final Runnable saveSettings = this::saveNow;
+
+	private ControlScheme scheme = ControlScheme.TOUCH;
+	private TextView mouseChip;
+	private TextView planChip;
+	private TextView hintView;
+	private float ballX;
+	private float ballY;
+	private boolean collapsed;
+	private boolean panelOpen;
+	private boolean editing;
+	private boolean draggingBall;
+	private boolean ballMoved;
+	private float ballDownRawX;
+	private float ballDownRawY;
+	private float ballStartX;
+	private float ballStartY;
+	private RtsKeyView selectedKey;
+	private LinearLayout lockBox;
+	private TextView lockNames;
+
+	RtsOverlay(final Context context, final TouchInputRouter router, final RtsOverlaySettings settings,
+			final Listener listener) {
+		super(context);
+		this.router = router;
+		this.settings = settings;
+		this.listener = listener;
+		this.density = context.getResources().getDisplayMetrics().density;
+		setClipChildren(false);
+		setClipToPadding(false);
+		this.ballX = settings.ballX(0.93f);
+		this.ballY = settings.ballY(0.40f);
+		this.collapsed = settings.collapsed();
+		// The gesture runs on the render thread; the shake must be asked for on the view's own thread.
+		state.setFeedback(() -> post(this::haptic));
+
+		this.keyLayer = new FrameLayout(context);
+		addView(this.keyLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+		this.ball = new BallView(context);
+		this.ball.setOnTouchListener((view, event) -> {
+			handleBallTouch(event);
+			return true;
+		});
+		addView(this.ball, new LayoutParams(px(BALL_DP), px(BALL_DP)));
+
+		this.panelHolder = new FrameLayout(context);
+		this.panelHolder.setVisibility(GONE);
+		addView(this.panelHolder, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+
+		this.panelScroll = new MaxHeightScrollView(context);
+		this.panelScroll.setBackground(rounded(CARD, 0x552FD8CB, 18, 1));
+		this.panelScroll.setVerticalScrollBarEnabled(false);
+		this.panelHolder.addView(this.panelScroll,
+				new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+		this.panel = new LinearLayout(context);
+		this.panel.setOrientation(LinearLayout.VERTICAL);
+		this.panel.setPadding(px(16), px(14), px(16), px(14));
+		this.panelScroll.addView(this.panel,
+				new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+		this.editHint = new TextView(context);
+		this.editBar = buildEditBar();
+		addView(this.editBar, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+		this.editBar.setVisibility(GONE);
+
+		this.editor = new RtsKeyEditor(context, this.editorHost);
+		final LayoutParams editorParams = new LayoutParams(LayoutParams.MATCH_PARENT,
+				LayoutParams.WRAP_CONTENT);
+		editorParams.gravity = Gravity.BOTTOM;
+		addView(this.editor, editorParams);
+		this.editor.setVisibility(GONE);
+
+		buildPanel();
+		syncKeys();
+	}
+
+	/** What the bottom editor asks the overlay to do while a button is being changed. */
+	private final RtsKeyEditor.Host editorHost = new RtsKeyEditor.Host() {
+		@Override
+		public void onKeyChanged() {
+			applyEditorChange();
+		}
+
+		@Override
+		public void onDelete(final RtsKeyBinding key) {
+			deleteKey(key);
+		}
+
+		@Override
+		public void onDuplicate(final RtsKeyBinding key) {
+			duplicateKey(key);
+		}
+
+		@Override
+		public void onClose() {
+			deselectKey();
+		}
+	};
+
+	@Override
+	protected void onDetachedFromWindow() {
+		state.setFeedback(null);
+		removeCallbacks(this.collapseRunnable);
+		removeCallbacks(this.saveSettings);
+		super.onDetachedFromWindow();
+	}
+
+	// ---------------------------------------------------------------- geometry
+
+	private int px(final float dp) {
+		return Math.round(dp * this.density);
+	}
+
+	private float screenWidth() {
+		return Math.max(1, getWidth());
+	}
+
+	private float screenHeight() {
+		return Math.max(1, getHeight());
+	}
+
+	private void haptic() {
+		performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+	}
+
+	@Override
+	protected void onSizeChanged(final int w, final int h, final int oldw, final int oldh) {
+		super.onSizeChanged(w, h, oldw, oldh);
+		positionBall();
+		positionKeys();
+		if (this.panelOpen) {
+			openPanelLayout();
+		}
+		positionEditBar();
+		positionEditor();
+	}
+
+	private void positionBall() {
+		final int size = px(BALL_DP);
+		final float collapsedShift = this.collapsed ? (this.ballX < 0.5f ? -size * 0.42f : size * 0.42f) : 0;
+		final LayoutParams params = (LayoutParams) this.ball.getLayoutParams();
+		params.leftMargin = Math.round((this.ballX * screenWidth()) - (size / 2f) + collapsedShift);
+		params.topMargin = Math.round((this.ballY * screenHeight()) - (size / 2f));
+		params.width = size;
+		params.height = size;
+		this.ball.setLayoutParams(params);
+		this.ball.setAlpha(this.collapsed ? 0.45f : 1f);
+		this.ball.invalidate();
+	}
+
+	private void positionKeys() {
+		for (final RtsKeyView view : this.keyViews) {
+			positionKey(view);
+		}
+	}
+
+	private void positionKey(final RtsKeyView view) {
+		final int size = view.sizePx(this.density);
+		final LayoutParams params = new LayoutParams(size, size);
+		params.leftMargin = Math.round((view.binding().x * screenWidth()) - (size / 2f));
+		params.topMargin = Math.round((view.binding().y * screenHeight()) - (size / 2f));
+		view.setLayoutParams(params);
+	}
+
+	/** Measures the panel, caps it to the screen and puts it beside the ball, on whichever side has room. */
+	private void openPanelLayout() {
+		final int width = Math.min(px(320), Math.round(screenWidth() - px(24)));
+		this.panelScroll.setMaxHeight(Math.max(px(160), Math.round(screenHeight() - px(24))));
+		this.panelHolder.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+				MeasureSpec.makeMeasureSpec(Math.round(screenHeight()), MeasureSpec.AT_MOST));
+		final int height = Math.max(px(120), this.panelHolder.getMeasuredHeight());
+		final LayoutParams params = (LayoutParams) this.panelHolder.getLayoutParams();
+		params.width = width;
+		params.height = height;
+		final boolean right = this.ballX >= 0.5f;
+		params.leftMargin = right ? Math.max(px(8), Math.round((this.ballX * screenWidth()) - width - px(34)))
+				: Math.min(Math.round(screenWidth() - width - px(8)),
+						Math.round((this.ballX * screenWidth()) + px(34)));
+		params.topMargin = Math.max(px(8), Math.min(Math.round((this.ballY * screenHeight()) - (height / 2f)),
+				Math.round(screenHeight() - height - px(8))));
+		this.panelHolder.setLayoutParams(params);
+	}
+
+	private void positionEditBar() {
+		final LayoutParams params = (LayoutParams) this.editBar.getLayoutParams();
+		params.gravity = Gravity.TOP;
+		params.topMargin = px(10);
+		params.leftMargin = px(10);
+		params.rightMargin = px(10);
+		this.editBar.setLayoutParams(params);
+	}
+
+	// ------------------------------------------------------------------- state
+
+	void applyScheme(final ControlScheme scheme) {
+		this.scheme = scheme;
+		this.ball.invalidate();
+		if (scheme != ControlScheme.RTS) {
+			leaveEditMode();
+		}
+		updateKeyLayerVisibility();
+		refreshSegments();
+		if (!this.panelOpen && !this.editing) {
+			scheduleCollapse();
+		}
+	}
+
+	ControlScheme scheme() {
+		return this.scheme;
+	}
+
+	/** Called once the router already knows the scheme, to make the layer follow. */
+	void syncFromState() {
+		updateKeyLayerVisibility();
+		refreshSegments();
+		refreshMouseRow();
+		refreshLocks();
+	}
+
+	private void updateKeyLayerVisibility() {
+		final boolean visible = (this.scheme == ControlScheme.RTS) && this.state.keyLayerVisible();
+		this.keyLayer.setVisibility(visible || this.editing ? VISIBLE : GONE);
+	}
+
+	private void syncKeys() {
+		this.keyLayer.removeAllViews();
+		this.keyViews.clear();
+		this.selectedKey = null;
+		for (final RtsKeyBinding binding : this.state.layout().keys()) {
+			final RtsKeyView view = new RtsKeyView(getContext(), binding);
+			view.setOverlay(this);
+			view.setEditing(this.editing);
+			view.setRightMode(this.state.rightButton());
+			this.keyLayer.addView(view, new LayoutParams(px(binding.sizeDp), px(binding.sizeDp)));
+			this.keyViews.add(view);
+		}
+		positionKeys();
+		syncLatches();
+	}
+
+	void saveLayout() {
+		this.settings.saveLayout(this.state.layout());
+	}
+
+	private void saveNow() {
+		this.settings.saveFrom(this.state);
+	}
+
+	private void scheduleSave() {
+		removeCallbacks(this.saveSettings);
+		postDelayed(this.saveSettings, 320);
+	}
+
+	void refreshKeyLabels() {
+		for (final RtsKeyView view : this.keyViews) {
+			view.setRightMode(this.state.rightButton());
+		}
+		refreshMouseRow();
+		syncLatches();
+	}
+
+	// ------------------------------------------------------------- key presses
+
+	void pressKey(final RtsKeyView view) {
+		final RtsKeyBinding binding = view.binding();
+		if (RtsKeyBinding.TOGGLE_LR.equals(binding.action)) {
+			this.state.toggleRightButton();
+			refreshKeyLabels();
+			return;
+		}
+		switch (binding.trigger) {
+		case LONG_PRESS:
+			// The key goes out only once the ring closes, so a finger passing over the button sends nothing.
+			view.armLongPress(binding.holdMs, () -> tap(binding));
+			break;
+		case LATCH:
+			// A locking button acts on the press alone: lifting the finger must not let the key go.
+			toggleLatch(binding);
+			break;
+		default:
+			tap(binding);
+			break;
+		}
+	}
+
+	void releaseKey(final RtsKeyView view) {
+		final RtsKeyBinding binding = view.binding();
+		if (binding.trigger == RtsKeyBinding.Trigger.LONG_PRESS) {
+			view.disarmLongPress();
+		}
+	}
+
+	/**
+	 * A tap sends the key and lets go of it a moment later. The wait is what makes a single tap work at all: the game
+	 * asks the camera and the command card whether a key is held once a frame, so a press and a release in the same
+	 * frame would never be seen.
+	 */
+	private void tap(final RtsKeyBinding binding) {
+		final List<Integer> mods = effectiveMods(binding);
+		for (final Integer code : mods) {
+			pressMod(code.intValue());
+		}
+		final int main = effectiveMain(binding);
+		if (main != 0) {
+			cancelPendingRelease(main);
+		}
+		fire(binding);
+		if (main == 0) {
+			// A lone modifier or a mouse click has nothing to keep down; the click has already gone out.
+			releaseMods(mods);
+			return;
+		}
+		final Runnable release = () -> {
+			this.pendingRelease.remove(Integer.valueOf(main));
+			this.heldKeys.remove(Integer.valueOf(main));
+			this.router.releaseKey(main);
+			releaseMods(mods);
+		};
+		this.pendingRelease.put(Integer.valueOf(main), release);
+		postDelayed(release, minPressMs(binding));
+	}
+
+	/**
+	 * A 长按 button: the first tap presses the key and leaves it down, lighting the button, and the second tap lets it
+	 * go. A locked Shift keeps working for every other tap meanwhile, which is what a held key does on a keyboard.
+	 */
+	private void toggleLatch(final RtsKeyBinding binding) {
+		if (RtsKeyBinding.isInstant(binding.action)) {
+			// A click is over the moment it is made, so a lock on one would only leave the light on.
+			tap(binding);
+			return;
+		}
+		if (this.latchedKeys.remove(binding)) {
+			letGo(binding);
+		}
+		else {
+			this.latchedKeys.add(binding);
+			holdDown(binding);
+		}
+		syncLatches();
+	}
+
+	private void holdDown(final RtsKeyBinding binding) {
+		for (final Integer code : effectiveMods(binding)) {
+			pressMod(code.intValue());
+		}
+		fire(binding);
+	}
+
+	private void letGo(final RtsKeyBinding binding) {
+		final int main = effectiveMain(binding);
+		if (main != 0) {
+			cancelPendingRelease(main);
+			this.heldKeys.remove(Integer.valueOf(main));
+			this.router.releaseKey(main);
+		}
+		releaseMods(effectiveMods(binding));
+	}
+
+	/**
+	 * The modifiers a button presses, including a button that is nothing but a modifier such as a lone Shift; a key
+	 * set too, so it is not pressed twice when the action itself is Shift.
+	 */
+	private static List<Integer> effectiveMods(final RtsKeyBinding binding) {
+		final List<Integer> mods = new ArrayList<>(binding.modifierCodes());
+		if (RtsKeyBinding.isModifier(binding.action)) {
+			final int code = RtsKeyBinding.modifierCode(binding.action);
+			if ((code != 0) && !mods.contains(Integer.valueOf(code))) {
+				mods.add(Integer.valueOf(code));
+			}
+		}
+		return mods;
+	}
+
+	private static int effectiveMain(final RtsKeyBinding binding) {
+		return RtsKeyBinding.isModifier(binding.action) ? 0 : binding.mainKeyCode();
+	}
+
+	private void releaseMods(final List<Integer> mods) {
+		for (int i = mods.size() - 1; i >= 0; i--) {
+			releaseModsOne(mods.get(i).intValue());
+		}
+	}
+
+	/** Sends the action itself, without the modifiers the caller already pressed. */
+	private void fire(final RtsKeyBinding binding) {
+		final String action = binding.action;
+		if (RtsKeyBinding.MOUSE_LEFT.equals(action)) {
+			this.router.clickMouse(Input.Buttons.LEFT);
+			return;
+		}
+		if (RtsKeyBinding.MOUSE_RIGHT.equals(action)) {
+			this.router.clickMouse(Input.Buttons.RIGHT);
+			return;
+		}
+		if (RtsKeyBinding.MOUSE_MIDDLE.equals(action)) {
+			this.router.clickMouse(Input.Buttons.MIDDLE);
+			return;
+		}
+		final int code = effectiveMain(binding);
+		if (code == 0) {
+			return;
+		}
+		this.router.pressKey(code);
+		this.heldKeys.add(Integer.valueOf(code));
+	}
+
+	/** The engine looks at held keys once a frame, so even a quick tap keeps its key down for a moment. */
+	private static int minPressMs(final RtsKeyBinding binding) {
+		return RtsKeyBinding.isPanKey(binding.mainKeyCode()) ? PAN_PRESS_MS : TAP_PRESS_MS;
+	}
+
+	private void cancelPendingRelease(final int code) {
+		final Runnable pending = this.pendingRelease.remove(Integer.valueOf(code));
+		if (pending != null) {
+			removeCallbacks(pending);
+		}
+	}
+
+	/**
+	 * Presses a modifier once. Two buttons that both carry Ctrl share it, so letting go of one does not lift the other,
+	 * and a locked key keeps it down after every button that borrowed it has let go.
+	 */
+	private void pressMod(final int code) {
+		final Integer key = Integer.valueOf(code);
+		final Integer count = this.modRefs.get(key);
+		final int next = (count == null) ? 1 : (count.intValue() + 1);
+		this.modRefs.put(key, Integer.valueOf(next));
+		if (next == 1) {
+			VirtualModifiers.setHeld(code, true);
+			this.router.pressKey(code);
+		}
+	}
+
+	private void releaseModsOne(final int code) {
+		final Integer key = Integer.valueOf(code);
+		final Integer count = this.modRefs.get(key);
+		if (count == null) {
+			return;
+		}
+		final int next = count.intValue() - 1;
+		if (next > 0) {
+			this.modRefs.put(key, Integer.valueOf(next));
+			return;
+		}
+		this.modRefs.remove(key);
+		VirtualModifiers.setHeld(code, false);
+		this.router.releaseKey(code);
+	}
+
+	/** Lights the keys that are locked, so the player can see what is still held. */
+	private void syncLatches() {
+		for (final RtsKeyView view : this.keyViews) {
+			view.setLatched(this.latchedKeys.contains(view.binding()));
+		}
+		refreshLocks();
+	}
+
+	/** Shows what is still held on the panel, and marks the ball while anything is. */
+	private void refreshLocks() {
+		if (this.lockBox != null) {
+			this.lockBox.setVisibility(this.latchedKeys.isEmpty() ? GONE : VISIBLE);
+		}
+		if (this.lockNames != null) {
+			final StringBuilder names = new StringBuilder();
+			for (final RtsKeyBinding key : this.latchedKeys) {
+				if (names.length() > 0) {
+					names.append('、');
+				}
+				names.append(key.displayLabel(this.state.rightButton()));
+			}
+			this.lockNames.setText(names.toString());
+		}
+		this.ball.invalidate();
+	}
+
+	/** Lets go of everything a finger or a lock was holding, so nothing stays down across a change. */
+	void releaseAll() {
+		for (final RtsKeyView view : this.keyViews) {
+			view.disarmLongPress();
+		}
+		this.latchedKeys.clear();
+		for (final Runnable pending : this.pendingRelease.values()) {
+			removeCallbacks(pending);
+		}
+		this.pendingRelease.clear();
+		for (final Integer code : this.modRefs.keySet()) {
+			VirtualModifiers.setHeld(code.intValue(), false);
+			this.router.releaseKey(code.intValue());
+		}
+		this.modRefs.clear();
+		VirtualModifiers.setShiftHeld(false);
+		for (final Integer code : this.heldKeys) {
+			this.router.releaseKey(code.intValue());
+		}
+		this.heldKeys.clear();
+		syncLatches();
+	}
+
+	// --------------------------------------------------------------- key layer
+
+	void selectKey(final RtsKeyView view) {
+		for (final RtsKeyView other : this.keyViews) {
+			other.setChosen(other == view);
+		}
+		this.selectedKey = view;
+	}
+
+	void editKey(final RtsKeyView view) {
+		selectKey(view);
+		this.editor.bind(view.binding());
+		positionEditor();
+	}
+
+	/** Puts the editor away without leaving layout mode, so another key can be picked. */
+	void deselectKey() {
+		for (final RtsKeyView other : this.keyViews) {
+			other.setChosen(false);
+		}
+		this.selectedKey = null;
+		if (this.editor != null) {
+			this.editor.unbind();
+		}
+	}
+
+	/** A button changed in the editor: it may have a new size, so it has to be placed again. */
+	private void applyEditorChange() {
+		final RtsKeyBinding key = this.editor.boundKey();
+		if (key == null) {
+			return;
+		}
+		for (final RtsKeyView view : this.keyViews) {
+			if (view.binding() == key) {
+				positionKey(view);
+				view.invalidate();
+			}
+		}
+		saveLayout();
+	}
+
+	private void deleteKey(final RtsKeyBinding key) {
+		this.state.layout().remove(key);
+		deselectKey();
+		syncKeys();
+		saveLayout();
+	}
+
+	private void duplicateKey(final RtsKeyBinding key) {
+		final RtsKeyBinding copy = this.state.layout().duplicate(key);
+		syncKeys();
+		final RtsKeyView view = viewOf(copy);
+		if (view != null) {
+			selectKey(view);
+			this.editor.bind(copy);
+		}
+		saveLayout();
+	}
+
+	private RtsKeyView viewOf(final RtsKeyBinding binding) {
+		for (final RtsKeyView view : this.keyViews) {
+			if (view.binding() == binding) {
+				return view;
+			}
+		}
+		return null;
+	}
+
+	private void positionEditor() {
+		if (this.editor.getVisibility() != VISIBLE) {
+			return;
+		}
+		final LayoutParams params = (LayoutParams) this.editor.getLayoutParams();
+		params.width = LayoutParams.MATCH_PARENT;
+		// As tall as its rows need: a fixed height left the size, copy and delete controls below the bottom edge once
+		// the hold row joined them.
+		params.height = LayoutParams.WRAP_CONTENT;
+		params.gravity = Gravity.BOTTOM;
+		this.editor.setLayoutParams(params);
+	}
+
+	private void addKey() {
+		final RtsKeyLayout layout = this.state.layout();
+		final RtsKeyBinding key = new RtsKeyBinding("key-" + System.nanoTime(), "Q", RtsKeyBinding.KEY_PREFIX + "Q",
+				0.5f, 0.5f, 46, false);
+		layout.add(key);
+		syncKeys();
+		final RtsKeyView view = viewOf(key);
+		if (view != null) {
+			selectKey(view);
+			this.editor.bind(key);
+			positionEditor();
+		}
+		saveLayout();
+	}
+
+	void dragKey(final RtsKeyView view, final float rawX, final float rawY) {
+		// The layer fills the window, so a pointer's raw place is its place in the layer; the game runs full screen.
+		view.binding().x = rawX / screenWidth();
+		view.binding().y = rawY / screenHeight();
+		RtsKeyLayout.clamp(view.binding());
+		positionKey(view);
+	}
+
+	private void enterEditMode() {
+		this.editing = true;
+		this.selectedKey = null;
+		closePanel();
+		this.keyLayer.setVisibility(VISIBLE);
+		this.editBar.setVisibility(VISIBLE);
+		for (final RtsKeyView view : this.keyViews) {
+			view.setEditing(true);
+		}
+		this.editHint.setText("点按键改属性 · 拖动改位置");
+		refreshPlanChip();
+	}
+
+	private void leaveEditMode() {
+		if (!this.editing) {
+			return;
+		}
+		this.editing = false;
+		this.editBar.setVisibility(GONE);
+		this.editor.unbind();
+		for (final RtsKeyView view : this.keyViews) {
+			view.setEditing(false);
+		}
+		if (this.selectedKey != null) {
+			this.selectedKey.setChosen(false);
+			this.selectedKey = null;
+		}
+		saveLayout();
+		updateKeyLayerVisibility();
+	}
+
+	private LinearLayout buildEditBar() {
+		final LinearLayout bar = new LinearLayout(getContext());
+		bar.setOrientation(LinearLayout.HORIZONTAL);
+		bar.setGravity(Gravity.CENTER_VERTICAL);
+		bar.setPadding(px(12), px(8), px(8), px(8));
+		bar.setBackground(rounded(0xEE101619, 0x882FD8CB, 14, 1));
+
+		this.editHint.setText("点按键改属性 · 拖动改位置");
+		this.editHint.setTextColor(TEXT_DIM);
+		this.editHint.setTextSize(10);
+		bar.addView(this.editHint, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+		this.planChip = chip("方案", false);
+		this.planChip.setOnClickListener(v -> showLayoutDialog());
+		bar.addView(this.planChip);
+
+		final TextView add = chip("＋ 添加", false);
+		add.setOnClickListener(v -> addKey());
+		final LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(
+				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		addParams.leftMargin = px(4);
+		bar.addView(add, addParams);
+
+		final TextView done = chip("完成", true);
+		done.setOnClickListener(v -> {
+			leaveEditMode();
+			openPanel();
+		});
+		final LinearLayout.LayoutParams doneParams = new LinearLayout.LayoutParams(
+				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		doneParams.leftMargin = px(6);
+		bar.addView(done, doneParams);
+		return bar;
+	}
+
+	// -------------------------------------------------------------------- ball
+
+	private final class BallView extends View {
+		private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+		BallView(final Context context) {
+			super(context);
+			setClickable(true);
+		}
+
+		@Override
+		protected void onDraw(final Canvas canvas) {
+			final float cx = getWidth() / 2f;
+			final float cy = getHeight() / 2f;
+			final float radius = Math.min(cx, cy) - 2;
+			this.paint.setStyle(Paint.Style.FILL);
+			this.paint.setColor(0xE610191C);
+			canvas.drawCircle(cx, cy, radius, this.paint);
+			this.paint.setStyle(Paint.Style.STROKE);
+			this.paint.setStrokeWidth(radius * 0.09f);
+			this.paint.setColor(RtsOverlay.this.panelOpen || RtsOverlay.this.editing ? WARN : ACCENT);
+			canvas.drawCircle(cx, cy, radius - (radius * 0.06f), this.paint);
+			this.paint.setStyle(Paint.Style.FILL);
+			this.paint.setTextAlign(Paint.Align.CENTER);
+			this.paint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+			this.paint.setTextSize(radius * 0.62f);
+			this.paint.setColor(TEXT);
+			final String letter = RtsOverlay.this.scheme == ControlScheme.RTS ? "R"
+					: RtsOverlay.this.scheme == ControlScheme.TOUCH ? "T" : "M";
+			canvas.drawText(letter, cx, cy - ((this.paint.descent() + this.paint.ascent()) / 2f), this.paint);
+			if (RtsOverlay.this.scheme == ControlScheme.RTS) {
+				this.paint.setColor(RtsOverlay.this.state.rightButton() ? WARN : ACCENT);
+				canvas.drawCircle(getWidth() - (radius * 0.3f), radius * 0.34f, radius * 0.14f, this.paint);
+			}
+			if (!RtsOverlay.this.latchedKeys.isEmpty()) {
+				// A key is still held: say so even with the panel closed, so a locked Shift is never a mystery.
+				this.paint.setColor(WARN);
+				canvas.drawCircle(radius * 0.34f, getHeight() - (radius * 0.3f), radius * 0.16f, this.paint);
+			}
+			this.paint.setTypeface(Typeface.DEFAULT);
+		}
+	}
+
+	private void handleBallTouch(final MotionEvent event) {
+		switch (event.getActionMasked()) {
+		case MotionEvent.ACTION_DOWN:
+			this.ballDownRawX = event.getRawX();
+			this.ballDownRawY = event.getRawY();
+			this.ballStartX = this.ballX;
+			this.ballStartY = this.ballY;
+			this.ballMoved = false;
+			this.draggingBall = false;
+			removeCallbacks(this.collapseRunnable);
+			break;
+		case MotionEvent.ACTION_MOVE: {
+			final float dx = event.getRawX() - this.ballDownRawX;
+			final float dy = event.getRawY() - this.ballDownRawY;
+			if (!this.draggingBall && ((Math.abs(dx) + Math.abs(dy)) > px(10))) {
+				this.draggingBall = true;
+				this.ballMoved = true;
+				this.ball.setPressed(true);
+				closePanel();
+				if (this.collapsed) {
+					// A half hidden ball would jump when grabbed; bring it out first and start the drag from there.
+					expand();
+					this.ballStartX = this.ballX;
+					this.ballStartY = this.ballY;
+					this.ballDownRawX = event.getRawX();
+					this.ballDownRawY = event.getRawY();
+				}
+			}
+			if (this.draggingBall) {
+				this.ballX = clamp01(((this.ballStartX * screenWidth()) + dx) / screenWidth());
+				this.ballY = clamp01(((this.ballStartY * screenHeight()) + dy) / screenHeight());
+				positionBall();
+			}
+			break;
+		}
+		case MotionEvent.ACTION_UP:
+			this.ball.setPressed(false);
+			if (this.draggingBall) {
+				snapBall();
+			}
+			else if (this.collapsed) {
+				expand();
+			}
+			else if (this.panelOpen) {
+				closePanel();
+			}
+			else {
+				openPanel();
+			}
+			this.draggingBall = false;
+			break;
+		case MotionEvent.ACTION_CANCEL:
+			this.draggingBall = false;
+			this.ball.setPressed(false);
+			break;
+		default:
+			break;
+		}
+	}
+
+	private static float clamp01(final float value) {
+		return Math.max(0, Math.min(1, value));
+	}
+
+	private void snapBall() {
+		final float target = this.ballX < 0.5f ? 0.06f : 0.94f;
+		final ValueAnimator animator = ValueAnimator.ofFloat(this.ballX, target);
+		animator.setDuration(160);
+		animator.addUpdateListener(animation -> {
+			this.ballX = (float) animation.getAnimatedValue();
+			positionBall();
+		});
+		animator.start();
+		this.settings.setBall(target, this.ballY);
+		scheduleCollapse();
+	}
+
+	private void scheduleCollapse() {
+		removeCallbacks(this.collapseRunnable);
+		if (!this.panelOpen && !this.editing) {
+			postDelayed(this.collapseRunnable, COLLAPSE_DELAY_MS);
+		}
+	}
+
+	private void collapse() {
+		if (this.panelOpen || this.editing || this.draggingBall) {
+			return;
+		}
+		this.collapsed = true;
+		this.settings.setCollapsed(true);
+		positionBall();
+	}
+
+	private void expand() {
+		this.collapsed = false;
+		this.settings.setCollapsed(false);
+		positionBall();
+	}
+
+	private void openPanel() {
+		if (this.panelOpen || this.editing) {
+			return;
+		}
+		this.panelOpen = true;
+		expand();
+		this.panelHolder.setVisibility(VISIBLE);
+		this.panelHolder.setAlpha(0f);
+		openPanelLayout();
+		this.panelHolder.animate().alpha(1f).setDuration(140).start();
+		this.ball.invalidate();
+		removeCallbacks(this.collapseRunnable);
+	}
+
+	private void closePanel() {
+		if (!this.panelOpen) {
+			return;
+		}
+		this.panelOpen = false;
+		this.panelHolder.setVisibility(GONE);
+		this.ball.invalidate();
+		scheduleCollapse();
+	}
+
+	// ------------------------------------------------------------ touch split
+
+	/**
+	 * Decides which pointer belongs to which layer and dispatches each part with a stream of its own. A mouse is left
+	 * to the view hierarchy, as it was before.
+	 *
+	 * @return true when the event was handled here and must not go on to the activity's usual path
+	 */
+	boolean handleEvent(final MotionEvent event, final GameSink sink) {
+		if (event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
+			return false;
+		}
+		final int action = event.getActionMasked();
+		if ((action == MotionEvent.ACTION_DOWN) || (action == MotionEvent.ACTION_POINTER_DOWN)) {
+			final int index = event.getActionIndex();
+			final int id = event.getPointerId(index);
+			if (hitTest(event.getX(index), event.getY(index))) {
+				this.overlayPointers.put(id, true);
+			}
+			else {
+				this.overlayPointers.delete(id);
+			}
+		}
+		if (this.overlayPointers.size() == 0) {
+			return (sink != null) && sink.dispatch(event);
+		}
+		final int count = event.getPointerCount();
+		final int[] overlay = new int[count];
+		final int[] game = new int[count];
+		int overlayCount = 0;
+		int gameCount = 0;
+		for (int i = 0; i < count; i++) {
+			if (this.overlayPointers.get(event.getPointerId(i), false)) {
+				overlay[overlayCount++] = i;
+			}
+			else {
+				game[gameCount++] = i;
+			}
+		}
+		boolean handled = false;
+		final MotionEvent overlayEvent = subset(event, overlay, overlayCount);
+		if (overlayEvent != null) {
+			handled = super.dispatchTouchEvent(overlayEvent) || handled;
+			overlayEvent.recycle();
+		}
+		final MotionEvent gameEvent = subset(event, game, gameCount);
+		if (gameEvent != null) {
+			handled = ((sink != null) && sink.dispatch(gameEvent)) || handled;
+			gameEvent.recycle();
+		}
+		if ((action == MotionEvent.ACTION_UP) || (action == MotionEvent.ACTION_CANCEL)) {
+			this.overlayPointers.clear();
+		}
+		else if (action == MotionEvent.ACTION_POINTER_UP) {
+			this.overlayPointers.delete(event.getPointerId(event.getActionIndex()));
+		}
+		return handled || (overlayCount > 0);
+	}
+
+	private boolean hitTest(final float x, final float y) {
+		if (this.editing) {
+			// While the layout is being arranged the game takes no touches at all, so dragging a key never orders a unit.
+			return true;
+		}
+		final int size = px(BALL_DP);
+		final float collapsedShift = this.collapsed ? (this.ballX < 0.5f ? -size * 0.42f : size * 0.42f) : 0;
+		final float ballLeft = (this.ballX * screenWidth()) - (size / 2f) + collapsedShift;
+		final float ballTop = (this.ballY * screenHeight()) - (size / 2f);
+		if ((x >= (ballLeft - px(6))) && (x <= (ballLeft + size + px(6))) && (y >= (ballTop - px(6)))
+				&& (y <= (ballTop + size + px(6)))) {
+			return true;
+		}
+		if (this.editBar.getVisibility() == VISIBLE) {
+			if ((x >= this.editBar.getLeft()) && (x <= this.editBar.getRight()) && (y >= this.editBar.getTop())
+					&& (y <= this.editBar.getBottom())) {
+				return true;
+			}
+		}
+		if (this.panelOpen) {
+			final View holder = this.panelHolder;
+			if ((x >= holder.getLeft()) && (x <= (holder.getLeft() + holder.getWidth()))
+					&& (y >= holder.getTop()) && (y <= (holder.getTop() + holder.getHeight()))) {
+				return true;
+			}
+		}
+		if (this.editor.getVisibility() == VISIBLE) {
+			if ((x >= this.editor.getLeft()) && (x <= this.editor.getRight()) && (y >= this.editor.getTop())
+					&& (y <= this.editor.getBottom())) {
+				return true;
+			}
+		}
+		if (this.keyLayer.getVisibility() == VISIBLE) {
+			for (final RtsKeyView view : this.keyViews) {
+				final float half = (view.sizePx(this.density) / 2f) + px(4);
+				final float cx = view.binding().x * screenWidth();
+				final float cy = view.binding().y * screenHeight();
+				if ((x >= (cx - half)) && (x <= (cx + half)) && (y >= (cy - half)) && (y <= (cy + half))) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** Builds an event holding only the given pointer indices, with the action turned into the right kind. */
+	private static MotionEvent subset(final MotionEvent event, final int[] indices, final int count) {
+		if (count == 0) {
+			return null;
+		}
+		final int action = event.getActionMasked();
+		final int actionIndex = event.getActionIndex();
+		int newAction;
+		int newIndex = -1;
+		for (int i = 0; i < count; i++) {
+			if (indices[i] == actionIndex) {
+				newIndex = i;
+			}
+		}
+		switch (action) {
+		case MotionEvent.ACTION_DOWN:
+			newAction = MotionEvent.ACTION_DOWN;
+			break;
+		case MotionEvent.ACTION_UP:
+			newAction = MotionEvent.ACTION_UP;
+			break;
+		case MotionEvent.ACTION_MOVE:
+			newAction = MotionEvent.ACTION_MOVE;
+			break;
+		case MotionEvent.ACTION_CANCEL:
+			newAction = MotionEvent.ACTION_CANCEL;
+			break;
+		case MotionEvent.ACTION_POINTER_DOWN:
+		case MotionEvent.ACTION_POINTER_UP:
+			if (newIndex >= 0) {
+				newAction = action;
+			}
+			else {
+				// The pointer that changed is not in this part: the rest merely moved.
+				newAction = MotionEvent.ACTION_MOVE;
+				newIndex = 0;
+			}
+			break;
+		default:
+			return null;
+		}
+		if (count == 1) {
+			// A stream of one pointer starts and ends with DOWN and UP; a view would wait forever for them otherwise.
+			if (newAction == MotionEvent.ACTION_POINTER_DOWN) {
+				newAction = MotionEvent.ACTION_DOWN;
+			}
+			else if (newAction == MotionEvent.ACTION_POINTER_UP) {
+				newAction = MotionEvent.ACTION_UP;
+			}
+			newIndex = -1;
+		}
+		if ((newAction == MotionEvent.ACTION_POINTER_DOWN) || (newAction == MotionEvent.ACTION_POINTER_UP)) {
+			newAction |= newIndex << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+		}
+		final MotionEvent.PointerProperties[] properties = new MotionEvent.PointerProperties[count];
+		final MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[count];
+		for (int i = 0; i < count; i++) {
+			final int source = indices[i];
+			properties[i] = new MotionEvent.PointerProperties();
+			event.getPointerProperties(source, properties[i]);
+			coords[i] = new MotionEvent.PointerCoords();
+			event.getPointerCoords(source, coords[i]);
+		}
+		return MotionEvent.obtain(event.getDownTime(), event.getEventTime(), newAction, count, properties, coords,
+				event.getMetaState(), event.getButtonState(), event.getXPrecision(), event.getYPrecision(),
+				event.getDeviceId(), event.getEdgeFlags(), event.getSource(), event.getFlags());
+	}
+
+	// ------------------------------------------------------------------- panel
+
+	private void buildPanel() {
+		this.lockBox = null;
+		this.lockNames = null;
+		this.panel.removeAllViews();
+		final TextView title = new TextView(getContext());
+		title.setText("RTS 控制台");
+		title.setTextColor(TEXT);
+		title.setTextSize(16);
+		title.setTypeface(Typeface.DEFAULT_BOLD);
+		this.panel.addView(title);
+
+		final TextView hint = new TextView(getContext());
+		hint.setText("对局内随时切换，无需重开");
+		hint.setTextColor(TEXT_DIM);
+		hint.setTextSize(11);
+		this.panel.addView(hint);
+
+		this.panel.addView(space(10));
+		this.panel.addView(section("控制方案"));
+		final LinearLayout segments = new LinearLayout(getContext());
+		segments.setOrientation(LinearLayout.HORIZONTAL);
+		final String[] names = { "原生键鼠", "原生触控", "RTS" };
+		for (int i = 0; i < names.length; i++) {
+			final ControlScheme target = ControlScheme.values()[i];
+			final TextView segment = chip(names[i], false);
+			segment.setGravity(Gravity.CENTER);
+			segment.setTag("segment:" + target.name());
+			segment.setOnClickListener(v -> chooseScheme(target));
+			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
+					ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+			if (i > 0) {
+				params.leftMargin = px(4);
+			}
+			segments.addView(segment, params);
+		}
+		this.panel.addView(segments);
+
+		this.panel.addView(space(12));
+		this.panel.addView(section("鼠标单击"));
+		this.panel.addView(mouseRow());
+
+		this.lockBox = buildLockBox();
+		this.panel.addView(this.lockBox);
+
+		this.panel.addView(space(12));
+		this.panel.addView(section("原生控件（RTS 专属）"));
+		this.panel.addView(toggleRow("隐藏原生编队条", !this.state.groupBarVisible(), hidden -> {
+			this.state.setGroupBarVisible(!hidden);
+			this.listener.onStateChanged();
+			scheduleSave();
+		}));
+		this.panel.addView(toggleRow("隐藏原生 Shift 键", !this.state.shiftVisible(), hidden -> {
+			this.state.setShiftVisible(!hidden);
+			this.listener.onStateChanged();
+			scheduleSave();
+		}));
+
+		this.panel.addView(space(12));
+		this.panel.addView(section("自定义按键层"));
+		this.panel.addView(toggleRow("显示按键层", this.state.keyLayerVisible(), value -> {
+			this.state.setKeyLayerVisible(value);
+			updateKeyLayerVisibility();
+			scheduleSave();
+		}));
+		this.panel.addView(layoutRow());
+		this.panel.addView(buttonRow("编辑按键布局", true, v -> enterEditMode()));
+
+		this.panel.addView(space(12));
+		this.panel.addView(section("手感调节 · 拖动即时生效"));
+		this.panel.addView(sliderRow("滑屏速度", RtsOverlayState.MIN_PAN_SPEED, RtsOverlayState.MAX_PAN_SPEED,
+				this.state.panSpeed(), "%.2f×", value -> {
+					this.state.setPanSpeed(value);
+					scheduleSave();
+				}));
+		this.panel.addView(sliderRow("框选长按", RtsOverlayState.MIN_BOX_HOLD_MS, RtsOverlayState.MAX_BOX_HOLD_MS,
+				this.state.boxHoldMs(), "%d ms", value -> {
+					this.state.setBoxHoldMs(Math.round(value));
+					scheduleSave();
+				}));
+		this.panel.addView(sliderRow("视野缩放", RtsOverlayState.MIN_ZOOM, RtsOverlayState.MAX_ZOOM, this.state.zoom(),
+				"%.2f×", value -> {
+					this.state.setZoom(value);
+					scheduleSave();
+				}));
+		this.panel.addView(buttonRow("恢复默认", false, v -> resetTuning()));
+
+		this.panel.addView(space(6));
+		final TextView footer = new TextView(getContext());
+		footer.setText("拖动悬浮球可移动位置 · 3 秒无操作自动贴边");
+		footer.setTextColor(TEXT_DIM);
+		footer.setTextSize(10);
+		this.panel.addView(footer);
+		refreshSegments();
+		refreshMouseRow();
+		refreshLocks();
+	}
+
+	/** The keys that stay down, with one button to let all of them go: a lock must never be hard to undo. */
+	private LinearLayout buildLockBox() {
+		final LinearLayout box = new LinearLayout(getContext());
+		box.setOrientation(LinearLayout.VERTICAL);
+		box.addView(space(12));
+		box.addView(section("已锁定按键"));
+		final LinearLayout row = new LinearLayout(getContext());
+		row.setOrientation(LinearLayout.HORIZONTAL);
+		row.setGravity(Gravity.CENTER_VERTICAL);
+		row.setPadding(0, px(4), 0, px(4));
+		this.lockNames = new TextView(getContext());
+		this.lockNames.setTextColor(WARN);
+		this.lockNames.setTextSize(12);
+		this.lockNames.setSingleLine(true);
+		row.addView(this.lockNames, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		final TextView release = chip("全部解锁", false);
+		release.setOnClickListener(v -> releaseAll());
+		row.addView(release);
+		box.addView(row);
+		return box;
+	}
+
+	private LinearLayout mouseRow() {
+		final LinearLayout row = new LinearLayout(getContext());
+		row.setOrientation(LinearLayout.HORIZONTAL);
+		row.setGravity(Gravity.CENTER_VERTICAL);
+		row.setPadding(0, px(4), 0, px(4));
+		final TextView name = new TextView(getContext());
+		name.setText("下一次世界单击");
+		name.setTextColor(TEXT);
+		name.setTextSize(13);
+		row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		final TextView chip = chip("L", false);
+		chip.setOnClickListener(v -> {
+			this.state.toggleRightButton();
+			refreshKeyLabels();
+		});
+		this.mouseChip = chip;
+		row.addView(chip);
+		return row;
+	}
+
+	private void refreshMouseRow() {
+		if (this.mouseChip == null) {
+			return;
+		}
+		final boolean right = this.state.rightButton();
+		this.mouseChip.setText(right ? "右键 R" : "左键 L");
+		this.mouseChip.setTextColor(right ? 0xFF3A1B08 : 0xFF06181A);
+		this.mouseChip.setBackground(rounded(right ? WARN : ACCENT, 0, 10, 1));
+	}
+
+	private void chooseScheme(final ControlScheme target) {
+		if (target == this.scheme) {
+			return;
+		}
+		releaseAll();
+		this.scheme = target;
+		this.settings.setScheme(target);
+		this.listener.onSchemeChanged(target);
+		applyScheme(target);
+		closePanel();
+		final String name = target == ControlScheme.RTS ? "RTS 模式"
+				: target == ControlScheme.TOUCH ? "原生触控" : "原生键鼠";
+		hint("已切换 " + name);
+	}
+
+	private void refreshSegments() {
+		for (int i = 0; i < this.panel.getChildCount(); i++) {
+			final View child = this.panel.getChildAt(i);
+			if (!(child instanceof LinearLayout)) {
+				continue;
+			}
+			final LinearLayout row = (LinearLayout) child;
+			for (int j = 0; j < row.getChildCount(); j++) {
+				final View item = row.getChildAt(j);
+				final Object tag = item.getTag();
+				if ((tag instanceof String) && ((String) tag).startsWith("segment:")) {
+					styleChip((TextView) item, ((String) tag).endsWith(this.scheme.name()));
+				}
+			}
+		}
+	}
+
+	private void resetTuning() {
+		this.state.setPanSpeed(1f);
+		this.state.setBoxHoldMs(260);
+		this.state.setZoom(1f);
+		scheduleSave();
+		buildPanel();
+		openPanelLayout();
+	}
+
+	private LinearLayout layoutRow() {
+		final LinearLayout row = new LinearLayout(getContext());
+		row.setOrientation(LinearLayout.HORIZONTAL);
+		row.setGravity(Gravity.CENTER_VERTICAL);
+		row.setPadding(0, px(6), 0, px(6));
+		final TextView name = new TextView(getContext());
+		name.setText("当前布局");
+		name.setTextColor(TEXT);
+		name.setTextSize(13);
+		row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		final TextView value = new TextView(getContext());
+		value.setText(this.state.activeLayoutName() + "  ›");
+		value.setTextColor(ACCENT);
+		value.setTextSize(13);
+		row.addView(value);
+		row.setOnClickListener(v -> showLayoutDialog());
+		return row;
+	}
+
+	// ------------------------------------------------------------ layout schemes
+
+	/** The dialogs that choose, save, rename, copy and delete the layout schemes. */
+	private final RtsLayoutDialogs.Host layoutHost = new RtsLayoutDialogs.Host() {
+		@Override
+		public RtsLayoutBook book() {
+			return RtsOverlay.this.state.book();
+		}
+
+		@Override
+		public void selectLayout(final String id) {
+			RtsOverlay.this.selectLayout(id);
+		}
+
+		@Override
+		public void layoutChanged() {
+			RtsOverlay.this.settings.saveBook(RtsOverlay.this.state.book());
+			RtsOverlay.this.refreshPlanChip();
+			RtsOverlay.this.buildPanel();
+			if (RtsOverlay.this.panelOpen) {
+				RtsOverlay.this.openPanelLayout();
+			}
+		}
+
+		@Override
+		public void say(final String text) {
+			RtsOverlay.this.hint(text);
+		}
+	};
+
+	void showLayoutDialog() {
+		RtsLayoutDialogs.showList(getContext(), this.layoutHost);
+	}
+
+	/** Switches the layout in force, letting go of every key first so nothing stays held across the change. */
+	private void selectLayout(final String id) {
+		if (id.equals(this.state.book().activeId())) {
+			deselectKey();
+			return;
+		}
+		releaseAll();
+		deselectKey();
+		if (!this.state.selectLayout(id)) {
+			return;
+		}
+		syncKeys();
+		this.settings.saveBook(this.state.book());
+		refreshPlanChip();
+		buildPanel();
+		if (this.panelOpen) {
+			openPanelLayout();
+		}
+		hint("已切换布局：" + this.state.activeLayoutName());
+	}
+
+	private void refreshPlanChip() {
+		if (this.planChip != null) {
+			this.planChip.setText("方案：" + this.state.activeLayoutName());
+		}
+	}
+
+	private LinearLayout toggleRow(final String label, final boolean on, final BoolSink sink) {
+		final LinearLayout row = new LinearLayout(getContext());
+		row.setOrientation(LinearLayout.HORIZONTAL);
+		row.setGravity(Gravity.CENTER_VERTICAL);
+		row.setPadding(0, px(6), 0, px(6));
+		final TextView name = new TextView(getContext());
+		name.setText(label);
+		name.setTextColor(TEXT);
+		name.setTextSize(13);
+		row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		final ToggleChip toggle = new ToggleChip(getContext());
+		toggle.setPadding(px(12), px(6), px(12), px(6));
+		toggle.setTextSize(12);
+		toggle.setGravity(Gravity.CENTER);
+		toggle.setValue(on);
+		toggle.setOnClickListener(v -> {
+			toggle.setValue(!toggle.value);
+			sink.accept(toggle.value);
+		});
+		row.addView(toggle);
+		return row;
+	}
+
+	private LinearLayout sliderRow(final String label, final float min, final float max, final float value,
+			final String format, final FloatSink sink) {
+		final LinearLayout group = new LinearLayout(getContext());
+		group.setOrientation(LinearLayout.VERTICAL);
+		group.setPadding(0, px(8), 0, px(2));
+
+		final LinearLayout top = new LinearLayout(getContext());
+		top.setOrientation(LinearLayout.HORIZONTAL);
+		final TextView name = new TextView(getContext());
+		name.setText(label);
+		name.setTextColor(TEXT);
+		name.setTextSize(13);
+		top.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		final TextView readout = new TextView(getContext());
+		readout.setTextColor(ACCENT);
+		readout.setTextSize(13);
+		readout.setText(formatValue(value, format));
+		top.addView(readout);
+		group.addView(top);
+
+		final SeekBar bar = new SeekBar(getContext());
+		bar.setMax(100);
+		bar.setProgressTintList(ColorStateList.valueOf(ACCENT));
+		bar.setThumbTintList(ColorStateList.valueOf(ACCENT));
+		bar.setProgressBackgroundTintList(ColorStateList.valueOf(0x33FFFFFF));
+		bar.setProgress(Math.round(((value - min) / (max - min)) * 100));
+		bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+			@Override
+			public void onProgressChanged(final SeekBar seekBar, final int progress, final boolean fromUser) {
+				final float next = min + (((max - min) * progress) / 100f);
+				readout.setText(formatValue(next, format));
+				if (fromUser) {
+					sink.accept(next);
+				}
+			}
+
+			@Override
+			public void onStartTrackingTouch(final SeekBar seekBar) {
+				removeCallbacks(RtsOverlay.this.saveSettings);
+			}
+
+			@Override
+			public void onStopTrackingTouch(final SeekBar seekBar) {
+				scheduleSave();
+			}
+		});
+		group.addView(bar);
+		return group;
+	}
+
+	private static String formatValue(final float value, final String format) {
+		if ("%d ms".equals(format)) {
+			return String.format(Locale.ROOT, format, Math.round(value));
+		}
+		return String.format(Locale.ROOT, format, value);
+	}
+
+	private LinearLayout buttonRow(final String label, final boolean primary, final OnClickListener click) {
+		final TextView button = chip(label, primary);
+		button.setGravity(Gravity.CENTER);
+		button.setOnClickListener(click);
+		final LinearLayout row = new LinearLayout(getContext());
+		row.setOrientation(LinearLayout.HORIZONTAL);
+		final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
+				ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+		params.topMargin = px(6);
+		row.addView(button, params);
+		return row;
+	}
+
+	private TextView section(final String text) {
+		final TextView view = new TextView(getContext());
+		view.setText(text);
+		view.setTextColor(TEXT_DIM);
+		view.setTextSize(11);
+		view.setPadding(0, px(2), 0, px(2));
+		return view;
+	}
+
+	private View space(final int dp) {
+		final View view = new View(getContext());
+		view.setLayoutParams(new LinearLayout.LayoutParams(1, px(dp)));
+		return view;
+	}
+
+	private TextView chip(final String text, final boolean selected) {
+		final TextView view = new TextView(getContext());
+		view.setText(text);
+		view.setTextSize(13);
+		view.setPadding(px(12), px(7), px(12), px(7));
+		styleChip(view, selected);
+		return view;
+	}
+
+	private void styleChip(final TextView view, final boolean selected) {
+		view.setTextColor(selected ? 0xFF06181A : TEXT);
+		view.setBackground(rounded(selected ? ACCENT : 0x22FFFFFF, selected ? 0 : 0x33FFFFFF, 10, 1));
+	}
+
+	/** A line of feedback in the layer's own colours, in place of the system toast that would pop up white. */
+	void hint(final String text) {
+		if (!isAttachedToWindow()) {
+			return;
+		}
+		if (this.hintView != null) {
+			removeView(this.hintView);
+		}
+		final TextView view = new TextView(getContext());
+		view.setText(text);
+		view.setTextColor(ACCENT);
+		view.setTextSize(12);
+		view.setPadding(px(14), px(8), px(14), px(8));
+		view.setBackground(rounded(0xE6141C1F, 0x772FD8CB, 14, 1));
+		final LayoutParams params = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+		params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+		params.topMargin = px(26);
+		addView(view, params);
+		view.animate().alpha(0f).setStartDelay(1200).setDuration(420).withEndAction(() -> removeView(view)).start();
+		this.hintView = view;
+	}
+
+	private GradientDrawable rounded(final int fill, final int stroke, final int radiusDp, final int strokeDp) {
+		final GradientDrawable drawable = new GradientDrawable();
+		drawable.setColor(fill);
+		drawable.setCornerRadius(px(radiusDp));
+		if (stroke != 0) {
+			drawable.setStroke(Math.max(1, px(strokeDp)), stroke);
+		}
+		return drawable;
+	}
+
+	/** A switch the panel draws itself: the theme's own switch would look foreign on the game surface. */
+	private final class ToggleChip extends TextView {
+		private boolean value;
+
+		ToggleChip(final Context context) {
+			super(context);
+		}
+
+		void setValue(final boolean value) {
+			this.value = value;
+			setText(value ? "开" : "关");
+			setTextColor(value ? 0xFF06181A : TEXT_DIM);
+			setBackground(rounded(value ? ACCENT : 0x22FFFFFF, value ? 0 : 0x33FFFFFF, 10, 1));
+		}
+	}
+
+	private static final class MaxHeightScrollView extends ScrollView {
+		private int maxHeight;
+
+		MaxHeightScrollView(final Context context) {
+			super(context);
+		}
+
+		void setMaxHeight(final int maxHeight) {
+			this.maxHeight = maxHeight;
+		}
+
+		@Override
+		protected void onMeasure(final int widthMeasureSpec, final int heightMeasureSpec) {
+			final int capped = this.maxHeight > 0
+					? MeasureSpec.makeMeasureSpec(this.maxHeight, MeasureSpec.AT_MOST)
+					: heightMeasureSpec;
+			super.onMeasure(widthMeasureSpec, capped);
+		}
+	}
+}
