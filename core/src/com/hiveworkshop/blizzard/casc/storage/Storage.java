@@ -5,6 +5,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
+import java.lang.ref.SoftReference;
 import java.nio.ByteBuffer;
 import java.nio.MappedByteBuffer;
 import java.nio.channels.ClosedChannelException;
@@ -66,7 +67,8 @@ public class Storage implements AutoCloseable {
 	private static final int SCRATCH_MIN_BYTES = 1 << 14;
 	/** Somewhat more than the files that are read whole rather than streamed can take stored. */
 	private static final int SCRATCH_MAX_BYTES = (1 << 20) + (1 << 18);
-	private static final ThreadLocal<byte[]> SCRATCH = new ThreadLocal<>();
+	/** Soft, so the buffer of every thread that ever read a file does not stay when the heap is short. */
+	private static final ThreadLocal<SoftReference<byte[]>> SCRATCH = new ThreadLocal<>();
 
 	/**
 	 * File extension used by storage index files.
@@ -527,11 +529,12 @@ public class Storage implements AutoCloseable {
 		if (useMemoryMapping || (length > SCRATCH_MAX_BYTES)) {
 			return getStorageBuffer(index, offset, length);
 		}
-		byte[] scratch = SCRATCH.get();
+		final SoftReference<byte[]> kept = SCRATCH.get();
+		byte[] scratch = kept == null ? null : kept.get();
 		if ((scratch == null) || (scratch.length < length)) {
 			scratch = new byte[Math.min(SCRATCH_MAX_BYTES,
 					Math.max(SCRATCH_MIN_BYTES, Integer.highestOneBit((int) length - 1) << 1))];
-			SCRATCH.set(scratch);
+			SCRATCH.set(new SoftReference<>(scratch));
 		}
 		final FileChannel fileChannel = getDataFileChannel(index);
 		final ByteBuffer storageBuffer = ByteBuffer.wrap(scratch, 0, (int) length).slice();

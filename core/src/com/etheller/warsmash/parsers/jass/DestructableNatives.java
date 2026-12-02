@@ -169,6 +169,9 @@ final class DestructableNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("SetDestructableInvulnerable",
 				(arguments, globalScope, triggerScope) -> {
 					final CDestructable whichWidget = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (whichWidget == null) {
+						return null;
+					}
 					final boolean flag = arguments.get(1).visit(BooleanJassValueVisitor.getInstance());
 					whichWidget.setInvulnerable(flag);
 					return null;

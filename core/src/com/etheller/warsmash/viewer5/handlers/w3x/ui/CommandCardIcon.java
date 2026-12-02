@@ -15,6 +15,7 @@ import com.etheller.warsmash.parsers.fdf.frames.SpriteFrame;
 import com.etheller.warsmash.parsers.fdf.frames.TextureFrame;
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
 import com.etheller.warsmash.viewer5.handlers.w3x.AnimationTokens.PrimaryTag;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.command.ClickableActionFrame;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.command.CommandCardCommandListener;
 
@@ -28,6 +29,7 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 	private boolean effectShown;
 	private TextureFrame numberOverlayFrame;
 	private SingleStringFrame numberOverlayStringFrame;
+	private SingleStringFrame hotkeyStringFrame;
 	private float defaultWidth;
 	private float defaultHeight;
 	private int abilityHandleId;
@@ -61,6 +63,22 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 		this.autocastFrame = autocastFrame;
 		this.numberOverlayFrame = numberOverlayFrame;
 		this.numberOverlayStringFrame = numberOverlayStringFrame;
+	}
+
+	/** The corner letter that names the button's key on a keyboard; the touch scheme shows none. */
+	public void setHotkeyFrame(final SingleStringFrame hotkeyStringFrame) {
+		this.hotkeyStringFrame = hotkeyStringFrame;
+	}
+
+	/** @return the key as the button's corner shows it, or null when the key has no printable name */
+	static String hotkeyLabel(final char hotkey) {
+		if (hotkey == 0x7E) {
+			return "Esc";
+		}
+		if (Character.isLetterOrDigit(hotkey)) {
+			return String.valueOf(Character.toUpperCase(hotkey));
+		}
+		return ((hotkey > ' ') && (hotkey < 0x7F) && (hotkey != 0x7C)) ? String.valueOf(hotkey) : null;
 	}
 
 	/** The model of a script's button effect; without one the active highlight stands in for it. */
@@ -185,6 +203,9 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 		if (this.effectFrame != null) {
 			this.effectFrame.positionBounds(gameUI, viewport);
 		}
+		if (this.hotkeyStringFrame != null) {
+			this.hotkeyStringFrame.positionBounds(gameUI, viewport);
+		}
 	}
 
 	@Override
@@ -210,6 +231,13 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 		}
 		if (this.effectFrame != null) {
 			this.effectFrame.render(batch, baseFont, glyphLayout);
+		}
+		if ((this.hotkeyStringFrame != null) && !TouchInputRouter.isActive()) {
+			final String label = hotkeyLabel(this.hotkey);
+			if (label != null) {
+				this.hotkeyStringFrame.setText(label);
+				this.hotkeyStringFrame.render(batch, baseFont, glyphLayout);
+			}
 		}
 	}
 
@@ -243,6 +271,11 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 			return this;
 		}
 		return super.touchUp(screenX, screenY, button);
+	}
+
+	/** A button that takes back the unit's queue, research, upgrade or construction. */
+	public boolean isCancelOrderButton() {
+		return !this.menuButton && (this.orderId == OrderIds.cancel);
 	}
 
 	public boolean isMenuButton() {

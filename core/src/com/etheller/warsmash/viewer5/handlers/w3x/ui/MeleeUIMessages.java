@@ -99,26 +99,25 @@ final class MeleeUIMessages {
 	private static final float SHARED_CONTROL_MESSAGE_SECONDS = 10;
 	private static final Color SHARED_CONTROL_MESSAGE_COLOR = new Color(0xFED312FF);
 	private SharedControlWatcher[] sharedControlWatchers;
-	// Measured on 1.29: the box takes its width once, when a leaderboard is first shown in the game, from what that
-	// board holds then (the widest label and value, with the insets and the space between them, or the title); later
-	// boards and later items keep it, and what does not fit is cut.
-	private static final float LEADERBOARD_MIN_WIDTH = 0.0367f;
-	private static final float LEADERBOARD_TEXT_SPACE = 0.0647f;
+	// Measured on 1.29: the box is always as wide as its frame file says, whatever its title, labels and values, and
+	// what does not fit is cut. The original's letters are wider and its digits narrower than this font's, so the
+	// cuts measure the text by those factors.
+	private static final float LEADERBOARD_WIDTH = 0.17f;
+	private static final float LEADERBOARD_LETTER_SCALE = 1.11f;
+	private static final float LEADERBOARD_DIGIT_SCALE = 0.92f;
 	private static final float LEADERBOARD_TITLE_LEFT = 0.02f;
 	private static final float LEADERBOARD_TITLE_OVERHANG = 0.003f;
 	private static final float LEADERBOARD_VALUE_GAP = 0.004f;
 	private static final float LEADERBOARD_UNDER_BOARD_GAP = 0.0053f;
-	private float leaderboardWidth = Float.NaN;
-	/** The width follows the items until the first frame draws the board: a script fills it in several calls. */
-	private boolean leaderboardWidthOpen;
 	private float leaderboardRight = Float.NaN;
 	private float leaderboardTop = Float.NaN;
 	private static final float LEADERBOARD_FONT_HEIGHT = 0.011f;
 	private static final float LEADERBOARD_INSET_X = 0.016f;
-	private static final float LEADERBOARD_TITLE_TOP = 0.013f;
-	private static final float LEADERBOARD_ROWS_TOP = 0.028f;
-	private static final float LEADERBOARD_ROW_HEIGHT = 0.014f;
-	private static final float LEADERBOARD_BOTTOM_INSET = 0.012f;
+	private static final float LEADERBOARD_TITLE_TOP = 0.014f;
+	private static final float LEADERBOARD_UNTITLED_HEIGHT_TOP = 0.0241f;
+	private static final float LEADERBOARD_ROWS_TOP = 0.0313f;
+	private static final float LEADERBOARD_ROW_HEIGHT = 0.0132f;
+	private static final float LEADERBOARD_BOTTOM_INSET = 0.0113f;
 
 	// Measured on 1.29: a script dialog is centered on the screen, a little above its middle, and takes the height of
 	// its content; its buttons are 0.034 high with 0.004 between them and 0.015 under the title.
@@ -543,7 +542,6 @@ final class MeleeUIMessages {
 	}
 
 	void updateMessages(final long currentMillis) {
-		this.leaderboardWidthOpen = false;
 		showPendingHeroDeaths();
 		followMessageProxies();
 		if (currentMillis > this.lastErrorMessageExpireTime) {
@@ -611,25 +609,36 @@ final class MeleeUIMessages {
 			if (leaderboard == null) {
 				return;
 			}
-			this.leaderboardFrame = this.ui.rootFrame.createFrame("Leaderboard", this.ui.rootFrame, 0, 0);
-			this.leaderboardTitle = (StringFrame) this.ui.rootFrame.getFrameByName("LeaderboardTitle", 0);
-			final UIFrame backdrop = this.ui.rootFrame.getFrameByName("LeaderboardBackdrop", 0);
-			this.leaderboardLabels = this.ui.rootFrame.createStringFrame("SmashLeaderboardLabels", backdrop,
-					Color.WHITE, TextJustify.LEFT, TextJustify.TOP, LEADERBOARD_FONT_HEIGHT);
-			this.leaderboardLabels.addSetPoint(new SetPoint(FramePoint.TOPLEFT, backdrop, FramePoint.TOPLEFT,
-					GameUI.convertX(this.ui.uiViewport, LEADERBOARD_INSET_X),
-					GameUI.convertY(this.ui.uiViewport, -LEADERBOARD_ROWS_TOP)));
-			this.leaderboardLabels.addSetPoint(new SetPoint(FramePoint.BOTTOMRIGHT, backdrop, FramePoint.BOTTOMRIGHT,
-					GameUI.convertX(this.ui.uiViewport, -LEADERBOARD_INSET_X), 0));
-			this.leaderboardValues = this.ui.rootFrame.createStringFrame("SmashLeaderboardValues", backdrop,
-					Color.WHITE, TextJustify.RIGHT, TextJustify.TOP, LEADERBOARD_FONT_HEIGHT);
-			this.leaderboardValues.addSetPoint(new SetPoint(FramePoint.TOPLEFT, backdrop, FramePoint.TOPLEFT,
-					GameUI.convertX(this.ui.uiViewport, LEADERBOARD_INSET_X),
-					GameUI.convertY(this.ui.uiViewport, -LEADERBOARD_ROWS_TOP)));
-			this.leaderboardValues.addSetPoint(new SetPoint(FramePoint.BOTTOMRIGHT, backdrop, FramePoint.BOTTOMRIGHT,
-					GameUI.convertX(this.ui.uiViewport, -LEADERBOARD_INSET_X), 0));
-			this.leaderboardFrame.setWidth(GameUI.convertX(this.ui.uiViewport, LEADERBOARD_MIN_WIDTH));
-			this.ui.leaderboardSlot = -1;
+			final UIFrame previous = this.ui.enterBoardLayer();
+			try {
+				this.leaderboardFrame = this.ui.rootFrame.createFrame("Leaderboard", this.ui.rootFrame, 0, 0);
+				this.leaderboardTitle = (StringFrame) this.ui.rootFrame.getFrameByName("LeaderboardTitle", 0);
+				final UIFrame backdrop = this.ui.rootFrame.getFrameByName("LeaderboardBackdrop", 0);
+				this.leaderboardLabels = this.ui.rootFrame.createStringFrame("SmashLeaderboardLabels", backdrop,
+						Color.WHITE, TextJustify.LEFT, TextJustify.TOP, LEADERBOARD_FONT_HEIGHT);
+				this.leaderboardLabels.addSetPoint(new SetPoint(FramePoint.TOPLEFT, backdrop, FramePoint.TOPLEFT,
+						GameUI.convertX(this.ui.uiViewport, LEADERBOARD_INSET_X),
+						GameUI.convertY(this.ui.uiViewport, -LEADERBOARD_ROWS_TOP)));
+				this.leaderboardLabels.addSetPoint(new SetPoint(FramePoint.BOTTOMRIGHT, backdrop, FramePoint.BOTTOMRIGHT,
+						GameUI.convertX(this.ui.uiViewport, -LEADERBOARD_INSET_X), 0));
+				this.leaderboardValues = this.ui.rootFrame.createStringFrame("SmashLeaderboardValues", backdrop,
+						Color.WHITE, TextJustify.RIGHT, TextJustify.TOP, LEADERBOARD_FONT_HEIGHT);
+				this.leaderboardValues.addSetPoint(new SetPoint(FramePoint.TOPLEFT, backdrop, FramePoint.TOPLEFT,
+						GameUI.convertX(this.ui.uiViewport, LEADERBOARD_INSET_X),
+						GameUI.convertY(this.ui.uiViewport, -LEADERBOARD_ROWS_TOP)));
+				this.leaderboardValues.addSetPoint(new SetPoint(FramePoint.BOTTOMRIGHT, backdrop, FramePoint.BOTTOMRIGHT,
+						GameUI.convertX(this.ui.uiViewport, -LEADERBOARD_INSET_X), 0));
+				this.leaderboardLabels.setLineSpacing(GameUI.convertY(this.ui.uiViewport, LEADERBOARD_ROW_HEIGHT));
+				this.leaderboardValues.setLineSpacing(GameUI.convertY(this.ui.uiViewport, LEADERBOARD_ROW_HEIGHT));
+				// The title is drawn in the font of the rows, left aligned from its point.
+				this.leaderboardTitle.setFrameFont(this.leaderboardLabels.getFrameFont());
+				this.leaderboardTitle.setJustifyH(TextJustify.LEFT);
+				this.leaderboardFrame.setWidth(GameUI.convertX(this.ui.uiViewport, LEADERBOARD_WIDTH));
+				this.ui.leaderboardSlot = -1;
+			}
+			finally {
+				this.ui.leaveBoardLayer(previous);
+			}
 		}
 		final boolean shown = leaderboard != null;
 		this.leaderboardFrame.setVisible(shown);
@@ -665,21 +674,11 @@ final class MeleeUIMessages {
 						leaderboardTextWidth(this.leaderboardValues, Integer.toString(item.value)) / unit);
 			}
 		}
-		if (Float.isNaN(this.leaderboardWidth) || this.leaderboardWidthOpen) {
-			this.leaderboardWidthOpen = true;
-			float width = board.getItemCount() > 0 ? labelsWidth + valuesWidth + LEADERBOARD_TEXT_SPACE : 0;
-			if (titled) {
-				width = Math.max(width, (2 * LEADERBOARD_TITLE_LEFT)
-						+ (leaderboardTextWidth(this.leaderboardTitle, board.getLabel()) / unit));
-			}
-			this.leaderboardWidth = Math.max(LEADERBOARD_MIN_WIDTH, width);
-			this.leaderboardFrame.setWidth(GameUI.convertX(this.ui.uiViewport, this.leaderboardWidth));
-		}
 		final String title = titled ? fitLeaderboardText(this.leaderboardTitle, board.getLabel(),
-				(this.leaderboardWidth - LEADERBOARD_TITLE_LEFT) + LEADERBOARD_TITLE_OVERHANG) : "";
+				(LEADERBOARD_WIDTH - LEADERBOARD_TITLE_LEFT) + LEADERBOARD_TITLE_OVERHANG) : "";
 		this.leaderboardTitle.setVisible(!title.isEmpty());
 		this.ui.rootFrame.setText(this.leaderboardTitle, title);
-		final float labelSpace = this.leaderboardWidth - (2 * LEADERBOARD_INSET_X) - valuesWidth
+		final float labelSpace = LEADERBOARD_WIDTH - (2 * LEADERBOARD_INSET_X) - valuesWidth
 				- LEADERBOARD_VALUE_GAP;
 		final StringBuilder labels = new StringBuilder();
 		final StringBuilder values = new StringBuilder();
@@ -716,7 +715,8 @@ final class MeleeUIMessages {
 				FramePoint.TOPLEFT, GameUI.convertX(this.ui.uiViewport, LEADERBOARD_INSET_X),
 				GameUI.convertY(this.ui.uiViewport, -rowsTop)));
 		this.leaderboardFrame.setHeight(GameUI.convertY(this.ui.uiViewport,
-				rowsTop + (rows * LEADERBOARD_ROW_HEIGHT) + LEADERBOARD_BOTTOM_INSET));
+				(titled ? LEADERBOARD_ROWS_TOP : LEADERBOARD_UNTITLED_HEIGHT_TOP) + (rows * LEADERBOARD_ROW_HEIGHT)
+						+ LEADERBOARD_BOTTOM_INSET));
 		this.leaderboardFrame.positionBounds(this.ui.rootFrame, this.ui.uiViewport);
 		this.leaderboardLabels.positionBounds(this.ui.rootFrame, this.ui.uiViewport);
 		this.leaderboardValues.positionBounds(this.ui.rootFrame, this.ui.uiViewport);
@@ -724,10 +724,19 @@ final class MeleeUIMessages {
 		this.ui.rootFrame.setText(this.leaderboardValues, values.toString());
 	}
 
+	/** The width the original draws the text with, in the font of the frame; color codes take no room. */
 	private float leaderboardTextWidth(final StringFrame frame, final String text) {
 		final GlyphLayout layout = this.ui.rootFrame.getGlyphLayout();
-		layout.setText(frame.getFrameFont(), text.replaceAll("\\|[cC][0-9a-fA-F]{8}|\\|[rR]", ""));
-		return layout.width;
+		final String shown = text.replaceAll("\\|[cC][0-9a-fA-F]{8}|\\|[rR]", "");
+		float total = 0;
+		float previous = 0;
+		for (int end = 1; end <= shown.length(); end++) {
+			layout.setText(frame.getFrameFont(), shown.substring(0, end));
+			total += (layout.width - previous)
+					* (Character.isDigit(shown.charAt(end - 1)) ? LEADERBOARD_DIGIT_SCALE : LEADERBOARD_LETTER_SCALE);
+			previous = layout.width;
+		}
+		return total;
 	}
 
 	/** One line cut to the width: at a word when one fits, else at a letter; nothing when no letter fits. */
@@ -819,9 +828,9 @@ final class MeleeUIMessages {
 					+ GameUI.convertX(this.ui.uiViewport, TIMER_DIALOG_GAP);
 			slot++;
 		}
-		// The leaderboard takes the place under the row of shown timer dialogs, right aligned with it. A shown
-		// script multiboard takes that place instead: the game shows one board at a time. The Team Resources board
-		// is not one of them; the leaderboard hangs under it, right aligned with it (1.29).
+		// The leaderboard takes the place under the row of shown timer dialogs, right aligned with it. Under a shown
+		// multiboard it hangs below the board, right aligned with it (Reforged shows both; 1.29 hid the leaderboard
+		// under a script multiboard).
 		final int leaderboardRow = Math.min(slot, 1);
 		if (slot == 0) {
 			this.ui.multiboard.anchor(boardRight, GameUI.convertY(this.ui.uiViewport, MULTIBOARD_TOP));
@@ -830,11 +839,9 @@ final class MeleeUIMessages {
 			this.ui.multiboard.anchor(screenRight,
 					GameUI.convertY(this.ui.uiViewport, TIMER_DIALOG_TOP - (leaderboardRow * TIMER_DIALOG_STEP)));
 		}
-		final boolean underTeamResources = this.ui.multiboard.isShowing()
-				&& this.ui.teamResources.isBoard(this.ui.multiboard.getShownBoard());
+		final boolean underBoard = this.ui.multiboard.isShowing();
 		if (this.leaderboardFrame != null) {
-			final boolean leaderboardShown = (this.shownLeaderboard != null)
-					&& (!this.ui.multiboard.isShowing() || underTeamResources);
+			final boolean leaderboardShown = this.shownLeaderboard != null;
 			if (this.leaderboardFrame.isVisible() != leaderboardShown) {
 				this.leaderboardFrame.setVisible(leaderboardShown);
 				this.leaderboardLabels.setVisible(leaderboardShown);
@@ -846,7 +853,7 @@ final class MeleeUIMessages {
 		}
 		final float leaderboardRight;
 		final float leaderboardTop;
-		if (underTeamResources) {
+		if (underBoard) {
 			leaderboardRight = this.ui.multiboard.getAnchorRight();
 			leaderboardTop = (this.ui.multiboard.getBottom() - this.ui.rootFrame.getFramePointY(FramePoint.TOP))
 					- GameUI.convertY(this.ui.uiViewport, LEADERBOARD_UNDER_BOARD_GAP);
@@ -871,7 +878,14 @@ final class MeleeUIMessages {
 	}
 
 	public CTimerDialog createTimerDialog(final CTimer timer) {
-		final UIFrame timerDialog = this.ui.rootFrame.createFrame("TimerDialog", this.ui.rootFrame, 0, 0);
+		final UIFrame previous = this.ui.enterBoardLayer();
+		final UIFrame timerDialog;
+		try {
+			timerDialog = this.ui.rootFrame.createFrame("TimerDialog", this.ui.rootFrame, 0, 0);
+		}
+		finally {
+			this.ui.leaveBoardLayer(previous);
+		}
 		final StringFrame valueFrame = (StringFrame) this.ui.rootFrame.getFrameByName("TimerDialogValue", 0);
 		final StringFrame titleFrame = (StringFrame) this.ui.rootFrame.getFrameByName("TimerDialogTitle", 0);
 		final CTimerDialog dialog = new CTimerDialog(this.ui.rootFrame, timer, timerDialog, valueFrame, titleFrame);

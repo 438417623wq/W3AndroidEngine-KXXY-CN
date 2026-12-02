@@ -23,7 +23,10 @@ public enum MapIssue {
 	/** The archive is encrypted (Forsaken Kingdom's .w3xd files). */
 	PROTECTED("map_issue_protected", "map_tag_protected", "This map is protected and cannot be opened."),
 	/** A campaign names a map the game data does not have. */
-	MISSING("map_issue_missing", "map_tag_missing", "Map not in the game data");
+	MISSING("map_issue_missing", "map_tag_missing", "Map not in the game data"),
+	/** A replay recorded by a version whose simulation plays the game differently; it is never played. */
+	REPLAY_VERSION("map_issue_replay_version", "map_tag_replay_version",
+			"The replay was recorded with another version and is not supported in this version.");
 
 	/** The string of the full sentence. */
 	public final String message;

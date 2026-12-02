@@ -177,6 +177,11 @@ final class AIProduction {
 			}
 			return started > 0;
 		}
+		if (!producers.isEmpty() && !ai.player.isTechtreeAllowedByMax(typeId)) {
+			// Measured: a unit the tech tree holds back (a Berserker before its upgrade) trains nothing, yet the call
+			// is true, so the build priorities after it go on.
+			return true;
+		}
 		if (producers.isEmpty() || !requirementsMet(ai, type)) {
 			return false;
 		}

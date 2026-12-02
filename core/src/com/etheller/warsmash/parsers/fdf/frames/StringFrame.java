@@ -109,7 +109,8 @@ public class StringFrame extends AbstractRenderableFrame {
 			this.displayText = displayTextBuilder.toString();
 		}
 		else {
-			this.displayText = text;
+			// The fonts have no tab glyph; it would draw as a box.
+			this.displayText = text.replace("\t", "    ");
 		}
 		positionBounds(gameUI, viewport);
 	}

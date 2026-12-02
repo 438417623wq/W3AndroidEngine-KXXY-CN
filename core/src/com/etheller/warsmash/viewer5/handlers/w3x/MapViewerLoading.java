@@ -22,6 +22,7 @@ import com.etheller.warsmash.units.ObjectData;
 import com.etheller.warsmash.units.StandardObjectData;
 import com.etheller.warsmash.units.custom.WTS;
 import com.etheller.warsmash.units.manager.MutableObjectData.WorldEditorDataType;
+import com.etheller.warsmash.util.ImageUtils;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.MappedData;
 import com.etheller.warsmash.util.War3ID;
@@ -224,7 +225,7 @@ final class MapViewerLoading {
 		for (final String key : viewer.lightningDataTable.keySet()) {
 			final War3ID typeId = War3ID.fromString(key);
 			final Element element = viewer.lightningDataTable.get(key);
-			final String textureFilePath = element.getField("Dir") + "\\" + element.getField("file");
+			final String textureFilePath = ImageUtils.tableTexturePath(element.getField("Dir"), element.getField("file"));
 			final float avgSegLen = element.getFieldFloatValue("AvgSegLen");
 			final float width = element.getFieldFloatValue("Width");
 			final float r = element.getFieldFloatValue("R");

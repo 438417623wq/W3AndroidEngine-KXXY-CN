@@ -708,7 +708,7 @@ public final class LanLauncherModel {
 		hc.header = new java.util.function.Supplier<byte[]>() {
 			@Override
 			public byte[] get() {
-				return LanGameStart.header(System.currentTimeMillis());
+				return LanGameStart.header();
 			}
 		};
 		return hc;
@@ -774,7 +774,7 @@ public final class LanLauncherModel {
 			hc.header = new java.util.function.Supplier<byte[]>() {
 				@Override
 				public byte[] get() {
-					return LanGameStart.header(System.currentTimeMillis());
+					return LanGameStart.header();
 				}
 			};
 			if (settings.mapFile != null) {

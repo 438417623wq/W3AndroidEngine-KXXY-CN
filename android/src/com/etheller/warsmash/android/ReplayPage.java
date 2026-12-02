@@ -146,6 +146,13 @@ final class ReplayPage extends LauncherViews {
 			detail.setSingleLine(true);
 			detail.setEllipsize(TextUtils.TruncateAt.END);
 			texts.addView(detail);
+			if (entry.unsupported) {
+				final TextView unsupported = text(getString(R.string.replay_not_supported, entry.version), t ? 26 : 17,
+						ERROR);
+				unsupported.setSingleLine(true);
+				unsupported.setEllipsize(TextUtils.TruncateAt.END);
+				texts.addView(unsupported);
+			}
 			final LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0,
 					ViewGroup.LayoutParams.WRAP_CONTENT, 1);
 			textParams.leftMargin = px(16);
@@ -156,7 +163,9 @@ final class ReplayPage extends LauncherViews {
 					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 			whenParams.leftMargin = px(12);
 			row.addView(when, whenParams);
-			row.setContentDescription(entry.name);
+			row.setContentDescription(entry.unsupported
+					? entry.name + ", " + getString(R.string.replay_not_supported, entry.version)
+					: entry.name);
 			onTap(row, false, v -> {
 				for (final View other : replayRows) {
 					markRow(other, other == v);
@@ -236,9 +245,10 @@ final class ReplayPage extends LauncherViews {
 		if (!playable) {
 			version.setTextColor(ERROR);
 			final String why = entry.warcraft ? getString(R.string.replay_warcraft)
+					: entry.unsupported ? getString(R.string.replay_not_supported, entry.version)
 					: entry.otherVersion ? glue("REPLAY_CONFIRM_DESC", getString(R.string.replay_other_version))
 							: getString(R.string.replay_unplayable, entry.unplayable);
-			final TextView reason = lines(glue("REPLAY_CONFIRM") + "\n" + why, size, ERROR,
+			final TextView reason = lines(entry.unsupported ? why : glue("REPLAY_CONFIRM") + "\n" + why, size, ERROR,
 					4);
 			place(info, reason, factsX, y + (step * 0.3f), factsW, -1);
 			y += step * 3.5f;

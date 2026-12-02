@@ -450,9 +450,6 @@ public class CommandCardPopulatingAbilityVisitor implements CAbilityVisitor<Void
 				}
 			}
 		} else if (this.menuBaseOrderId == 0) {
-			if (this.multiSelect) {
-				return;
-			}
 			if (ability.isIconShowing()) {
 				addCommandButton(ability, buildUI, ability.getHandleId(), ability.getBaseOrderId(), 0, false, true);
 			}
@@ -536,6 +533,12 @@ public class CommandCardPopulatingAbilityVisitor implements CAbilityVisitor<Void
 			final String toolTip, String uberTip, final int buttonPosX, final int buttonPosY, final int handleId,
 			final int orderId, final int autoCastOrderId, final boolean autoCastActive, final boolean menuButton,
 			int goldCost, int lumberCost, int foodCost, int manaCost, final int numberOverlay, final char hotkey) {
+		if ((ability instanceof AbstractCAbility)
+				&& ((AbstractCAbility) ability).isDisabled(CAbilityDisableType.PLAYER)) {
+			// An ability the player's script made unavailable has no button and leaves its place to the others: maps
+			// keep many spells in one slot and enable only the one to show (DotA's Invoker).
+			return;
+		}
 		boolean requiresPatron = false;
 		if (this.unit.getPlayerIndex() != this.localPlayerIndex) {
 			boolean controlShared = this.game.getPlayer(this.unit.getPlayerIndex()).hasAlliance(this.localPlayerIndex,

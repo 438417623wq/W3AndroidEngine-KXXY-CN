@@ -15,6 +15,7 @@ import com.etheller.warsmash.common.LoadGenericCallback;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.util.DataErrors;
 import com.etheller.warsmash.util.DataSourceFileHandle;
+import com.etheller.warsmash.util.ImageUtils;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.MappedData;
 import com.etheller.warsmash.util.MappedDataRow;
@@ -350,7 +351,7 @@ public class EventObjectEmitterObject extends GenericObject implements EmitterOb
 			else if ("SPL".equals(this.type) || "FPT".equals(this.type) || "UBR".equals(this.type)) {
 				final String texturesExt = (model.reforged && false) ? ".dds" : ".blp";
 
-				this.internalTexture = (Texture) viewer.load(row.get("Dir") + "\\" + row.get("file") + texturesExt,
+				this.internalTexture = (Texture) viewer.load(ImageUtils.tableTexturePath(row.get("Dir"), row.get("file")) + texturesExt,
 						pathSolver, model.solverParams);
 
 				this.scale = getFloat(row, "Scale");

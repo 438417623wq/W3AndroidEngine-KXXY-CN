@@ -74,8 +74,8 @@ class LauncherTranslationTest {
 			keys.add(row[2]);
 		}
 		keys.addAll(Arrays.asList("VICTORY", "DEFEAT", "CONTINUE", "RESTART", "EASY", "NORMAL", "HARD",
-				"KEY_CAMPAIGN", "KEY_LOAD_SAVED_GAME", "KEY_VIEW_REPLAY", "KEY_CUSTOM_GAME", "KEY_LOCAL_AREA_NETWORK",
-				"KEY_OPTIONS", "KEY_HELP", "KEY_QUIT"));
+				"KEY_CAMPAIGN", "KEY_LOAD_SAVED_GAME", "KEY_VIEW_REPLAY", "KEY_CUSTOM_GAME", "KEY_CUSTOM_CAMPAIGNS",
+				"KEY_LOCAL_AREA_NETWORK", "KEY_OPTIONS", "KEY_QUIT"));
 		for (final String key : keys) {
 			final String name = "glue_" + key.toLowerCase(Locale.ROOT);
 			assertNotEquals(name, english.get(name), name + " has no English text");

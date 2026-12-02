@@ -83,6 +83,8 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.config.War3MapConfi
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CMapDifficulty;
 import com.etheller.warsmash.launcher.DataFolderCheck;
 import com.etheller.warsmash.launcher.GameResult;
+import com.etheller.warsmash.parsers.w3x.War3Campaign;
+import com.etheller.warsmash.viewer5.handlers.w3x.ui.menu.CampaignCatalog;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CGameExit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CGameCache;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.MeleeUI;
@@ -109,6 +111,11 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 	private WarsmashUI meleeUI;
 	private MeleeUI baseMeleeUI;
 
+	private static final int LAYER_LOWER = 0;
+	private static final int LAYER_UPPER = 1;
+	private static final int LAYER_MODAL = 2;
+	/** Under the models of a map's own frames, GameUI.SCRIPT_SPRITE_DEPTH, and over the console's models. */
+	private static final float UPPER_LAYER_DEPTH = 0.6f;
 	/** Frames a dropped game's screens need to be disposed before the next game loads. */
 	private static final int RESTART_FRAMES = 3;
 	private final WarsmashGdxMultiScreenGame screenManager;
@@ -442,6 +449,9 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 						if ((gameEndListener != null) && ended && (exit.getNextReplay() == null)) {
 							final SavedGame.Loadability loadFailure = SavedGame.consumeLoadFailure();
 							result.loadFailure = loadFailure == null ? null : loadFailure.name();
+							result.nextLevel = exit.hasNextLevel() ? exit.getNextLevel() : null;
+							result.straightOn = (result.nextLevel != null) && "victory".equals(result.result)
+									&& !exit.isNextLevelScoreScreen();
 							WarsmashGdxMapScreen.this.screenManager.setScreen(null);
 							CGameCache.dropUnsaved();
 							gameEndListener.gameEnded(result);
@@ -472,14 +482,23 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		this.viewer.getCommandErrorListener().setDelegate(this.meleeUI);
 		final LibGDXContentLayerModel libgdxContentModel = new LibGDXContentLayerModel(null, this.viewer, "",
 				this.viewer.mapPathSolver, "");
-		final ModelInstance libgdxContentInstance = libgdxContentModel.addInstance();
+		final LibGDXContentLayerModelInstance libgdxContentInstance = (LibGDXContentLayerModelInstance) libgdxContentModel
+				.addInstance();
+		libgdxContentInstance.layer = LAYER_LOWER;
 		libgdxContentInstance.setLocation(0f, 0f, -0.5f);
 		libgdxContentInstance.setScene(this.uiScene);
-		// The interface's 3D models (time of day, cooldowns) sit between the two layers, the cursor above both.
+		// The interface's 3D models (time of day, cooldowns, minimap camps) sit between the first two layers, so the
+		// frames drawn over the minimap cover them too; the models of a map's own frames are over those, under the
+		// dialogs, and the cursor is above all.
+		final LibGDXContentLayerModelInstance upperContentInstance = (LibGDXContentLayerModelInstance) libgdxContentModel
+				.addInstance();
+		upperContentInstance.layer = LAYER_UPPER;
+		upperContentInstance.setLocation(0f, 0f, UPPER_LAYER_DEPTH);
+		upperContentInstance.setScene(this.uiScene);
 		final LibGDXContentLayerModelInstance modalContentInstance = (LibGDXContentLayerModelInstance) libgdxContentModel
 				.addInstance();
-		modalContentInstance.modal = true;
-		modalContentInstance.setLocation(0f, 0f, 0.5f);
+		modalContentInstance.layer = LAYER_MODAL;
+		modalContentInstance.setLocation(0f, 0f, 0.8f);
 		modalContentInstance.setScene(this.uiScene);
 	}
 
@@ -659,6 +678,7 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 
 		Gdx.gl30.glActiveTexture(GL30.GL_TEXTURE0);
 		GammaOverlay.render(this.batch);
+		this.meleeUI.afterFrame();
 		PerfStats.end(PerfStats.Section.FRAME_END);
 		if (PerfStats.finishWanted()) {
 			Gdx.gl30.glFinish();
@@ -669,7 +689,7 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		PerfStats.renderEnd();
 	}
 
-	private void renderLibGDXContent(final boolean modal) {
+	private void renderLibGDXContent(final int layer) {
 
 		Gdx.gl30.glClear(GL30.GL_DEPTH_BUFFER_BIT);
 		WarsmashGdxGame.leaveViewerState(this.viewer.webGL);
@@ -681,8 +701,11 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		this.batch.setProjectionMatrix(this.uiCamera.combined);
 		final int drawsBefore = this.batch.totalRenderCalls;
 		this.batch.begin();
-		if (modal) {
+		if (layer == LAYER_MODAL) {
 			this.meleeUI.renderModal(this.batch, this.glyphLayout);
+		}
+		else if (layer == LAYER_UPPER) {
+			this.meleeUI.renderUpper(this.batch, this.glyphLayout);
 		}
 		else {
 			this.meleeUI.render(this.batch, this.glyphLayout);
@@ -740,6 +763,10 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		ended.result = result;
 		ended.map = this.viewer.getMapFileName();
 		ended.campaign = this.viewer.getCampaign();
+		final War3Campaign customCampaign = War3Campaign.playing();
+		if ((customCampaign != null) && (ended.campaign == CampaignCatalog.CUSTOM_CAMPAIGN)) {
+			ended.customCampaign = customCampaign.getFile().getAbsolutePath();
+		}
 		ended.race = localPlayerRace();
 		try {
 			final CSimulation simulation = this.viewer.simulation;
@@ -947,6 +974,26 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 	}
 
 	@Override
+	public int inventorySlotAt(final int screenX, final int screenY) {
+		return this.meleeUI.inventorySlotAt(screenX, screenY);
+	}
+
+	@Override
+	public boolean isCarryingItem() {
+		return this.meleeUI.isCarryingItem();
+	}
+
+	@Override
+	public void cancelCarriedItem() {
+		this.meleeUI.cancelCarriedItem();
+	}
+
+	@Override
+	public boolean isOverInterface(final int screenX, final int screenY) {
+		return this.meleeUI.isOverInterface(screenX, screenY);
+	}
+
+	@Override
 	public boolean hasActiveCommand() {
 		return this.meleeUI.hasActiveCommand();
 	}
@@ -1007,7 +1054,7 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 	}
 
 	private class LibGDXContentLayerModelInstance extends ModelInstance {
-		private boolean modal;
+		private int layer;
 
 
 		public LibGDXContentLayerModelInstance(final Model model) {
@@ -1036,7 +1083,7 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 
 		@Override
 		public void renderTranslucent() {
-			renderLibGDXContent(this.modal);
+			renderLibGDXContent(this.layer);
 		}
 
 		@Override

@@ -61,6 +61,10 @@ public class TextureFrame extends AbstractRenderableFrame {
 	}
 
 	public void setTexture(String file, final GameUI gameUI) {
+		// A template texture without a File is left blank for the script to fill in.
+		if (file == null) {
+			return;
+		}
 		if (this.decorateFileNames) {
 			file = gameUI.trySkinField(file);
 		}

@@ -154,6 +154,10 @@ public class CHarmfulAreas {
 			}
 		}
 		final CBehavior behavior = unit.getCurrentBehavior();
+		if (isStunned(behavior)) {
+			// Measured: a stunned unit gives no escape order; an order given now would start when the stun ends.
+			return;
+		}
 		final boolean idle = (behavior == null) || (behavior.getBehaviorCategory() == CBehaviorCategory.IDLE);
 		if (inside == null) {
 			if (escape != null) {
@@ -239,6 +243,10 @@ public class CHarmfulAreas {
 			return;
 		}
 		beginEscape(game, unit, current, unit.getX() - source.getX(), unit.getY() - source.getY());
+	}
+
+	private static boolean isStunned(final CBehavior behavior) {
+		return (behavior != null) && (behavior.getHighlightOrderId() == OrderIds.stunned);
 	}
 
 	/** A stop order given to a unit on its way out: it stays where it stopped without walking back. */

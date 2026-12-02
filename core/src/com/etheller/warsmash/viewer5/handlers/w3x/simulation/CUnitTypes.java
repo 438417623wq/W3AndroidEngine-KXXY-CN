@@ -204,7 +204,7 @@ final class CUnitTypes {
 			else if (!(ability instanceof CAbilityMove) && !(ability instanceof CAbilityAttack)
 					&& !(ability instanceof CAbilityInventory) && (ability.getItem() == null)
 					&& !isPassiveKeptByIllusion(ability)) {
-				if ((self.getHeroData() != null) || !isSpellLostByIllusion(ability)) {
+				if (((self.getHeroData() != null) || !isSpellLostByIllusion(ability)) && (ability.getAlias() != null)) {
 					self.illusionState.illusionAbilityLevels.put(ability.getAlias().getValue(),
 							ability instanceof CLevelingAbility ? Math.max(1, ((CLevelingAbility) ability).getLevel())
 									: 1);

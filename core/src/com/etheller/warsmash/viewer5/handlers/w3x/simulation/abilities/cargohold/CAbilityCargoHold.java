@@ -260,6 +260,14 @@ public class CAbilityCargoHold extends AbstractGenericNoIconAbility {
 		return removed;
 	}
 
+	/** Measured on 1.29: a unit removed while aboard frees its place, so the next one goes in (Entangled Gold Mine). */
+	public void removeUnit(final CUnit passenger) {
+		if (this.cargoUnits.remove(passenger)) {
+			this.cargoVersion++;
+			passenger.setLoadedIn(null);
+		}
+	}
+
 	public boolean contains(final CUnit unit) {
 		return this.cargoUnits.contains(unit);
 	}

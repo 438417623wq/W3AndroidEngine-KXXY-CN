@@ -17,11 +17,31 @@ public abstract class AbstractUIFrame extends AbstractRenderableFrame implements
 		return this.childFrames;
 	}
 
+	/** Over the children of its level and lower ones, under the children of a higher level (BlzFrameSetLevel). */
 	public void add(final UIFrame childFrame) {
 		if (childFrame == null) {
 			return;
 		}
-		this.childFrames.add(childFrame);
+		this.childFrames.add(levelIndex(levelOf(childFrame)), childFrame);
+	}
+
+	/** Puts a child whose level changed among its siblings, over those of its level that were there before. */
+	public void placeByLevel(final UIFrame childFrame) {
+		if (this.childFrames.remove(childFrame)) {
+			this.childFrames.add(levelIndex(levelOf(childFrame)), childFrame);
+		}
+	}
+
+	private int levelIndex(final int level) {
+		int index = this.childFrames.size();
+		while ((index > 0) && (levelOf(this.childFrames.get(index - 1)) > level)) {
+			index--;
+		}
+		return index;
+	}
+
+	private static int levelOf(final UIFrame frame) {
+		return frame instanceof AbstractRenderableFrame ? ((AbstractRenderableFrame) frame).getLevel() : 0;
 	}
 
 	public void add(final int index, final UIFrame childFrame) {

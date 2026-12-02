@@ -1,5 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.save;
 
+import com.etheller.warsmash.parsers.w3x.War3Campaign;
+import com.etheller.warsmash.viewer5.handlers.w3x.ui.menu.CampaignCatalog;
 import com.etheller.interpreter.ast.util.CAllocatedHandle;
 import com.etheller.warsmash.parsers.jass.triggers.BoolExprCondition;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderWeatherEffect;
@@ -63,16 +65,18 @@ public final class SavedGame {
 	 * table lets older saves load (see SavedObjectGraph). 3 added the table of script functions to the header, 4 the
 	 * types of the saved globals, 5 the game's random seed, 6 came with the handle table (the map's destructables,
 	 * which are found again by id, are numbered differently), 7 the campaign and difficulty the game is played in, 8 the
-	 * authorship line closing the header; 2 is
+	 * authorship line closing the header, 10 the custom campaign file; 2 is
 	 * still read, its script positions then need the very same scripts.
 	 */
-	private static final int FORMAT_VERSION = 9;
+	private static final int FORMAT_VERSION = 10;
 	/** The first format whose header says the campaign and difficulty of the game. */
 	public static final int CAMPAIGN_FORMAT_VERSION = 7;
 	/** The first format whose header closes with the authorship line. */
 	private static final int AUTHORSHIP_FORMAT_VERSION = 8;
 	/** The first format whose header says whether the game is a campaign's, before the authorship line. */
 	public static final int CAMPAIGN_GAME_FORMAT_VERSION = 9;
+	/** The first format whose header names the custom campaign the game is a mission of. */
+	public static final int CUSTOM_CAMPAIGN_FORMAT_VERSION = 10;
 	/** Every game used this seed before the seed was saved. */
 	private static final int SEED_BEFORE_FORMAT_5 = 1337;
 	private static final int OLDEST_FORMAT_VERSION = 2;
@@ -98,6 +102,11 @@ public final class SavedGame {
 		 * kept.
 		 */
 		public boolean campaignGame;
+		/**
+		 * The custom campaign (.w3n) the game is a mission of, its file as it was played; null for none, or a save
+		 * before format 10.
+		 */
+		public String customCampaign;
 		/** The game's difficulty; null in a save before format 7. */
 		public CMapDifficulty difficulty;
 		public int formatVersion = FORMAT_VERSION;
@@ -142,6 +151,7 @@ public final class SavedGame {
 			}
 			this.positions.write(out);
 			out.writeBoolean(this.campaignGame);
+			out.writeUTF(this.customCampaign == null ? "" : this.customCampaign);
 			out.writeUTF(ProjectInfo.AUTHORSHIP);
 		}
 
@@ -194,6 +204,10 @@ public final class SavedGame {
 			}
 			header.campaignGame = version >= CAMPAIGN_GAME_FORMAT_VERSION ? in.readBoolean()
 					: CampaignMaps.isCampaignMap(header.mapFile);
+			if (version >= CUSTOM_CAMPAIGN_FORMAT_VERSION) {
+				final String customCampaign = in.readUTF();
+				header.customCampaign = customCampaign.isEmpty() ? null : customCampaign;
+			}
 			if (version >= AUTHORSHIP_FORMAT_VERSION) {
 				// Who made the build; kept for people reading the file, loading never needs it.
 				in.readUTF();
@@ -286,6 +300,12 @@ public final class SavedGame {
 		unreportedFailure = reason;
 	}
 
+	/** A map's own LoadGame turned down before leaving the game: the menu tells why, as for a player's load. */
+	public static void scriptLoadRefused(final FileHandle file, final Loadability reason) {
+		Log.error("Saved game " + file.name() + " cannot be loaded: " + reason);
+		loadFailed(file, new LoadRefused(reason, reason.name()));
+	}
+
 	public static Loadability consumeLoadFailure() {
 		final Loadability reason = unreportedFailure;
 		unreportedFailure = null;
@@ -342,8 +362,7 @@ public final class SavedGame {
 		final byte[] table;
 		try (DataInputStream in = new DataInputStream(new BufferedInputStream(file.read()))) {
 			header = Header.read(in);
-			final byte[] tableBytes = new byte[in.readInt()];
-			in.readFully(tableBytes);
+			final byte[] tableBytes = readBlock(in, file.length());
 			table = gunzipFully(tableBytes);
 		}
 		catch (final IOException | RuntimeException e) {
@@ -477,6 +496,10 @@ public final class SavedGame {
 		header.campaign = viewer.getCampaign();
 		header.reforgedCampaignMaps = viewer.isReforgedCampaignMaps();
 		header.campaignGame = viewer.isCampaignGame();
+		final War3Campaign customCampaign = War3Campaign.playing();
+		header.customCampaign = (customCampaign != null) && (viewer.getCampaign() == CampaignCatalog.CUSTOM_CAMPAIGN)
+				? customCampaign.getFile().getAbsolutePath()
+				: null;
 		header.difficulty = viewer.getMapConfig() == null ? null : viewer.getMapConfig().getGameDifficulty();
 		for (int i = 0; i < simulation.getGameData().getMaxPlayers(); i++) {
 			final CPlayer player = simulation.getPlayer(i);

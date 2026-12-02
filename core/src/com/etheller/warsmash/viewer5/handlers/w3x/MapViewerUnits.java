@@ -31,6 +31,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CItem;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.config.PlayerSlotLayout;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.SimulationRenderController;
 
 /**
@@ -54,6 +55,7 @@ final class MapViewerUnits {
 
 		if (viewer.dataSource.has("war3mapUnits.doo") && viewer.getGameData().isLoadUnitsFromWorldEditData()) {
 			final War3MapUnitsDoo dooFile = mpq.readUnits(mapInformation);
+			final boolean legacyPlayerSlots = PlayerSlotLayout.isLegacy(mapInformation);
 
 			// Collect the units and items data.
 			for (final com.etheller.warsmash.parsers.w3x.unitsdoo.Unit unit : dooFile.getUnits()) {
@@ -61,7 +63,8 @@ final class MapViewerUnits {
 				final float unitX = unit.getLocation()[0];
 				final float unitY = unit.getLocation()[1];
 				final float unitZ = unit.getLocation()[2];
-				final int playerIndex = unit.getPlayer();
+				final int playerIndex = PlayerSlotLayout.toSlot(legacyPlayerSlots, viewer.getGameData().getMaxPlayers(),
+						unit.getPlayer());
 				final int customTeamColor = unit.getCustomTeamColor();
 				final float unitAngle = unit.getAngle();
 				final int editorConfigHitPointPercent = unit.getHitpoints();

@@ -225,6 +225,7 @@ public class CUnitData {
 
 	private static final String CAN_FLEE = "canFlee"; // replaced from 'ufle'
 	private static final String CAN_SLEEP = "canSleep";
+	private static final String HIDE_ON_MINIMAP = "hideOnMinimap"; // replaced from 'uhom'
 	private static final String STOCK_MAX = "stockMax"; // replaced from 'usma'
 	private static final String STOCK_REPLENISH_INTERVAL = "stockRegen"; // replaced from 'usrg'
 	private static final String STOCK_START_DELAY = "stockStart"; // replaced from 'usst'
@@ -344,12 +345,8 @@ public class CUnitData {
 		}
 	}
 
-	public void addDefaultAbilitiesToUnit(final CSimulation simulation, final HandleIdAllocator handleIdAllocator,
-			final CUnitType unitTypeInstance, final boolean resetMana, final int manaInitial, final int speed,
-			final CUnit unit) {
-		if (speed > 0) {
-			unit.add(simulation, new CAbilityMove(handleIdAllocator.createId()));
-		}
+	/** Every unit owns copies of its type's attacks, because upgrades and scripts change them per unit. */
+	private static void giveUnitItsOwnAttacks(final CUnit unit, final CUnitType unitTypeInstance) {
 		final List<CUnitAttack> unitSpecificAttacks = new ArrayList<>();
 		for (final CUnitAttack attack : unitTypeInstance.getAttacks()) {
 			unitSpecificAttacks.add(attack.copy());
@@ -357,6 +354,15 @@ public class CUnitData {
 		unit.setUnitSpecificAttacks(unitSpecificAttacks);
 		unit.setUnitSpecificCurrentAttacks(
 				getEnabledAttacks(unitSpecificAttacks, unitTypeInstance.getAttacksEnabled()));
+	}
+
+	public void addDefaultAbilitiesToUnit(final CSimulation simulation, final HandleIdAllocator handleIdAllocator,
+			final CUnitType unitTypeInstance, final boolean resetMana, final int manaInitial, final int speed,
+			final CUnit unit) {
+		if (speed > 0) {
+			unit.add(simulation, new CAbilityMove(handleIdAllocator.createId()));
+		}
+		giveUnitItsOwnAttacks(unit, unitTypeInstance);
 		if (!unit.getCurrentAttacks().isEmpty()) {
 			unit.add(simulation, new CAbilityAttack(handleIdAllocator.createId()));
 		}
@@ -461,13 +467,7 @@ public class CUnitData {
 		if ((speed <= 0) && (preMove != null)) {
 			unit.remove(simulation, preMove);
 		}
-		final List<CUnitAttack> unitSpecificAttacks = new ArrayList<>();
-		for (final CUnitAttack attack : unitTypeInstance.getAttacks()) {
-			unitSpecificAttacks.add(attack.copy());
-		}
-		unit.setUnitSpecificAttacks(unitSpecificAttacks);
-		unit.setUnitSpecificCurrentAttacks(
-				getEnabledAttacks(unitSpecificAttacks, unitTypeInstance.getAttacksEnabled()));
+		giveUnitItsOwnAttacks(unit, unitTypeInstance);
 		final CAbilityAttack preAttack = unit.getFirstAbilityOfType(CAbilityAttack.class);
 		if (!unit.getCurrentAttacks().isEmpty() && (preAttack == null)) {
 			unit.add(simulation, new CAbilityAttack(handleIdAllocator.createId()));
@@ -802,6 +802,7 @@ public class CUnitData {
 				goldBountyAwardedSides, lumberBountyAwardedBase, lumberBountyAwardedDice, lumberBountyAwardedSides,
 				neutralBuildingShowMinimapIcon, tilesets, special);
 		unitTypeInstance.setCanSleep(unitType.getFieldAsBoolean(CAN_SLEEP, 0));
+		unitTypeInstance.setHideOnMinimap(hideOnMinimap(unitType));
 		unitTypeInstance.setOrientationInterpolation(unitType.getFieldAsInteger(ORIENTATION_INTERPOLATION, 0));
 		unitTypeInstance.setStock(stockMaxOf(unitType),
 				unitType.getFieldAsInteger(STOCK_REPLENISH_INTERVAL, 0),
@@ -1239,6 +1240,18 @@ public class CUnitData {
 			return null;
 		}
 		return getUnitType(typeId);
+	}
+
+	/**
+	 * Object editor changes and a map's own UnitUI.slk land in the UnitUI table, while the Reforged data also lists the
+	 * field in UnitSkin.txt, which a plain lookup finds first and so hid every map's setting.
+	 */
+	private static boolean hideOnMinimap(final GameObject unitType) {
+		final String unitUi = unitType.getFieldOfTable("UnitUI", HIDE_ON_MINIMAP);
+		if ((unitUi != null) && !unitUi.isEmpty()) {
+			return SafeParse.parseInt(unitUi.trim(), 0) != 0;
+		}
+		return unitType.getFieldAsBoolean(HIDE_ON_MINIMAP, 0);
 	}
 
 	private CUnitType getUnitTypeInstanceLightweight(final War3ID typeId, final GameObject unitType) {

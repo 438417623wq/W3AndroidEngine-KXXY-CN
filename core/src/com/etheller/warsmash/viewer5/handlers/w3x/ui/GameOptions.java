@@ -28,7 +28,7 @@ public final class GameOptions {
 	private static final String FILE_NAME = "Options.dat";
 	private static final float[] PARTICLE_FACTORS = { 0.5f, 1.0f, 1.5f };
 	private static final float SLOWEST_SCROLL_FACTOR = 0.25f;
-	private static final float FASTEST_SCROLL_FACTOR = 2f;
+	private static final float FASTEST_SCROLL_FACTOR = 4f;
 	private static GameOptions current;
 
 	private final Map<String, Integer> values = new HashMap<>();
@@ -184,6 +184,15 @@ public final class GameOptions {
 
 	public void setCinematicPortraits(final boolean value) {
 		setFlag("cinePortraits", value);
+	}
+
+	/** Heroes get the composed overhead bar; off gives them the plain bars of the earlier releases. */
+	public boolean isNewHeroBars() {
+		return flag("newHeroBars", true);
+	}
+
+	public void setNewHeroBars(final boolean value) {
+		setFlag("newHeroBars", value);
 	}
 
 	public int getMouseScroll() {

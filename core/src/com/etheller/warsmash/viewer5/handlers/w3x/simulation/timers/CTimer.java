@@ -249,8 +249,11 @@ public abstract class CTimer {
 		final double firedAt = this.scheduleTime + this.segmentTime;
 		final double outerTime = simulation.getTimerFiringExactTime();
 		if (isExactTiming()) {
-			simulation.setTimerFiringExactTime(Math.min(firedAt,
-					simulation.getGameTurnTick() * (double) WarsmashConstants.SIMULATION_STEP_TIME));
+			// A timer that could not fire in the step of its expiry (a 0 s one) fires at the start of a later step,
+			// so that what it starts does not count from a time before the steps already gone.
+			final double stepEnd = simulation.getGameTurnTick() * (double) WarsmashConstants.SIMULATION_STEP_TIME;
+			simulation.setTimerFiringExactTime(
+					Math.min(Math.max(firedAt, stepEnd - WarsmashConstants.SIMULATION_STEP_TIME), stepEnd));
 		}
 		try {
 			onFire(simulation);

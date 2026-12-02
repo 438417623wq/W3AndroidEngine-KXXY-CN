@@ -859,8 +859,14 @@ final class MapViewerPrewarm {
 		}
 	}
 
-	/** The model of an effect the script makes, which it may do from its first step on. */
+	/**
+	 * The model of an effect the script makes, which it may do from its first step on. Not when the heap is short: the
+	 * effect loads when the script first makes it, and a map that names hundreds of effects may never make most.
+	 */
 	private static void loadEffectModel(final War3MapViewer viewer, final String path) {
+		if (!heapHasRoom()) {
+			return;
+		}
 		final String mdxPath = War3MapViewer.mdx(path);
 		if (viewer.dataSource.has(mdxPath) || viewer.dataSource.has(War3MapViewer.mdl(mdxPath))) {
 			try {
@@ -883,6 +889,10 @@ final class MapViewerPrewarm {
 	/** Loads as many as fit a frame, and queues the rest, so that the loading screen keeps moving. */
 	private static void loadPreloaded(final War3MapViewer viewer, final Deque<String> names, final MapLoader loader) {
 		final long end = System.nanoTime() + PRELOAD_BATCH_NANOS;
+		if (!heapHasRoom()) {
+			// what is left loads when the game first uses it
+			return;
+		}
 		do {
 			ScriptPreload.load(viewer, names.poll());
 		}

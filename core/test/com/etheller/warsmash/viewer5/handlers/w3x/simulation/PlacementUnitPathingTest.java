@@ -26,6 +26,7 @@ class PlacementUnitPathingTest {
 		TestObjects.set(type, "movementType", MovementType.FOOT);
 		final CUnit unit = TestObjects.allocate(CUnit.class);
 		TestObjects.set(unit, "unitType", type);
+		TestObjects.set(unit, "life", 100f);
 		TestObjects.set(unit, "placement", new CUnitPlacementState());
 		TestObjects.set(unit, "death", new CUnitDeathState());
 		TestObjects.set(unit, "movement", new CUnitMovementState());

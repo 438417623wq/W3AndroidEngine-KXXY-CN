@@ -416,8 +416,9 @@ final class LanPage extends LauncherViews {
 		this.activity.dialogs.closeDialog();
 		this.activity.catalog.lanMap(path, LauncherActivity.lanIndex(this.activity), shared -> {
 			this.creating = false;
-			if (shared == null) {
-				this.activity.dialogs.showMessage(LanText.changeMap(), getString(R.string.lan_map_cannot_be_shared));
+			final String notShared = GameCatalog.LanMap.notShared(shared);
+			if (notShared != null) {
+				this.activity.dialogs.showMessage(LanText.changeMap(), notShared);
 				return;
 			}
 			final LanLauncherModel.CreateSettings settings = new LanLauncherModel.CreateSettings();
@@ -658,8 +659,9 @@ final class LanPage extends LauncherViews {
 		final LanLauncherModel model = this.activity.lan();
 		this.activity.catalog.lanMap(details.path, LauncherActivity.lanIndex(this.activity), shared -> {
 			this.creating = false;
-			if (shared == null) {
-				this.activity.dialogs.showMessage(LauncherText.get("lan_create_game"), getString(R.string.lan_map_cannot_be_shared));
+			final String notShared = GameCatalog.LanMap.notShared(shared);
+			if (notShared != null) {
+				this.activity.dialogs.showMessage(LauncherText.get("lan_create_game"), notShared);
 				return;
 			}
 			final LanLauncherModel.CreateSettings settings = new LanLauncherModel.CreateSettings();

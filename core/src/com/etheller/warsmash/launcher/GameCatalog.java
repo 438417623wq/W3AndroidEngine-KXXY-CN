@@ -32,6 +32,7 @@ import com.etheller.warsmash.datasources.GraphicsSettings;
 import com.etheller.warsmash.movie.Movie;
 import com.etheller.warsmash.movie.Movies;
 import com.etheller.warsmash.parsers.fdf.GameUI;
+import com.etheller.warsmash.parsers.w3x.War3Campaign;
 import com.etheller.warsmash.parsers.w3x.War3Map;
 import com.etheller.warsmash.parsers.w3x.objectdata.Warcraft3MapObjectData;
 import com.etheller.warsmash.parsers.w3x.w3i.Force;
@@ -45,6 +46,7 @@ import com.etheller.warsmash.units.custom.WTS;
 import com.etheller.warsmash.util.ArgbImage;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
+import com.etheller.warsmash.viewer5.handlers.w3x.replay.BugShot;
 import com.etheller.warsmash.viewer5.handlers.w3x.replay.GameMarks;
 import com.etheller.warsmash.viewer5.handlers.w3x.replay.GameReplays;
 import com.etheller.warsmash.viewer5.handlers.w3x.replay.W3gReplay;
@@ -74,13 +76,45 @@ public class GameCatalog {
 		public final Set<String> movies;
 		/** The campaign maps the game cannot play, by file name in lower case; the others are not in it. */
 		private final Map<String, MapIssue> mapIssues;
+		/** The custom campaigns of the content folder, by file name, each with its own progress. */
+		public final List<CampaignCatalog.Entry> custom;
+		/** The pictures of the custom campaigns that have one, by entry. */
+		public final Map<CampaignCatalog.Entry, ArgbImage> customPictures;
+		/** Why each mission of a custom campaign cannot be played, by entry and button. */
+		private final Map<CampaignCatalog.Entry, MapIssue[]> customIssues;
 
 		Campaigns(final CampaignCatalog catalog, final CCampaignProgress.Snapshot progress, final Set<String> movies,
 				final Map<String, MapIssue> mapIssues) {
+			this(catalog, progress, movies, mapIssues, Collections.emptyList(), Collections.emptyMap(),
+					Collections.emptyMap());
+		}
+
+		Campaigns(final CampaignCatalog catalog, final CCampaignProgress.Snapshot progress, final Set<String> movies,
+				final Map<String, MapIssue> mapIssues, final List<CampaignCatalog.Entry> custom,
+				final Map<CampaignCatalog.Entry, ArgbImage> customPictures,
+				final Map<CampaignCatalog.Entry, MapIssue[]> customIssues) {
 			this.catalog = catalog;
 			this.progress = progress;
 			this.movies = movies;
 			this.mapIssues = mapIssues;
+			this.custom = custom;
+			this.customPictures = customPictures;
+			this.customIssues = customIssues;
+		}
+
+		/** The custom campaign of a file name, or null. */
+		public CampaignCatalog.Entry customCampaign(final String fileName) {
+			for (final CampaignCatalog.Entry entry : this.custom) {
+				if (entry.getCustomFile().getName().equalsIgnoreCase(fileName)) {
+					return entry;
+				}
+			}
+			return null;
+		}
+
+		/** The progress a campaign's missions are opened and won in: a custom campaign keeps its own. */
+		public CCampaignProgress.Snapshot progress(final CampaignCatalog.Entry entry) {
+			return entry.progress(this.progress);
 		}
 
 		/** Whether the campaign maps the profile has chosen are the Reforged ones, whose mission lists it shows. */
@@ -88,8 +122,25 @@ public class GameCatalog {
 			return LaunchRequest.CAMPAIGN_MAPS_REFORGED.equals(LaunchRequest.playedMaps(this.catalog, campaignMaps));
 		}
 
+		/** Whether a campaign's mission list is the Reforged one: a custom campaign has one list only. */
+		public boolean reforgedMaps(final CampaignCatalog.Entry entry, final String campaignMaps) {
+			return !entry.isCustom() && reforgedMaps(campaignMaps);
+		}
+
+		/** The request that plays a campaign's mission. */
+		public LaunchRequest mission(final CampaignCatalog.Entry entry, final int mission, final String campaignMaps,
+				final String difficulty) {
+			return entry.isCustom() ? LaunchRequest.customMission(entry, mission, difficulty)
+					: LaunchRequest.mission(this.catalog, entry, mission, campaignMaps, difficulty);
+		}
+
 		/** Why a mission cannot be played on the campaign maps the profile has chosen; NONE when it can. */
 		public MapIssue issue(final CampaignCatalog.Entry entry, final int mission, final String campaignMaps) {
+			if (entry.isCustom()) {
+				final MapIssue[] issues = this.customIssues.get(entry);
+				return (issues == null) || (mission < 0) || (mission >= issues.length) ? MapIssue.MISSING
+						: issues[mission];
+			}
 			final String file = this.catalog.missionMapFilename(entry, mission, reforgedMaps(campaignMaps));
 			final MapIssue issue = file == null ? null : this.mapIssues.get(file.toLowerCase(Locale.ROOT));
 			return issue != null ? issue : MapIssue.NONE;
@@ -179,6 +230,8 @@ public class GameCatalog {
 		public boolean reforgedCampaignMaps;
 		/** easy, normal, hard or insane; null when not told. */
 		public String difficulty;
+		/** The custom campaign (.w3n) the game is a mission of, its file as it was played; null for none. */
+		public String customCampaign;
 
 		SaveEntry(final String name, final File file) {
 			this.name = name;
@@ -239,6 +292,11 @@ public class GameCatalog {
 		public String unplayable;
 		/** Recorded by another version of the engine. */
 		public boolean otherVersion;
+		/**
+		 * Recorded by a version whose simulation plays the game differently: never played, not even tried anyway (see
+		 * {@link GameReplays#isSupported}).
+		 */
+		public boolean unsupported;
 		/** Whether the map is a melee map, or null when the map cannot be read here. */
 		public Boolean melee;
 
@@ -260,7 +318,7 @@ public class GameCatalog {
 		 * with the recorded checksums ignored; a Warcraft III replay cannot.
 		 */
 		public boolean canTryAnyway() {
-			return !this.damaged && !this.warcraft && (this.unplayable != null);
+			return !this.damaged && !this.warcraft && !this.unsupported && (this.unplayable != null);
 		}
 
 		/** The map's file name without its folders and extension, or "" when the replay does not tell. */
@@ -460,8 +518,64 @@ public class GameCatalog {
 			// The campaigns opened by hand are laid over what the profile reached; its progress file is left as it is.
 			final CCampaignProgress.Snapshot progress = readProgress(catalog.getList())
 					.unlocking(catalog.numbersOf(CampaignUnlock.read(profileFolder())));
-			return new Campaigns(catalog, progress, movies, findMapIssues(data(), catalog));
+			final List<CampaignCatalog.Entry> custom = new ArrayList<>();
+			final Map<CampaignCatalog.Entry, ArgbImage> pictures = new HashMap<>();
+			final Map<CampaignCatalog.Entry, MapIssue[]> issues = new HashMap<>();
+			readCustomCampaigns(catalog, custom, pictures, issues);
+			return new Campaigns(catalog, progress, movies, findMapIssues(data(), catalog), custom, pictures, issues);
 		}, done);
+	}
+
+	/**
+	 * The custom campaigns of the content folder, with their pictures and the missions that cannot be played; a file
+	 * that cannot be read as a campaign is left out.
+	 */
+	private void readCustomCampaigns(final CampaignCatalog catalog, final List<CampaignCatalog.Entry> custom,
+			final Map<CampaignCatalog.Entry, ArgbImage> pictures, final Map<CampaignCatalog.Entry, MapIssue[]> issues) {
+		final List<File> files = CustomCampaigns.list(CustomContent.folder(this.ini));
+		if (files.isEmpty()) {
+			return;
+		}
+		GameLanguage.useInGame(this.ini);
+		final File progressFile = new File(profileFolder(), CCampaignProgress.CUSTOM_STORE_FILE);
+		for (final File file : files) {
+			try (War3Campaign campaign = War3Campaign.open(file)) {
+				final CampaignCatalog.Entry entry = catalog.customEntry(campaign,
+						readCustomProgress(progressFile, campaign.getKey()));
+				final List<CampaignMission> missions = entry.getMissions(false);
+				final MapIssue[] missionIssues = new MapIssue[missions.size()];
+				for (int i = 0; i < missionIssues.length; i++) {
+					final String map = missions.get(i).getMapFilename();
+					missionIssues[i] = campaign.hasMap(map) ? MapIssue.ofName(map) : MapIssue.ofData(data(), map);
+				}
+				custom.add(entry);
+				issues.put(entry, missionIssues);
+				if (entry.getCustomPicture() != null) {
+					try {
+						pictures.put(entry, LauncherImages.decode(campaign.getContents(), entry.getCustomPicture()));
+					}
+					catch (final IOException | RuntimeException e) {
+						LauncherLog.w("No picture for the campaign " + file.getName(), e);
+					}
+				}
+			}
+			catch (final IOException | RuntimeException e) {
+				LauncherLog.w("Not a campaign: " + file.getName(), e);
+			}
+		}
+	}
+
+	private static CCampaignProgress.Snapshot readCustomProgress(final File file, final String key) {
+		if (!file.isFile()) {
+			return CCampaignProgress.emptySnapshot();
+		}
+		try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
+			return CCampaignProgress.readCustomSnapshot(in, key);
+		}
+		catch (final IOException e) {
+			LauncherLog.w("Unable to read the custom campaign progress", e);
+			return CCampaignProgress.emptySnapshot();
+		}
 	}
 
 	private CampaignCatalog campaignCatalog(final String edition) throws IOException {
@@ -653,6 +767,8 @@ public class GameCatalog {
 		public final boolean usesSync;
 		/** Why the engine cannot play the map; the map is then not offered, only told. */
 		public final MapIssue issue;
+		/** Why the map cannot be hosted, in the launcher's language; null when it can. */
+		private final String notShared;
 
 		LanMap(final File file, final net.warsmash.lan.protocol.LanData.MapInfo info, final int playerSlots,
 				final boolean usesSync, final MapIssue issue) {
@@ -661,13 +777,28 @@ public class GameCatalog {
 			this.playerSlots = playerSlots;
 			this.usesSync = usesSync;
 			this.issue = issue;
+			this.notShared = null;
+		}
+
+		private LanMap(final String notShared) {
+			this.file = null;
+			this.info = null;
+			this.playerSlots = 0;
+			this.usesSync = false;
+			this.issue = MapIssue.NONE;
+			this.notShared = notShared;
+		}
+
+		/** What to tell when the map of {@link GameCatalog#lanMap} cannot be hosted; null when it can. */
+		public static String notShared(final LanMap shared) {
+			return shared == null ? LauncherText.get("lan_map_cannot_be_shared") : shared.notShared;
 		}
 	}
 
 	/**
 	 * The map of the list as the host of a LAN game announces it: its file, size and hashes, how many play, and
 	 * whether its script calls natives a LAN game cannot yet run alike. Null when the map is not a file that can be
-	 * shared.
+	 * shared; {@link LanMap#notShared} tells why.
 	 */
 	public void lanMap(final String path, final net.warsmash.lan.maps.LanMapIndex index,
 			final Consumer<LanMap> done) {
@@ -677,6 +808,12 @@ public class GameCatalog {
 				return new LanMap(null, null, 0, false, named);
 			}
 			final File file = data().getFile(path);
+			if (file.length() > net.warsmash.lan.maps.MapRules.MAX_SIZE) {
+				LauncherLog.w("The map cannot be shared in a LAN game: " + file.length() + " bytes");
+				final long mb = 1024 * 1024;
+				return new LanMap(LauncherText.get("lan_map_too_large", Long.toString((file.length() + mb - 1) / mb),
+						Long.toString(net.warsmash.lan.maps.MapRules.MAX_SIZE / mb)));
+			}
 			final net.warsmash.lan.protocol.LanData.MapInfo info = index.describe(file);
 			final String problem = net.warsmash.lan.maps.MapRules.checkInfo(info);
 			if (problem != null) {
@@ -911,6 +1048,7 @@ public class GameCatalog {
 						entry.gameTime = header.gameTime;
 						entry.campaign = header.campaign;
 						entry.campaignKept = header.formatVersion >= SavedGame.CAMPAIGN_FORMAT_VERSION;
+						entry.customCampaign = header.customCampaign;
 						entry.reforgedCampaignMaps = header.reforgedCampaignMaps;
 						entry.difficulty = header.difficulty == null ? null
 								: header.difficulty.name().toLowerCase(Locale.ROOT);
@@ -961,14 +1099,20 @@ public class GameCatalog {
 							final CReplayHeader header = replay.getHeader();
 							describe(entry, header);
 							entry.length = replay.getLastTick() * WarsmashConstants.SIMULATION_STEP_TIME;
-							final GraphicsSet graphics = GameReplays.playbackGraphics(data(), this.ini,
-									header.getMapPath(), header.isCampaignGame());
-							final DataSource replayData = GraphicsSettings.gameData(data(), this.ini, graphics);
-							if (GameReplays.isThisEngine(header) && !dataChecksums.containsKey(graphics)) {
-								dataChecksums.put(graphics, GameReplays.dataChecksum(replayData));
+							if (entry.unsupported) {
+								// Neither the map nor the game data can make it playable, so neither is read.
+								entry.unplayable = GameReplays.unsupportedReason(header);
 							}
-							entry.unplayable = GameReplays.unplayableReason(header, replayData,
-									dataChecksums.get(graphics));
+							else {
+								final GraphicsSet graphics = GameReplays.playbackGraphics(data(), this.ini,
+										header.getMapPath(), header.isCampaignGame());
+								final DataSource replayData = GraphicsSettings.gameData(data(), this.ini, graphics);
+								if (GameReplays.isThisEngine(header) && !dataChecksums.containsKey(graphics)) {
+									dataChecksums.put(graphics, GameReplays.dataChecksum(replayData));
+								}
+								entry.unplayable = GameReplays.unplayableReason(header, replayData,
+										dataChecksums.get(graphics));
+							}
 							if (!melee.containsKey(entry.mapFile)) {
 								melee.put(entry.mapFile, isMelee(entry.mapFile));
 							}
@@ -992,8 +1136,8 @@ public class GameCatalog {
 
 	/**
 	 * Completes a problem report the platform began (its facts and logs) with the replay of the latest game, its
-	 * marked moments, the map and the newest save, and writes it into the folder. Answers null when it could not be
-	 * written.
+	 * marked moments and their screenshot, the map and the newest save, and writes it into the folder. Answers null
+	 * when it could not be written.
 	 *
 	 * @param request its replay is null for the latest game
 	 */
@@ -1005,18 +1149,40 @@ public class GameCatalog {
 			}
 			request.facts.put("Language", GameLanguage.effective(this.ini));
 			if (request.replay != null) {
-				final String stem = request.replay.getName().substring(0, request.replay.getName().lastIndexOf('.'));
-				request.marks = new File(request.replay.getParentFile(), stem + GameMarks.EXTENSION);
 				describeReplay(request);
 			}
-			final File unrecorded = new File(replayFolder(), GameMarks.UNRECORDED + GameMarks.EXTENSION);
-			if (unrecorded.isFile()
-					&& ((request.replay == null) || (unrecorded.lastModified() > request.replay.lastModified()))) {
-				request.unrecordedMarks = unrecorded;
+			final File[] marks = latestMarks(request.replay);
+			request.marks = marks[0];
+			request.unrecordedMarks = marks[1];
+			final File shot = new File(replayFolder(), BugShot.FILE);
+			if (shot.isFile() && ((GameMarks.count(marks[0]) + GameMarks.count(marks[1])) > 0)) {
+				request.screenshot = shot;
 			}
 			request.save = newestSave(profileFolder(), 4);
 			return ProblemReport.write(request, folder, zone);
 		}, done);
+	}
+
+	/** How many moments the player marked in the latest game (and a later one without a replay). */
+	public void markedMoments(final Consumer<Integer> done) {
+		run(() -> {
+			final File[] marks = latestMarks(latestReplay());
+			return GameMarks.count(marks[0]) + GameMarks.count(marks[1]);
+		}, done);
+	}
+
+	/** The marks of the replay's game and those of a later game without a replay; either may be null. */
+	private File[] latestMarks(final File replay) {
+		final File[] marks = new File[2];
+		if (replay != null) {
+			final String stem = replay.getName().substring(0, replay.getName().lastIndexOf('.'));
+			marks[0] = new File(replay.getParentFile(), stem + GameMarks.EXTENSION);
+		}
+		final File unrecorded = new File(replayFolder(), GameMarks.UNRECORDED + GameMarks.EXTENSION);
+		if (unrecorded.isFile() && ((replay == null) || (unrecorded.lastModified() > replay.lastModified()))) {
+			marks[1] = unrecorded;
+		}
+		return marks;
 	}
 
 	/** The replay of the latest game: LastReplay, or the replay of a game cut off since (a crash). */
@@ -1048,7 +1214,8 @@ public class GameCatalog {
 		final String mapPath = header.getMapPath();
 		final String mapName = mapPath.replace('\\', '/').substring(mapPath.replace('\\', '/').lastIndexOf('/') + 1);
 		facts.put("Map", mapName);
-		facts.put("Map path", mapPath);
+		// A map of the player's own is named by its file alone: its folder may name the player.
+		facts.put("Map path", new File(mapPath).isAbsolute() || mapPath.startsWith("/") ? mapName : mapPath);
 		facts.put("Map hash", String.format(Locale.ROOT, "CRC32 %08x, %d bytes", header.getMapChecksum(),
 				header.getMapSize()));
 		facts.put("Game data hash", String.format(Locale.ROOT, "%08x", header.getDataChecksum()));
@@ -1114,6 +1281,7 @@ public class GameCatalog {
 		entry.version = header.getEngineVersion();
 		entry.recorded = header.getRecordedAt();
 		entry.otherVersion = !GameReplays.isThisEngine(header);
+		entry.unsupported = !GameReplays.isSupported(header);
 		for (final CReplayHeader.Slot slot : header.getSlots()) {
 			final boolean person = slot.getController() == CMapControl.USER;
 			if ((slot.getSlotState() != CPlayerSlotState.PLAYING)

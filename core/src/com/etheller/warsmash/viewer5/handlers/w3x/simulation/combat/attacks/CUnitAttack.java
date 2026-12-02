@@ -459,7 +459,7 @@ public abstract class CUnitAttack {
 		while (i <= maxPriority) {
 			postListenerLoop.startLoop(i);
 
-			if (settings.getPostDamageListeners() != null) {
+			if ((settings != null) && (settings.getPostDamageListeners() != null)) {
 				for (int j = settings.getPostDamageListeners().size() - 1; j >= 0; j--) {
 					CUnitAttackPostDamageListener listener = settings.getPostDamageListeners().get(j);
 					int prio = listener.getPriority(simulation, attacker, target, this);

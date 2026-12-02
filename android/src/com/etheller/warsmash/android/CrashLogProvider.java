@@ -16,7 +16,7 @@ import com.etheller.warsmash.launcher.CrashReport;
 import com.etheller.warsmash.launcher.ProblemReport;
 
 /**
- * Gives the share sheet read access to the crash logs, log snapshots and problem reports of the app's private files, and
+ * Gives the share sheet read access to the crash logs and problem reports of the app's private files, and
  * to nothing else.
  */
 public final class CrashLogProvider extends ContentProvider {

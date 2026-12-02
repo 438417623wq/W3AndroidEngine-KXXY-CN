@@ -138,7 +138,23 @@ public final class Warcraft3MapRuntimeObjectData {
 
 	public static Warcraft3MapRuntimeObjectData load(final DataSource dataSource, final boolean inlineWTS,
 			final WTS wts, final WTS campaignWTS, final GraphicsSet graphics) throws IOException {
-		final Loading loading = loadInSteps(dataSource, inlineWTS, wts, campaignWTS, graphics);
+		return load(dataSource, inlineWTS, wts, campaignWTS, graphics, false);
+	}
+
+	public static Warcraft3MapRuntimeObjectData load(final DataSource dataSource, final boolean inlineWTS,
+			final WTS wts, final WTS campaignWTS, final GraphicsSet graphics, final boolean mapAbilityData)
+			throws IOException {
+		return load(dataSource, inlineWTS, wts, campaignWTS, graphics, mapAbilityData, null);
+	}
+
+	/**
+	 * @param mapFiles the map's own files in the data source, whose tables win over the game's skin files; or null
+	 */
+	public static Warcraft3MapRuntimeObjectData load(final DataSource dataSource, final boolean inlineWTS,
+			final WTS wts, final WTS campaignWTS, final GraphicsSet graphics, final boolean mapAbilityData,
+			final DataSource mapFiles) throws IOException {
+		final Loading loading = loadInSteps(dataSource, inlineWTS, wts, campaignWTS, graphics, mapAbilityData,
+				mapFiles);
 		for (final Step step : loading.getSteps()) {
 			step.run();
 		}
@@ -166,8 +182,19 @@ public final class Warcraft3MapRuntimeObjectData {
 
 	public static Loading loadInSteps(final DataSource dataSource, final boolean inlineWTS, final WTS wts,
 			final WTS campaignWTS, final GraphicsSet graphics) {
+		return loadInSteps(dataSource, inlineWTS, wts, campaignWTS, graphics, false);
+	}
+
+	public static Loading loadInSteps(final DataSource dataSource, final boolean inlineWTS, final WTS wts,
+			final WTS campaignWTS, final GraphicsSet graphics, final boolean mapAbilityData) {
+		return loadInSteps(dataSource, inlineWTS, wts, campaignWTS, graphics, mapAbilityData, null);
+	}
+
+	public static Loading loadInSteps(final DataSource dataSource, final boolean inlineWTS, final WTS wts,
+			final WTS campaignWTS, final GraphicsSet graphics, final boolean mapAbilityData,
+			final DataSource mapFiles) {
 		final Loading loading = new Loading();
-		final StandardObjectData standardObjectData = new StandardObjectData(dataSource, graphics);
+		final StandardObjectData standardObjectData = new StandardObjectData(dataSource, graphics, mapFiles);
 		final WarcraftData[] standard = new WarcraftData[7];
 		final DataTable[] meta = new DataTable[7];
 		final MapObjectChangesets[] changesets = new MapObjectChangesets[1];
@@ -205,7 +232,7 @@ public final class Warcraft3MapRuntimeObjectData {
 		loading.steps.add(() -> CollapsedObjectData.apply(worldEditStrings, WorldEditorDataType.DESTRUCTIBLES,
 				standard[3], meta[2], changesets[0].destructables));
 		loading.steps.add(() -> CollapsedObjectData.apply(worldEditStrings, WorldEditorDataType.ABILITIES, standard[4],
-				meta[3], changesets[0].abilities));
+				meta[3], changesets[0].abilities, mapAbilityData));
 		loading.steps.add(() -> CollapsedObjectData.apply(worldEditStrings, WorldEditorDataType.BUFFS_EFFECTS,
 				standard[5], meta[4], changesets[0].buffs));
 		loading.steps.add(() -> CollapsedObjectData.apply(worldEditStrings, WorldEditorDataType.UPGRADES, standard[6],

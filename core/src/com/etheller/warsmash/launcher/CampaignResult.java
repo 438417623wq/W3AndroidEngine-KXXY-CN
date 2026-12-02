@@ -308,6 +308,20 @@ public final class CampaignResult {
 				&& (result.score != null) && ("victory".equals(result.result) || result.lost());
 	}
 
+	/** Whether the launcher comes back to the campaign: to show the result, or to go straight on. */
+	public static boolean returnsToCampaign(final GameResult result) {
+		return shows(result) || goesStraightOn(result);
+	}
+
+	/**
+	 * Whether the launcher starts the next mission at once instead of showing this result: a campaign mission won
+	 * without a score screen, as a cinematic ends, goes on to its next level as the original does.
+	 */
+	public static boolean goesStraightOn(final GameResult result) {
+		return (result != null) && LaunchRequest.SOURCE_CAMPAIGN.equals(result.source) && !result.failed()
+				&& "victory".equals(result.result) && result.straightOn;
+	}
+
 	/** The row's two numbers, as the Reforged result counts them: the score and the killed or razed. */
 	public static int[] numbers(final GameResult.Score score, final int row) {
 		switch (row) {
@@ -441,6 +455,24 @@ public final class CampaignResult {
 	 * else the furthest open; -1 when there is none to start (the campaign's last mission won), and the campaign's
 	 * missions are shown instead.
 	 */
+	/**
+	 * The mission Continue starts after a game: a custom campaign's won mission goes on to the map its script named,
+	 * the next one of its list or not; otherwise as {@link #continueMission(CampaignCatalog.Entry,
+	 * CCampaignProgress.Snapshot, int, boolean, boolean)}.
+	 */
+	public static int continueMission(final CampaignCatalog catalog, final CampaignCatalog.Entry entry,
+			final CCampaignProgress.Snapshot progress, final GameResult result, final boolean reforged) {
+		final boolean victory = "victory".equals(result.result);
+		if (entry.isCustom() && victory && (result.nextLevel != null)) {
+			final int named = playedMission(catalog, entry, result.nextLevel);
+			if (named >= 0) {
+				return named;
+			}
+		}
+		return continueMission(entry, entry.progress(progress), playedMission(catalog, entry, result.map), victory,
+				reforged);
+	}
+
 	public static int continueMission(final CampaignCatalog.Entry entry, final CCampaignProgress.Snapshot progress,
 			final int played, final boolean victory, final boolean reforged) {
 		final int count = entry.getMissions(reforged).size();

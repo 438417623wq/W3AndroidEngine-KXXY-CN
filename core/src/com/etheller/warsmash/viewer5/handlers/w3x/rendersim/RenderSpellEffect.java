@@ -31,6 +31,10 @@ public class RenderSpellEffect extends AllocatedHandle implements RenderEffect, 
 	private int animationQueueIndex;
 	private List<Sequence> sequences;
 	private boolean killWhenDone = true;
+	/** A script made it: what it shows stays after its stand animation ends, until the script destroys it. */
+	private boolean heldUntilDestroyed;
+	/** The script destroyed it, or its owner ended it: what is left of its animations plays out. */
+	private boolean ending;
 	private String modelName;
 	private CWidget widget;
 	private List<String> attachPoints;
@@ -139,6 +143,9 @@ public class RenderSpellEffect extends AllocatedHandle implements RenderEffect, 
 
 	private void playNextAnimation() {
 		while (this.modelInstance.sequenceEnded && (this.animationQueueIndex < this.animationQueue.length)) {
+			if (this.heldUntilDestroyed && !this.ending && (this.animationQueue[this.animationQueueIndex] == PrimaryTag.DEATH)) {
+				return;
+			}
 			applySequence();
 			this.animationQueueIndex++;
 		}
@@ -152,7 +159,9 @@ public class RenderSpellEffect extends AllocatedHandle implements RenderEffect, 
 		final IndexedSequence sequence = SequenceUtils.selectSequence(tag, requiredAnimationNames, this.sequences,
 				true);
 		if ((sequence != null) && (sequence.index != -1)) {
-			if ((tag == PrimaryTag.STAND) && (sequenceLoopMode != SequenceLoopMode.NEVER_LOOP)) {
+			// A held effect keeps what the model says: a stand animation marked non-looping plays once and stays at its
+			// last frame.
+			if ((tag == PrimaryTag.STAND) && (sequenceLoopMode != SequenceLoopMode.NEVER_LOOP) && !this.heldUntilDestroyed) {
 				this.modelInstance.setSequenceLoopMode(SequenceLoopMode.ALWAYS_LOOP);
 			}
 			else {
@@ -197,6 +206,9 @@ public class RenderSpellEffect extends AllocatedHandle implements RenderEffect, 
 	@Override
 	public void setKillWhenDone(final boolean killWhenDone) {
 		this.killWhenDone = killWhenDone;
+		if (killWhenDone) {
+			this.ending = true;
+		}
 		if (this.modelInstance == null) {
 			return;
 		}
@@ -207,6 +219,17 @@ public class RenderSpellEffect extends AllocatedHandle implements RenderEffect, 
 		else {
 			this.modelInstance.setSequenceLoopMode(sequenceLoopMode);
 		}
+	}
+
+	/** For the effects scripts make: they last until DestroyEffect, however short their animations are. */
+	public RenderSpellEffect holdUntilDestroyed() {
+		this.heldUntilDestroyed = true;
+		// A model that was built already started its stand when the effect was made, as an effect that loops it.
+		if ((this.modelInstance != null) && !this.waiting && (this.animationQueueIndex > 0)
+				&& (this.animationQueue[this.animationQueueIndex - 1] == PrimaryTag.STAND)) {
+			this.modelInstance.setSequenceLoopMode(this.sequenceLoopMode);
+		}
+		return this;
 	}
 
 	/** What a saved game needs to show this effect again. */
@@ -274,6 +297,7 @@ public class RenderSpellEffect extends AllocatedHandle implements RenderEffect, 
 		this.animationQueue = new PrimaryTag[0];
 		this.animationQueueIndex = 0;
 		this.killWhenDone = true;
+		this.ending = true;
 		this.modelInstance.sequenceEnded = true;
 		this.modelInstance.hide();
 	}

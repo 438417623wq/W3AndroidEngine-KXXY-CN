@@ -56,8 +56,13 @@ public final class LuaEnvironment implements AutoCloseable {
 		/** The seconds of game time, for os.clock. */
 		double gameSeconds();
 
-		/** The game's start in seconds since 1970, for os.time. */
+		/** The game's start in seconds since 1970 (UTC), for os.time and os.date. */
 		long startTimeSeconds();
+
+		/** How far the game's local time (os.date without "!") is ahead of UTC. */
+		default int timeZoneOffsetSeconds() {
+			return 0;
+		}
 
 		/**
 		 * While the initializers of the globals run, the handles they make take the early ids of the handle table,
@@ -80,15 +85,18 @@ public final class LuaEnvironment implements AutoCloseable {
 		}
 	}
 
-	/** Functions that scripts get which are not natives; they are registered in this order. */
+	/**
+	 * Functions that scripts get which are not natives, and the engine's own ones; they are registered in this order.
+	 * It runs as an engine chunk: what it defines is the engine's, what scripts see is set on _G.
+	 */
 	private static final String BOOTSTRAP = String.join("\n",
-			"function __jarray(default)",
+			"local _G = _G function _G.__jarray(default)",
 			"  return setmetatable({}, {__index = function() return default end})",
 			"end",
 			// Generated scripts keep their real globals in this table and fill it by calling it with a function.
 			"do",
 			"  local store = {}",
-			"  globals = setmetatable({}, {",
+			"  _G.globals = setmetatable({}, {",
 			"    __index = function(t, k) local v = store[k] if v ~= nil then return v end return _G[k] end,",
 			"    __newindex = function(t, k, v)",
 			"      local old = store[k]",
@@ -97,7 +105,7 @@ public final class LuaEnvironment implements AutoCloseable {
 			"    end,",
 			"    __call = function(self, declare) declare(self) end})",
 			"end",
-			"loadstring = nil",
+			"_G.loadstring = nil",
 			// The random numbers of a script are the game's: the same draws as GetRandomInt and GetRandomReal, and
 			// the seed is the game's seed.
 			"if SetRandomSeed and GetRandomInt and GetRandomReal then",
@@ -199,43 +207,49 @@ public final class LuaEnvironment implements AutoCloseable {
 			"  table.sort(keys)",
 			"  return keys",
 			"end",
-			// A saved game keeps the globals and the suspended coroutines: _G itself stays, its contents are copied.
+			// A saved game keeps the globals, the engine's table and the suspended coroutines: _G and the engine's
+			// table themselves stay, their contents are copied.
 			"function __wc_capture(threads)",
-			"  local globals = {}",
-			"  for k, v in pairs(_G) do if k ~= '__wc_perms' then globals[k] = v end end",
-			"  return {globals = globals, threads = threads}",
+			"  local globals, engine = {}, {}",
+			"  for k, v in next, _G do globals[k] = v end",
+			"  for k, v in next, _ENV do if k ~= '__wc_perms' then engine[k] = v end end",
+			"  return {globals = globals, engine = engine, threads = threads}",
 			"end",
 			"function __wc_restore(root)",
-			"  local pairs, globals = pairs, _G",
-			"  local perms = globals.__wc_perms",
-			"  for k in pairs(globals) do globals[k] = nil end",
-			"  for k, v in pairs(root.globals) do globals[k] = v end",
-			"  globals.__wc_perms = perms",
+			"  local next, globals, engine = next, _G, _ENV",
+			"  for k in next, globals do globals[k] = nil end",
+			"  for k, v in next, root.globals do globals[k] = v end",
+			// A save from before the engine's functions left the globals keeps them there, where its functions look
+			// for them; only the state of the code comes over.
+			"  for k, v in next, root.engine or {__wc = root.globals.__wc} do engine[k] = v end",
 			"  return root.threads",
 			"end",
 			// The functions the game gives a script, by the names they have before any script runs: a script may keep
 			// a native under another global (a hook that calls the old one), and a save names them as they were.
 			"function __wc_freeze_perms()",
 			"  local perms, names = {}, {'_G', 'coroutine', 'table', 'string', 'math', 'utf8', 'os', 'debug'}",
-			"  for _, lib in ipairs(names) do",
-			"    local t = lib == '_G' and _G or _G[lib]",
-			"    if type(t) == 'table' then",
-			"      for k, v in pairs(t) do",
-			"        if type(k) == 'string' and type(v) == 'function' and debug.getinfo(v, 'S').what == 'C' then",
-			"          local name = 'wc.' .. lib .. '.' .. k",
-			"          if perms[v] == nil or name < perms[v] then perms[v] = name end",
-			"        end",
+			"  local function add(lib, t)",
+			"    for k, v in next, t do",
+			"      if type(k) == 'string' and type(v) == 'function' and debug.getinfo(v, 'S').what == 'C' then",
+			"        local name = 'wc.' .. lib .. '.' .. k",
+			"        if perms[v] == nil or name < perms[v] then perms[v] = name end",
 			"      end",
 			"    end",
 			"  end",
+			"  for _, lib in ipairs(names) do",
+			"    local t = lib == '_G' and _G or _G[lib]",
+			"    if type(t) == 'table' then add(lib, t) end",
+			"  end",
+			// the engine's functions were globals once, and saves name them so
+			"  add('_G', _ENV)",
 			"  __wc_perms = perms",
 			"end",
 			"function __wc_fill_perms(into)",
-			"  for f, name in pairs(__wc_perms) do into[f] = name end",
+			"  for f, name in next, __wc_perms do into[f] = name end",
 			"end",
 			// Newer scripts call this; the common.j of the game data does not declare it.
 			"if UnitAlive == nil then",
-			"  function UnitAlive(id) return not IsUnitType(id, UNIT_TYPE_DEAD) and GetUnitTypeId(id) ~= 0 end",
+			"  function _G.UnitAlive(id) return not IsUnitType(id, UNIT_TYPE_DEAD) and GetUnitTypeId(id) ~= 0 end",
 			"end");
 
 	/**
@@ -309,38 +323,42 @@ public final class LuaEnvironment implements AutoCloseable {
 		this.lua.setPrintHandler(host::print);
 		updateClock();
 		this.lua.setOperationLimit(OPERATION_LIMIT);
-		this.lua.run("__wc = {codes = {}, ids = {}, count = 0, refs = {}, timers = {}, starts = 0}", "=wc");
+		this.lua.load("return setmetatable({}, {__index = _G})", "=wc");
+		this.lua.call(0, 1);
+		this.lua.setField(LuaState.REGISTRY_INDEX, ENGINE);
+		runEngine("__wc = {codes = {}, ids = {}, count = 0, refs = {}, timers = {}, starts = 0}");
 		bindNatives();
 		this.lua.register("ExecuteFunc", this::executeFunc);
-		this.lua.register("__report", state -> {
+		registerEngine("__report", state -> {
 			Log.error(state.getTop() > 0 ? state.display(1) : "script error");
 			return 0;
 		});
-		this.lua.run(BOOTSTRAP, "=wc");
+		runEngine(BOOTSTRAP);
 		this.lua.run(FOUR_CC, "=luahelper.lua");
 		registerArithmetic();
-		this.lua.register("__early", state -> {
+		registerEngine("__early", state -> {
 			host.setEarlyHandleIds(state.toBoolean(1));
 			return 0;
 		});
-		this.lua.register("__wc_variable", state -> {
+		registerEngine("__wc_variable", state -> {
 			this.globalScope.scriptVariableChanged(state.toStringValue(1), state.toNumber(2), state.toNumber(3));
 			return 0;
 		});
-		this.lua.register("__wc_tostring", state -> {
+		registerEngine("__wc_tostring", state -> {
 			// a handle prints as its type and a number, as the game's own handles do
 			final HandleJassValue handle = this.handles.get(state.toLightUserdata(1));
 			final String type = handle == null ? "userdata" : handle.getType().getName();
 			state.pushString(type + ": " + String.format("%016X", 0x1FB8F8D0000L + (state.toLightUserdata(1) * 16)));
 			return 1;
 		});
+		this.lua.load("local _ENV, handle = ... debug.setmetatable(handle, {__tostring = __wc_tostring})", "=wc");
+		pushEngine();
 		this.lua.pushLightUserdata(0);
-		this.lua.setGlobal("__wc_lud");
-		this.lua.run("debug.setmetatable(__wc_lud, {__tostring = __wc_tostring}) __wc_lud = nil", "=wc");
+		this.lua.call(2, 0);
 		exportGlobals();
 		this.nextMemoryLog = 0;
-		this.lua.run("__wc_freeze_perms()", "=wc");
-		this.lua.run(HIDDEN_LIBRARIES, "=wc");
+		runEngine("__wc_freeze_perms()");
+		runEngine(HIDDEN_LIBRARIES);
 		host.watchReleases(this::gameReleased);
 	}
 
@@ -382,26 +400,56 @@ public final class LuaEnvironment implements AutoCloseable {
 	 * What the game's Lua does not have: no debug library and no collectgarbage. The engine keeps the traceback for its own
 	 * error reports.
 	 */
-	private static final String HIDDEN_LIBRARIES = "__wc_traceback = debug.traceback debug = nil collectgarbage = nil";
+	private static final String HIDDEN_LIBRARIES = "__wc_traceback = debug.traceback _G.debug = nil "
+			+ "_G.collectgarbage = nil";
+
+	/** The registry's key of the engine's own table: what it defines for itself, out of the script's globals. */
+	private static final String ENGINE = "wc.engine";
+
+	/** Pushes the engine's table, whose missing fields are read from the globals. */
+	private void pushEngine() {
+		this.lua.getField(LuaState.REGISTRY_INDEX, ENGINE);
+	}
+
+	/** Pushes the engine's value of the name. */
+	private void getEngine(final String name) {
+		pushEngine();
+		this.lua.getField(-1, name);
+		this.lua.remove(-2);
+	}
+
+	private void registerEngine(final String name, final LuaFunction function) {
+		pushEngine();
+		this.lua.pushFunction(function);
+		this.lua.setField(-2, name);
+		this.lua.pop(1);
+	}
+
+	/** Runs Lua text whose globals are the engine's table; the line numbers stay those of the text. */
+	private void runEngine(final String code) {
+		this.lua.load("local _ENV = ... " + code, "=wc");
+		pushEngine();
+		this.lua.call(1, 0);
+	}
 
 	/**
 	 * The reals of transpiled JASS are the original game's software floats, which the script's own arithmetic is not:
 	 * these do the arithmetic the interpreter does. They come last in the registration order.
 	 */
 	private void registerArithmetic() {
-		this.lua.register("__ra", state -> {
+		registerEngine("__ra", state -> {
 			state.pushNumber(JassNumbers.round(JassNumbers.add(state.toNumber(1), state.toNumber(2))));
 			return 1;
 		});
-		this.lua.register("__rs", state -> {
+		registerEngine("__rs", state -> {
 			state.pushNumber(JassNumbers.round(JassNumbers.subtract(state.toNumber(1), state.toNumber(2))));
 			return 1;
 		});
-		this.lua.register("__rm", state -> {
+		registerEngine("__rm", state -> {
 			state.pushNumber(JassNumbers.round(JassNumbers.multiply(state.toNumber(1), state.toNumber(2))));
 			return 1;
 		});
-		this.lua.register("__rd", state -> {
+		registerEngine("__rd", state -> {
 			final double divisor = state.toNumber(2);
 			if (divisor == 0) {
 				throw new LuaNativeError("division by zero");
@@ -409,11 +457,11 @@ public final class LuaEnvironment implements AutoCloseable {
 			state.pushNumber(JassNumbers.round(JassNumbers.divide(state.toNumber(1), divisor)));
 			return 1;
 		});
-		this.lua.register("__req", state -> {
+		registerEngine("__req", state -> {
 			state.pushBoolean(JassNumbers.equal(state.toNumber(1), state.toNumber(2)));
 			return 1;
 		});
-		this.lua.register("__i2r", state -> {
+		registerEngine("__i2r", state -> {
 			state.pushNumber(JassNumbers.fromInt((int) state.toInteger(1)));
 			return 1;
 		});
@@ -439,7 +487,7 @@ public final class LuaEnvironment implements AutoCloseable {
 	/** Advances the clock scripts see (os.clock) to the time of the game. */
 	public void updateClock() {
 		final double seconds = this.host.gameSeconds();
-		this.lua.setClock(this.host.startTimeSeconds() + (long) seconds, seconds);
+		this.lua.setClock(this.host.startTimeSeconds() + (long) seconds, this.host.timeZoneOffsetSeconds(), seconds);
 		if (MEMORY_LOG && (seconds >= this.nextMemoryLog)) {
 			this.nextMemoryLog = seconds + 60;
 			Log.info("Lua memory at " + (int) seconds + " s: " + statistics());
@@ -449,7 +497,7 @@ public final class LuaEnvironment implements AutoCloseable {
 	/** What the script holds: its memory in kilobytes, the functions kept as code, the handles it has met. */
 	public String statistics() {
 		final long kilobytes = this.lua.getMemoryUsed() / 1024;
-		this.lua.getGlobal("__wc_stats");
+		getEngine("__wc_stats");
 		this.lua.call(0, 1);
 		final String counts = this.lua.toStringValue(-1);
 		this.lua.pop(1);
@@ -634,7 +682,7 @@ public final class LuaEnvironment implements AutoCloseable {
 	/** Tells the script which object holds the code of a call, or which holds are let go. */
 	private void trackCode(final int kind, final List<JassValue> arguments, final JassValue result,
 			final List<LuaCodeJassValue> held) {
-		this.lua.getGlobal("__wc_track");
+		getEngine("__wc_track");
 		this.lua.pushInteger(kind);
 		for (int i = 0; i < 2; i++) {
 			if ((i < arguments.size()) && isSet(arguments.get(i))) {
@@ -660,7 +708,7 @@ public final class LuaEnvironment implements AutoCloseable {
 	}
 
 	private void retainCode(final int id) {
-		this.lua.getGlobal("__wc_retain");
+		getEngine("__wc_retain");
 		this.lua.pushInteger(id);
 		this.lua.call(1, 0);
 	}
@@ -671,7 +719,7 @@ public final class LuaEnvironment implements AutoCloseable {
 	}
 
 	void releaseCode(final int id) {
-		this.lua.getGlobal("__wc_release");
+		getEngine("__wc_release");
 		this.lua.pushInteger(id);
 		this.lua.call(1, 0);
 	}
@@ -688,7 +736,7 @@ public final class LuaEnvironment implements AutoCloseable {
 			}
 			return;
 		}
-		this.lua.getGlobal("__wc_timer");
+		getEngine("__wc_timer");
 		this.lua.pushInteger(this.handles.idOf((HandleJassValue) arguments.get(0)));
 		if (held.isEmpty()) {
 			this.lua.pushNil();
@@ -706,7 +754,7 @@ public final class LuaEnvironment implements AutoCloseable {
 
 	private void forgetTimerCode(final List<JassValue> arguments) {
 		if (isSet(arguments.get(0))) {
-			this.lua.getGlobal("__wc_timer_drop");
+			getEngine("__wc_timer_drop");
 			this.lua.pushInteger(this.handles.idOf((HandleJassValue) arguments.get(0)));
 			this.lua.call(1, 0);
 		}
@@ -714,7 +762,7 @@ public final class LuaEnvironment implements AutoCloseable {
 
 	/** Lets go of the code of the timers that have run out; they cannot start it again. */
 	private void sweepTimers() {
-		this.lua.getGlobal("__wc_timer_keys");
+		getEngine("__wc_timer_keys");
 		this.lua.call(0, 1);
 		final int keys = this.lua.getTop();
 		final int count = (int) this.lua.rawLength(keys);
@@ -733,7 +781,7 @@ public final class LuaEnvironment implements AutoCloseable {
 		}
 		this.lua.pop(1);
 		for (final long number : expired) {
-			this.lua.getGlobal("__wc_timer_drop");
+			getEngine("__wc_timer_drop");
 			this.lua.pushInteger(number);
 			this.lua.call(1, 0);
 		}
@@ -886,9 +934,11 @@ public final class LuaEnvironment implements AutoCloseable {
 			throw new LuaNativeError("bad argument #1 to 'ExecuteFunc' (string expected)");
 		}
 		final String name = state.toStringValue(1);
-		Log.info("ExecuteFunc (\"" + name + "\")");
 		final LuaCodeJassValue code = getGlobalFunction(name);
-		if (code != null) {
+		if (code == null) {
+			Log.info("ExecuteFunc (\"" + name + "\"): no such function");
+		}
+		else {
 			final JassThread current = this.globalScope.getCurrentThread();
 			this.globalScope.runThreadUntilSleep(this.globalScope.createThread(code,
 					current == null ? TriggerExecutionScope.EMPTY : current.triggerScope));
@@ -918,7 +968,7 @@ public final class LuaEnvironment implements AutoCloseable {
 	/** The number of the function at the stack index; the same function always gets the same number. */
 	int codeFor(final int functionIndex) {
 		final int absolute = functionIndex < 0 ? this.lua.getTop() + functionIndex + 1 : functionIndex;
-		this.lua.getGlobal("__wc");
+		getEngine("__wc");
 		this.lua.getField(-1, "ids");
 		this.lua.pushValue(absolute);
 		this.lua.getTable(-2);
@@ -945,7 +995,7 @@ public final class LuaEnvironment implements AutoCloseable {
 
 	/** Pushes the function with the number. */
 	void pushCode(final int id) {
-		this.lua.getGlobal("__wc");
+		getEngine("__wc");
 		this.lua.getField(-1, "codes");
 		this.lua.getIndex(-1, id);
 		this.lua.remove(-2);
@@ -966,15 +1016,33 @@ public final class LuaEnvironment implements AutoCloseable {
 		return new LuaCodeJassValue(this, id);
 	}
 
-	/** Compiles the text and keeps the function as the global of this name. */
-	public void defineChunk(final String globalName, final byte[] source, final String chunkName) {
+	/** Compiles the text and keeps the function under this name in the engine's table, which scripts do not see. */
+	public void defineChunk(final String name, final byte[] source, final String chunkName) {
 		this.lua.load(source, "=" + chunkName);
-		this.lua.setGlobal(globalName);
+		pushEngine();
+		this.lua.pushValue(-2);
+		this.lua.setField(-2, name);
+		this.lua.pop(2);
+	}
+
+	/** Runs Lua text whose globals are the engine's table, where it defines the engine's own functions. */
+	public void runEngineChunk(final String code) {
+		runEngine(code);
 	}
 
 	/** The global function of the script with this name, or null. */
 	public LuaCodeJassValue getGlobalFunction(final String name) {
 		this.lua.getGlobal(name);
+		return functionOnTop();
+	}
+
+	/** The engine's function of this name, or null. */
+	public LuaCodeJassValue getEngineFunction(final String name) {
+		getEngine(name);
+		return functionOnTop();
+	}
+
+	private LuaCodeJassValue functionOnTop() {
 		try {
 			if (this.lua.type(-1) != LuaState.TYPE_FUNCTION) {
 				return null;
@@ -1026,7 +1094,7 @@ public final class LuaEnvironment implements AutoCloseable {
 	public Snapshot capture() {
 		final int base = this.lua.getTop();
 		final List<LuaContinuation> waiting = new ArrayList<>(this.live);
-		this.lua.getGlobal("__wc_capture");
+		getEngine("__wc_capture");
 		this.lua.newTable();
 		for (int i = 0; i < waiting.size(); i++) {
 			this.lua.pushCoroutine(waiting.get(i).getCoroutine());
@@ -1050,7 +1118,10 @@ public final class LuaEnvironment implements AutoCloseable {
 		this.lua.getGlobal("_G");
 		this.lua.pushString("wc.globals");
 		this.lua.setTable(-3);
-		this.lua.getGlobal("__wc_fill_perms");
+		pushEngine();
+		this.lua.pushString(ENGINE);
+		this.lua.setTable(-3);
+		getEngine("__wc_fill_perms");
 		this.lua.pushValue(-2);
 		this.lua.call(1, 0);
 		return this.lua.getTop();
@@ -1068,7 +1139,7 @@ public final class LuaEnvironment implements AutoCloseable {
 		final int permanents = pushPermanents();
 		this.lua.unpersist(snapshot.state, permanents);
 		final int root = this.lua.getTop();
-		this.lua.getGlobal("__wc_restore");
+		getEngine("__wc_restore");
 		this.lua.pushValue(root);
 		this.lua.call(1, 1);
 		final int threads = this.lua.getTop();

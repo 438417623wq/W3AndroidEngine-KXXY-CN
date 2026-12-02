@@ -43,7 +43,10 @@ public class CAbilityHolyLight extends CAbilityTargetSpellBase {
 			final boolean undead = targetUnit.getClassifications().contains(CUnitClassification.UNDEAD);
 			final boolean ally = targetUnit.isUnitAlly(game.getPlayer(caster.getPlayerIndex()));
 			if (undead != ally) {
-				if (ally && (targetUnit.getLife() >= targetUnit.getMaximumLife())) {
+				if (!ally && targetUnit.isMagicImmune()) {
+					receiver.targetCheckFailed(CommandStringErrorKeys.THAT_UNIT_IS_IMMUNE_TO_MAGIC);
+				}
+				else if (ally && (targetUnit.getLife() >= targetUnit.getMaximumLife())) {
 					receiver.targetCheckFailed(CommandStringErrorKeys.ALREADY_AT_FULL_HEALTH);
 				}
 				else {
@@ -58,6 +61,12 @@ public class CAbilityHolyLight extends CAbilityTargetSpellBase {
 		else {
 			receiver.targetCheckFailed(CommandStringErrorKeys.MUST_TARGET_A_UNIT_WITH_THIS_ACTION);
 		}
+	}
+
+	/** Measured on 1.29: Holy Light heals a magic-immune friend, unlike the other spells that help a friend. */
+	@Override
+	protected boolean isResistedByMagicImmunity() {
+		return false;
 	}
 
 	@Override

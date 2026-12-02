@@ -136,6 +136,7 @@ public class CAbilityPhoenixFire extends AbstractGenericNoIconAbility {
 					m.isShowUI(), m.getTargetsAllowed(), m.getWeaponSound(), m.getWeaponType(), m.getAnimationTag(),
 					m.getProjectileArc(), m.getProjectileArt(), m.isProjectileHomingEnabled(),
 					m.getProjectileSpeed());
+			this.plainMissile.initialSettings();
 		}
 		return this.plainMissile;
 	}

@@ -215,11 +215,18 @@ final class ReforgedInputNatives {
 		});
 	}
 
+	/** The size of this machine's window: a script reads it while its globals are set up, in the lobby too. */
+	static void registerClientSize(final JassProgram program) {
+		program.getJassNativeManager().createNative("BlzGetLocalClientWidth",
+				(arguments, globalScope, triggerScope) -> IntegerJassValue
+						.of(Gdx.graphics == null ? 0 : Gdx.graphics.getWidth()));
+		program.getJassNativeManager().createNative("BlzGetLocalClientHeight",
+				(arguments, globalScope, triggerScope) -> IntegerJassValue
+						.of(Gdx.graphics == null ? 0 : Gdx.graphics.getHeight()));
+	}
+
 	private void registerClientAndInterface() {
-		add("BlzGetLocalClientWidth", (arguments, globalScope, triggerScope) -> IntegerJassValue
-				.of(Gdx.graphics == null ? 0 : Gdx.graphics.getWidth()));
-		add("BlzGetLocalClientHeight", (arguments, globalScope, triggerScope) -> IntegerJassValue
-				.of(Gdx.graphics == null ? 0 : Gdx.graphics.getHeight()));
+		registerClientSize(this.program);
 		// This machine's own focus, as the backend reports it: a script must keep it out of the game state.
 		add("BlzIsLocalClientActive", (arguments, globalScope, triggerScope) -> BooleanJassValue
 				.of(this.viewer.scriptUiState.isClientActive()));

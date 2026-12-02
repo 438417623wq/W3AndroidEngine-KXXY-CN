@@ -549,9 +549,23 @@ final class MapViewerEffects {
 		return createSpecialEffect(viewer, modelName, x, y, yaw, true);
 	}
 
+	/** {@link #addSpecialEffect} for a script, whose effect exists also with an empty model path. */
+	static RenderSpellEffect addScriptSpecialEffect(final War3MapViewer viewer, final String modelName, final float x,
+			final float y, final float yaw) {
+		if ((modelName != null) && modelName.isEmpty()) {
+			// Measured: AddSpecialEffect with an empty model path still makes an effect, one that shows nothing.
+			return createSpecialEffect(viewer, viewer.emptyModel(), modelName, x, y, yaw, true);
+		}
+		return addSpecialEffect(viewer, modelName, x, y, yaw);
+	}
+
 	static RenderSpellEffect createSpecialEffect(final War3MapViewer viewer, final String modelName, final float x,
 			final float y, final float yaw, final boolean register) {
-		final MdxModel spawnedEffectModel = loadWaitingModelMdx(viewer, modelName);
+		return createSpecialEffect(viewer, loadWaitingModelMdx(viewer, modelName), modelName, x, y, yaw, register);
+	}
+
+	private static RenderSpellEffect createSpecialEffect(final War3MapViewer viewer, final MdxModel spawnedEffectModel,
+			final String modelName, final float x, final float y, final float yaw, final boolean register) {
 		if (spawnedEffectModel != null) {
 			final MdxComplexInstance modelInstance = (MdxComplexInstance) spawnedEffectModel.addWaitingInstance();
 			{

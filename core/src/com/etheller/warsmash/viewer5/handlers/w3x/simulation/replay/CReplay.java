@@ -38,10 +38,18 @@ import java.util.zip.ZipException;
 public final class CReplay {
 	public static final int MAGIC = ('W' << 24) | ('S' << 16) | ('R' << 8) | 'P';
 	/** A replay of another format version is refused rather than played wrong. */
-	public static final int FORMAT_VERSION = 8;
+	public static final int FORMAT_VERSION = 10;
+	/**
+	 * The rules a recorded game is played back by. It goes up by one with every change that makes the simulation play
+	 * the same commands differently; a replay of another one, or of a format before 9 that does not tell it, desyncs
+	 * and is never played.
+	 */
+	public static final int SIMULATION_VERSION = 1;
 	/**
 	 * Format 4 has no keyboard and mouse mask in its header, formats before 6 no authorship line, formats before 7 no campaign game mark (the map's folder tells), and the checksums of formats before 8 are made
-	 * all at once at their step, not spread over the steps before it; the rest is the same, so they still play.
+	 * all at once at their step, not spread over the steps before it; formats before 9 do not tell their simulation
+	 * version, formats before 10 the game's start time (their scripts' dates started from the same one every time).
+	 * The rest is the same, so they are still read.
 	 */
 	static final int OLDEST_FORMAT_VERSION = 4;
 	private static final int MAX_RECORD_BYTES = 1 << 26;

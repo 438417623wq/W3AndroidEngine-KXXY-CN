@@ -1,6 +1,9 @@
 package com.etheller.warsmash.android;
 
+import static com.etheller.warsmash.launcher.LauncherKeys.KEY_CAMPAIGN;
+import static com.etheller.warsmash.launcher.LauncherKeys.KEY_CUSTOM_CAMPAIGN;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MAP;
+import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MISSION;
 
 import java.io.File;
 import java.io.IOException;
@@ -23,8 +26,10 @@ import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.util.Log;
 
+import com.etheller.warsmash.launcher.CustomCampaigns;
 import com.etheller.warsmash.launcher.CustomContent;
 import com.etheller.warsmash.launcher.StorageTree;
+import com.etheller.warsmash.viewer5.handlers.w3x.ui.menu.CampaignCatalog;
 
 /**
  * The player's content folder on Android: it is picked with the system's folder picker, which grants the app a
@@ -185,10 +190,17 @@ final class CustomContentActions {
 		this.activity.startActivityForResult(intent, REQUEST_MAP);
 	}
 
-	/** The file picker answered: the map is copied away from the main thread and the page shows the result. */
+	/**
+	 * The file picker answered: the map, or the custom campaign (.w3n), is copied away from the main thread and the
+	 * page shows the result.
+	 */
 	void mapChosen(final Uri uri) {
 		final String name = displayName(uri);
 		final File chosen = folder();
+		if (CustomCampaigns.isCampaignName(name)) {
+			campaignChosen(uri, name, chosen);
+			return;
+		}
 		final File root = chosen != null ? chosen : new File(EngineResources.appFolder(this.activity), "custom");
 		if (chosen == null) {
 			root.mkdirs();
@@ -237,6 +249,66 @@ final class CustomContentActions {
 				}
 			});
 		}, "MapImport").start();
+	}
+
+	/** A custom campaign picked: it is copied into the content folder's Campaigns and shown chosen in their list. */
+	private void campaignChosen(final Uri uri, final String name, final File chosen) {
+		final File root = chosen != null ? chosen : new File(EngineResources.appFolder(this.activity), "custom");
+		if (chosen == null) {
+			root.mkdirs();
+		}
+		new Thread(() -> {
+			String message;
+			File imported = null;
+			try (InputStream in = this.activity.getContentResolver().openInputStream(uri)) {
+				if (in == null) {
+					throw new IOException("No data for " + uri);
+				}
+				imported = CustomCampaigns.importCampaign(root, name, in);
+				message = getString(R.string.campaign_import_done, imported.getName());
+			}
+			catch (final CustomContent.ImportException e) {
+				message = getString(campaignImportMessage(e.problem), name);
+				Log.w(TAG, "The campaign was not imported: " + name, e);
+			}
+			catch (final IOException | RuntimeException e) {
+				message = getString(R.string.game_import_failed, name);
+				Log.w(TAG, "The campaign could not be copied: " + name, e);
+			}
+			final File campaign = imported;
+			final String shown = message;
+			this.activity.runOnUiThread(() -> {
+				final boolean gone = this.activity.isDestroyed();
+				if (campaign != null) {
+					if (chosen == null) {
+						new EngineSettings(this.activity).setCustomFolder(root);
+					}
+					// The custom campaign list opens with the new campaign chosen.
+					this.activity.preferences.edit().putInt(KEY_CAMPAIGN, CampaignCatalog.CUSTOM_CAMPAIGN)
+							.putString(KEY_CUSTOM_CAMPAIGN, campaign.getName()).remove(KEY_MISSION).apply();
+					if (!gone) {
+						this.activity.reloadContent();
+						this.activity.showPage(LauncherActivity.PAGE_CUSTOM_CAMPAIGNS);
+					}
+				}
+				if (!gone) {
+					this.activity.dialogs.showMessage(getString(R.string.campaign_import_title), shown);
+				}
+			});
+		}, "CampaignImport").start();
+	}
+
+	private static int campaignImportMessage(final CustomContent.Problem problem) {
+		switch (problem) {
+		case UNREADABLE:
+			return R.string.campaign_import_unreadable;
+		case NO_INFORMATION:
+			return R.string.campaign_import_no_missions;
+		case NO_FOLDER:
+			return R.string.game_import_no_folder;
+		default:
+			return R.string.game_import_failed;
+		}
 	}
 
 	private static int importMessage(final CustomContent.Problem problem) {

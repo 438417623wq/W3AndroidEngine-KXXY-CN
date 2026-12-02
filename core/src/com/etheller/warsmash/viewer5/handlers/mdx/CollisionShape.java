@@ -17,6 +17,7 @@ public class CollisionShape extends GenericObject {
 	private static final Vector3 intersectHeap = new Vector3();
 	private static final Vector3 intersectHeap2 = new Vector3();
 	private static final Matrix4 intersectMatrixHeap = new Matrix4();
+	private static final Matrix4 worldMatrixHeap = new Matrix4();
 	private static final Ray intersectRayHeap = new Ray();
 	/** How far a ray may drift sideways along its length for a grid cell to stand for all of it, in model units. */
 	private static final float MAX_VERTICAL_DRIFT = PickGrid.MARGIN / 4;
@@ -62,7 +63,7 @@ public class CollisionShape extends GenericObject {
 
 		@Override
 		public boolean checkIntersect(final Ray ray, final MdxNode mdxNode, final Vector3 intersection) {
-			intersectMatrixHeap.set(mdxNode.worldMatrix);
+			mdxNode.getWorldMatrix(intersectMatrixHeap);
 			Matrix4.inv(intersectMatrixHeap.val);
 			intersectHeap.set(ray.origin);
 			intersectHeap2.set(ray.direction);
@@ -72,7 +73,7 @@ public class CollisionShape extends GenericObject {
 			intersectHeap2.sub(intersectHeap);
 			intersectRayHeap.set(intersectHeap, intersectHeap2);
 			if (Intersector.intersectRayBounds(intersectRayHeap, this.boundingBox, intersection)) {
-				intersection.prj(mdxNode.worldMatrix);
+				intersection.prj(mdxNode.getWorldMatrix(worldMatrixHeap));
 				return true;
 			}
 			return false;
@@ -91,7 +92,7 @@ public class CollisionShape extends GenericObject {
 		@Override
 		public boolean checkIntersect(final Ray ray, final MdxNode mdxNode, final Vector3 intersection) {
 			intersectHeap.set(this.center);
-			intersectHeap.prj(mdxNode.worldMatrix);
+			intersectHeap.prj(mdxNode.getWorldMatrix(worldMatrixHeap));
 			if (Intersector.intersectRaySphere(ray, intersectHeap, this.radius, intersection)) {
 				return true;
 			}
@@ -101,7 +102,7 @@ public class CollisionShape extends GenericObject {
 
 	public static boolean intersectRayTriangles(final Ray ray, final GenericNode mdxNode, final float[] vertices,
 			final char[] indices, final int vertexSize, final Vector3 intersection) {
-		intersectMatrixHeap.set(mdxNode.worldMatrix);
+		mdxNode.getWorldMatrix(intersectMatrixHeap);
 		Matrix4.inv(intersectMatrixHeap.val);
 		intersectHeap.set(ray.origin);
 		intersectHeap2.set(ray.direction);
@@ -111,7 +112,7 @@ public class CollisionShape extends GenericObject {
 		intersectHeap2.sub(intersectHeap);
 		intersectRayHeap.set(intersectHeap, intersectHeap2);
 		if (RenderMathUtils.intersectRayTriangles(intersectRayHeap, vertices, indices, vertexSize, intersection)) {
-			intersection.prj(mdxNode.worldMatrix);
+			intersection.prj(mdxNode.getWorldMatrix(worldMatrixHeap));
 			return true;
 		}
 		return false;
@@ -120,7 +121,7 @@ public class CollisionShape extends GenericObject {
 	/** The same for triangles kept in native buffers. */
 	public static boolean intersectRayTriangles(final Ray ray, final GenericNode mdxNode, final FloatBuffer vertices,
 			final CharBuffer indices, final int vertexSize, final Vector3 intersection) {
-		intersectMatrixHeap.set(mdxNode.worldMatrix);
+		mdxNode.getWorldMatrix(intersectMatrixHeap);
 		Matrix4.inv(intersectMatrixHeap.val);
 		intersectHeap.set(ray.origin);
 		intersectHeap2.set(ray.direction);
@@ -130,7 +131,7 @@ public class CollisionShape extends GenericObject {
 		intersectHeap2.sub(intersectHeap);
 		intersectRayHeap.set(intersectHeap, intersectHeap2);
 		if (RenderMathUtils.intersectRayTriangles(intersectRayHeap, vertices, indices, vertexSize, intersection)) {
-			intersection.prj(mdxNode.worldMatrix);
+			intersection.prj(mdxNode.getWorldMatrix(worldMatrixHeap));
 			return true;
 		}
 		return false;
@@ -142,7 +143,7 @@ public class CollisionShape extends GenericObject {
 	 */
 	public static boolean intersectRayTriangles(final Ray ray, final GenericNode mdxNode, final Geoset geoset,
 			final Vector3 intersection) {
-		intersectMatrixHeap.set(mdxNode.worldMatrix);
+		mdxNode.getWorldMatrix(intersectMatrixHeap);
 		Matrix4.inv(intersectMatrixHeap.val);
 		intersectHeap.set(ray.origin);
 		intersectHeap2.set(ray.direction);
@@ -164,7 +165,7 @@ public class CollisionShape extends GenericObject {
 					intersection);
 		}
 		if (hit) {
-			intersection.prj(mdxNode.worldMatrix);
+			intersection.prj(mdxNode.getWorldMatrix(worldMatrixHeap));
 			return true;
 		}
 		return false;

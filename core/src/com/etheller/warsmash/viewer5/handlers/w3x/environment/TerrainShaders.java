@@ -139,6 +139,25 @@ public class TerrainShaders {
 		private Terrain() {
 		}
 
+		private static String groundBankUniforms() {
+			final StringBuilder uniforms = new StringBuilder();
+			for (int bank = 0; bank < GroundBanks.MAX_BANKS; bank++) {
+				uniforms.append("uniform sampler2DArray groundBank").append(bank).append(";\r\n");
+			}
+			return uniforms.toString();
+		}
+
+		private static String groundBankLookups() {
+			final StringBuilder lookups = new StringBuilder();
+			for (int bank = 0; bank < (GroundBanks.MAX_BANKS - 1); bank++) {
+				lookups.append("	if (bank == ").append(bank).append(") {\r\n		return textureGrad(groundBank")
+						.append(bank).append(", at, dx, dy);\r\n	}\r\n");
+			}
+			lookups.append("	return textureGrad(groundBank").append(GroundBanks.MAX_BANKS - 1)
+					.append(", at, dx, dy);\r\n");
+			return lookups.toString();
+		}
+
 		public static final String vert() {
 			return "#version 330 core\r\n" + //
 					"\r\n" + //
@@ -207,10 +226,8 @@ public class TerrainShaders {
 				"uniform bool show_pathing_map;\r\n" + //
 				"uniform bool show_lighting;\r\n" + //
 				"\r\n" + //
-				"uniform sampler2DArray groundBank0;\r\n" + //
-				"uniform sampler2DArray groundBank1;\r\n" + //
-				"uniform sampler2DArray groundBank2;\r\n" + //
-				"uniform int groundSlot[18];\r\n" + //
+				groundBankUniforms() + //
+				"uniform int groundSlot[" + GroundBanks.MAX_SLOTS + "];\r\n" + //
 				"\r\n" + //
 				"uniform sampler2D shadowMap;\r\n" + //
 				"uniform sampler2D fogOfWarMap;\r\n" + //
@@ -239,31 +256,26 @@ public class TerrainShaders {
 //				"layout (location = 1) out vec4 position;\r\n" + //
 				"\r\n" + //
 				"vec4 get_fragment(uint id, vec3 uv) {\r\n" + //
-				"	if (id >= 17u) {\r\n" + //
+				"	if (id >= " + GroundBanks.NO_IMAGE + "u) {\r\n" + //
 				"		return vec4(0.0, 0.0, 0.0, 0.0);\r\n" + //
 				"	}\r\n" + //
 				"	vec2 dx = dFdx(uv.xy);\r\n" + //
 				"	vec2 dy = dFdy(uv.xy);\r\n" + //
 				"	int slot = groundSlot[int(id)];\r\n" + //
-				"	int bank = slot / 6;\r\n" + //
-				"	vec3 at = vec3(uv.xy, uv.z + float((slot - bank * 6) * 32));\r\n" + //
-				"	if (bank == 0) {\r\n" + //
-				"		return textureGrad(groundBank0, at, dx, dy);\r\n" + //
-				"	}\r\n" + //
-				"	if (bank == 1) {\r\n" + //
-				"		return textureGrad(groundBank1, at, dx, dy);\r\n" + //
-				"	}\r\n" + //
-				"	return textureGrad(groundBank2, at, dx, dy);\r\n" + //
+				"	int bank = slot / " + GroundBanks.SLOTS_PER_BANK + ";\r\n" + //
+				"	vec3 at = vec3(uv.xy, uv.z + float((slot - bank * " + GroundBanks.SLOTS_PER_BANK + ") * "
+				+ GroundBanks.LAYERS_PER_SLOT + "));\r\n" + //
+				groundBankLookups() + //
 				"}\r\n" + //
 				"\r\n" + //
 				"\r\n" + //
 				"void main() {\r\n" + //
-				"	color = get_fragment(texture_indices.a & 31u, vec3(UV, texture_indices.a >> 5));\r\n" + //
-				"	color = color * color.a + get_fragment(texture_indices.b & 31u, vec3(UV, texture_indices.b >> 5)) * (1.0 - color.a);\r\n"
+				"	color = get_fragment(texture_indices.a & " + GroundBanks.NO_IMAGE + "u, vec3(UV, texture_indices.a >> " + GroundBanks.ID_BITS + "));\r\n" + //
+				"	color = color * color.a + get_fragment(texture_indices.b & " + GroundBanks.NO_IMAGE + "u, vec3(UV, texture_indices.b >> " + GroundBanks.ID_BITS + ")) * (1.0 - color.a);\r\n"
 				+ //
-				"	color = color * color.a + get_fragment(texture_indices.g & 31u, vec3(UV, texture_indices.g >> 5)) * (1.0 - color.a);\r\n"
+				"	color = color * color.a + get_fragment(texture_indices.g & " + GroundBanks.NO_IMAGE + "u, vec3(UV, texture_indices.g >> " + GroundBanks.ID_BITS + ")) * (1.0 - color.a);\r\n"
 				+ //
-				"	color = color * color.a + get_fragment(texture_indices.r & 31u, vec3(UV, texture_indices.r >> 5)) * (1.0 - color.a);\r\n"
+				"	color = color * color.a + get_fragment(texture_indices.r & " + GroundBanks.NO_IMAGE + "u, vec3(UV, texture_indices.r >> " + GroundBanks.ID_BITS + ")) * (1.0 - color.a);\r\n"
 				+ //
 				"   float shadow = texture(shadowMap, v_suv).r;\r\n" + //
 				"   float fogOfWarData = softFog(fogOfWarMap, v_suv);\r\n" + //
@@ -399,7 +411,7 @@ public class TerrainShaders {
 				"\r\n" + //
 				"void main() {\r\n" + //
 				"   vec2 d2 = min(position - mapBounds.xy, mapBounds.zw - position);\r\n" + //
-				"   float d1 = clamp(min(d2.x, d2.y) / 64.0 + 1.0, 0.0, 1.0) * 0.8 + 0.2;;\r\n" + //
+				"   float d1 = clamp(min(d2.x, d2.y) / 64.0 + 1.0, 0.0, 1.0);\r\n" + //
 				"   float fogOfWarData = softFog(fogOfWarMap, v_suv);\r\n" + //
 				"	color = texture(water_textures, vec3(UV, current_texture)) * vec4(vertexColor.rgb * d1 * shadeColor * (1.0 - fogOfWarData), vertexColor.a);\r\n"
 				+ //

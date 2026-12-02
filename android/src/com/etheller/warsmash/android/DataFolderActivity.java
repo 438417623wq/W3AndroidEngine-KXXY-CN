@@ -252,28 +252,12 @@ public class DataFolderActivity extends Activity {
 	private boolean restoreWaiting;
 
 	private final LanguageResources languageResources = new LanguageResources();
-	private String gameLanguage;
 
-	/** The texts follow the game language of the configuration, as the launcher's do. */
+	/** The texts are in the launcher's language, as the launcher's are. */
 	@Override
 	public Resources getResources() {
 		final Resources plain = super.getResources();
-		if (getBaseContext() == null) {
-			return plain;
-		}
-		if (this.gameLanguage == null) {
-			this.gameLanguage = "";
-			try {
-				final File iniFile = SkinCache.iniFile(this);
-				if (iniFile.isFile()) {
-					this.gameLanguage = GameLanguage.configured(AndroidLauncher.loadWarsmashIni(iniFile));
-				}
-			}
-			catch (final IOException | RuntimeException e) {
-				// the language of the system stays
-			}
-		}
-		return this.languageResources.get(this, plain, this.gameLanguage);
+		return getBaseContext() == null ? plain : this.languageResources.get(this, plain);
 	}
 
 	@Override

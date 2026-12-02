@@ -44,6 +44,15 @@ final class MdxLocations {
 	final int fogColor;
 	final int fogParams;
 	final int fogHeight;
+	final int groundFog;
+	final int groundFogOfWarMap;
+	final int groundMapping;
+	final int fogTexel;
+
+	/** The ground fog placement the program holds, see {@link GroundFog#bindGroundFog(int)}. */
+	float[] groundFogPlacement;
+	/** Whether the program's ground fog is on; a linked program starts with it off. */
+	boolean groundFogOn;
 
 	final int position;
 	final int normal;
@@ -92,6 +101,10 @@ final class MdxLocations {
 		this.fogColor = uniform(shader, "u_fogColor");
 		this.fogParams = uniform(shader, "u_fogParams");
 		this.fogHeight = uniform(shader, "u_fogHeight");
+		this.groundFog = uniform(shader, "u_groundFog");
+		this.groundFogOfWarMap = uniform(shader, "u_groundFogOfWarMap");
+		this.groundMapping = uniform(shader, "u_groundMapping");
+		this.fogTexel = uniform(shader, "u_fogTexel");
 		this.position = shader.getAttributeLocation("a_position");
 		this.normal = shader.getAttributeLocation("a_normal");
 		this.uv = shader.getAttributeLocation("a_uv");

@@ -181,6 +181,12 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 	 * in a save from before it was kept.
 	 */
 	private Random combatRandom;
+	/**
+	 * When the game started by the wall clock, in seconds since 1970 (UTC), and how far its local time was ahead of
+	 * UTC: see {@link CGameStartTime}. A save from before they were kept goes on from the loading game's start.
+	 */
+	private long startTimeSeconds = CGameStartTime.BEFORE_KEPT.getSeconds();
+	private int startTimeZoneOffset;
 	private float currentGameDayTimeElapsed;
 	private final Map<Integer, CUnit> handleIdToUnit = new HashMap<>();
 	private final Map<Integer, CDestructable> handleIdToDestructable = new HashMap<>();
@@ -323,6 +329,11 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 			final CPlayer newPlayer = new CPlayer(defaultRace, new float[] { startLoc.getX(), startLoc.getY() },
 					configPlayer, new CPlayerFogOfWar(pathingGrid));
 			newPlayer.setAIDifficulty(configPlayer.getAIDifficulty());
+			// Measured: only the players who take part start with the map's food ceiling, the rest keep 100.
+			if (((newPlayer.getController() == CMapControl.USER) || (newPlayer.getController() == CMapControl.COMPUTER))
+					&& !configPlayer.getConfigPlayerStates().containsKey(CPlayerState.FOOD_CAP_CEILING)) {
+				newPlayer.initFoodCapCeiling(this.gameplayConstants.getFoodCeiling());
+			}
 			if (configPlayer.getHandleId() != 0) {
 				configAskedPlayers.add(configPlayer);
 			}
@@ -342,9 +353,13 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 		neutralAggressive.setName(miscData.getLocalizedString("WESTRING_PLAYER_NA"));
 		neutralAggressive.setPlayerState(this, CPlayerState.GIVES_BOUNTY, 1);
 		this.players.get(this.players.size() - 3).setName(miscData.getLocalizedString("WESTRING_PLAYER_NV"));
-		this.players.get(this.players.size() - 2).setName(miscData.getLocalizedString("WESTRING_PLAYER_NE"));
+		final CPlayer neutralExtra = this.players.get(this.players.size() - 2);
+		neutralExtra.setName(miscData.getLocalizedString("WESTRING_PLAYER_NE"));
+		// Measured on 1.29: Neutral Extra and Neutral Passive give bounty too, only Neutral Victim does not.
+		neutralExtra.setPlayerState(this, CPlayerState.GIVES_BOUNTY, 1);
 		final CPlayer neutralPassive = this.players.get(this.players.size() - 1);
 		neutralPassive.setName(miscData.getLocalizedString("WESTRING_PLAYER_NP"));
+		neutralPassive.setPlayerState(this, CPlayerState.GIVES_BOUNTY, 1);
 
 		for (int i = 0; i < this.gameData.getMaxPlayers(); i++) {
 			final CPlayer cPlayer = this.players.get(i);
@@ -503,18 +518,20 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 
 	private void internalRegisterTimer(final CTimer timer) {
 		this.activeTimers.remove(timer);
-		final ListIterator<CTimer> listIterator = this.activeTimers.listIterator();
-		while (listIterator.hasNext()) {
-			final CTimer nextTimer = listIterator.next();
-			if ((nextTimer.getEngineFireTick() > timer.getEngineFireTick())
-					|| ((nextTimer.getEngineFireTick() == timer.getEngineFireTick())
-							&& (nextTimer.getQueueTime() > timer.getQueueTime()))) {
-				listIterator.previous();
+		// Searched from the back: a timer is mostly due after those already queued. It goes behind every timer that
+		// is not due later, so timers due at the same tick and time keep their start order.
+		final ListIterator<CTimer> listIterator = this.activeTimers.listIterator(this.activeTimers.size());
+		while (listIterator.hasPrevious()) {
+			final CTimer previousTimer = listIterator.previous();
+			if ((previousTimer.getEngineFireTick() < timer.getEngineFireTick())
+					|| ((previousTimer.getEngineFireTick() == timer.getEngineFireTick())
+							&& (previousTimer.getQueueTime() <= timer.getQueueTime()))) {
+				listIterator.next();
 				listIterator.add(timer);
 				return;
 			}
 		}
-		this.activeTimers.addLast(timer);
+		this.activeTimers.addFirst(timer);
 	}
 
 	/**
@@ -894,8 +911,14 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 				this.regionManager.setSilentEnterUnit(newUnit);
 			}
 			final boolean lateEnter = this.lateCreationRegionEvents && !silentEnter;
+			// Measured on 1.29: the enter-region events of a created unit fire at the next game step, not inside the
+			// script that created it.
+			final boolean nextStepEnter = !this.lateCreationRegionEvents && !silentEnter;
 			if (lateEnter) {
 				newUnit.setRegionEventsLate(true);
+			}
+			else if (nextStepEnter) {
+				newUnit.setRegionEventsDeferred(true);
 			}
 			if (keepPlace) {
 				newUnit.setPoint(x, y, this.worldCollision, this.regionManager);
@@ -908,6 +931,9 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 			}
 			if (lateEnter) {
 				newUnit.setRegionEventsLate(false);
+			}
+			else if (nextStepEnter) {
+				newUnit.setRegionEventsDeferred(false);
 			}
 			if (silentEnter) {
 				this.regionManager.setSilentEnterUnit(null);
@@ -1249,7 +1275,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 		}
 	}
 
-	protected void updateFogOfWar() {
+	public void updateFogOfWar() {
 		final long fogStart = System.nanoTime();
 		for (final CPlayer player : this.players) {
 			player.getFogOfWar().convertVisibleToFogged();
@@ -1702,6 +1728,24 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 	/** The combat stream as it is, null while a loaded old save has not used it yet. */
 	Random getCombatRandomIfMade() {
 		return this.combatRandom;
+	}
+
+	/** Set before the map's script runs, from the game setup, a replay or a LAN game's start. */
+	public void setStartTime(final CGameStartTime startTime) {
+		this.startTimeSeconds = startTime.getSeconds();
+		this.startTimeZoneOffset = startTime.getZoneOffsetSeconds();
+	}
+
+	public CGameStartTime getStartTime() {
+		return new CGameStartTime(this.startTimeSeconds, this.startTimeZoneOffset);
+	}
+
+	public long getStartTimeSeconds() {
+		return this.startTimeSeconds;
+	}
+
+	public int getStartTimeZoneOffset() {
+		return this.startTimeZoneOffset;
 	}
 
 	/** SetRandomSeed: every random stream of the game starts again from the seed. */
@@ -2356,11 +2400,13 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 
 	public void heroDissipateEvent(final CUnit cUnit) {
 		getPlayer(cUnit.getPlayerIndex()).onHeroDeath(cUnit);
+		cUnit.fireHeroRevivableEvents(this);
 	}
 
 	public void removeItem(final CItem cItem) {
 		cItem.forceDropIfHeld(this);
 		cItem.setHidden(true); // TODO fix
+		cItem.setRemoved();
 		cItem.setLife(this, 0);
 		this.worldCollision.removeItem(cItem);
 		// Measured on 1.29: the id of a removed item is given again.

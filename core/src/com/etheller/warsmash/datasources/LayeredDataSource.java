@@ -39,13 +39,13 @@ public final class LayeredDataSource implements DataSource {
 	private final PathCache resolved = new PathCache();
 
 	/**
-	 * @param graphics the in-game graphics; its packages the data lacks are left out
-	 * @param locales  the language folders of the data, such as "enus", the one that wins first
+	 * @param graphics the in-game graphics
+	 * @param layers   the folders laid over the data, the one that wins first
 	 */
-	private LayeredDataSource(final DataSource data, final GraphicsSet graphics, final String[] locales) {
+	private LayeredDataSource(final DataSource data, final GraphicsSet graphics, final String[] layers) {
 		this.data = data;
 		this.graphics = graphics;
-		this.layers = layers(data, graphics.getPackages(), locales);
+		this.layers = layers;
 	}
 
 	/** The data as a game reads it with these graphics: the data itself for Classic, or for data without them. */
@@ -53,7 +53,28 @@ public final class LayeredDataSource implements DataSource {
 		if ((graphics == GraphicsSet.CLASSIC) || !graphics.isAvailable(data)) {
 			return data;
 		}
-		return new LayeredDataSource(data, graphics, locales);
+		// The graphics' packages the data lacks are left out; locales are the language folders of the data, such as
+		// "enus", the one that wins first.
+		return new LayeredDataSource(data, graphics, layers(data, graphics.getPackages(), locales));
+	}
+
+	/**
+	 * A map's files with the map's own graphics packages over them: a map made for 2.0 and later data can keep the
+	 * textures and models it shows in those graphics in "_hd.w3mod" and "_de.w3mod" folders of its archive, with
+	 * language folders inside them, as the game data does. The map files themselves for Classic.
+	 */
+	public static DataSource overMap(final DataSource mapContents, final GraphicsSet graphics, final String locale) {
+		if (graphics == GraphicsSet.CLASSIC) {
+			return mapContents;
+		}
+		final List<String> layers = new ArrayList<>();
+		for (final String graphicsPackage : graphics.getPackages()) {
+			if ((locale != null) && !locale.isEmpty()) {
+				layers.add(graphicsPackage + "\\_locales\\" + locale.toLowerCase(Locale.US) + ".w3mod\\");
+			}
+			layers.add(graphicsPackage + "\\");
+		}
+		return new LayeredDataSource(mapContents, graphics, layers.toArray(new String[0]));
 	}
 
 	@Override

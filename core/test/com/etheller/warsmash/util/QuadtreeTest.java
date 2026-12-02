@@ -129,6 +129,35 @@ class QuadtreeTest {
 		}
 	}
 
+	@Test
+	void flatRectsOnTheBorderOfQuartersAreKeptFoundAndRemoved() {
+		final Quadtree<Thing> tree = new Quadtree<>(new Rectangle(-8192, -8192, 16384, 16384), true);
+		for (final Thing thing : regions()) {
+			tree.add(thing, thing.bounds);
+		}
+		final Thing point = new Thing("Point", new Rectangle(0, 0, 0, 0));
+		final Thing line = new Thing("Line", new Rectangle(-256, 0, 512, 0));
+		final Thing edge = new Thing("Edge", new Rectangle(8160, 6112, 0, 0));
+		for (final Thing thing : new Thing[] { point, line, edge }) {
+			tree.add(thing, thing.bounds);
+			final int[] found = new int[1];
+			tree.intersect(thing.bounds.x, thing.bounds.y, (met) -> {
+				if (met == thing) {
+					found[0]++;
+				}
+				return false;
+			});
+			assertTrue(found[0] > 0, thing.name);
+		}
+		for (final Thing thing : new Thing[] { point, line, edge }) {
+			tree.remove(thing, thing.bounds);
+			tree.intersect(thing.bounds.x, thing.bounds.y, (met) -> {
+				assertTrue(met != thing, thing.name + " removed");
+				return false;
+			});
+		}
+	}
+
 	private List<Thing> regions() {
 		final List<Thing> things = new ArrayList<>();
 		for (int i = 0; i < 12; i++) {

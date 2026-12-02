@@ -32,6 +32,7 @@ import com.badlogic.gdx.backends.lwjgl.LwjglApplication;
 import com.badlogic.gdx.backends.lwjgl.LwjglApplicationConfiguration;
 import com.badlogic.gdx.backends.lwjgl.LwjglNativesLoader;
 import com.badlogic.gdx.utils.TimeUtils;
+import com.etheller.warsmash.parsers.w3x.War3Campaign;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CCampaignProgress;
 import com.etheller.warsmash.WarsmashGdxFDFTestRenderScreen;
 import com.etheller.warsmash.WarsmashGdxMenuScreen;
@@ -110,6 +111,7 @@ public class DesktopLauncher {
 		String replayToPlay = null;
 		String iniPath = null;
 		String computerSlots = null;
+		int mission = 0;
 		boolean noLogs = false;
 		String skin = null;
 		boolean waitForTap = false;
@@ -130,6 +132,11 @@ public class DesktopLauncher {
 			else if ((arg.length > (argIndex + 1)) && "-loadfile".equals(arg[argIndex])) {
 				argIndex++;
 				fileToLoad = arg[argIndex];
+			}
+			else if ((arg.length > (argIndex + 1)) && "-mission".equals(arg[argIndex])) {
+				// The mission button a custom campaign (.w3n) given to -loadfile starts on, from 0.
+				argIndex++;
+				mission = Integer.parseInt(arg[argIndex]);
 			}
 			else if ((arg.length > (argIndex + 1)) && "-replay".equals(arg[argIndex])) {
 				argIndex++;
@@ -175,6 +182,10 @@ public class DesktopLauncher {
 				Log.error(e);
 			}
 		}
+		if (!noLogs) {
+			DesktopSessionLog.startCopying();
+		}
+		com.etheller.warsmash.viewer5.handlers.w3x.replay.BugShot.setEncoder(DesktopSessionLog::jpeg);
 		loadExtensions();
 		com.etheller.warsmash.lan.LanSessions.setNetwork(new DesktopLanNetwork());
 		final DataTable warsmashIni = loadWarsmashIni(iniPath);
@@ -200,6 +211,8 @@ public class DesktopLauncher {
 		final String finalFileToLoad = fileToLoad;
 		final String finalReplayToPlay = replayToPlay;
 		final String finalComputerSlots = computerSlots;
+		final int finalMission = mission;
+		final boolean campaignFile = (fileToLoad != null) && War3Campaign.isCampaignFile(fileToLoad);
 		final String finalSkin = skin;
 		final boolean finalWaitForTap = waitForTap;
 		final boolean finalLauncherMode = launcherMode;
@@ -237,7 +250,7 @@ public class DesktopLauncher {
 						// As the Android launcher starts a game: no menu around it, and the end of the game closes the
 						// program instead of showing the menu.
 						menuScreen.setLauncherMode(true);
-						menuScreen.setStartupMap(finalFileToLoad);
+						menuScreen.setStartupMap(campaignFile ? null : finalFileToLoad);
 						menuScreen.setGameEndListener(result -> {
 							Log.error("Game ended: " + result.result + " " + result.map + " " + result.loadFailure);
 							Gdx.app.exit();
@@ -246,6 +259,14 @@ public class DesktopLauncher {
 					warsmashGdxMultiScreenGame.setScreen(menuScreen);
 					if (finalReplayToPlay != null) {
 						menuScreen.startReplay(Gdx.files.absolute(new File(finalReplayToPlay).getAbsolutePath()));
+					}
+					else if (campaignFile) {
+						menuScreen.whenLoaded(menu -> {
+							if (!menu.startCustomCampaignMission(new File(finalFileToLoad).getAbsoluteFile(),
+									finalMission, null)) {
+								menu.showMapLoadError();
+							}
+						});
 					}
 					else if (finalFileToLoad != null) {
 						menuScreen.startMap(finalFileToLoad, finalComputerSlots);
@@ -403,6 +424,12 @@ public class DesktopLauncher {
 				if (Gdx.audio instanceof OpenALAudio) {
 					((OpenALAudio) Gdx.audio).dropPrefetched();
 				}
+			}
+
+			@Override
+			public java.util.function.Supplier<com.etheller.warsmash.parsers.facefx.SpeechEnvelope> speechEnvelope(
+					final FileHandle file) {
+				return com.etheller.warsmash.audio.SpeechDecoder.prepare(file);
 			}
 
 			@Override

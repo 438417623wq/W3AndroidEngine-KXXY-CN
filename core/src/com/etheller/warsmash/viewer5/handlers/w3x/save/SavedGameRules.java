@@ -78,6 +78,7 @@ final class SavedGameRules implements SavedObjectGraph.Rules {
 	private final Map<Object, String> externalNames = new IdentityHashMap<>();
 	private final Map<String, Object> externalObjects = new HashMap<>();
 	private final Map<String, Integer> droppedReport = new TreeMap<>();
+	private final Set<Class<?>> inPlaceMissingReported = new HashSet<>();
 	private final Set<Class<?>> scannedClasses = new HashSet<>();
 	private final List<SavedScriptPositions.Program> programs;
 	private final SavedScriptPositions.Recorder positions;
@@ -516,6 +517,17 @@ final class SavedGameRules implements SavedObjectGraph.Rules {
 	public void reportDropped(final Class<?> holder, final String field, final Object object) {
 		this.droppedReport.merge(holder.getName() + "." + field + " -> " + object.getClass().getName(), 1,
 				Integer::sum);
+	}
+
+	@Override
+	public void inPlaceFieldsMissing(final Object object, final Set<String> fieldNames) {
+		// Saved before scripts could hold unset variables: every saved variable has the value it was read with.
+		if ((object instanceof GlobalScopeAssignable) && fieldNames.contains("uninitialized")) {
+			((GlobalScopeAssignable) object).markSet();
+		}
+		else if (this.inPlaceMissingReported.add(object.getClass())) {
+			Log.warn("Saved game: " + object.getClass().getName() + " keeps the new game's " + fieldNames);
+		}
 	}
 
 	Map<String, Integer> getDroppedReport() {

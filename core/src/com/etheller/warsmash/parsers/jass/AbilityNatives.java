@@ -3,6 +3,7 @@ package com.etheller.warsmash.parsers.jass;
 import com.etheller.interpreter.ast.function.JassFunction;
 import com.etheller.interpreter.ast.value.BooleanJassValue;
 import com.etheller.interpreter.ast.value.HandleJassType;
+import com.etheller.interpreter.ast.value.JassType;
 import com.etheller.interpreter.ast.value.HandleJassTypeConstructor;
 import com.etheller.interpreter.ast.value.HandleJassValue;
 import com.etheller.interpreter.ast.value.IntegerJassValue;
@@ -281,6 +282,9 @@ final class AbilityNatives extends CommonNatives {
 		buffType.setConstructorNative(new HandleJassTypeConstructor("CreateJassBuff"));
 		final JassFunction getUnitAbilityByIndex = (arguments, globalScope, triggerScope) -> {
 			final CUnit whichUnit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+			if (whichUnit == null) {
+				return abilityType.getNullValue();
+			}
 			final int whichAbilityIndex = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 
 			final List<CAbility> abilities = whichUnit.getAbilities();
@@ -291,6 +295,9 @@ final class AbilityNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("BlzGetUnitAbilityByIndex", getUnitAbilityByIndex);
 		final JassFunction getUnitAbilityById = (arguments, globalScope, triggerScope) -> {
 			final CUnit whichUnit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+			if (whichUnit == null) {
+				return abilityType.getNullValue();
+			}
 			final int whichAbilityId = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 
 			return new HandleJassValue(abilityType, whichUnit.getAbilityByRawcode(new War3ID(whichAbilityId)));
@@ -300,6 +307,9 @@ final class AbilityNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("AddUnitAbility",
 				(arguments, globalScope, triggerScope) -> {
 					final CUnit unit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (unit == null) {
+						return null;
+					}
 					final CAbility ability = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
 					unit.add(this.simulation, ability);
 					return null;
@@ -307,6 +317,9 @@ final class AbilityNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("RemoveUnitAbility",
 				(arguments, globalScope, triggerScope) -> {
 					final CUnit unit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (unit == null) {
+						return null;
+					}
 					final CAbility ability = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
 					if (ability instanceof CBuff) {
 						// NOTE: Retera writing this native, but I was not author of
@@ -321,6 +334,9 @@ final class AbilityNatives extends CommonNatives {
 				});
 		final JassFunction getAbilityAliasId = (arguments, globalScope, triggerScope) -> {
 			final CAbility ability = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+			if (ability == null) {
+				return IntegerJassValue.ZERO;
+			}
 			return IntegerJassValue.of(ability.getAlias().getValue());
 		};
 		jassProgramVisitor.getJassNativeManager().createNative("GetAbilityAliasId", getAbilityAliasId);
@@ -328,11 +344,17 @@ final class AbilityNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("GetAbilityCodeId",
 				(arguments, globalScope, triggerScope) -> {
 					final CAbility ability = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return IntegerJassValue.ZERO;
+					}
 					return IntegerJassValue.of(ability.getCode().getValue());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetAbilityLevel",
 				(arguments, globalScope, triggerScope) -> {
 					final CLevelingAbility ability = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return IntegerJassValue.ZERO;
+					}
 					return IntegerJassValue.of(ability.getLevel());
 				});
 	}
@@ -356,6 +378,9 @@ final class AbilityNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("SetAbilityIconShowing",
 				(arguments, globalScope, triggerScope) -> {
 					final CAbility ability = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return null;
+					}
 					final boolean flag = arguments.get(1).visit(BooleanJassValueVisitor.getInstance());
 					ability.setIconShowing(flag);
 					return null;
@@ -363,6 +388,9 @@ final class AbilityNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("SetAbilityPermanent",
 				(arguments, globalScope, triggerScope) -> {
 					final CAbility ability = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return null;
+					}
 					final boolean flag = arguments.get(1).visit(BooleanJassValueVisitor.getInstance());
 					ability.setPermanent(flag);
 					return null;
@@ -370,6 +398,9 @@ final class AbilityNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("SetAbilityPhysical",
 				(arguments, globalScope, triggerScope) -> {
 					final CAbilityJass ability = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return null;
+					}
 					final boolean flag = arguments.get(1).visit(BooleanJassValueVisitor.getInstance());
 					ability.setPhysical(flag);
 					return null;
@@ -377,6 +408,9 @@ final class AbilityNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("SetAbilityUniversal",
 				(arguments, globalScope, triggerScope) -> {
 					final CAbilityJass ability = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return null;
+					}
 					final boolean flag = arguments.get(1).visit(BooleanJassValueVisitor.getInstance());
 					ability.setUniversal(flag);
 					return null;
@@ -384,21 +418,33 @@ final class AbilityNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("IsAbilityPermanent",
 				(arguments, globalScope, triggerScope) -> {
 					final CAbility ability = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return BooleanJassValue.FALSE;
+					}
 					return BooleanJassValue.of(ability.isPermanent());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("IsAbilityPhysical",
 				(arguments, globalScope, triggerScope) -> {
 					final CAbilityJass ability = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return BooleanJassValue.FALSE;
+					}
 					return BooleanJassValue.of(ability.isPhysical());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("IsAbilityUniversal",
 				(arguments, globalScope, triggerScope) -> {
 					final CAbilityJass ability = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return BooleanJassValue.FALSE;
+					}
 					return BooleanJassValue.of(ability.isUniversal());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetAbilityEnabledWhileUpgrading",
 				(arguments, globalScope, triggerScope) -> {
 					final CAbilityJass ability = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return null;
+					}
 					final boolean flag = arguments.get(1).visit(BooleanJassValueVisitor.getInstance());
 					ability.setEnabledWhileUpgrading(flag);
 					return null;
@@ -406,6 +452,9 @@ final class AbilityNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("SetAbilityEnabledWhileUnderConstruction",
 				(arguments, globalScope, triggerScope) -> {
 					final CAbilityJass ability = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return null;
+					}
 					final boolean flag = arguments.get(1).visit(BooleanJassValueVisitor.getInstance());
 					ability.setEnabledWhileUnderConstruction(flag);
 					return null;
@@ -418,7 +467,13 @@ final class AbilityNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("SetAbilityDisabled",
 				(arguments, globalScope, triggerScope) -> {
 					final CUnit unit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (unit == null) {
+						return null;
+					}
 					final CAbility ability = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return null;
+					}
 					final boolean flag = arguments.get(2).visit(BooleanJassValueVisitor.getInstance());
 					CAbilityDisableType disableType = nullable(arguments, 3, ObjectJassValueVisitor.getInstance());
 					if (disableType == null) {
@@ -431,6 +486,9 @@ final class AbilityNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("GetAbilityItem",
 				(arguments, globalScope, triggerScope) -> {
 					final CAbility ability = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return itemType.getNullValue();
+					}
 					return new HandleJassValue(itemType, ability.getItem());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("AbilityActivate",
@@ -438,6 +496,9 @@ final class AbilityNatives extends CommonNatives {
 					final CUnit unit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
 					final AbilityBuilderActiveAbility ability = arguments.get(1)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return null;
+					}
 					ability.activate(this.simulation, unit);
 					return null;
 				});
@@ -446,6 +507,9 @@ final class AbilityNatives extends CommonNatives {
 					final CUnit unit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
 					final AbilityBuilderActiveAbility ability = arguments.get(1)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return null;
+					}
 					ability.deactivate(this.simulation, unit);
 					return null;
 				});
@@ -453,12 +517,18 @@ final class AbilityNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final GenericSingleIconActiveAbility ability = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return BooleanJassValue.FALSE;
+					}
 					return BooleanJassValue.of(ability.isToggleOn());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetAbilityCastRange",
 				(arguments, globalScope, triggerScope) -> {
 					final AbilityBuilderActiveAbility ability = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return null;
+					}
 					final float range = arguments.get(1).visit(RealJassValueVisitor.getInstance()).floatValue();
 					ability.setCastRange(range);
 					return null;
@@ -466,6 +536,9 @@ final class AbilityNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("WarsmashGetAbilityClassName",
 				(arguments, globalScope, triggerScope) -> {
 					final CAbility ability = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return JassType.STRING.getNullValue();
+					}
 					return new StringJassValue(ability.getClass().getSimpleName());
 				});
 	}
@@ -496,6 +569,9 @@ final class AbilityNatives extends CommonNatives {
 	private void registerCooldowns() {
 		final JassFunction endUnitAbilityCooldown = (arguments, globalScope, triggerScope) -> {
 			final CUnit theUnit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+			if (theUnit == null) {
+				return null;
+			}
 			final int aliasId = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 			final AbilityBuilderAbility abil = theUnit
 					.getAbility(GetABAbilityByRawcodeVisitor.getInstance().reset(new War3ID(aliasId)));
@@ -514,11 +590,17 @@ final class AbilityNatives extends CommonNatives {
 					final CUnit unit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
 					final AbilityBuilderAbility ability = arguments.get(1)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (ability == null) {
+						return null;
+					}
 					ability.resetCooldown(this.simulation, unit);
 					return null;
 				});
 		final JassFunction startUnitAbilityCooldown = (arguments, globalScope, triggerScope) -> {
 			final CUnit theUnit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+			if (theUnit == null) {
+				return null;
+			}
 			final int aliasIdRawcode = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 			final float cooldown = arguments.get(2).visit(RealJassValueVisitor.getInstance()).floatValue();
 			final War3ID aliasId = new War3ID(aliasIdRawcode);
@@ -532,6 +614,9 @@ final class AbilityNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("StartUnitAbilityDefaultCooldown",
 				(arguments, globalScope, triggerScope) -> {
 					final CUnit theUnit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (theUnit == null) {
+						return null;
+					}
 					final int aliasIdRawcode = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 					final War3ID aliasId = new War3ID(aliasIdRawcode);
 					final AbilityBuilderAbility abil = theUnit
@@ -553,6 +638,9 @@ final class AbilityNatives extends CommonNatives {
 				});
 		final JassFunction getUnitAbilityCooldownRemaining = (arguments, globalScope, triggerScope) -> {
 			final CUnit theUnit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+			if (theUnit == null) {
+				return RealJassValue.ZERO;
+			}
 			final int aliasIdRawcode = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 			final War3ID aliasId = new War3ID(aliasIdRawcode);
 			return RealJassValue.of(Math.max(theUnit.getCooldownRemainingTicks(this.simulation, aliasId),
@@ -566,6 +654,9 @@ final class AbilityNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("GetUnitAbilityCooldownLengthDisplay",
 				(arguments, globalScope, triggerScope) -> {
 					final CUnit theUnit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (theUnit == null) {
+						return RealJassValue.ZERO;
+					}
 					final int aliasIdRawcode = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 					final War3ID aliasId = new War3ID(aliasIdRawcode);
 					return RealJassValue.of(Math.max(theUnit.getCooldownLengthDisplayTicks(this.simulation, aliasId),

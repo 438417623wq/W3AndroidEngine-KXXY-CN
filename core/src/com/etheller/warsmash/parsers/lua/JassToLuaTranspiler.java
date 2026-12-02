@@ -1,5 +1,6 @@
 package com.etheller.warsmash.parsers.lua;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -20,17 +21,27 @@ import com.etheller.interpreter.ast.util.JassNumbers;
  * The natives and constants come from common.j; they are not written out, the engine provides them.
  */
 public final class JassToLuaTranspiler {
-	/** The Lua helpers every output needs. */
+	/**
+	 * The Lua helpers every output needs. The arithmetic of reals comes from the engine as the arguments of the chunk:
+	 * the game's globals have no such functions, and scripts that look through the globals find none.
+	 */
 	private static final String PRELUDE = String.join("\n",
-			"function __idiv(a, b)",
+			"local __ra, __rs, __rm, __rd, __req, __i2r = ...",
+			"local function __idiv(a, b)",
 			"  local q = a // b",
 			"  if q < 0 and q * b ~= a then q = q + 1 end",
 			"  return q",
 			"end",
-			"function __i32(x)",
+			"local function __i32(x)",
 			"  return ((x + 0x80000000) & 0xFFFFFFFF) - 0x80000000",
 			"end",
 			"");
+
+	/** True for a script this transpiler wrote, which takes the arithmetic of reals as the arguments of its chunk. */
+	public static boolean isWritten(final byte[] script) {
+		final byte[] start = PRELUDE.substring(0, PRELUDE.indexOf('\n')).getBytes(StandardCharsets.UTF_8);
+		return (script.length >= start.length) && Arrays.equals(Arrays.copyOf(script, start.length), start);
+	}
 
 	private static final Set<String> LUA_WORDS = new HashSet<>(
 			Arrays.asList("break", "do", "end", "for", "goto", "in", "nil", "repeat", "until", "while"));

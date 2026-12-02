@@ -53,7 +53,7 @@ public final class GameReplays {
 	public static final String SKIP_TO_PROPERTY = "warsmash.replay.skipto";
 	/**
 	 * -Dwarsmash.replay.force=true: a replay is played although this engine would refuse it (another version, map or
-	 * game data), as the player's "try anyway" does.
+	 * game data), as the player's "try anyway" does; a replay of another simulation version is still refused.
 	 */
 	public static final String FORCE_PROPERTY = "warsmash.replay.force";
 	/**
@@ -186,7 +186,8 @@ public final class GameReplays {
 		return CReplayHeader.of(engineVersion(), BuildInfo.current().getBuildId(),
 				BuildInfo.current().isOfficial(), mapFile, (int) map[0], map[1], dataChecksum(dataSource),
 				recordedAt, viewer.getGameSeed(), localPlayerIndex, viewer.getTimeScale(), config,
-				CHECKSUM_INTERVAL, CGameCache.snapshot(), viewer.isCampaignGame());
+				CHECKSUM_INTERVAL, CGameCache.snapshot(), viewer.isCampaignGame())
+				.withStartTime(viewer.getGameStartTime());
 	}
 
 	/** The same, with the players that play with a keyboard and mouse marked (bit i: player slot i). */
@@ -268,6 +269,10 @@ public final class GameReplays {
 	 */
 	public static String unplayableReason(final CReplayHeader header, final DataSource dataSource,
 			final Integer dataChecksum) {
+		final String unsupported = unsupportedReason(header);
+		if (unsupported != null) {
+			return unsupported;
+		}
 		if (!header.getEngineVersion().equals(engineVersion())) {
 			return "recorded with engine version " + header.getEngineVersion() + ", this is " + engineVersion();
 		}
@@ -315,6 +320,22 @@ public final class GameReplays {
 		if (Boolean.getBoolean(EXIT_PROPERTY)) {
 			Gdx.app.exit();
 		}
+	}
+
+	/**
+	 * Whether this engine's simulation plays the replay's commands as the recording one did. A replay that is not is
+	 * never played, not even when the player or a property asks to try anyway: it would desync at once.
+	 */
+	public static boolean isSupported(final CReplayHeader header) {
+		return header.getSimulationVersion() == CReplay.SIMULATION_VERSION;
+	}
+
+	/** Why the replay is not supported (see {@link #isSupported}), in English; null when it is. */
+	public static String unsupportedReason(final CReplayHeader header) {
+		if (isSupported(header)) {
+			return null;
+		}
+		return "recorded with v" + header.getEngineVersion() + ", not supported in this version";
 	}
 
 	public static boolean isThisEngine(final CReplayHeader header) {

@@ -76,6 +76,9 @@ public interface RenderWidget {
 		private LockTarget turretFacingLock;
 		private MdxNode headBone;
 		private LockTarget headFacingLock;
+		// The bones are looked up when a lock first turns one: the lookup makes the instance's nodes, and most units on a
+		// big map are never seen. Until then no bone is turned, so none has to be put back either.
+		private boolean bonesToFind;
 		private Runnable activityObserver;
 
 		public UnitAnimationListenerImpl(final MdxComplexInstance instance, final float animationWalkSpeed,
@@ -83,8 +86,7 @@ public interface RenderWidget {
 			this.instance = instance;
 			this.animationWalkSpeed = animationWalkSpeed;
 			this.animationRunSpeed = animationRunSpeed;
-			this.turretBone = this.instance.inefficientlyGetNodeByNameSearch("bone_turret");
-			this.headBone = this.instance.inefficientlyGetNodeByNameSearch("bone_head");
+			this.bonesToFind = this.instance.hasNodes();
 			if (isWaiting()) {
 				instance.modelLoadedObserver = this::modelLoaded;
 			}
@@ -110,8 +112,9 @@ public interface RenderWidget {
 		}
 
 		void modelLoaded() {
-			this.turretBone = this.instance.inefficientlyGetNodeByNameSearch("bone_turret");
-			this.headBone = this.instance.inefficientlyGetNodeByNameSearch("bone_head");
+			this.turretBone = null;
+			this.headBone = null;
+			this.bonesToFind = this.instance.hasNodes();
 			final List<QueuedAnimation> queued = new ArrayList<>(this.animationQueue);
 			final float duration = this.waitingDuration;
 			this.waitingDuration = 0;
@@ -366,6 +369,11 @@ public interface RenderWidget {
 						playAnimation(true, PrimaryTag.STAND, SequenceUtils.EMPTY, 1.0f, true);
 					}
 				}
+			}
+			if (this.bonesToFind && ((this.turretFacingLock != null) || (this.headFacingLock != null))) {
+				this.bonesToFind = false;
+				this.turretBone = this.instance.inefficientlyGetNodeByNameSearch("bone_turret");
+				this.headBone = this.instance.inefficientlyGetNodeByNameSearch("bone_head");
 			}
 			applyLock(this.turretBone, this.turretFacingLock);
 			applyLock(this.headBone, this.headFacingLock);

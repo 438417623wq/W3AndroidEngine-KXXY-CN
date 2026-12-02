@@ -651,7 +651,7 @@ public final class SimulationChecksum {
 		}
 	}
 
-	private void unitRow(final CSimulation simulation, final CUnit unit) {
+	void unitRow(final CSimulation simulation, final CUnit unit) {
 		begin(0, "unit", unit.getHandleId()).id("type", unit.getTypeId()).i("owner", unit.getPlayerIndex())
 				.f("x", unit.getX()).f("y", unit.getY()).f("facing", unit.getFacing())
 				.f("fly", unit.getFlyHeight()).f("life", unit.getLife()).f("mana", unit.getMana())

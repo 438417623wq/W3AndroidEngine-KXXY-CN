@@ -20,7 +20,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.region.CRegionManag
  */
 final class CUnitPlacement {
 	private static final int STRUCTURE_PLACE_ATTEMPTS = 24;
-	private static final int STRUCTURE_PUSH_MIN_BEYOND_EDGE = 145;
+	private static final int STRUCTURE_PUSH_MIN_FROM_CENTER = 209;
 	private static final int STRUCTURE_PUSH_SPREAD = 34;
 
 	private CUnitPlacement() {
@@ -258,20 +258,16 @@ final class CUnitPlacement {
 	/**
 	 * A unit standing where a structure is started (by a builder walking to the site) is not nudged to the nearest
 	 * free cell. Measured on 1.29 (Footman and Knight under a Farm): it jumps along the axis it lies nearest to (the
-	 * vertical one when level, upwards on the centre line) to a point 209 to 242 from the structure's centre, 145 to
-	 * 178 beyond the edge of a 4 cell structure, keeping its place across that axis plus 0 to 31. A point that does not
-	 * fit goes through the ordinary free-cell search.
+	 * vertical one when level, upwards on the centre line) to a point 209 to 242 from the structure's centre (the
+	 * same for a Farm and a Barracks, whatever its size), keeping its place across that axis plus 0 to 31. A point that
+	 * does not fit goes through the ordinary free-cell search.
 	 */
 	static void pushOutOfNewStructure(final CUnit self, final CSimulation game, final CUnit structure) {
-		final ArgbImage pathing = structure.getUnitType().getBuildingPathingPixelMap();
-		final int cellsX = pathing == null ? 4 : Math.max(1, pathing.getWidth());
-		final int cellsY = pathing == null ? 4 : Math.max(1, pathing.getHeight());
 		final float offsetX = self.getX() - structure.getX();
 		final float offsetY = self.getY() - structure.getY();
 		final boolean alongX = Math.abs(offsetX) > Math.abs(offsetY);
 		final Random random = game.getSeededRandom();
-		final float distance = ((alongX ? cellsX : cellsY) * 16f) + STRUCTURE_PUSH_MIN_BEYOND_EDGE
-				+ random.nextInt(STRUCTURE_PUSH_SPREAD);
+		final float distance = STRUCTURE_PUSH_MIN_FROM_CENTER + random.nextInt(STRUCTURE_PUSH_SPREAD);
 		final float across = random.nextInt(32);
 		if (alongX) {
 			setPointAndCheckUnstuck(self, structure.getX() + (offsetX < 0 ? -distance : distance), self.getY() + across,

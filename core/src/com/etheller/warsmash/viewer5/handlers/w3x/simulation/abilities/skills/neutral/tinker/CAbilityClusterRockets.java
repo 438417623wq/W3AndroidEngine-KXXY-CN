@@ -136,7 +136,7 @@ public class CAbilityClusterRockets extends CAbilityPointTargetSpellBase {
 									if (possibleTarget.canReach(target, CAbilityClusterRockets.this.areaOfEffect)
 											&& possibleTarget.canBeAreaTargetedBy(simulation, unit,
 													CAreaTargetVisibility.ANY, getTargetsAllowed(),
-													BooleanAbilityTargetCheckReceiver.<CWidget>getInstance().reset())) {
+													new BooleanAbilityTargetCheckReceiver<CWidget>())) {
 										damageTargets.add(possibleTarget);
 									}
 									return false;

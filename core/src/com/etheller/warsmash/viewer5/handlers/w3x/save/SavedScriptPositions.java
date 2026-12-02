@@ -308,7 +308,8 @@ final class SavedScriptPositions {
 			for (Class<?> current = type; (current != null) && (current != Object.class); current = current
 					.getSuperclass()) {
 				for (final Field field : current.getDeclaredFields()) {
-					if (!Modifier.isStatic(field.getModifiers()) && !"lineNo".equals(field.getName())
+					if (!Modifier.isStatic(field.getModifiers()) && !Modifier.isTransient(field.getModifiers())
+							&& !"lineNo".equals(field.getName())
 							&& !"sourceFile".equals(field.getName())) {
 						field.setAccessible(true);
 						fields.add(field);

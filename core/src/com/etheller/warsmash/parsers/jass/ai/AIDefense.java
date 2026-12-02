@@ -2,6 +2,7 @@ package com.etheller.warsmash.parsers.jass.ai;
 
 import static com.etheller.warsmash.parsers.jass.ai.AIUnits.distance;
 
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
@@ -55,6 +56,18 @@ final class AIDefense {
 		return false;
 	}
 
+	/** A unit given to another player (SetUnitOwner, rescue, Charm) is no longer the AI's to send back to its place. */
+	private static void forgetUnitsNoLongerOurs(final AIController ai) {
+		final Iterator<CUnit> units = ai.guardPositions.keySet().iterator();
+		while (units.hasNext()) {
+			final CUnit unit = units.next();
+			if (unit.getPlayerIndex() != ai.playerIndex) {
+				leavePost(ai, unit);
+				units.remove();
+			}
+		}
+	}
+
 	static void leavePost(final AIController ai, final CUnit unit) {
 		for (final AIGuardPost post : ai.guardPosts) {
 			if (post.unit == unit) {
@@ -69,7 +82,9 @@ final class AIDefense {
 	 * of their type, nearest first, and the rest join the defense captain at its home.
 	 */
 	static void placeNewUnits(final AIController ai) {
+		forgetUnitsNoLongerOurs(ai);
 		ai.guardPositions.keySet().removeIf((unit) -> unit.isDead());
+		ai.itemHomes.keySet().removeIf((unit) -> unit.isDead() || !ai.isOurs(unit));
 		updateReplacements(ai);
 		// Units made in the step the AI starts are not in getUnits yet but still count as existing before it.
 		for (final CUnit unit : ai.unitsSeen ? ai.simulation.getUnits() : ai.simulation.getUnitsIncludingNew()) {
@@ -163,6 +178,7 @@ final class AIDefense {
 	 * even if a script had ordered it away; fighting units finish first.
 	 */
 	static void returnGuardPosts(final AIController ai) {
+		forgetUnitsNoLongerOurs(ai);
 		for (final Map.Entry<CUnit, float[]> entry : ai.guardPositions.entrySet()) {
 			final CUnit unit = entry.getKey();
 			final float[] position = entry.getValue();
@@ -295,17 +311,20 @@ final class AIDefense {
 
 	/**
 	 * Measured: with SetHeroesTakeItems a hero at home fetches the items lying around its place, up to about a
-	 * thousand away, and on the march picks up those close to its way; without it items are left alone.
+	 * thousand away, and on the march picks up those close to its way; without it items are left alone. Heroes the
+	 * player had when the AI started never fetch one, even an item right beside them.
 	 */
 	static void takeItems(final AIController ai) {
 		for (final CUnit hero : ai.simulation.getUnits()) {
-			if (!ai.isOurs(hero) || hero.isHidden() || (hero.getHeroData() == null)
+			if (!ai.isOurs(hero) || hero.isHidden() || (hero.getHeroData() == null) || ai.ignoredHeroes.contains(hero)
 					|| (hero.getCurrentBehavior() instanceof CBehaviorAttack)
 					|| (hero.getCurrentBehavior() instanceof CBehaviorGetItem) || !hasFreeSlot(hero)) {
 				continue;
 			}
 			final boolean marching = ai.attackCaptain.isMember(hero) && ai.attackCaptain.hasGoal();
-			final float[] place = ai.guardPositions.get(hero);
+			// The items around home are those around the place the hero had before it fetched any.
+			final float[] place = ai.itemHomes.containsKey(hero) ? ai.itemHomes.get(hero)
+					: ai.guardPositions.get(hero);
 			final float x = marching || (place == null) ? hero.getX() : place[0];
 			final float y = marching || (place == null) ? hero.getY() : place[1];
 			final float range = marching ? PATH_ITEM_RANGE : HOME_ITEM_RANGE;
@@ -321,8 +340,31 @@ final class AIDefense {
 					best = item;
 				}
 			}
-			if (best != null) {
-				hero.order(ai.simulation, OrderIds.getitem, best);
+			if ((best != null) && hero.order(ai.simulation, OrderIds.getitem, best)) {
+				ai.itemFetchers.add(hero);
+				if (!marching && (place != null)) {
+					ai.itemHomes.putIfAbsent(hero, place);
+				}
+			}
+		}
+	}
+
+	/**
+	 * Measured: a hero at home that has fetched an item stays where it picked it up instead of walking back to its
+	 * place.
+	 */
+	static void settleItemFetchers(final AIController ai) {
+		for (final Iterator<CUnit> iterator = ai.itemFetchers.iterator(); iterator.hasNext();) {
+			final CUnit hero = iterator.next();
+			if (!ai.isOurs(hero) || hero.isDead()) {
+				iterator.remove();
+			}
+			else if (!(hero.getCurrentBehavior() instanceof CBehaviorGetItem)) {
+				iterator.remove();
+				final boolean marching = ai.attackCaptain.isMember(hero) && ai.attackCaptain.hasGoal();
+				if (!marching && ai.guardPositions.containsKey(hero)) {
+					ai.guardPositions.put(hero, new float[] { hero.getX(), hero.getY() });
+				}
 			}
 		}
 	}

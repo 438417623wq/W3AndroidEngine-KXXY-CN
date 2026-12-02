@@ -13,6 +13,7 @@ import com.etheller.warsmash.viewer5.Scene;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.sound.CSoundMixer;
 
 public class EventObjectSnd extends EmittedObject<MdxComplexInstance, EventObjectSndEmitter> {
+	private static final Vector3 worldLocationHeap = new Vector3();
 	public EventObjectSnd(final EventObjectSndEmitter emitter) {
 		super(emitter);
 	}
@@ -33,7 +34,7 @@ public class EventObjectSnd extends EmittedObject<MdxComplexInstance, EventObjec
 			if (decodedBuffers.isEmpty()) {
 				return;
 			}
-			final Vector3 location = node.worldLocation;
+			final Vector3 location = node.getWorldLocation(worldLocationHeap);
 			if ((audioContext.visibility != null) && !audioContext.visibility.isHeardAt(location.x, location.y)) {
 				return;
 			}

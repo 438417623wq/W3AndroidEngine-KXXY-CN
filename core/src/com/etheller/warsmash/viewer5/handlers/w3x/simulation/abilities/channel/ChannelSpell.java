@@ -50,11 +50,21 @@ public final class ChannelSpell {
 		this.artDuration = abilityData.getFieldAsFloat(AbilityFields.DATA_D + level, 0);
 		this.disableOtherAbilities = abilityData.getFieldAsInteger(AbilityFields.DATA_E + level, 0) != 0;
 		this.areaOfEffect = abilityData.getFieldAsFloat(AbilityFields.AREA_OF_EFFECT + level, 0);
-		int orderId = OrderIdUtils.getOrderId(abilityData.getField(AbilityFields.DATA_F + level));
-		if (orderId == 0) {
-			orderId = OrderIdUtils.getOrderId(abilityData.getField("Order"));
+		// Measured on 1.29: the Base Order ID field picks the built-in order a Channel ability answers to ("channel"
+		// when it names none), the Order String field does not; the strings a map invents (that no built-in order
+		// has) are its own order names.
+		final String baseOrder = abilityData.getField(AbilityFields.DATA_F + level);
+		String customName = OrderIdUtils.customOrderName(abilityData.getField("Order"));
+		if (customName == null) {
+			customName = OrderIdUtils.customOrderName(baseOrder);
 		}
-		this.baseOrderId = orderId == 0 ? OrderIds.channel : orderId;
+		if (customName != null) {
+			this.baseOrderId = OrderIdUtils.customOrderId(customName);
+		}
+		else {
+			final int builtIn = baseOrder == null ? 0 : OrderIdUtils.getOrderId(baseOrder.trim());
+			this.baseOrderId = builtIn == 0 ? OrderIds.channel : builtIn;
+		}
 	}
 
 	public int getBaseOrderId() {

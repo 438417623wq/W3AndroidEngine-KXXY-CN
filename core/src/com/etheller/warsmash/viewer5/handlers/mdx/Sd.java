@@ -101,7 +101,7 @@ public abstract class Sd<TYPE> {
 		// type.
 		this.interpolationType = forcedInterp != null ? forcedInterp : timeline.getInterpolationType().ordinal();
 
-		final SdSequence.SharedKeys shared = SdSequence.sharedKeys(model.arrayPool, timeline);
+		final SdSequence.SharedKeys shared = SdSequence.sharedKeys(model, timeline);
 		// A track naming a global sequence the model does not have plays on the normal sequences.
 		if ((globalSequenceId >= 0) && (globalSequenceId < globalSequences.size())) {
 			this.global = true;

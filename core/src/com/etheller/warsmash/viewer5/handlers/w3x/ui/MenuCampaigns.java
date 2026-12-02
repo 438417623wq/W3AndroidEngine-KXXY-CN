@@ -1,5 +1,6 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,6 +15,7 @@ import com.etheller.warsmash.launcher.LaunchRequest;
 import com.etheller.warsmash.launcher.LauncherKeys;
 import com.etheller.warsmash.launcher.Profiles;
 import com.etheller.warsmash.parsers.fdf.GameUI;
+import com.etheller.warsmash.parsers.w3x.War3Campaign;
 import com.etheller.warsmash.parsers.fdf.datamodel.FramePoint;
 import com.etheller.warsmash.parsers.fdf.datamodel.MenuItem;
 import com.etheller.warsmash.parsers.fdf.frames.GlueTextButtonFrame;
@@ -25,6 +27,7 @@ import com.etheller.warsmash.parsers.fdf.frames.StringFrame;
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
 import com.etheller.warsmash.units.DataTable;
 import com.etheller.warsmash.units.Element;
+import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CCampaignProgress;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CampaignUnlock;
@@ -70,6 +73,8 @@ final class MenuCampaigns {
 	private CampaignMenuUI currentMissionSelectMenuUI;
 	/** The campaign a launcher started a mission of, else null. */
 	private CampaignCatalog.Entry startedEntry;
+	/** The custom campaign whose files and progress the games see, as its entry; null for none. */
+	private CampaignCatalog.Entry customEntry;
 
 	MenuCampaigns(final MenuUI menu) {
 		this.menu = menu;
@@ -422,11 +427,75 @@ final class MenuCampaigns {
 	}
 
 	/**
+	 * Starts a mission of a custom campaign, for a launcher that lists the campaign itself: the campaign's files and
+	 * its own progress are what the games see from now on.
+	 *
+	 * @param missionIndex the mission's button in the campaign's list
+	 * @return false when the campaign cannot be read or has no such mission
+	 */
+	boolean startCustomCampaignMission(final File file, final int missionIndex, final CMapDifficulty difficulty) {
+		final CampaignCatalog.Entry entry = playCustomCampaign(file);
+		if (entry == null) {
+			return false;
+		}
+		final List<CampaignMission> missions = entry.getMissions(false);
+		if ((missionIndex < 0) || (missionIndex >= missions.size())) {
+			return false;
+		}
+		this.menu.mainMenuFrame.setVisible(false);
+		// A campaign of fixed difficulty is played as it was made, whatever difficulty was chosen.
+		final War3Campaign campaign = War3Campaign.playing();
+		this.campaignDifficulty = (campaign != null) && !campaign.getInfo().isVariableDifficulty()
+				? CMapDifficulty.NORMAL
+				: difficulty != null ? difficulty : this.campaignDifficulty;
+		if (!startMission(CampaignCatalog.CUSTOM_CAMPAIGN, missions.get(missionIndex), false)) {
+			this.menu.mainMenuFrame.setVisible(true);
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Plays a custom campaign: its files lie under every map started from now on and its scripts keep their progress
+	 * in its own.
+	 *
+	 * @return its entry; null when the file cannot be read as a campaign
+	 */
+	CampaignCatalog.Entry playCustomCampaign(final File file) {
+		try {
+			final War3Campaign campaign = War3Campaign.play(file);
+			CCampaignProgress.setCustomCampaign(campaign.getKey());
+			this.customEntry = this.campaignCatalog.customEntry(campaign, CCampaignProgress.currentSnapshot());
+			return this.customEntry;
+		}
+		catch (final IOException | RuntimeException e) {
+			Log.error("Unable to read the custom campaign " + file + ": " + e);
+			stopCustomCampaign();
+			return null;
+		}
+	}
+
+	/** No custom campaign is played any more: the game's own campaigns and their progress again. */
+	void stopCustomCampaign() {
+		War3Campaign.stopPlaying();
+		CCampaignProgress.setCustomCampaign(null);
+		this.customEntry = null;
+	}
+
+	/**
 	 * A saved game of a campaign's mission goes on as a mission of that campaign, as if the launcher had started it.
+	 * A game of no custom campaign leaves the custom campaign played before.
 	 *
 	 * @param campaignNumber by the number scripts know it by; -1 for a game that is no campaign's
 	 */
 	void setStartedCampaign(final int campaignNumber) {
+		if (campaignNumber == CampaignCatalog.CUSTOM_CAMPAIGN) {
+			this.startedEntry = this.customEntry;
+			return;
+		}
+		if (this.customEntry != null) {
+			stopCustomCampaign();
+		}
 		this.startedEntry = (campaignNumber >= 0) && (this.campaignCatalog != null)
 				? this.campaignCatalog.getEntry(campaignNumber)
 				: null;

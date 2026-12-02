@@ -49,7 +49,6 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTargetVisitor;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.CAbilityType;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilitybuilder.ability.template.AbstractCAbilityAbilityBuilderAuraTemplate;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilitybuilder.buff.ABGenericTimedBuff;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.BehaviorAbilityVisitor;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior;
@@ -240,6 +239,8 @@ public class CUnit extends CWidget {
 	public static final StateModBuff ANIMATED_INVULNERABLE = new StateModBuff(StateModBuffType.INVULNERABLE, 1);
 	private boolean magicImmune = false;
 	private boolean limitedMagicImmune = false;
+	/** The order a structure reads as its current one while the events of that order run; 0 outside them. */
+	private int eventOrderId;
 	private final boolean selectable = false;
 	static final Rectangle callForHelpRect = new Rectangle();
 	static final float CREEP_ALERT_RADIUS = 800f;
@@ -294,8 +295,8 @@ public class CUnit extends CWidget {
 	transient float deadScriptLife = Float.NaN;
 	transient List<PendingRegionEvent> pendingRegionEvents;
 
-	private final IntIntMap rawcodeToCooldownExpireTime = new IntIntMap();
-	private final IntIntMap rawcodeToCooldownStartTime = new IntIntMap();
+	private final IntIntMap rawcodeToCooldownExpireTime = new IntIntMap(4);
+	private final IntIntMap rawcodeToCooldownStartTime = new IntIntMap(4);
 
 	private CTimer fadeTimer;
 	int fadeHoldGeneration = -1;
@@ -1572,7 +1573,7 @@ public class CUnit extends CWidget {
 	public boolean canBeAreaTargetedBy(final CSimulation simulation, final CUnit source,
 			final CAreaTargetVisibility visibility, final Set<CTargetType> targetsAllowed) {
 		return canBeAreaTargetedBy(simulation, source, visibility, targetsAllowed,
-				BooleanAbilityTargetCheckReceiver.<CWidget>getInstance().reset());
+				new BooleanAbilityTargetCheckReceiver<CWidget>());
 	}
 
 	public boolean isMovementDisabled() {
@@ -1762,6 +1763,7 @@ public class CUnit extends CWidget {
 	public void setConstructing(final boolean constructing) {
 		this.production.constructing = constructing;
 		if (constructing) {
+			this.production.constructionDamage = 0;
 			this.unitAnimationListener.playAnimation(true, PrimaryTag.BIRTH, SequenceUtils.EMPTY, 0.0f, true);
 		}
 	}
@@ -2031,6 +2033,18 @@ public class CUnit extends CWidget {
 
 	public void cancelBuildQueueItem(final CSimulation game, final int cancelIndex) {
 		CUnitProduction.cancelBuildQueueItem(this, game, cancelIndex);
+	}
+
+	public void cancelBuildQueueItemByOrder(final CSimulation game, final int cancelIndex) {
+		CUnitProduction.cancelBuildQueueItemByOrder(this, game, cancelIndex);
+	}
+
+	public int getEventOrderId() {
+		return this.eventOrderId;
+	}
+
+	void setEventOrderId(final int eventOrderId) {
+		this.eventOrderId = eventOrderId;
 	}
 
 	public void cancelLastBuildQueueItem(final CSimulation game) {
@@ -2361,6 +2375,9 @@ public class CUnit extends CWidget {
 
 	public void onRemove(final CSimulation simulation) {
 		final boolean wasDead = isDead();
+		if ((this.loadedIn != null) && (this.loadedIn.getCargoData() != null)) {
+			this.loadedIn.getCargoData().removeUnit(this);
+		}
 		final CPlayer player = simulation.getPlayer(this.playerIndex);
 		if (WarsmashConstants.FIRE_DEATH_EVENTS_ON_REMOVEUNIT) {
 			// Firing userspace triggers here causes items to appear around the player bases
@@ -2385,13 +2402,11 @@ public class CUnit extends CWidget {
 		// Marked before its auras are emptied: they take buffs off this unit one by one and must not put the next one's
 		// effect on a unit whose model is already gone.
 		this.removedFromGame = true;
-		// Its auras no longer tick, so nothing else would take their bonuses off the units around it.
+		// Its auras no longer tick; an aura of an ability template ends the buffs it gave by itself (see onUnitRemovedFromGame).
 		for (final CAbility ability : new ArrayList<>(this.abilities)) {
+			ability.onUnitRemovedFromGame(simulation, this);
 			if (!wasDead && (ability instanceof final CAbilityOverlayedMine overlayedMine)) {
 				overlayedMine.revealParentMine();
-			}
-			if (ability instanceof AbstractCAbilityAbilityBuilderAuraTemplate) {
-				((AbstractCAbilityAbilityBuilderAuraTemplate) ability).emptyAura(simulation, this);
 			}
 		}
 		killPathingInstance();
@@ -2682,6 +2697,15 @@ public class CUnit extends CWidget {
 
 	public void fireLoadedEvents(final CSimulation game, final CUnit transport) {
 		CUnitEvents.fireLoadedEvents(this, game, transport);
+	}
+
+	public void fireHeroRevivableEvents(final CSimulation game) {
+		CUnitEvents.fireHeroRevivableEvents(this, game);
+	}
+
+	public void fireHeroReviveEvents(final CSimulation game, final JassGameEventsWar3 unitEventType,
+			final JassGameEventsWar3 playerEventType) {
+		CUnitEvents.fireHeroReviveEvents(this, game, unitEventType, playerEventType);
 	}
 
 	public void fireTrainFinishEvents(final CSimulation game, final CUnit trainedUnit) {
@@ -3048,6 +3072,11 @@ public class CUnit extends CWidget {
 		if (this.autocastAbility != null && !this.autocastAbility.equals(autocastAbility)) {
 			this.autocastAbility.setAutoCastOn(simulation, this, false, false);
 		}
+		if ((autocastAbility != null) && (this.autocastAbility != autocastAbility)) {
+			// Measured on 1.29 (Replenish): an autocast just turned on looks for a target at once, not after the wait
+			// its earlier idle scans set.
+			this.acquisition.nextIdleAutocastScanTick = simulation.getGameTurnTick();
+		}
 		this.autocastAbility = autocastAbility;
 	}
 
@@ -3135,8 +3164,18 @@ public class CUnit extends CWidget {
 		return this.unenumerable;
 	}
 
+	/** Whether the minimap leaves the unit out: a buff (Locust) or the Hide Minimap Display field. */
 	public boolean isHideMinimapIcon() {
-		return this.visibility.hideMinimapIcon;
+		return this.visibility.hideMinimapIcon || isHideOnMinimap();
+	}
+
+	public boolean isHideOnMinimap() {
+		final byte field = this.visibility.hideOnMinimapField;
+		return field == 0 ? this.unitType.isHideOnMinimap() : (field == 1);
+	}
+
+	public void setHideOnMinimap(final boolean hideOnMinimap) {
+		this.visibility.hideOnMinimapField = hideOnMinimap ? (byte) 1 : (byte) 2;
 	}
 
 	/** UnitSetUsesAltIcon: the minimap shows the map's alternate icon (SetAltMinimapIcon) for this unit. */

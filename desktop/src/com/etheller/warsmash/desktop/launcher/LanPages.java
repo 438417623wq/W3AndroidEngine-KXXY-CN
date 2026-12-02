@@ -629,9 +629,10 @@ final class LanPages {
 		final String path = details.path;
 		this.s.catalog.lanMap(path, this.env.mapIndex(), shared -> {
 			this.creating = false;
-			if (shared == null) {
+			final String notShared = GameCatalog.LanMap.notShared(shared);
+			if (notShared != null) {
 				this.noticeTitle = LauncherText.get("lan_create_game");
-				this.noticeLine = LauncherText.get("lan_map_cannot_be_shared");
+				this.noticeLine = notShared;
 				this.s.dialog = LauncherScreen.Dialog.LAN_NOTICE;
 				return;
 			}
@@ -1135,11 +1136,8 @@ final class LanPages {
 		this.creating = true;
 		this.s.catalog.lanMap(details.path, this.env.mapIndex(), shared -> {
 			this.creating = false;
-			String problem;
-			if (shared == null) {
-				problem = LauncherText.get("lan_map_cannot_be_shared");
-			}
-			else {
+			String problem = GameCatalog.LanMap.notShared(shared);
+			if (problem == null) {
 				final LanLauncherModel.CreateSettings settings = new LanLauncherModel.CreateSettings();
 				settings.mapFile = shared.file;
 				settings.map = shared.info;

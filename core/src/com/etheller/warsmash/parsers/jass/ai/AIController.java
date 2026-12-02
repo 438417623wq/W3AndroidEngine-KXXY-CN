@@ -92,6 +92,10 @@ public class AIController {
 	CUnit threat;
 	int retreatTick;
 	int fightGeneration = -1;
+	/** The player a SuicidePlayer wave goes on against after each target it kills; null for any other attack. */
+	CPlayer suicideTarget;
+	boolean suicideBuildings;
+	int departTick = Integer.MIN_VALUE;
 	int goalProgressGeneration = -1;
 	float bestGoalDistance;
 	int goalProgressTick;
@@ -112,6 +116,8 @@ public class AIController {
 	private CUnit megaTarget;
 	final Set<CUnit> ignoredUnits = new LinkedHashSet<>();
 	final Set<CUnit> ignoredHeroes = new LinkedHashSet<>();
+	final Set<CUnit> itemFetchers = new LinkedHashSet<>();
+	final Map<CUnit, float[]> itemHomes = new LinkedHashMap<>();
 	int replacementCount = 3;
 	boolean amphibious;
 	@SavedTransient
@@ -184,6 +190,7 @@ public class AIController {
 			AIProduction.updateHeroSkills(this);
 			AIDefense.placeNewUnits(this);
 			AIZeppelins.updateZepWaves(this);
+			AIDefense.settleItemFetchers(this);
 			AIAttack.updateCaptains(this);
 			if (this.heroesTakeItems) {
 				AIDefense.takeItems(this);
@@ -614,14 +621,20 @@ public class AIController {
 	}
 
 	public void attackMoveKill(final CUnit target) {
+		this.suicideTarget = null;
+		this.departTick = Integer.MIN_VALUE;
 		AIAttack.attackMoveKill(this, target);
 	}
 
 	public void attackMoveXY(final float x, final float y) {
+		this.suicideTarget = null;
+		this.departTick = Integer.MIN_VALUE;
 		AIAttack.attackMoveXY(this, x, y);
 	}
 
 	public void captainGoHome() {
+		this.suicideTarget = null;
+		this.departTick = Integer.MIN_VALUE;
 		AIAttack.captainGoHome(this);
 	}
 
@@ -640,6 +653,8 @@ public class AIController {
 	}
 
 	public void clearCaptainTargets() {
+		this.suicideTarget = null;
+		this.departTick = Integer.MIN_VALUE;
 		this.attackCaptain.clearGoal();
 	}
 
@@ -648,6 +663,8 @@ public class AIController {
 	}
 
 	public void captainVs(final CPlayer target, final boolean buildings) {
+		this.suicideTarget = null;
+		this.departTick = Integer.MIN_VALUE;
 		AIAttack.captainVs(this, target, buildings);
 	}
 

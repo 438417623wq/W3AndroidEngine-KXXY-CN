@@ -37,6 +37,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import com.etheller.warsmash.launcher.GlueText;
 import com.etheller.warsmash.launcher.LauncherBoard;
 import com.etheller.warsmash.launcher.MapIssue;
 import com.etheller.warsmash.launcher.SkinArt;
@@ -62,6 +63,15 @@ abstract class LauncherViews {
 
 	String getString(final int id, final Object... formatArgs) {
 		return this.activity.getString(id, formatArgs);
+	}
+
+	/** A launcher text looked up by its resource name, as the desktop launcher names it. */
+	String stringNamed(final String name) {
+		final int id = this.activity.getResources().getIdentifier(name, "string", this.activity.getPackageName());
+		if (id == 0) {
+			throw new IllegalArgumentException("No launcher text " + name);
+		}
+		return this.activity.getString(id);
 	}
 
 	/** What a map's issue is told with: the sentence, or the few words that stand beside the map in a list. */
@@ -175,7 +185,7 @@ abstract class LauncherViews {
 	}
 
 	String glue(final String key, final String fallback) {
-		return this.activity.art.string(key, fallback);
+		return GlueText.shown(key, this.activity.art.string(key, null), fallback);
 	}
 
 	/** The game data's text for the key; when it has none, the launcher's own text in the game language. */
@@ -332,7 +342,15 @@ abstract class LauncherViews {
 		final float[] place = b.actionSlot(slot);
 		final float x = place[0];
 		final float w = place[1];
-		final LauncherKit.GlueButton button = button(label, b.backH, b.tablet ? 36 : 30, listener);
+		final float textSize = b.tablet ? 36 : 30;
+		final LauncherKit.GlueButton button = button(label, b.backH, textSize, listener);
+		// A longer label shrinks to stay inside the button's rim instead of running into its edges.
+		final int rim = px(this.activity.art.reforged() ? Math.max(8, b.backH * 0.3f) : Math.max(4, b.backH * 0.22f));
+		button.setPadding(rim, 0, rim, 0);
+		button.setHorizontallyScrolling(false);
+		final int fullSize = Math.round(textSize * this.activity.scale);
+		button.setAutoSizeTextTypeUniformWithConfiguration(Math.max(1, Math.round(fullSize * 0.6f)), fullSize, 1,
+				TypedValue.COMPLEX_UNIT_PX);
 		button.setMain(slot == 2);
 		if (slot == 2) {
 			button.setTone(LauncherKit.GlueButton.TONE_CONFIRM);
@@ -533,6 +551,7 @@ abstract class LauncherViews {
 	}
 
 	private static final long HINT_MILLIS = 3000;
+	private static final long HINT_MAX_MILLIS = 15000;
 	private TextView hint;
 
 	/** A short tip beside a view, which goes by itself; long-press or tap on a mark shows it. */
@@ -568,12 +587,25 @@ abstract class LauncherViews {
 				ViewGroup.LayoutParams.WRAP_CONTENT);
 		params.leftMargin = Math.max(left, Math.min(at[0] - origin[0] - px(8), left + width - tip.getMeasuredWidth()));
 		final int below = at[1] - origin[1] + anchor.getHeight() + px(6);
-		// Above the choice when there is no room below it, so the tip never covers the choice.
-		params.topMargin = below + tip.getMeasuredHeight() <= top + height ? below
-				: Math.max(top, at[1] - origin[1] - px(6) - tip.getMeasuredHeight());
+		final int above = at[1] - origin[1] - px(6) - tip.getMeasuredHeight();
+		// Below the choice, else above it, so the tip never covers the choice; a tip too tall for the panel either way
+		// reaches out of it over the board.
+		if (below + tip.getMeasuredHeight() <= top + height) {
+			params.topMargin = below;
+		}
+		else if (above >= top) {
+			params.topMargin = above;
+		}
+		else if (below + tip.getMeasuredHeight() <= px(b.height)) {
+			params.topMargin = below;
+		}
+		else {
+			params.topMargin = Math.max(0, above);
+		}
 		this.activity.root.addView(tip, params);
 		this.hint = tip;
-		tip.postDelayed(this::hideHint, HINT_MILLIS);
+		// A longer tip stays long enough to be read.
+		tip.postDelayed(this::hideHint, Math.min(HINT_MAX_MILLIS, Math.max(HINT_MILLIS, note.length() * 60L)));
 	}
 
 	void hideHint() {

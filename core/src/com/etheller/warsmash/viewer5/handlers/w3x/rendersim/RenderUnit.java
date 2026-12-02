@@ -10,6 +10,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.etheller.warsmash.parsers.fdf.GameUI;
 import com.etheller.warsmash.util.RenderMathUtils;
 import com.etheller.warsmash.util.War3ID;
+import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.handlers.mdx.MdxComplexInstance;
 import com.etheller.warsmash.viewer5.handlers.mdx.MdxModel;
 import com.etheller.warsmash.viewer5.handlers.mdx.Sequence;
@@ -46,6 +47,12 @@ public class RenderUnit implements RenderWidget {
 	private static final float[] heapZ = new float[3];
 	public MdxComplexInstance instance;
 	public final float[] location = new float[3];
+	// How fast the simulated position itself moved over the last simulation steps, for what a script slides or throws
+	// faster than the unit can walk.
+	private float lastSimX;
+	private float lastSimY;
+	private int lastSimTick = -1;
+	private float simRate;
 	public float selectionScale;
 	public UnitSoundset soundset;
 	private RenderUnitType portraitType;
@@ -275,8 +282,26 @@ public class RenderUnit implements RenderWidget {
 		final float simDx = simulationX - this.location[0];
 		final float simDy = simulationY - this.location[1];
 		final float distanceToSimulation = (float) Math.sqrt((simDx * simDx) + (simDy * simDy));
+		final int tick = map.simulation.getGameTurnTick();
+		if (this.lastSimTick < 0) {
+			this.lastSimX = simulationX;
+			this.lastSimY = simulationY;
+			this.lastSimTick = tick;
+		}
+		else if (tick != this.lastSimTick) {
+			final float moveX = simulationX - this.lastSimX;
+			final float moveY = simulationY - this.lastSimY;
+			final int steps = Math.abs(tick - this.lastSimTick);
+			this.simRate = (float) Math.sqrt((moveX * moveX) + (moveY * moveY))
+					/ (steps * WarsmashConstants.SIMULATION_STEP_TIME);
+			this.lastSimX = simulationX;
+			this.lastSimY = simulationY;
+			this.lastSimTick = tick;
+		}
+		// A unit a script moves (SetUnitX/Y, a projectile dummy with a low move speed) is shown following the
+		// simulation at the rate it really moves, not at the speed it could walk.
 		final int speed = this.simulationUnit.getSpeed();
-		final float speedDelta = speed * deltaTime;
+		final float speedDelta = Math.max(speed, this.simRate * 1.25f) * deltaTime;
 		if ((distanceToSimulation > speedDelta) && (deltaTime < 1.0)) {
 			// The 1.0 here says that after 1 second of lag, units just teleport to show
 			// where they actually are
@@ -289,7 +314,10 @@ public class RenderUnit implements RenderWidget {
 		final float dx = this.location[0] - prevX;
 		final float dy = this.location[1] - prevY;
 		final float groundHeight;
-		final MovementType movementType = this.simulationUnit.getMovementType();
+		// Turning off pathing or collision, or holding a unit in place, does not change how it is carried: a ship
+		// keeps floating and a flier keeps flying.
+		final MovementType movementType = this.simulationUnit.getUnitType().getMovementType();
+		final boolean flying = (movementType == MovementType.FLY) && (this.simulationUnit.getFlyHeight() > 0);
 		final short terrainPathing = map.terrain.pathingGrid.getPathing(this.location[0], this.location[1]);
 		boolean swimming = (movementType == MovementType.AMPHIBIOUS)
 				&& PathingGrid.isPathingFlag(terrainPathing, PathingGrid.PathingType.SWIMMABLE)
@@ -308,7 +336,10 @@ public class RenderUnit implements RenderWidget {
 			// land units will have their feet pass under the surface of the water
 			groundHeightTerrainAndWater = groundHeightTerrain;
 		}
-		if (movementType == MovementType.FLOAT) {
+		if (flying) {
+			groundHeight = map.terrain.getFlyerHeight(this.location[0], this.location[1]);
+			currentWalkableUnder = null;
+		} else if (movementType == MovementType.FLOAT) {
 			// boats cant go on bridges
 			groundHeight = groundHeightTerrainAndWater;
 			currentWalkableUnder = null;
@@ -485,6 +516,11 @@ public class RenderUnit implements RenderWidget {
 					rollSampleBackwardY);
 			rollSampleGroundHeight2 = getGroundHeightSample(groundHeight, currentWalkableUnder, rollSampleForwardX,
 					rollSampleForwardY);
+		} else if (flying) {
+			pitchSampleGroundHeight1 = map.terrain.getFlyerHeight(pitchSampleBackwardX, pitchSampleBackwardY);
+			pitchSampleGroundHeight2 = map.terrain.getFlyerHeight(pitchSampleForwardX, pitchSampleForwardY);
+			rollSampleGroundHeight1 = map.terrain.getFlyerHeight(rollSampleBackwardX, rollSampleBackwardY);
+			rollSampleGroundHeight2 = map.terrain.getFlyerHeight(rollSampleForwardX, rollSampleForwardY);
 		} else {
 			final float pitchGroundHeight1 = map.terrain.getGroundHeight(pitchSampleBackwardX, pitchSampleBackwardY);
 			final float pitchGroundHeight2 = map.terrain.getGroundHeight(pitchSampleForwardX, pitchSampleForwardY);
@@ -819,9 +855,9 @@ public class RenderUnit implements RenderWidget {
 
 	@Override
 	public boolean isShowSelectionCircleAboveWater() {
-		return this.simulationUnit.isMovementOnWaterAllowed()
-				|| (this.simulationUnit.getMovementType() == MovementType.HOVER)
-				|| (this.simulationUnit.getMovementType() == MovementType.FLY);
+		final MovementType movementType = this.simulationUnit.getUnitType().getMovementType();
+		return this.simulationUnit.isMovementOnWaterAllowed() || (movementType == MovementType.HOVER)
+				|| (movementType == MovementType.FLY) || (movementType == MovementType.FLOAT);
 	}
 
 	/**

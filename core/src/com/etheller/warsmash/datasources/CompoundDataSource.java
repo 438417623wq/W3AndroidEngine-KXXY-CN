@@ -124,6 +124,11 @@ public class CompoundDataSource implements DataSource {
 		}
 	}
 
+	/** The path the game data's file aliases give a path, or null when it has none. */
+	public String aliasOf(final String filepath) {
+		return resolveAlias(filepath);
+	}
+
 	private String resolveAlias(final String filepath) {
 		final Map<String, String> fileAliases = this.fileAliases;
 		if (fileAliases.isEmpty()) {

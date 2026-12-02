@@ -622,14 +622,13 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 							if (abilityFromItem instanceof SingleOrderAbility) {
 								final int baseOrderId = ((SingleOrderAbility) abilityFromItem).getBaseOrderId();
 
-								final ExternStringMsgAbilityActivationReceiver act = ExternStringMsgAbilityActivationReceiver.INSTANCE;
+								final ExternStringMsgAbilityActivationReceiver act = new ExternStringMsgAbilityActivationReceiver();
 								act.reset();
 								abilityFromItem.checkCanUse(simulation, hero, hero.getPlayerIndex(), baseOrderId, false,
 										act);
 								if (act.isUseOk()) {
 									item.setLife(simulation, 0);
-									final BooleanAbilityTargetCheckReceiver<CWidget> booleanUnitTargetReceiver = BooleanAbilityTargetCheckReceiver
-											.<CWidget>getInstance().reset();
+									final BooleanAbilityTargetCheckReceiver<CWidget> booleanUnitTargetReceiver = new BooleanAbilityTargetCheckReceiver<CWidget>();
 									abilityFromItem.checkCanTarget(simulation, hero, hero.getPlayerIndex(), baseOrderId,
 											false, hero, booleanUnitTargetReceiver);
 									if (booleanUnitTargetReceiver.isTargetable()) {
@@ -639,8 +638,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 
 									}
 									else {
-										final BooleanAbilityTargetCheckReceiver<AbilityPointTarget> booleanTargetReceiver = BooleanAbilityTargetCheckReceiver
-												.<AbilityPointTarget>getInstance().reset();
+										final BooleanAbilityTargetCheckReceiver<AbilityPointTarget> booleanTargetReceiver = new BooleanAbilityTargetCheckReceiver<AbilityPointTarget>();
 										final AbilityPointTarget tar = new AbilityPointTarget(hero.getX(), hero.getY());
 										abilityFromItem.checkCanTarget(simulation, hero, hero.getPlayerIndex(),
 												baseOrderId, false, tar, booleanTargetReceiver);
@@ -665,12 +663,20 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 									}
 								}
 							}
+							else {
+								// A power up whose ability is not an ordered one (a passive) has nothing to wait for.
+								item.setLife(simulation, 0);
+							}
 							addedAbilities.add(abilityFromItem);
 						}
 					}
 					hero.onPickUpItem(simulation, item, true);
 					for (final CAbility ability : addedAbilities) {
 						hero.remove(simulation, ability);
+					}
+					if (addedAbilities.isEmpty()) {
+						// Measured on 1.29: a power up that is actively used but has no ability is consumed all the same.
+						item.setLife(simulation, 0);
 					}
 				}
 				else if (item.getAbilityIds().isEmpty()) {

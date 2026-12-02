@@ -1,7 +1,6 @@
 package com.etheller.warsmash.android;
 
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_ANIMATED;
-import static com.etheller.warsmash.launcher.LauncherKeys.KEY_CRASH_LOGS;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MUSIC;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_SKIN;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_UNLOCK_ASKED;
@@ -34,21 +33,22 @@ import android.widget.TextView;
 import com.etheller.warsmash.datasources.GameLanguage;
 import com.etheller.warsmash.datasources.GraphicsSet;
 import com.etheller.warsmash.datasources.GraphicsSettings;
+import com.etheller.warsmash.input.touch.CapturedMouse;
 import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.input.touch.PenButton;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.input.touch.TouchStyle;
+import com.etheller.warsmash.launcher.ControlTips;
 import com.etheller.warsmash.launcher.DataFolderCheck;
 import com.etheller.warsmash.launcher.GameCatalog;
 import com.etheller.warsmash.launcher.LauncherBoard;
+import com.etheller.warsmash.launcher.LauncherLanguage;
 import com.etheller.warsmash.launcher.LauncherOptions;
 import com.etheller.warsmash.launcher.ProblemReport;
 import com.etheller.warsmash.launcher.SkinArt;
-import com.etheller.warsmash.util.PerfStats;
 
 /** The launcher's own Options: its tabs of settings, most of them the engine's. */
 final class OptionsPage extends LauncherViews {
-	private boolean sharingLogs;
 	static final int TAB_GRAPHICS = 0;
 	private static final int TAB_SOUND = 1;
 	private static final int TAB_GAMEPLAY = 2;
@@ -272,6 +272,10 @@ final class OptionsPage extends LauncherViews {
 	/** The [Touch] keys of warsmash.ini with the engine's defaults and a sensible range around them. */
 	private void touchRows(final LinearLayout rows, final EngineSettings engine) {
 		final boolean mouseScheme = engine.controlScheme(ControlScheme.TOUCH) == ControlScheme.MOUSE_KEYBOARD;
+		final String[] schemeTips = new String[ControlScheme.values().length];
+		for (final ControlScheme scheme : ControlScheme.values()) {
+			schemeTips[scheme.ordinal()] = ControlTips.tip(scheme, engine.touchStyle(), this::stringNamed);
+		}
 		radioRow(rows, R.string.options_control_scheme,
 				new String[] { getString(R.string.options_scheme_mouse), getString(R.string.options_scheme_touch) },
 				null, engine.controlScheme(ControlScheme.TOUCH).ordinal(),
@@ -284,8 +288,22 @@ final class OptionsPage extends LauncherViews {
 					com.etheller.warsmash.lan.LanSessions.onControlSchemeChanged(ControlScheme.values()[choice]);
 					// The hotkey editor below the rows belongs to the keyboard and mouse scheme only.
 					showOptions(TAB_TOUCH);
-				}, null, getString(mouseScheme ? R.string.options_mouse_note : R.string.options_touch_note));
-		radioRow(rows, mouseScheme ? R.string.options_touch_style_pen : R.string.options_touch_style,
+				}, null, null, schemeTips);
+		holdTip(rows, R.string.options_control_scheme, getString(R.string.options_control_scheme_tip));
+		if (mouseScheme) {
+			final String[] steps = new String[CapturedMouse.SENSITIVITY_STEPS];
+			for (int i = 0; i < steps.length; i++) {
+				steps[i] = Integer.toString(i + 1);
+			}
+			radioRow(rows, R.string.options_mouse_sensitivity, steps, null,
+					CapturedMouse.parseSensitivityStep(engine.touch("MouseSensitivity", "")) - 1, choice -> {
+						engine.setTouch("MouseSensitivity", Integer.toString(choice + 1));
+						CapturedMouse.setSensitivityStep(choice + 1);
+					});
+			holdTip(rows, R.string.options_mouse_sensitivity, getString(R.string.options_mouse_sensitivity_tip));
+		}
+		final int styleLabel = mouseScheme ? R.string.options_touch_style_pen : R.string.options_touch_style;
+		radioRow(rows, styleLabel,
 				new String[] { getString(R.string.options_style_hold), getString(R.string.options_style_double) },
 				null, engine.touchStyle().ordinal(), choice -> {
 					final TouchStyle style = TouchStyle.values()[choice];
@@ -294,7 +312,12 @@ final class OptionsPage extends LauncherViews {
 					if (router != null) {
 						router.setStyle(style);
 					}
-				});
+					for (final ControlScheme scheme : ControlScheme.values()) {
+						schemeTips[scheme.ordinal()] = ControlTips.tip(scheme, style, this::stringNamed);
+					}
+				}, null, null, new String[] { getString(R.string.options_style_hold_tip),
+					getString(R.string.options_style_double_tip) });
+		holdTip(rows, styleLabel, getString(R.string.options_touch_style_tip));
 		radioRow(rows, R.string.options_pen_button,
 				new String[] { getString(R.string.options_pen_shift), getString(R.string.options_pen_ctrl),
 					getString(R.string.options_pen_drag), getString(R.string.options_pen_right) },
@@ -305,15 +328,24 @@ final class OptionsPage extends LauncherViews {
 					if (router != null) {
 						router.setPenButton(button);
 					}
-				}, null, getString(R.string.options_pen_note));
+				}, null, null, new String[] { getString(R.string.options_pen_shift_tip),
+					getString(R.string.options_pen_ctrl_tip), getString(R.string.options_pen_drag_tip),
+					getString(R.string.options_pen_right_tip) });
+		holdTip(rows, R.string.options_pen_button, getString(R.string.options_pen_note));
 		touchRow(rows, R.string.options_tap_slop, engine, "TapSlopDp", 10, 4, 24, R.string.options_dp);
+		holdTip(rows, R.string.options_tap_slop, getString(R.string.options_tap_slop_tip));
 		touchRow(rows, R.string.options_long_press, engine, "LongPressMs", 300, 200, 800, R.string.options_ms);
+		holdTip(rows, R.string.options_long_press, getString(R.string.options_long_press_tip));
 		checkRow(rows, R.string.options_palm_on, !"Off".equalsIgnoreCase(engine.touch("PalmRejection", "")),
 				on -> engine.setTouch("PalmRejection", on ? "Auto" : "Off"));
+		holdTip(rows, R.string.options_palm_on, getString(R.string.options_palm_on_tip));
 		touchRow(rows, R.string.options_palm, engine, "PalmTouchMajorDp", 96, 20, 400, R.string.options_dp);
+		holdTip(rows, R.string.options_palm, getString(R.string.options_palm_tip));
 		touchRow(rows, R.string.options_tap_reach, engine, "GhostTapRadiusDp", 48, 16, 96, R.string.options_dp);
+		holdTip(rows, R.string.options_tap_reach, getString(R.string.options_tap_reach_tip));
 		checkRow(rows, R.string.options_pen_fingers, "Allow".equalsIgnoreCase(engine.touch("PenFingerPolicy", "")),
 				on -> engine.setTouch("PenFingerPolicy", on ? "Allow" : "Ignore"));
+		holdTip(rows, R.string.options_pen_fingers, getString(R.string.options_pen_fingers_tip));
 		if (mouseScheme) {
 			this.hotkeys.addTo(rows);
 		}
@@ -470,6 +502,7 @@ final class OptionsPage extends LauncherViews {
 
 	private void aboutRows(final LinearLayout rows) {
 		infoRow(rows, R.string.options_launcher, this.activity.homePage.buildLine(), false);
+		launcherLanguageRow(rows);
 		infoRow(rows, R.string.options_engine, getString(R.string.options_engine_value), false);
 		infoRow(rows, R.string.options_license, getString(R.string.options_license_value), false);
 		infoRow(rows, R.string.options_source_code, ProjectLink.shortUrl(), false);
@@ -499,39 +532,62 @@ final class OptionsPage extends LauncherViews {
 		}
 	}
 
-	/** Crash logs stay on the phone unless the player attaches one to a bug report; the first turn-on asks. */
+	/** The launcher's own language; the game is played in the language of its data, which this leaves alone. */
+	private void launcherLanguageRow(final LinearLayout rows) {
+		final LauncherBoard b = this.activity.board;
+		final String label = getString(R.string.options_launcher_language);
+		final FrameLayout row = labelledRow(rows, label);
+		tipMark(row, label, b.rowH, getString(R.string.options_launcher_language_tip));
+		final float height = b.tablet ? 96 : 72;
+		final View menu = dropdown(LauncherLanguage.names(), LauncherLanguage.index(LauncherLanguage.current()), true,
+				height, b.body, choice -> chooseLauncherLanguage(LauncherLanguage.codes()[choice]));
+		place(row, menu, controlX(0), (b.rowH - height) / 2, b.tablet ? 640 : 400, height);
+	}
+
+	/** The pages are made again in the chosen language, starting with this one. */
+	private void chooseLauncherLanguage(final String code) {
+		this.activity.preferences.edit().putString(LauncherLanguage.KEY, code).apply();
+		LauncherLanguage.use(code);
+		showOptions(TAB_ABOUT);
+	}
+
+	/**
+	 * Keep session logs, then Report a Bug, which needs the logs: one zip for a GitHub issue, copied where the player
+	 * finds it. Turning the logs on asks first; turning them off deletes them.
+	 */
 	private void debuggingRows(final LinearLayout rows) {
 		final LauncherBoard b = this.activity.board;
-		askedCheckRow(rows, R.string.options_crash_logs, CrashLogs.enabled(this.activity), on -> {
+		final boolean logsOn = AndroidSessionLog.enabled(this.activity);
+		askedCheckRow(rows, getString(R.string.options_session_logs), logsOn, on -> {
 			if (!on) {
-				this.activity.preferences.edit().putBoolean(KEY_CRASH_LOGS, false).apply();
-				return true;
+				AndroidSessionLog.setEnabled(this.activity, false);
+				showOptions(TAB_DEBUGGING);
+				return false;
 			}
-			this.activity.dialogs.showQuestion(getString(R.string.crash_logs_title),
-					getString(R.string.crash_logs_line, CrashLogs.location(this.activity)),
+			this.activity.dialogs.showQuestion(getString(R.string.session_logs_title),
+					getString(R.string.session_logs_line),
 					new CharSequence[] { glueLabel("CANCEL", getString(R.string.crash_logs_cancel)),
 						getString(R.string.crash_logs_turn_on) },
 					new Runnable[] { () -> showOptions(TAB_DEBUGGING), () -> {
-						this.activity.preferences.edit().putBoolean(KEY_CRASH_LOGS, true).apply();
+						AndroidSessionLog.setEnabled(this.activity, true);
 						showOptions(TAB_DEBUGGING);
 					} }, null, 12, true);
 			return false;
-		});
-		final FrameLayout shareRow = labelledRow(rows, R.string.options_logs_share);
-		final float shareH = b.tablet ? 80 : 64;
-		final float shareW = b.tablet ? 300 : 200;
-		place(shareRow, button(getString(R.string.options_logs_send), shareH, b.tablet ? 32 : 24, v -> shareLogs()),
-				controlX(0), (b.rowH - shareH) / 2, shareW, shareH);
-		tipMark(shareRow, getString(R.string.options_logs_share), b.rowH, getString(R.string.options_logs_share_value));
-		infoRow(rows, R.string.options_logs_where, CrashLogs.enabled(this.activity)
-				? getString(R.string.options_logs_where_value, CrashLogs.location(this.activity))
-				: getString(R.string.options_logs_where_off), true);
-		askedCheckRow(rows, getString(R.string.options_perf_log), PerfStats.isSwitchedOn(this.activity.getFilesDir()),
-				on -> {
-					PerfStats.setSwitch(this.activity.getFilesDir(), on);
-					return true;
-				}, getString(R.string.options_perf_note));
-		reportRows(rows);
+		}, getString(R.string.options_session_logs_tip));
+		final FrameLayout makeRow = labelledRow(rows, R.string.options_report);
+		tipMark(makeRow, getString(R.string.options_report), b.rowH,
+				getString(R.string.options_report_tip, CrashLogs.reportLocation(this.activity)));
+		final float makeH = b.tablet ? 80 : 64;
+		final float makeW = b.tablet ? 300 : 200;
+		final View make = button(
+				getString(this.makingReport ? R.string.options_report_making : R.string.options_report_make), makeH,
+				b.tablet ? 32 : 24, v -> makeReport());
+		make.setEnabled(logsOn && !this.makingReport);
+		place(makeRow, make, controlX(0), (b.rowH - makeH) / 2, makeW, makeH);
+		final TextView marks = text("", b.body, this.activity.art.text());
+		marks.setGravity(Gravity.CENTER_VERTICAL);
+		place(makeRow, marks, controlX(makeW + (b.tablet ? 24 : 16)), 0, b.tablet ? 200 : 140, b.rowH);
+		showMarkedMoments(marks);
 		final FrameLayout importedRow = labelledRow(rows, R.string.options_delete_imported);
 		final float importedH = b.tablet ? 80 : 64;
 		place(importedRow, button(getString(R.string.options_delete_imported_button), importedH, b.tablet ? 32 : 24,
@@ -540,26 +596,16 @@ final class OptionsPage extends LauncherViews {
 		unlockRows(rows);
 	}
 
-	/**
-	 * Report a Bug: one zip with everything the bug needs goes to the share sheet; the player chooses nothing
-	 * but whether to make it.
-	 */
-	private void reportRows(final LinearLayout rows) {
-		final LauncherBoard b = this.activity.board;
-		final FrameLayout consentRow = row(rows);
-		final TextView consent = text(LauncherKit.glueText(getString(R.string.options_report_consent)), b.small,
-				this.activity.art.text2());
-		consent.setGravity(Gravity.CENTER);
-		place(consentRow, consent, b.labelX, 0, b.contentW - (2 * b.pageFrame) - (2 * b.labelX), b.rowH);
-		final FrameLayout makeRow = labelledRow(rows, R.string.options_report);
-		tipMark(makeRow, getString(R.string.options_report), b.rowH, getString(R.string.options_report_note));
-		final float makeH = b.tablet ? 80 : 64;
-		place(makeRow, button(getString(this.makingReport ? R.string.options_report_making : R.string.options_report_make),
-				makeH, b.tablet ? 32 : 24, v -> makeReport()), controlX(0), (b.rowH - makeH) / 2, b.tablet ? 300 : 200,
-				makeH);
+	/** The moments marked with Capture a Bug in the latest game, as [n] with the number in red; nothing when none. */
+	private void showMarkedMoments(final TextView shown) {
+		this.activity.catalog.markedMoments(count -> {
+			if ((count != null) && (count > 0)) {
+				shown.setText(LauncherKit.glueText("[|cFFFF3B30" + count + "|r]"));
+			}
+		});
 	}
 
-	/** The phone's part is read off the main thread, the catalog adds the game's part, then the share sheet opens. */
+	/** The phone's part is read off the main thread, the catalog adds the game's part, then the copy is made. */
 	private void makeReport() {
 		if (this.makingReport) {
 			return;
@@ -567,13 +613,41 @@ final class OptionsPage extends LauncherViews {
 		this.makingReport = true;
 		showOptions(TAB_DEBUGGING);
 		new Thread(() -> {
-			final ProblemReport.Request request = CrashLogs.reportRequest(this.activity);
+			final ProblemReport.Request request;
+			try {
+				request = CrashLogs.reportRequest(this.activity);
+			}
+			catch (final RuntimeException e) {
+				this.activity.runOnUiThread(() -> reportMade(null, null));
+				return;
+			}
 			this.activity.runOnUiThread(() -> this.activity.catalog.problemReport(request,
-					CrashLogs.privateFolder(this.activity), java.time.ZoneId.systemDefault(), this::reportMade));
+					CrashLogs.privateFolder(this.activity), java.time.ZoneId.systemDefault(), this::reportWritten));
 		}, "problem-report").start();
 	}
 
-	private void reportMade(final ProblemReport.Result result) {
+	/** The zip is copied where the player finds it, off the main thread. */
+	private void reportWritten(final ProblemReport.Result result) {
+		if (result == null) {
+			reportMade(null, null);
+			return;
+		}
+		new Thread(() -> {
+			String copy;
+			try {
+				copy = CrashLogs.publish(this.activity, result.file);
+			}
+			catch (final IOException | RuntimeException e) {
+				android.util.Log.e("Warsmash", "Unable to copy the report for the player", e);
+				copy = null;
+			}
+			final String shown = copy;
+			this.activity.runOnUiThread(() -> reportMade(result, shown));
+		}, "problem-report-copy").start();
+	}
+
+	/** @param copy where the player finds the report, or null when it could not be copied there */
+	private void reportMade(final ProblemReport.Result result, final String copy) {
 		this.makingReport = false;
 		if (this.activity.shown == LauncherActivity.PAGE_OPTIONS && (this.optionsTab == TAB_DEBUGGING)) {
 			showOptions(TAB_DEBUGGING);
@@ -582,6 +656,12 @@ final class OptionsPage extends LauncherViews {
 			this.activity.dialogs.showMessage(getString(R.string.options_report),
 					getString(R.string.options_report_failed));
 			return;
+		}
+		final String size = String.format(java.util.Locale.ROOT, "%.1f MB", result.size / (double) (1 << 20));
+		String line = copy != null ? getString(R.string.options_report_done, copy, size)
+				: getString(R.string.options_report_not_copied, CrashLogs.reportLocation(this.activity));
+		if (!result.leftOut.isEmpty()) {
+			line += "\n" + getString(R.string.options_report_left_out, String.join("; ", result.leftOut));
 		}
 		final Runnable share = () -> {
 			try {
@@ -592,16 +672,20 @@ final class OptionsPage extends LauncherViews {
 						getString(R.string.options_report_failed));
 			}
 		};
-		if (result.leftOut.isEmpty()) {
-			share.run();
-			return;
-		}
-		this.activity.dialogs.showQuestion(getString(R.string.options_report),
-				getString(R.string.options_report_left_out, String.join("; ", result.leftOut)),
-				new CharSequence[] { glueLabel("CANCEL", getString(R.string.crash_logs_cancel)),
-					getString(R.string.options_report_share) },
+		final Runnable copyText = () -> {
+			final android.content.ClipboardManager clipboard = (android.content.ClipboardManager) this.activity
+					.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+			if (clipboard != null) {
+				clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Warsmash bug report", result.issueText));
+				android.widget.Toast.makeText(this.activity, R.string.options_report_copied,
+						android.widget.Toast.LENGTH_SHORT).show();
+			}
+		};
+		this.activity.dialogs.showQuestion(getString(R.string.options_report), line,
+				new CharSequence[] { glueLabel("OK", getString(R.string.options_report_ok)),
+					getString(R.string.options_report_copy), getString(R.string.options_report_share) },
 				new Runnable[] { () -> {
-				}, share }, null, 12, true);
+				}, copyText, share }, null, 12, true);
 	}
 
 	/**
@@ -664,39 +748,6 @@ final class OptionsPage extends LauncherViews {
 				showOptions(TAB_DEBUGGING);
 			}
 		});
-	}
-
-	/** The log is read off the main thread; the share sheet opens when the snapshot is written. */
-	private void shareLogs() {
-		if (this.sharingLogs) {
-			return;
-		}
-		this.sharingLogs = true;
-		new Thread(() -> {
-			File file = null;
-			try {
-				file = CrashLogs.snapshot(this.activity);
-			}
-			catch (final IOException | RuntimeException e) {
-				// Reported below as a log that could not be shared.
-			}
-			final File shared = file;
-			this.activity.runOnUiThread(() -> {
-				this.sharingLogs = false;
-				if (shared == null) {
-					this.activity.dialogs.showMessage(getString(R.string.options_logs_share),
-							getString(R.string.options_logs_none));
-					return;
-				}
-				try {
-					CrashLogs.share(this.activity, shared, "Warsmash log");
-				}
-				catch (final RuntimeException e) {
-					this.activity.dialogs.showMessage(getString(R.string.options_logs_share),
-							getString(R.string.options_crash_cannot_share));
-				}
-			});
-		}, "share-logs").start();
 	}
 
 	/** An option row: the gold label on the left, a line above every row but the first. */
@@ -784,6 +835,16 @@ final class OptionsPage extends LauncherViews {
 	/** @param tip what the row's mark shows, or null for a row that has nothing to explain */
 	void radioRow(final LinearLayout rows, final int label, final String[] choices, final boolean[] enabled,
 			final int selected, final IntConsumer changed, final String lockedNote, final String tip) {
+		radioRow(rows, label, choices, enabled, selected, changed, lockedNote, tip, null);
+	}
+
+	/**
+	 * @param choiceTips what holding each choice shows, for choices that each need their own explanation; read when a
+	 *                   choice is held
+	 */
+	void radioRow(final LinearLayout rows, final int label, final String[] choices, final boolean[] enabled,
+			final int selected, final IntConsumer changed, final String lockedNote, final String tip,
+			final String[] choiceTips) {
 		final LauncherBoard b = this.activity.board;
 		final TextView[] names = new TextView[choices.length];
 		final float[] nameWidths = new float[choices.length];
@@ -829,6 +890,14 @@ final class OptionsPage extends LauncherViews {
 					return true;
 				});
 			}
+			if (active && (choiceTips != null) && (choiceTips[i] != null)) {
+				item.setContentDescription(choices[i] + "\n" + choiceTips[i]);
+				// Read when held: a row below can change what the tip says.
+				item.setOnLongClickListener(v -> {
+					showHint(item, choiceTips[choice]);
+					return true;
+				});
+			}
 			if (active) {
 				onTap(item, false, v -> {
 					if (current[0] == choice) {
@@ -842,6 +911,19 @@ final class OptionsPage extends LauncherViews {
 			}
 			place(row, item, places.x[i], places.choicesY, places.w[i], b.rowH);
 		}
+	}
+
+	/**
+	 * Holding the row added last shows its tip below or above it, without a mark: for rows whose choices have tips of
+	 * their own, and the rows beside them.
+	 */
+	void holdTip(final LinearLayout rows, final int label, final String tip) {
+		final View row = rows.getChildAt(rows.getChildCount() - 1);
+		row.setContentDescription(getString(label) + "\n" + tip);
+		row.setOnLongClickListener(v -> {
+			showHint(row, tip);
+			return true;
+		});
 	}
 
 	/**
@@ -915,11 +997,20 @@ final class OptionsPage extends LauncherViews {
 				File walked;
 				do {
 					walked = this.readabilityFolder;
-					final DataFolderCheck.Readability found = DataFolderCheck.readability(walked, Integer.MAX_VALUE, 0);
+					DataFolderCheck.Readability walkResult;
+					try {
+						walkResult = DataFolderCheck.readability(walked, Integer.MAX_VALUE, 0);
+					}
+					catch (final RuntimeException e) {
+						// The row keeps the plain file count when the folder cannot be walked.
+						walkResult = null;
+					}
+					final DataFolderCheck.Readability found = walkResult;
 					final File done = walked;
 					this.activity.runOnUiThread(() -> {
 						if (done.equals(this.readabilityFolder)) {
-							this.readabilityRow.setText(filesText(this.readabilityFiles, found));
+							this.readabilityRow.setText(
+									found == null ? this.readabilityFiles : filesText(this.readabilityFiles, found));
 						}
 					});
 				}

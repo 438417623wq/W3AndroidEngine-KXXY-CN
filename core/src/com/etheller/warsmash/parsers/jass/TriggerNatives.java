@@ -36,7 +36,6 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.HandleIdAllocator;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityPointTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CTrackable;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIdUtils;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerJass;
@@ -120,6 +119,9 @@ final class TriggerNatives extends CommonNatives {
 						return eventType.getNullValue();
 					}
 					final CTimerJassBase timer = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
+					if (timer == null) {
+						return eventType.getNullValue();
+					}
 					timer.addEvent(trigger);
 					return newEvent(eventType, new CTimerExpireTriggerEvent(trigger, timer));
 				});
@@ -201,6 +203,9 @@ final class TriggerNatives extends CommonNatives {
 						return eventType.getNullValue();
 					}
 					final CRegion region = arguments.get(1).visit(ObjectJassValueVisitor.<CRegion>getInstance());
+					if (region == null) {
+						return eventType.getNullValue();
+					}
 					final TriggerBooleanExpression boolexpr = nullable(arguments, 2,
 							ObjectJassValueVisitor.<TriggerBooleanExpression>getInstance());
 					return newEvent(eventType,
@@ -213,6 +218,9 @@ final class TriggerNatives extends CommonNatives {
 						return eventType.getNullValue();
 					}
 					final CRegion region = arguments.get(1).visit(ObjectJassValueVisitor.<CRegion>getInstance());
+					if (region == null) {
+						return eventType.getNullValue();
+					}
 					final TriggerBooleanExpression boolexpr = nullable(arguments, 2,
 							ObjectJassValueVisitor.<TriggerBooleanExpression>getInstance());
 					return newEvent(eventType,
@@ -227,7 +235,7 @@ final class TriggerNatives extends CommonNatives {
 					}
 					final int abilityId = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 					final String order = arguments.get(2).visit(StringJassValueVisitor.getInstance());
-					final int orderId = ((order == null) || order.isEmpty()) ? 0 : OrderIdUtils.getOrderId(order);
+					final int orderId = ((order == null) || order.isEmpty()) ? 0 : this.simulation.getAbilityData().getOrderId(order);
 					return newEvent(eventType, this.simulation.getCommandEvents().addCommandEvent(trigger,
 							new War3ID(abilityId), orderId));
 				});
@@ -358,6 +366,9 @@ final class TriggerNatives extends CommonNatives {
 						return eventType.getNullValue();
 					}
 					final CWidget whichWidget = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
+					if (whichWidget == null) {
+						return eventType.getNullValue();
+					}
 					return newEvent(eventType, whichWidget.addDeathEvent(globalScope, whichTrigger));
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("TriggerRegisterUnitEvent",
@@ -418,6 +429,9 @@ final class TriggerNatives extends CommonNatives {
 						return eventType.getNullValue();
 					}
 					final CUnit unit = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
+					if (unit == null) {
+						return eventType.getNullValue();
+					}
 					unit.registerOnTickEvent(trigger);
 					return newEvent(eventType, new UnitTickEventRegistration(trigger, unit));
 				});
@@ -753,12 +767,12 @@ final class TriggerNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("GetLevelingUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getTriggeringUnit());
+							((CommonTriggerExecutionScope) triggerScope).getLevelingUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetLearningUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getTriggeringUnit());
+							((CommonTriggerExecutionScope) triggerScope).getLearningUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetLearnedSkill",
 				(arguments, globalScope, triggerScope) -> {
@@ -939,9 +953,11 @@ final class TriggerNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final String funcName = arguments.get(0).visit(StringJassValueVisitor.getInstance());
 					final Integer functionByName = globalScope.getUserFunctionInstructionPtr(funcName);
-					Log.info("ExecuteFunc (\"" + funcName + "\")");
 					if (functionByName != null) {
 						globalScope.runThreadUntilSleep(globalScope.createThread(functionByName, triggerScope));
+					}
+					else {
+						Log.info("ExecuteFunc (\"" + funcName + "\"): no such function");
 					}
 					return null;
 				});

@@ -4,6 +4,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
@@ -46,15 +47,14 @@ public class DynamicShadowManager {
 	private static final float DEFAULT_LIGHT_Y = -0.45f;
 	/** A shadow is never longer than this many times the height of what casts it, however low the light is. */
 	private static final float MAX_SHADOW_LENGTH = 3.5f;
-	/** Reforged keeps the same shadow length at every hour of the day; above 1 lengthens the moonlight shadows. */
-	private static final float NIGHT_LENGTH = Float.parseFloat(System.getProperty("warsmash.shadowNightLength", "2.5"));
-	/** Without a light of their own, trees and other scenery throw shadows this part as long as units do. */
-	private static final float SCENERY_LENGTH = 0.6f;
 	private static final float DAY_STRENGTH = 0.6f;
 	private static final float NIGHT_STRENGTH = 0.5f;
-	/** The most units and buildings that are drawn in a frame, the first in the scene order; each costs a draw. */
+	/** The most units and buildings that are drawn in a frame, the nearest to the middle of the view; each a draw. */
 	private static final int MAX_CASTERS = 160;
-	/** The most trees and other scenery drawn in a frame, after the units, so that they never take their place. */
+	/**
+	 * The most trees and other scenery drawn in a frame, after the units, so that they never take their place; the
+	 * nearest to the middle of the view, which in a forest are the edge trees in front of the clearing looked at.
+	 */
 	private static final int MAX_SCENERY = 96;
 	/** Scenery lower than this is too small to throw a shadow that is seen. */
 	private static final float SCENERY_MIN_HEIGHT = 96f;
@@ -93,10 +93,7 @@ public class DynamicShadowManager {
 			"    }";
 
 	private final Vector3 sunDirection = new Vector3(DEFAULT_LIGHT_X, DEFAULT_LIGHT_Y, 1f).nor();
-	private final Vector3 sceneryDirection = new Vector3();
-	private boolean ownSceneryDirection;
 	private final Vector3 shadowLight = new Vector3();
-	private final Vector3 sceneryLight = new Vector3();
 	private final Vector3 straightDown = new Vector3(0f, 0f, 1f);
 	private final Vector3 viewHeap = new Vector3();
 	private final Vector3 viewHeap2 = new Vector3();
@@ -106,6 +103,10 @@ public class DynamicShadowManager {
 	private final List<MdxComplexInstance> casters = new ArrayList<>();
 	private final List<MdxComplexInstance> sceneryCasters = new ArrayList<>();
 	private final List<MdxComplexInstance> selected = new ArrayList<>();
+	/** The casters whose shadows are in view: the distance from the middle of the view in the high bits, the index. */
+	private long[] inView = new long[256];
+	/** How far the foot of the caster last passed to shadowInView is from the middle of the view, squared. */
+	private float viewDistance;
 	private static final Comparator<MdxComplexInstance> BY_MODEL = (a, b) -> Integer
 			.compare(System.identityHashCode(a.model), System.identityHashCode(b.model));
 	private boolean modelShadows;
@@ -131,22 +132,15 @@ public class DynamicShadowManager {
 	}
 
 	/**
-	 * Takes the direction of the shadows from the main light of the day and night cycle and their length and strength
-	 * from the time of day.
+	 * Takes the direction and length of the shadows from the main light of the day and night cycle, which keeps one
+	 * direction the whole day and night, and their strength from the time of day.
 	 *
-	 * @param towardLight   the unit vector from the ground towards the cycle's main light for units and buildings, or
-	 *                      null for the default
-	 * @param towardScenery the same for trees and other scenery when the cycle lights them from a light of their own,
-	 *                      or null to throw their shadows along the unit light, shortened
-	 * @param dayRatio      how far the day is, 0 to 1, with the middle at noon
+	 * @param towardLight the unit vector from the ground towards the cycle's main light, or null for the default
+	 * @param dayRatio    how far the day is, 0 to 1, with the middle at noon
 	 */
-	public void setSunLight(final Vector3 towardLight, final Vector3 towardScenery, final float dayRatio) {
+	public void setSunLight(final Vector3 towardLight, final float dayRatio) {
 		if (towardLight != null) {
 			this.sunDirection.set(towardLight);
-		}
-		this.ownSceneryDirection = towardScenery != null;
-		if (this.ownSceneryDirection) {
-			this.sceneryDirection.set(towardScenery);
 		}
 		final float hour = (dayRatio - (float) Math.floor(dayRatio)) * 24f;
 		this.night = hour < 12f ? 1f - smoothStep(5f, 7f, hour) : smoothStep(17f, 19f, hour);
@@ -163,24 +157,12 @@ public class DynamicShadowManager {
 		return t * t * (3f - (2f * t));
 	}
 
-	/** Sets the shadow light to the light direction with its elevation lowered for the night and kept above a limit. */
+	/** Sets the shadow light to the light direction with its elevation kept above a limit. */
 	private void prepareShadowLight() {
-		final float length = 1f + ((NIGHT_LENGTH - 1f) * this.night);
 		final float x = this.sunDirection.x;
 		final float y = this.sunDirection.y;
 		final float horizontal = (float) Math.sqrt((x * x) + (y * y));
-		final float z = Math.max(Math.max(this.sunDirection.z, 0.01f) / length, horizontal / MAX_SHADOW_LENGTH);
-		this.shadowLight.set(x, y, z);
-		if (this.ownSceneryDirection) {
-			final float sx = this.sceneryDirection.x;
-			final float sy = this.sceneryDirection.y;
-			final float sHorizontal = (float) Math.sqrt((sx * sx) + (sy * sy));
-			this.sceneryLight.set(sx, sy, Math.max(Math.max(this.sceneryDirection.z, 0.01f) / length,
-					sHorizontal / MAX_SHADOW_LENGTH));
-		}
-		else {
-			this.sceneryLight.set(x, y, Math.max(z / SCENERY_LENGTH, horizontal / MAX_SHADOW_LENGTH));
-		}
+		this.shadowLight.set(x, y, Math.max(Math.max(this.sunDirection.z, 0.01f), horizontal / MAX_SHADOW_LENGTH));
 	}
 
 	/** Whether the shadow of something at this place, from its foot to the end of its length, could reach the view. */
@@ -191,9 +173,11 @@ public class DynamicShadowManager {
 		final float footW = (m[Matrix4.M30] * x) + (m[Matrix4.M31] * y) + (m[Matrix4.M32] * z) + m[Matrix4.M33];
 		final float tipW = (m[Matrix4.M30] * tipX) + (m[Matrix4.M31] * tipY) + (m[Matrix4.M32] * z) + m[Matrix4.M33];
 		if ((footW <= 0f) || (tipW <= 0f)) {
+			this.viewDistance = Float.MAX_VALUE;
 			return true;
 		}
 		final Vector3 foot = this.viewHeap.set(x, y, z).prj(viewProjection);
+		this.viewDistance = (foot.x * foot.x) + (foot.y * foot.y);
 		final Vector3 tip = this.viewHeap2.set(tipX, tipY, z).prj(viewProjection);
 		return !(((foot.x < -CULL_EDGE) && (tip.x < -CULL_EDGE)) || ((foot.x > CULL_EDGE) && (tip.x > CULL_EDGE))
 				|| ((foot.y < -CULL_EDGE) && (tip.y < -CULL_EDGE)) || ((foot.y > CULL_EDGE) && (tip.y > CULL_EDGE)));
@@ -289,13 +273,25 @@ public class DynamicShadowManager {
 	private void drawCasters(final WebGL webGL, final List<MdxComplexInstance> list, final int limit,
 			final Matrix4 viewProjection, final Terrain terrain, final boolean scenery) {
 		this.selected.clear();
-		for (int i = 0, n = list.size(); (i < n) && (this.selected.size() < limit); i++) {
+		int count = 0;
+		for (int i = 0, n = list.size(); i < n; i++) {
 			final MdxComplexInstance instance = list.get(i);
 			final float x = instance.worldLocation.x;
 			final float y = instance.worldLocation.y;
 			if (shadowInView(viewProjection, x, y, terrain.getGroundHeight(x, y))) {
-				this.selected.add(instance);
+				if (count == this.inView.length) {
+					this.inView = Arrays.copyOf(this.inView, count * 2);
+				}
+				// A positive float's bits order like the float, so the sort puts the nearest first.
+				this.inView[count++] = ((long) Float.floatToIntBits(this.viewDistance) << 32) | i;
 			}
+		}
+		if (count > limit) {
+			Arrays.sort(this.inView, 0, count);
+			count = limit;
+		}
+		for (int i = 0; i < count; i++) {
+			this.selected.add(list.get((int) this.inView[i]));
 		}
 		// The mask is a union, so the order does not matter: casters of one model are drawn together, which keeps
 		// its geometry bound.
@@ -305,7 +301,7 @@ public class DynamicShadowManager {
 			final float groundZ = terrain.getGroundHeight(instance.worldLocation.x, instance.worldLocation.y);
 			// What is in the air has its shadow straight below it, wherever the light is.
 			final Vector3 light = (instance.worldLocation.z - groundZ) > AIRBORNE_HEIGHT ? this.straightDown
-					: (scenery ? this.sceneryLight : this.shadowLight);
+					: this.shadowLight;
 			this.caster.draw(webGL, instance, viewProjection, light, groundZ,
 					levelUnder(terrain, instance.worldLocation.x, instance.worldLocation.y, groundZ, light), scenery);
 		}

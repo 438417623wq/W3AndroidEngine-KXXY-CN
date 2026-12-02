@@ -6,6 +6,7 @@ import java.util.List;
 
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.PerfStats;
@@ -80,6 +81,7 @@ public class GeometryEmitterFuncs {
 	public static final int EMITTER_SPN = 4; // added by Retera because reasons
 
 	private static final Vector3 locationHeap = new Vector3();
+	private static final Matrix4 worldMatrixHeap = new Matrix4();
 	private static final Vector3 startHeap = new Vector3();
 	private static final Vector3 endHeap = new Vector3();
 	private static final float[] vectorTemp = new float[3];
@@ -112,7 +114,7 @@ public class GeometryEmitterFuncs {
 				// If this is a model space emitter, the location is in local space, so convert
 				// it to world space.
 				if (modelSpace != 0) {
-					location = locationHeap.set(location).prj(emitter.node.worldMatrix);
+					location = locationHeap.set(location).prj(emitter.node.getWorldMatrix(worldMatrixHeap));
 				}
 
 				staging[p0Offset + 0] = location.x;
@@ -157,8 +159,8 @@ public class GeometryEmitterFuncs {
 				// If this is a model space emitter, the start and end are in local space, so
 				// convert them to world space.
 				if (modelSpace != 0) {
-					start.prj(emitter.node.worldMatrix);
-					end = endHeap.set(end).prj(emitter.node.worldMatrix);
+					start.prj(emitter.node.getWorldMatrix(worldMatrixHeap));
+					end = endHeap.set(end).prj(emitter.node.getWorldMatrix(worldMatrixHeap));
 				}
 
 				staging[p0Offset + 0] = start.x;

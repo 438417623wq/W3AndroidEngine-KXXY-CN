@@ -26,6 +26,7 @@ public class CItem extends CWidget {
 	private War3ID typeId;
 	private CItemType itemType;
 	private boolean hidden;
+	private boolean removed;
 	private boolean invulnerable;
 	private int charges;
 	private CAbilityInventory containedInventory;
@@ -183,6 +184,14 @@ public class CItem extends CWidget {
 
 	public boolean isHidden() {
 		return this.hidden;
+	}
+
+	public void setRemoved() {
+		this.removed = true;
+	}
+
+	public boolean isRemoved() {
+		return this.removed;
 	}
 
 	@Override

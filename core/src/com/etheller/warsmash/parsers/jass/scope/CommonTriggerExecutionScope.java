@@ -828,29 +828,46 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope {
 		return scope;
 	}
 
-	public static CommonTriggerExecutionScope playerHeroLevelScope(final JassGameEventsWar3 triggerEventId,
-			final Trigger trigger, final CUnit hero) {
+	public static CommonTriggerExecutionScope heroLevelScope(final JassGameEventsWar3 triggerEventId,
+			final Trigger trigger, final CUnit hero, final CPlayerJass player) {
 		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(trigger, TriggerExecutionScope.EMPTY);
+		scope.triggerWidget = hero;
 		scope.triggeringUnit = hero;
 		scope.levelingUnit = hero;
+		scope.triggeringPlayer = player;
 		scope.triggerEventId = triggerEventId;
 		return scope;
 	}
 
-	public static CommonTriggerExecutionScope playerHeroRevivableScope(final JassGameEventsWar3 triggerEventId,
-			final Trigger trigger, final CUnit hero) {
+	public static CommonTriggerExecutionScope heroReviveScope(final JassGameEventsWar3 triggerEventId,
+			final Trigger trigger, final CUnit hero, final CPlayerJass player) {
 		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(trigger, TriggerExecutionScope.EMPTY);
+		scope.triggerWidget = hero;
+		scope.triggeringUnit = hero;
+		scope.revivingUnit = hero;
+		scope.triggeringPlayer = player;
+		scope.triggerEventId = triggerEventId;
+		return scope;
+	}
+
+	public static CommonTriggerExecutionScope heroRevivableScope(final JassGameEventsWar3 triggerEventId,
+			final Trigger trigger, final CUnit hero, final CPlayerJass player) {
+		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(trigger, TriggerExecutionScope.EMPTY);
+		scope.triggerWidget = hero;
 		scope.triggeringUnit = hero;
 		scope.revivableUnit = hero;
+		scope.triggeringPlayer = player;
 		scope.triggerEventId = triggerEventId;
 		return scope;
 	}
 
 	public static CommonTriggerExecutionScope heroSkillScope(final JassGameEventsWar3 triggerEventId,
-			final Trigger trigger, final CUnit hero, final int skill, final int skillLevel) {
+			final Trigger trigger, final CUnit hero, final int skill, final int skillLevel, final CPlayerJass player) {
 		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(trigger, TriggerExecutionScope.EMPTY);
 		scope.triggerWidget = hero;
 		scope.triggeringUnit = hero;
+		scope.triggeringPlayer = player;
+		scope.learningUnit = hero;
 		scope.learnedSkill = skill;
 		scope.learnedSkillLevel = skillLevel;
 		scope.triggerEventId = triggerEventId;

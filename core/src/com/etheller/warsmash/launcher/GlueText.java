@@ -35,7 +35,7 @@ public final class GlueText {
 			"COLON_ELAPSED_TIME", "COLON_MAP_SIZE", "COLON_OBSERVERS", "COLON_PLAYERS", "COLON_RACE", "COLON_SAVED",
 			"COLON_SUGGESTED_PLAYERS", "COLON_TILESET", "COLOR", "COMPUTER_INSANE", "COMPUTER_NEWBIE",
 			"COMPUTER_NORMAL", "CONTINUE", "DEFEAT", "DELETE", "EASY", "HARD", "KEY_ADD", "KEY_CAMPAIGN",
-			"KEY_CUSTOM_GAME", "KEY_DELETE", "KEY_HELP", "KEY_LOAD_GAME", "KEY_LOAD_SAVED_GAME",
+			"KEY_CUSTOM_CAMPAIGNS", "KEY_CUSTOM_GAME", "KEY_DELETE", "KEY_LOAD_GAME", "KEY_LOAD_SAVED_GAME",
 			"KEY_LOCAL_AREA_NETWORK", "KEY_NEUTRAL", "KEY_OPTIONS", "KEY_QUIT", "KEY_SELECT", "KEY_START_GAME",
 			"KEY_VIEW_REPLAY", "KILLED", "LOAD_GAME", "LOCK_TEAMS", "MAP_SIZE", "NEW_PROFILE", "NONE", "NORMAL",
 			"OK", "OPEN", "CLOSED", "PLAYER", "PLAYERS", "RACE", "RANDOM", "RANDOM_HERO", "RANDOM_RACES", "RAZED",
@@ -119,6 +119,19 @@ public final class GlueText {
 			base.close();
 		}
 		return found;
+	}
+
+	/**
+	 * The text the launcher shows for a glue string: the game data's, else the launcher's own; the launcher's own also
+	 * for the words it has in every language (its buttons and labels) when the data is in another language than the
+	 * launcher. Campaign, mission and map texts are always the data's.
+	 */
+	public static String shown(final String key, final String dataText, final String ownText) {
+		if ((dataText == null)
+				|| (!LauncherLanguage.dataSpeaksLauncherLanguage() && OWN_KEYS.contains(key.toUpperCase(Locale.ROOT)))) {
+			return ownText;
+		}
+		return dataText;
 	}
 
 	/**

@@ -64,7 +64,7 @@ public class DdsTexture extends RawOpenGLTextureResource {
 						}
 						else {
 							this.fileBytes = StreamBytes.readAll(stream);
-							prepare(this.fileBytes, limit, compress);
+							prepare(limit, compress);
 						}
 					}
 					catch (final IOException | RuntimeException e) {
@@ -99,7 +99,8 @@ public class DdsTexture extends RawOpenGLTextureResource {
 						prepareOffHeap(file, limit, blocks);
 					}
 					else {
-						prepare(queuedBytes(), limit, compress);
+						queuedBytes();
+						prepare(limit, compress);
 					}
 					return heldBytes();
 				}, () -> finishLoad(null))) {
@@ -155,18 +156,24 @@ public class DdsTexture extends RawOpenGLTextureResource {
 		}
 	}
 
-	/** Decodes and compresses the file on a helper thread. */
-	private void prepare(final byte[] bytes, final int limit, final boolean compress) {
+	/**
+	 * Decodes and compresses the file on a helper thread. The file is let go as soon as it is decoded: of the 2048
+	 * pixel texture's 5 MB, 22 MB of levels and 6 MB of blocks that are alive at once, it is the one that is not needed
+	 * through the encoding.
+	 */
+	private void prepare(final int limit, final boolean compress) {
+		final byte[][] source = { this.fileBytes };
 		try {
-			final ByteBuffer file = ByteBuffer.wrap(bytes);
+			final boolean normals = compress && DdsDecoder.isNormalMap(ByteBuffer.wrap(source[0]));
 			final MipLevels[] decoded = new MipLevels[1];
 			final TextureTranscoder.Decoder decoder = () -> {
-				decoded[0] = DdsDecoder.decode(file, limit, true).getLevels();
+				decoded[0] = DdsDecoder.decode(ByteBuffer.wrap(source[0]), limit, true).getLevels();
+				source[0] = null;
+				this.fileBytes = null;
 				return decoded[0];
 			};
 			if (compress) {
-				this.preparedBlocks = TextureTranscoder.transcode(this.fetchUrl, bytes, limit, decoder,
-						DdsDecoder.isNormalMap(file));
+				this.preparedBlocks = TextureTranscoder.transcode(this.fetchUrl, source, limit, decoder, normals);
 				if (this.preparedBlocks != null) {
 					return;
 				}

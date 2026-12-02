@@ -1,7 +1,11 @@
 package com.etheller.warsmash.launcher;
 
+import java.io.File;
+import java.io.IOException;
+
 import com.badlogic.gdx.Gdx;
 import com.etheller.warsmash.WarsmashGdxMenuScreen;
+import com.etheller.warsmash.parsers.w3x.War3Campaign;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CMapDifficulty;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.MenuUI;
 import com.etheller.warsmash.launcher.lan.LanLaunch;
@@ -34,6 +38,11 @@ public final class LaunchRequest {
 	 * default).
 	 */
 	public String campaignMaps;
+	/**
+	 * The custom campaign (.w3n) whose mission is played, its file; its files lie under the maps and its progress is
+	 * kept apart. Null for none.
+	 */
+	public String customCampaign;
 	/** A map of the custom game list, played with the slots and options. */
 	public String customMap;
 	public String slots;
@@ -86,6 +95,21 @@ public final class LaunchRequest {
 		return request;
 	}
 
+	/** A mission of a custom campaign, by its button in the campaign's list. */
+	public static LaunchRequest customMission(final CampaignCatalog.Entry entry, final int mission,
+			final String difficulty) {
+		final LaunchRequest request = new LaunchRequest();
+		request.campaign = entry.getNumber();
+		request.customCampaign = entry.getCustomFile().getAbsolutePath();
+		request.mission = mission;
+		request.campaignMaps = CAMPAIGN_MAPS_CLASSIC;
+		request.mapFile = entry.getMissions(false).get(mission).getMapFilename();
+		request.difficulty = difficulty;
+		// The map is inside the campaign file, which the campaign list has already checked.
+		request.mapChecked = true;
+		return request;
+	}
+
 	/**
 	 * A saved game of the current profile. A campaign mission's save goes on as that campaign's mission, ending on the
 	 * campaign's result as a mission started from its list does; a save that did not keep its campaign is known by its
@@ -97,6 +121,15 @@ public final class LaunchRequest {
 		final LaunchRequest request = new LaunchRequest();
 		request.saveFile = entry.name;
 		request.mapFile = entry.mapFile;
+		if (entry.customCampaign != null) {
+			// The save itself names its campaign's file, which the engine plays before it loads the save.
+			request.campaign = CampaignCatalog.CUSTOM_CAMPAIGN;
+			request.customCampaign = entry.customCampaign;
+			request.campaignMaps = CAMPAIGN_MAPS_CLASSIC;
+			request.difficulty = entry.difficulty;
+			request.mapChecked = true;
+			return request;
+		}
 		if (catalog == null) {
 			return request;
 		}
@@ -168,6 +201,8 @@ public final class LaunchRequest {
 		// the game from a campaign's mission ends the same way, whatever this game was started as.
 		menuScreen.setEndsAtCampaignVictory(true);
 		menuScreen.setReforgedPortrait(this.portrait);
+		// The loading screen of a custom campaign's mission is read from the campaign's files.
+		playCustomCampaign();
 		// A model has no loading screen to show while the menu is built.
 		menuScreen.setStartupMap(CampaignMission.isModelEntry(this.mapFile) ? null : this.mapFile);
 		menuScreen.setStartupSlots(this.slots);
@@ -186,6 +221,10 @@ public final class LaunchRequest {
 			if (this.saveFile != null) {
 				return menu.startSavedGame(this.saveFile);
 			}
+			if (this.customCampaign != null) {
+				return menu.startCustomCampaignMission(new File(this.customCampaign), this.mission,
+						difficulty(this.difficulty));
+			}
 			if (this.campaign >= 0) {
 				return menu.startCampaignMission(this.campaign, this.mission, difficulty(this.difficulty),
 						CAMPAIGN_MAPS_REFORGED.equals(this.campaignMaps));
@@ -203,6 +242,22 @@ public final class LaunchRequest {
 		return false;
 	}
 
+	/** Plays the custom campaign of a mission, or none for any other game; a campaign that cannot be read is none. */
+	private void playCustomCampaign() {
+		if (this.customCampaign == null) {
+			War3Campaign.stopPlaying();
+			return;
+		}
+		try {
+			War3Campaign.play(new File(this.customCampaign));
+		}
+		catch (final IOException | RuntimeException e) {
+			// Starting the mission tells the launcher it cannot be played.
+			LauncherLog.e("Unable to read the custom campaign " + this.customCampaign, e);
+			War3Campaign.stopPlaying();
+		}
+	}
+
 	private static CMapDifficulty difficulty(final String name) {
 		if ("easy".equalsIgnoreCase(name)) {
 			return CMapDifficulty.EASY;
@@ -215,7 +270,7 @@ public final class LaunchRequest {
 
 	@Override
 	public String toString() {
-		return "campaign=" + this.campaign + " mission=" + this.mission + " custom=" + this.customMap + " save="
+		return "campaign=" + this.campaign + (this.customCampaign != null ? " (" + new File(this.customCampaign).getName() + ")" : "") + " mission=" + this.mission + " custom=" + this.customMap + " save="
 				+ this.saveFile + " lan=" + this.lan + " replay=" + this.replayFile + (this.replayForced ? " (forced)" : "") + " map=" + this.mapFile;
 	}
 }

@@ -36,6 +36,29 @@ public class BatchGroup extends GenericGroup {
 		this.hd = hd;
 	}
 
+	/**
+	 * Turns the ground fog of the shader on for an instance that stands in it and off for the others. The placement
+	 * uniforms are the same for every instance on one ground, so a program keeps them until the ground's change.
+	 */
+	private static void bindGroundFog(final ShaderProgram shader, final MdxLocations locations,
+			final GroundFog groundFog) {
+		if (locations.groundFog == -1) {
+			return;
+		}
+		final float[] placement = groundFog != null ? groundFog.bindGroundFog(GROUND_FOG_OF_WAR_MAP_UNIT) : null;
+		final boolean on = placement != null;
+		if (on && (placement != locations.groundFogPlacement)) {
+			shader.setUniformi(locations.groundFogOfWarMap, GROUND_FOG_OF_WAR_MAP_UNIT);
+			shader.setUniformf(locations.groundMapping, placement[0], placement[1], placement[2], placement[3]);
+			shader.setUniformf(locations.fogTexel, placement[4], placement[5]);
+			locations.groundFogPlacement = placement;
+		}
+		if (on != locations.groundFogOn) {
+			shader.setUniformf(locations.groundFog, on ? 1f : 0f);
+			locations.groundFogOn = on;
+		}
+	}
+
 	@Override
 	public void render(final MdxComplexInstance instance, final Matrix4 mvp) {
 		final Scene scene = instance.scene;
@@ -116,6 +139,9 @@ public class BatchGroup extends GenericGroup {
 			shader.setUniformf(locations.unlit, scene.unlit ? 1f : 0f);
 			if (shader == handler.shaders.groundHd) {
 				groundShading.bindGroundShading(shader, GROUND_SHADOW_MAP_UNIT, GROUND_FOG_OF_WAR_MAP_UNIT);
+			}
+			else {
+				bindGroundFog(shader, locations, instance.groundFog);
 			}
 			final float[] tone = lightManager.getHdTone();
 			if (tone != null) {
@@ -264,6 +290,9 @@ public class BatchGroup extends GenericGroup {
 			shader.setUniform4fv(locations.vertexColor, instance.vertexColor, 0, instance.vertexColor.length);
 			if (shader == handler.shaders.groundComplex) {
 				groundShading.bindGroundShading(shader, GROUND_SHADOW_MAP_UNIT, GROUND_FOG_OF_WAR_MAP_UNIT);
+			}
+			else {
+				bindGroundFog(shader, locations, instance.groundFog);
 			}
 
 			for (final int index : getObjectArray()) {

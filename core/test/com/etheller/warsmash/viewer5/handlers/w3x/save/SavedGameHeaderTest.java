@@ -52,8 +52,8 @@ class SavedGameHeaderTest {
 	public void aSaveFromBeforeTheAuthorshipLineStillReads() throws IOException {
 		final byte[] now = written();
 		final byte[] line = authorshipLine();
-		// The campaign game mark of format 9 sits right before the line.
-		final byte[] old = Arrays.copyOf(now, now.length - line.length - 1);
+		// The campaign game mark of format 9 and the custom campaign of format 10 (empty) sit right before the line.
+		final byte[] old = Arrays.copyOf(now, now.length - line.length - 1 - 2);
 		old[7] = 7;
 		final DataInputStream in = new DataInputStream(new ByteArrayInputStream(old));
 		final SavedGame.Header read = SavedGame.Header.read(in);
@@ -74,15 +74,50 @@ class SavedGameHeaderTest {
 		assertTrue(SavedGame.Header.read(new DataInputStream(new ByteArrayInputStream(now))).campaignGame);
 
 		final byte[] line = authorshipLine();
+		// Format 8 has neither the mark nor the custom campaign (two bytes when empty) before the line.
 		final int at = now.length - line.length;
-		final byte[] old = new byte[now.length - 1];
-		System.arraycopy(now, 0, old, 0, at - 1);
-		System.arraycopy(now, at, old, at - 1, line.length);
+		final byte[] old = new byte[now.length - 3];
+		System.arraycopy(now, 0, old, 0, at - 3);
+		System.arraycopy(now, at, old, at - 3, line.length);
 		old[7] = 8;
 		final SavedGame.Header read = SavedGame.Header.read(new DataInputStream(new ByteArrayInputStream(old)));
 		assertEquals(8, read.formatVersion);
 		assertFalse(read.campaignGame);
 		assertEquals("Downloads/Custom.w3x", read.mapFile);
+	}
+
+	@Test
+	public void theCustomCampaignIsKeptAndASaveBeforeItHasNone() throws IOException {
+		final SavedGame.Header header = new SavedGame.Header();
+		header.mapFile = "Chapter2.w3x";
+		header.campaign = 1000;
+		header.campaignGame = true;
+		header.customCampaign = "/storage/Custom/Campaigns/Test Campaign.w3n";
+		header.positions = new SavedScriptPositions.Table();
+		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		header.write(new DataOutputStream(bytes));
+		final byte[] now = bytes.toByteArray();
+		final SavedGame.Header read = SavedGame.Header.read(new DataInputStream(new ByteArrayInputStream(now)));
+		assertEquals(SavedGame.CUSTOM_CAMPAIGN_FORMAT_VERSION, read.formatVersion);
+		assertEquals("/storage/Custom/Campaigns/Test Campaign.w3n", read.customCampaign);
+		assertEquals(1000, read.campaign);
+		assertEquals("Chapter2.w3x", read.mapFile);
+
+		final byte[] none = written();
+		assertEquals(null, SavedGame.Header.read(new DataInputStream(new ByteArrayInputStream(none))).customCampaign);
+		// Format 9 ends on the campaign mark.
+		final byte[] line = authorshipLine();
+		final int at = none.length - line.length;
+		final byte[] old = new byte[none.length - 2];
+		System.arraycopy(none, 0, old, 0, at - 2);
+		System.arraycopy(none, at, old, at - 2, line.length);
+		old[7] = 9;
+		final DataInputStream in = new DataInputStream(new ByteArrayInputStream(old));
+		final SavedGame.Header nine = SavedGame.Header.read(in);
+		assertEquals(9, nine.formatVersion);
+		assertEquals(null, nine.customCampaign);
+		assertEquals("Maps/Test.w3x", nine.mapFile);
+		assertEquals(0, in.available());
 	}
 
 	@Test

@@ -19,6 +19,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.generic.C
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.generic.GenericSingleIconActiveAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.CAbilitySpellBase;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.nightelf.demonhunter.CAbilityImmolation;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.orc.blademaster.CAbilityMirrorImage;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.orc.blademaster.CBuffWhirlWindCaster;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityPointTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTargetVisitor;
@@ -100,7 +101,7 @@ public interface CCreepCastAbility {
 			final int orderId = ((GenericSingleIconActiveAbility) ability).getBaseOrderId();
 			final Rule rule = Rule.of(orderId);
 			if ((rule == Rule.FIGHT) || (rule == Rule.TREE)) {
-				final BooleanAbilityActivationReceiver activation = BooleanAbilityActivationReceiver.INSTANCE.reset();
+				final BooleanAbilityActivationReceiver activation = new BooleanAbilityActivationReceiver();
 				ability.checkCanUse(game, hero, hero.getPlayerIndex(), orderId, true, activation);
 				if (activation.isOk() && ((rule == Rule.FIGHT) || (findTree(game, hero, ability, orderId) != null))) {
 					return true;
@@ -124,7 +125,7 @@ public interface CCreepCastAbility {
 			}
 			final int orderId = ((GenericSingleIconActiveAbility) ability).getBaseOrderId();
 			if (Rule.of(orderId) == Rule.FIGHT) {
-				final BooleanAbilityActivationReceiver activation = BooleanAbilityActivationReceiver.INSTANCE.reset();
+				final BooleanAbilityActivationReceiver activation = new BooleanAbilityActivationReceiver();
 				ability.checkCanUse(game, hero, hero.getPlayerIndex(), orderId, true, activation);
 				if (activation.isOk() && hero.order(game, orderId, null, true)) {
 					return true;
@@ -182,7 +183,7 @@ public interface CCreepCastAbility {
 				: ((!rule.everyTick && !think) || (thinks < rule.minimumThinks)))) {
 			return false;
 		}
-		final BooleanAbilityActivationReceiver activation = BooleanAbilityActivationReceiver.INSTANCE.reset();
+		final BooleanAbilityActivationReceiver activation = new BooleanAbilityActivationReceiver();
 		ability.checkCanUse(game, creep, creep.getPlayerIndex(), orderId, true, activation);
 		if (!activation.isOk()) {
 			return false;
@@ -267,11 +268,16 @@ public interface CCreepCastAbility {
 		case SELF_BUFF:
 			return canTarget(game, creep, ability, orderId, creep) && creep.order(game, orderId, creep, true);
 		case BLADESTORM:
-			if (isReadyToCast(game, creep, OrderIds.mirrorimage)) {
+			if (isReadyToCast(game, creep, OrderIds.mirrorimage) && mayCastMirrorImage(creep)) {
 				return false;
 			}
 			// fall through
 		case FIGHT:
+			// Measured on 1.29: a hero casts Mirror Image again only when none of his images is left or once he has
+			// whirled with Bladestorm since; with images alive he casts something else or nothing.
+			if ((orderId == OrderIds.mirrorimage) && !mayCastMirrorImage(creep)) {
+				return false;
+			}
 			// Measured on 1.29: the spell comes when an enemy reaches the caster, not when a ranged caster is already
 			// in reach of its own target (Feral Spirit, Summon Phoenix).
 			return isFighting(game, creep) && isHitInReach(game, creep) && creep.order(game, orderId, null, true);
@@ -303,7 +309,7 @@ public interface CCreepCastAbility {
 		if ((rule != Rule.ALLY_HEAL) && (rule != Rule.ARMOR) && (rule != Rule.SELF_HEAL)) {
 			return false;
 		}
-		final BooleanAbilityActivationReceiver activation = BooleanAbilityActivationReceiver.INSTANCE.reset();
+		final BooleanAbilityActivationReceiver activation = new BooleanAbilityActivationReceiver();
 		ability.checkCanUse(game, creep, creep.getPlayerIndex(), orderId, true, activation);
 		if (!activation.isOk()) {
 			return false;
@@ -374,8 +380,7 @@ public interface CCreepCastAbility {
 		game.getWorldCollision().enumDestructablesInRange(creep.getX(), creep.getY(), range, (tree) -> {
 			final double distance = tree.distance(creep.getX(), creep.getY());
 			if (((best[0] == null) || (distance < bestDistance[0])) && !tree.isDead()) {
-				final BooleanAbilityTargetCheckReceiver<AbilityPointTarget> receiver = BooleanAbilityTargetCheckReceiver
-						.<AbilityPointTarget>getInstance().reset();
+				final BooleanAbilityTargetCheckReceiver<AbilityPointTarget> receiver = new BooleanAbilityTargetCheckReceiver<AbilityPointTarget>();
 				ability.checkCanTarget(game, creep, creep.getPlayerIndex(), orderId, true,
 						new AbilityPointTarget(tree.getX(), tree.getY()), receiver);
 				if (receiver.isTargetable()) {
@@ -544,7 +549,7 @@ public interface CCreepCastAbility {
 			if ((orderId == OrderIds.shadowstrike) && (source.getHeroData() == null)) {
 				continue;
 			}
-			final BooleanAbilityActivationReceiver activation = BooleanAbilityActivationReceiver.INSTANCE.reset();
+			final BooleanAbilityActivationReceiver activation = new BooleanAbilityActivationReceiver();
 			ability.checkCanUse(game, hero, hero.getPlayerIndex(), orderId, true, activation);
 			if (activation.isOk() && hero.canReach(source, getCastRange(ability))
 					&& canTarget(game, hero, ability, orderId, source) && hero.order(game, orderId, source, true)) {
@@ -679,9 +684,28 @@ public interface CCreepCastAbility {
 		for (final CAbility ability : unit.getAbilities()) {
 			if ((ability instanceof GenericSingleIconActiveAbility) && !ability.isDisabled()
 					&& (((GenericSingleIconActiveAbility) ability).getBaseOrderId() == orderId)) {
-				final BooleanAbilityActivationReceiver activation = BooleanAbilityActivationReceiver.INSTANCE.reset();
+				final BooleanAbilityActivationReceiver activation = new BooleanAbilityActivationReceiver();
 				ability.checkCanUse(game, unit, unit.getPlayerIndex(), orderId, true, activation);
 				return activation.isOk();
+			}
+		}
+		return false;
+	}
+
+	static boolean mayCastMirrorImage(final CUnit unit) {
+		for (final CAbility ability : unit.getAbilities()) {
+			if ((ability instanceof CAbilityMirrorImage) && ((CAbilityMirrorImage) ability).hasLivingImages()
+					&& !((CAbilityMirrorImage) ability).isBladestormSinceCast()) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	static boolean isOwnImage(final CUnit unit, final CUnit other) {
+		for (final CAbility ability : unit.getAbilities()) {
+			if ((ability instanceof CAbilityMirrorImage) && ((CAbilityMirrorImage) ability).isImage(other)) {
+				return true;
 			}
 		}
 		return false;
@@ -697,7 +721,8 @@ public interface CCreepCastAbility {
 	}
 
 	/**
-	 * Whether an enemy of the unit is within the reach of its attack on the unit.
+	 * Whether an enemy of the unit is within the reach of its attack on the unit. Measured on 1.29: an attack on one
+	 * of the hero's Mirror Images beside him counts too (he whirls with Bladestorm while only his images are hit).
 	 */
 	static boolean isHitInReach(final CSimulation game, final CUnit unit) {
 		final CPlayer player = game.getPlayer(unit.getPlayerIndex());
@@ -705,8 +730,10 @@ public interface CCreepCastAbility {
 		game.getWorldCollision().enumUnitsInRange(unit.getX(), unit.getY(), ATTACKER_SEARCH_RANGE, (enumUnit) -> {
 			if (!enumUnit.isDead() && !enumUnit.isUnitAlly(player)) {
 				final CBehavior behavior = enumUnit.getCurrentBehavior();
-				if ((behavior instanceof CBehaviorAttack)
-						&& (((CBehaviorAttack) behavior).getTarget().visit(AbilityTargetVisitor.UNIT) == unit)
+				final CUnit attacked = behavior instanceof CBehaviorAttack
+						? ((CBehaviorAttack) behavior).getTarget().visit(AbilityTargetVisitor.UNIT)
+						: null;
+				if ((attacked != null) && ((attacked == unit) || isOwnImage(unit, attacked))
 						&& ((CBehaviorAttack) behavior).isWithinRange(game)) {
 					hit[0] = true;
 					return true;
@@ -719,8 +746,7 @@ public interface CCreepCastAbility {
 
 	static boolean canTarget(final CSimulation game, final CUnit creep, final CAbility ability, final int orderId,
 			final CUnit target) {
-		final BooleanAbilityTargetCheckReceiver<CWidget> receiver = BooleanAbilityTargetCheckReceiver
-				.<CWidget>getInstance().reset();
+		final BooleanAbilityTargetCheckReceiver<CWidget> receiver = new BooleanAbilityTargetCheckReceiver<CWidget>();
 		if (ability instanceof CAutocastAbility) {
 			// the autocast check also skips units that already have the spell's buff
 			((CAutocastAbility) ability).checkCanAutoTarget(game, creep, creep.getPlayerIndex(), orderId, target,
@@ -734,8 +760,7 @@ public interface CCreepCastAbility {
 					&& (orderId != OrderIds.flamestrike)) {
 				return false;
 			}
-			final BooleanAbilityTargetCheckReceiver<AbilityPointTarget> pointReceiver = BooleanAbilityTargetCheckReceiver
-					.<AbilityPointTarget>getInstance().reset();
+			final BooleanAbilityTargetCheckReceiver<AbilityPointTarget> pointReceiver = new BooleanAbilityTargetCheckReceiver<AbilityPointTarget>();
 			ability.checkCanTarget(game, creep, creep.getPlayerIndex(), orderId, true,
 					new AbilityPointTarget(target.getX(), target.getY()), pointReceiver);
 			return pointReceiver.isTargetable();

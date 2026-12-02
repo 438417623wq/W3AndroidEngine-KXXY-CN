@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 import com.etheller.interpreter.ast.definition.JassParameterDefinition;
 import com.etheller.interpreter.ast.scope.Scope;
@@ -19,9 +20,27 @@ public class JassNativeManager {
 	private final Map<String, JassFunction> nameToNativeCode;
 	private final Set<String> registeredNativeNames = new HashSet<>();
 	private final Map<String, HandleJassValue> convertedConstants = new HashMap<>();
+	private boolean noGame;
+	private final Set<String> reportedWithoutGame = new HashSet<>();
+	/** Natives a script declared that have no engine code, not yet reported. */
+	private final Set<String> declaredWithoutCode = new TreeSet<>();
 
 	public JassNativeManager() {
 		this.nameToNativeCode = new HashMap<>();
+	}
+
+	/**
+	 * The lobby's script phase runs the map's scripts before there is a game. A native that needs one (a unit, a
+	 * player's resources, the camera) has nothing to act on there and reads as nothing, as the natives of the game
+	 * do for a handle that is not there; the natives that need no game are made for that phase.
+	 */
+	public void setNoGame(final boolean noGame) {
+		this.noGame = noGame;
+	}
+
+	/** The natives a script called in the lobby's phase that had no code for it, as they were called first. */
+	public Set<String> getNativesCalledWithoutGame() {
+		return java.util.Collections.unmodifiableSet(this.reportedWithoutGame);
 	}
 
 	public void createNative(final String name, final JassFunction nativeCode) {
@@ -54,9 +73,24 @@ public class JassNativeManager {
 		if ((nativeCode == null) && isConstantConverter(name, parameters, returnType)) {
 			nativeCode = createConstantConverter((HandleJassType) returnType);
 		}
+		if ((nativeCode == null) && this.noGame) {
+			nativeCode = nativeWithoutGame(name, returnType);
+		}
+		if (nativeCode == null) {
+			this.declaredWithoutCode.add(name);
+		}
 		globals.defineFunction(lineNo, sourceFile, name,
 				new NativeJassFunction(parameters, returnType, name, nativeCode));
 		this.registeredNativeNames.add(name);
+	}
+
+	private JassFunction nativeWithoutGame(final String name, final JassType returnType) {
+		return (arguments, globalScope, triggerScope) -> {
+			if (this.reportedWithoutGame.add(name)) {
+				Log.info("Native " + name + " needs a running game; it reads as nothing before the game starts.");
+			}
+			return returnType.getNullValue();
+		};
 	}
 
 	/**
@@ -80,7 +114,15 @@ public class JassNativeManager {
 				key -> new HandleJassValue(type, new ConvertedConstant(type.getName(), value)));
 	}
 
+	/**
+	 * Logs the natives the scripts loaded so far declare that the engine has no code for: a call to one does nothing
+	 * and reads as nothing, so the list says what a map may be missing.
+	 */
 	public void checkUnregisteredNatives() {
-		// TODO maybe do this later
+		if (!this.declaredWithoutCode.isEmpty()) {
+			Log.info("Natives declared without engine code (" + this.declaredWithoutCode.size() + "): "
+					+ String.join(", ", this.declaredWithoutCode));
+			this.declaredWithoutCode.clear();
+		}
 	}
 }

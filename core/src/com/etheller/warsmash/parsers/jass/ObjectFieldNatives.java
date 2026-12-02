@@ -299,6 +299,11 @@ final class ObjectFieldNatives {
 		UNIT_BOOL_GET.put(id("ubdg"), (n, u) -> u.getUnitType().isBuilding());
 		UNIT_BOOL_GET.put(id("ulos"), (n, u) -> u.getUnitType().isExtendedLineOfSight());
 		UNIT_BOOL_GET.put(id("unbm"), (n, u) -> u.getUnitType().isNeutralBuildingShowMinimapIcon());
+		UNIT_BOOL_GET.put(id("uhom"), (n, u) -> u.isHideOnMinimap());
+		UNIT_BOOL_SET.put(id("uhom"), (n, u, v) -> {
+			u.setHideOnMinimap(v);
+			return true;
+		});
 
 		UNIT_STRING_GET.put(id("unam"), (n, u) -> u.getName());
 		UNIT_STRING_SET.put(id("unam"), (n, u, v) -> {

@@ -13,11 +13,6 @@ public abstract class GenericNode {
 	public Vector3 localLocation;
 	public Quaternion localRotation;
 	public Vector3 localScale;
-	public Vector3 worldLocation;
-	public Quaternion worldRotation;
-	public Vector3 worldScale;
-	public Matrix4 localMatrix;
-	public Matrix4 worldMatrix;
 	public GenericNode parent;
 	public List<Node> children;
 	public boolean dontInheritTranslation;
@@ -27,19 +22,70 @@ public abstract class GenericNode {
 	public boolean wasDirty;
 	public boolean dirty;
 
+
+	public abstract float worldRotationX();
+
+	public abstract float worldRotationY();
+
+	public abstract float worldRotationZ();
+
+	public abstract float worldRotationW();
+
+	public abstract float worldScaleX();
+
+	public abstract float worldScaleY();
+
+	public abstract float worldScaleZ();
+
+	public abstract float worldLocationX();
+
+	public abstract float worldLocationY();
+
+	public abstract float worldLocationZ();
+
+	public abstract Matrix4 getWorldMatrix(Matrix4 out);
+
+	/**
+	 * The world transform into out as a skeletal node keeps it: the matrix, the rotation and the scale from
+	 * {@link SkeletalNode#WORLD_MATRIX}, {@link SkeletalNode#WORLD_ROTATION} and {@link SkeletalNode#WORLD_SCALE}.
+	 */
+	public abstract void getWorld(float[] out);
+
+	public final Quaternion getWorldRotation(final Quaternion out) {
+		out.x = worldRotationX();
+		out.y = worldRotationY();
+		out.z = worldRotationZ();
+		out.w = worldRotationW();
+		return out;
+	}
+
+	public final Vector3 getWorldScale(final Vector3 out) {
+		out.x = worldScaleX();
+		out.y = worldScaleY();
+		out.z = worldScaleZ();
+		return out;
+	}
+
+	public final Vector3 getWorldLocation(final Vector3 out) {
+		out.x = worldLocationX();
+		out.y = worldLocationY();
+		out.z = worldLocationZ();
+		return out;
+	}
+
 	/** The inverse of the world rotation, worked out when asked for rather than kept for every node. */
 	public final Quaternion getInverseWorldRotation(final Quaternion out) {
-		out.x = -this.worldRotation.x;
-		out.y = -this.worldRotation.y;
-		out.z = -this.worldRotation.z;
-		out.w = this.worldRotation.w;
+		out.x = -worldRotationX();
+		out.y = -worldRotationY();
+		out.z = -worldRotationZ();
+		out.w = worldRotationW();
 		return out;
 	}
 
 	public final Vector3 getInverseWorldScale(final Vector3 out) {
-		out.x = 1 / this.worldScale.x;
-		out.y = 1 / this.worldScale.y;
-		out.z = 1 / this.worldScale.z;
+		out.x = 1 / worldScaleX();
+		out.y = 1 / worldScaleY();
+		out.z = 1 / worldScaleZ();
 		return out;
 	}
 

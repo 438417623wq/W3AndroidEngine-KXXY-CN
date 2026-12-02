@@ -52,6 +52,7 @@ public class SetupGeosets {
 		byte[] skin;
 		short[] faces;
 		Geoset.PickData pick;
+		ModelTop.Points topPoints;
 	}
 
 	public static Prepared prepare(final List<MdlxGeoset> geosets, final List<MdlxMaterial> materials,
@@ -88,12 +89,10 @@ public class SetupGeosets {
 					out.batchType = SkinningType.ExtendedVertexGroups;
 				}
 				else {
-					long biggestGroup = 0;
-
-					for (final long group : geoset.getMatrixGroups()) {
-						if (group > biggestGroup) {
-							biggestGroup = group;
-						}
+					int biggestGroup = 0;
+					final int[] groupStarts = matrixGroupStarts(geoset);
+					for (int group = 0; group < (groupStarts.length - 1); group++) {
+						biggestGroup = Math.max(biggestGroup, groupStarts[group + 1] - groupStarts[group]);
 					}
 
 					if (biggestGroup > 4) {
@@ -112,12 +111,28 @@ public class SetupGeosets {
 
 				prepareSkin(out, geoset, vertices, bigNodeSpace);
 				out.faces = geoset.getFaces();
+				out.topPoints = ModelTop.prepare(geoset);
 				if (geoset.getSelectionFlags() != 4) {
 					out.pick = Geoset.PickData.prepare(geoset);
 				}
 			}
 		}
 		return prepared;
+	}
+
+	/**
+	 * Where each matrix group of the geoset starts in its matrix indices, and after the last one where it ends. A
+	 * group size beyond the indices (some exported effects store 0xFFFFFFFF for their one group) takes the indices
+	 * that are left, so its vertices keep their bones.
+	 */
+	static int[] matrixGroupStarts(final MdlxGeoset geoset) {
+		final long[] sizes = geoset.getMatrixGroups();
+		final int indices = geoset.getMatrixIndices().length;
+		final int[] starts = new int[sizes.length + 1];
+		for (int group = 0; group < sizes.length; group++) {
+			starts[group + 1] = (int) Math.min(starts[group] + sizes[group], indices);
+		}
+		return starts;
 	}
 
 	private static void prepareSkin(final PreparedGeoset out, final MdlxGeoset geoset, final int vertices,
@@ -149,14 +164,15 @@ public class SetupGeosets {
 			skin = new int[vertices * (maxBones + 1)];
 
 			// Slice the matrix groups
-			for (final long size : geoset.getMatrixGroups()) {
-				matrixGroups.add(Arrays.copyOfRange(matrixIndices, offset, (int) (offset + size)));
-				offset += size;
+			final int[] groupStarts = matrixGroupStarts(geoset);
+			for (int group = 0; group < (groupStarts.length - 1); group++) {
+				matrixGroups.add(Arrays.copyOfRange(matrixIndices, groupStarts[group], groupStarts[group + 1]));
 			}
 
 			// Parse the skinning.
 			for (int si = 0; si < vertices; si++) {
-				final short vertexGroup = vertexGroups[si];
+				// A group list shorter than the vertex list leaves the remaining vertices in group 0.
+				final short vertexGroup = (si < vertexGroups.length) ? vertexGroups[si] : 0;
 				final long[] matrixGroup = (vertexGroup >= matrixGroups.size()) ? null : matrixGroups.get(vertexGroup);
 
 				offset = si * (maxBones + 1);
@@ -284,6 +300,9 @@ public class SetupGeosets {
 					prepared.faces.length, this.openGLSkinType, skinStride, boneCountOffsetBytes, unselectable, geoset,
 					prepared.pick);
 			vGeoset.wideSkin = prepared.wideSkin;
+			vGeoset.topPoints = ModelTop.drawsSurface(model.materials.get((int) geoset.getMaterialId()))
+					? prepared.topPoints
+					: null;
 			prepared.pick = null;
 
 			model.getGeosets().add(vGeoset);

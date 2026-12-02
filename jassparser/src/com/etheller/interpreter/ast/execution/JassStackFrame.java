@@ -22,6 +22,8 @@ public class JassStackFrame {
 	 * parameter are not counted, so a later assignment must not take a reference off what they held.
 	 */
 	private boolean[] countedSlots;
+	/** Locals declared without a value and not set since; null while there are none. */
+	private boolean[] uninitializedSlots;
 
 	public JassStackFrame(final int argumentCount) {
 		// Room for the locals and temporaries too: growing from the argument count copies the array several times.
@@ -33,6 +35,13 @@ public class JassStackFrame {
 		this.contents = new ArrayList<>();
 	}
 
+	/** Makes room for this many values, so that pushing up to them does not copy the frame's array again. */
+	public void reserve(final int capacity) {
+		if (this.contents instanceof ArrayList) {
+			((ArrayList<JassValue>) this.contents).ensureCapacity(capacity);
+		}
+	}
+
 	public JassValue getLast(final int offset) {
 		return this.contents.get(this.contents.size() - 1 - offset);
 	}
@@ -41,8 +50,27 @@ public class JassStackFrame {
 		this.contents.add(value);
 	}
 
+	/** Pushes the starting value of a local declared without one; reading it before a set stops the thread. */
+	public void pushUninitialized(final JassValue startingValue) {
+		final int slot = this.contents.size();
+		if ((this.uninitializedSlots == null) || (this.uninitializedSlots.length <= slot)) {
+			this.uninitializedSlots = Arrays.copyOf(
+					this.uninitializedSlots == null ? new boolean[0] : this.uninitializedSlots, slot + 4);
+		}
+		this.uninitializedSlots[slot] = true;
+		push(startingValue);
+	}
+
+	public boolean isUninitialized(final int slot) {
+		return (this.uninitializedSlots != null) && (slot < this.uninitializedSlots.length)
+				&& this.uninitializedSlots[slot];
+	}
+
 	public JassValue pop() {
 		final int slot = this.contents.size() - 1;
+		if ((this.uninitializedSlots != null) && (slot < this.uninitializedSlots.length)) {
+			this.uninitializedSlots[slot] = false;
+		}
 		final JassValue jassValue = this.contents.remove(slot);
 		if ((this.countedSlots != null) && (slot < this.countedSlots.length) && this.countedSlots[slot]) {
 			this.countedSlots[slot] = false;
@@ -57,6 +85,9 @@ public class JassStackFrame {
 
 	/** Stores value in a local or parameter slot and moves the slot's reference to it. */
 	public void assign(final int slot, final JassValue value) {
+		if ((this.uninitializedSlots != null) && (slot < this.uninitializedSlots.length)) {
+			this.uninitializedSlots[slot] = false;
+		}
 		final JassValue old = this.contents.set(slot, value);
 		if ((this.countedSlots == null) || (this.countedSlots.length <= slot)) {
 			this.countedSlots = Arrays.copyOf(this.countedSlots == null ? new boolean[0] : this.countedSlots,

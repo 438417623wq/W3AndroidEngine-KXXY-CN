@@ -37,6 +37,16 @@ final class CameraNatives extends CommonNatives {
 		registerCineFilter();
 	}
 
+	/** Until a script sets them, the camera bounds are the map's own. */
+	private Rectangle cameraBounds() {
+		final Rectangle bounds = meleeUI.getCameraManager().getCameraBounds();
+		if (bounds != null) {
+			return bounds;
+		}
+		final float[] map = war3MapViewer.terrain.getDefaultCameraBounds();
+		return new Rectangle(map[0], map[1], map[2] - map[0], map[3] - map[1]);
+	}
+
 	private void registerCamera() {
 		jassProgramVisitor.getJassNativeManager().createNative("GetCameraMargin",
 				(arguments, globalScope, triggerScope) -> {
@@ -61,20 +71,20 @@ final class CameraNatives extends CommonNatives {
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetCameraBoundMinX",
 				(arguments, globalScope, triggerScope) -> {
-					return RealJassValue.of(meleeUI.getCameraManager().getCameraBounds().getX());
+					return RealJassValue.of(cameraBounds().getX());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetCameraBoundMinY",
 				(arguments, globalScope, triggerScope) -> {
-					return RealJassValue.of(meleeUI.getCameraManager().getCameraBounds().getY());
+					return RealJassValue.of(cameraBounds().getY());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetCameraBoundMaxX",
 				(arguments, globalScope, triggerScope) -> {
-					final Rectangle cameraBounds = meleeUI.getCameraManager().getCameraBounds();
+					final Rectangle cameraBounds = cameraBounds();
 					return RealJassValue.of(cameraBounds.getX() + cameraBounds.getWidth());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetCameraBoundMaxY",
 				(arguments, globalScope, triggerScope) -> {
-					final Rectangle cameraBounds = meleeUI.getCameraManager().getCameraBounds();
+					final Rectangle cameraBounds = cameraBounds();
 					return RealJassValue.of(cameraBounds.getY() + cameraBounds.getHeight());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetCameraBounds",
@@ -98,6 +108,10 @@ final class CameraNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("SetCameraTargetController",
 				(arguments, globalScope, triggerScope) -> {
 					final CUnit whichUnit = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
+					if (whichUnit == null) {
+						// Measured: a null unit leaves the camera following the unit it followed.
+						return null;
+					}
 					final float xoffset = arguments.get(1).visit(RealJassValueVisitor.getInstance()).floatValue();
 					final float yoffset = arguments.get(2).visit(RealJassValueVisitor.getInstance()).floatValue();
 					final boolean inheritOrientation = arguments.get(3)

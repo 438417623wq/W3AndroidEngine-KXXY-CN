@@ -62,7 +62,7 @@ public class RenderProjectile implements RenderEffect {
 			impactZ = widgetTarget.getImpactZ();
 			flyHeight = widgetTarget.getFlyHeight();
 		}
-		this.targetHeight = (war3MapViewer.terrain.getGroundHeight(targetX, targetY) + flyHeight + impactZ);
+		this.targetHeight = (war3MapViewer.getFlyHeightBase(widgetTarget, targetX, targetY) + flyHeight + impactZ);
 		this.arcPeakHeight = arc * startingDistance;
 		this.yaw = (float) StrictMath.atan2(dyToTarget, dxToTarget);
 		this.deathTime = war3MapViewer.simulation.getGameplayConstants().getBulletDeathTime();

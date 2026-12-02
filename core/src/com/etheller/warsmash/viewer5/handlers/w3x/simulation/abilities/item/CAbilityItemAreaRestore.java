@@ -56,7 +56,7 @@ public class CAbilityItemAreaRestore extends AbstractCAbilityItemInstantUse {
 		}
 		game.getWorldCollision().enumUnitsInRange(caster.getX(), caster.getY(), this.areaOfEffect, (enumUnit) -> {
 			if (enumUnit.canBeTargetedBy(game, caster, false, getTargetsAllowed(),
-					BooleanAbilityTargetCheckReceiver.<CWidget>getInstance().reset())) {
+					new BooleanAbilityTargetCheckReceiver<CWidget>())) {
 				if (this.life > 0) {
 					enumUnit.heal(game, this.life);
 				}

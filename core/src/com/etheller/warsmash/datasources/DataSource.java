@@ -41,6 +41,7 @@ public interface DataSource {
 	 */
 	File getDirectory(String filepath) throws IOException;
 
+	/** @return the whole file from position 0 to the limit, or null when this data source does not have it */
 	ByteBuffer read(String path) throws IOException;
 
 	/**

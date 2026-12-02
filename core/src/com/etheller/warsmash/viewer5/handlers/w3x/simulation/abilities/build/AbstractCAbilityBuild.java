@@ -37,6 +37,12 @@ public abstract class AbstractCAbilityBuild extends AbstractCAbility implements 
 		return this.structuresBuilt;
 	}
 
+	/** One worker of a selected group puts the building up. */
+	@Override
+	public boolean isUniqueCast() {
+		return true;
+	}
+
 	@Override
 	protected void innerCheckCanUse(final CSimulation game, final CUnit unit, final int playerIndex, final int orderId,
 			final AbilityActivationReceiver receiver) {
@@ -62,7 +68,7 @@ public abstract class AbstractCAbilityBuild extends AbstractCAbility implements 
 								receiver.useOk();
 							}
 							else {
-								receiver.activationCheckFailed(CommandStringErrorKeys.NOT_ENOUGH_FOOD);
+								receiver.activationCheckFailed(player.getFoodErrorKey(unitType.getFoodUsed()));
 							}
 						}
 						else {

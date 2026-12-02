@@ -120,6 +120,11 @@ public class InstructionAppendingJassStatementVisitor
 		return this.localsOpCost;
 	}
 
+	/** The parameters and locals of the function: the slots its frame holds below its temporaries. */
+	public int getFrameSlots() {
+		return this.nextLocalId;
+	}
+
 	/** Conversions of the parameters at function entry. */
 	public void addParameterConversions(final List<JassParameter> parameters) {
 		for (final JassParameter parameter : parameters) {
@@ -260,7 +265,7 @@ public class InstructionAppendingJassStatementVisitor
 			this.instructions.add(new DeclareLocalArrayInstruction(arrayType));
 		}
 		else {
-			this.instructions.add(new PushLiteralInstruction(type.getNullValue()));
+			this.instructions.add(new DeclareUninitializedLocalInstruction(type.getNullValue()));
 		}
 		return null;
 	}
@@ -275,6 +280,7 @@ public class InstructionAppendingJassStatementVisitor
 		}
 		else {
 			this.scope.createGlobal(statement.getQualifiers(), identifier, type);
+			this.scope.getAssignableGlobalById(this.scope.getGlobalId(identifier)).markUninitialized();
 		}
 		return null;
 	}

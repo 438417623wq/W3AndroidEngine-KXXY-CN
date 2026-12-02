@@ -1,11 +1,13 @@
 package com.etheller.warsmash.viewer5.gl;
 
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.audio.Music;
 import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.files.FileHandle;
+import com.etheller.warsmash.parsers.facefx.SpeechEnvelope;
 import com.etheller.warsmash.viewer5.AudioContext;
 
 public interface AudioExtension {
@@ -86,6 +88,17 @@ public interface AudioExtension {
 	 */
 	default Sound newSoundIfReady(final FileHandle file) {
 		return newSound(file);
+	}
+
+	/**
+	 * Prepares measuring how loud a sound file is over its length, which opens the mouth of a portrait whose line has no
+	 * facial animation. This runs on the game thread and takes what only it may read; the supplier it returns does the
+	 * decoding and is run on a helper thread.
+	 *
+	 * @return the measurement, or null when the backend cannot decode the file; the supplier gives null when it fails
+	 */
+	default Supplier<SpeechEnvelope> speechEnvelope(final FileHandle file) {
+		return null;
 	}
 
 	default Music newMusic(final FileHandle file) {

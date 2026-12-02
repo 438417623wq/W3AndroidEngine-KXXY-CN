@@ -381,7 +381,10 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 		return this.scriptHidden;
 	}
 
-	/** Draws the frame and what it holds enlarged about its center; input finds it where it is drawn. */
+	/**
+	 * Draws the frame and what it holds enlarged about the point it is placed by, or about its center when more points
+	 * place it; input finds it where it is drawn.
+	 */
 	public void setRenderScale(final float renderScale) {
 		this.renderScale = renderScale;
 	}
@@ -390,11 +393,49 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 		return this.renderScale;
 	}
 
+	/**
+	 * The point a scale leaves in place: a frame placed by a single point keeps that point where it was put (a text
+	 * hung by its top from an icon stays under the icon), any other frame keeps its center.
+	 */
+	public float getScalePivotX() {
+		return this.renderBounds.x + (this.renderBounds.width * pivotFraction(true));
+	}
+
+	public float getScalePivotY() {
+		return this.renderBounds.y + (this.renderBounds.height * pivotFraction(false));
+	}
+
+	private float pivotFraction(final boolean horizontal) {
+		if (this.framePointToAssignment.size() != 1) {
+			return 0.5f;
+		}
+		switch (this.framePointToAssignment.keySet().iterator().next()) {
+		case TOPLEFT:
+			return horizontal ? 0 : 1;
+		case TOP:
+			return horizontal ? 0.5f : 1;
+		case TOPRIGHT:
+			return 1;
+		case LEFT:
+			return horizontal ? 0 : 0.5f;
+		case RIGHT:
+			return horizontal ? 1 : 0.5f;
+		case BOTTOMLEFT:
+			return 0;
+		case BOTTOM:
+			return horizontal ? 0.5f : 0;
+		case BOTTOMRIGHT:
+			return horizontal ? 1 : 0;
+		default:
+			return 0.5f;
+		}
+	}
+
 	/** The point of the frame's parent that lands on a point of the screen once this frame's scale is undone. */
 	public static float localX(final UIFrame frame, final float x) {
 		if ((frame instanceof AbstractRenderableFrame) && (((AbstractRenderableFrame) frame).renderScale != 1f)) {
 			final AbstractRenderableFrame scaled = (AbstractRenderableFrame) frame;
-			final float center = scaled.renderBounds.x + (scaled.renderBounds.width / 2);
+			final float center = scaled.getScalePivotX();
 			return center + ((x - center) / scaled.renderScale);
 		}
 		return x;
@@ -403,7 +444,7 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 	public static float localY(final UIFrame frame, final float y) {
 		if ((frame instanceof AbstractRenderableFrame) && (((AbstractRenderableFrame) frame).renderScale != 1f)) {
 			final AbstractRenderableFrame scaled = (AbstractRenderableFrame) frame;
-			final float center = scaled.renderBounds.y + (scaled.renderBounds.height / 2);
+			final float center = scaled.getScalePivotY();
 			return center + ((y - center) / scaled.renderScale);
 		}
 		return y;
@@ -461,8 +502,8 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 			if ((ancestor instanceof AbstractRenderableFrame)
 					&& (((AbstractRenderableFrame) ancestor).renderScale != 1f)) {
 				final AbstractRenderableFrame scaled = (AbstractRenderableFrame) ancestor;
-				final float centerX = scaled.renderBounds.x + (scaled.renderBounds.width / 2);
-				final float centerY = scaled.renderBounds.y + (scaled.renderBounds.height / 2);
+				final float centerX = scaled.getScalePivotX();
+				final float centerY = scaled.getScalePivotY();
 				matrix.translate(centerX, centerY, 0).scale(1f / scaled.renderScale, 1f / scaled.renderScale, 1f)
 						.translate(-centerX, -centerY, 0);
 			}
@@ -480,7 +521,7 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 				if ((frame instanceof AbstractRenderableFrame)
 						&& (((AbstractRenderableFrame) frame).renderScale != 1f)) {
 					final AbstractRenderableFrame scaled = (AbstractRenderableFrame) frame;
-					final float center = scaled.renderBounds.x + (scaled.renderBounds.width / 2);
+					final float center = scaled.getScalePivotX();
 					result = center + ((result - center) * scaled.renderScale);
 				}
 				if (stopsScaleChain(frame)) {
@@ -498,7 +539,7 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 				if ((frame instanceof AbstractRenderableFrame)
 						&& (((AbstractRenderableFrame) frame).renderScale != 1f)) {
 					final AbstractRenderableFrame scaled = (AbstractRenderableFrame) frame;
-					final float center = scaled.renderBounds.y + (scaled.renderBounds.height / 2);
+					final float center = scaled.getScalePivotY();
 					result = center + ((result - center) * scaled.renderScale);
 				}
 				if (stopsScaleChain(frame)) {
@@ -545,8 +586,8 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 	}
 
 	private void renderScaled(final SpriteBatch batch, final BitmapFont font20, final GlyphLayout glyphLayout) {
-		final float centerX = this.renderBounds.x + (this.renderBounds.width / 2);
-		final float centerY = this.renderBounds.y + (this.renderBounds.height / 2);
+		final float centerX = getScalePivotX();
+		final float centerY = getScalePivotY();
 		final Matrix4 outer = new Matrix4(batch.getTransformMatrix());
 		final Matrix4 scaled = new Matrix4(outer).translate(centerX, centerY, 0).scale(this.renderScale,
 				this.renderScale, 1f).translate(-centerX, -centerY, 0);

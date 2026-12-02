@@ -23,6 +23,8 @@ public final class CampaignChoice {
 	public static final int SECTION_FORSAKEN = 2;
 	/** The campaigns of Forsaken Kingdom (Reforged 3.0), which the engine cannot play yet. */
 	public static final int FORSAKEN_CAMPAIGNS = 2;
+	/** The custom campaigns (.w3n) of the content folder, listed on a page of their own. */
+	public static final int SECTION_CUSTOM = 3;
 
 	/** A line of the campaign list: a gap, a section's header, an open campaign or a campaign still to come. */
 	public static final class ListLine {
@@ -46,6 +48,19 @@ public final class CampaignChoice {
 	/** The section of a campaign: the expansion's campaigns are named with "Ex". */
 	public static int section(final CampaignCatalog.Entry entry) {
 		return entry.getSection().toLowerCase(Locale.ROOT).endsWith("ex") ? SECTION_FROZEN : SECTION_REIGN;
+	}
+
+	/** The custom campaigns' list: their header, then each campaign; empty without any. */
+	public static List<ListLine> customCampaignList(final List<CampaignCatalog.Entry> custom) {
+		final List<ListLine> lines = new ArrayList<>();
+		if (custom.isEmpty()) {
+			return lines;
+		}
+		lines.add(new ListLine(ListLine.SECTION, SECTION_CUSTOM, null));
+		for (final CampaignCatalog.Entry entry : custom) {
+			lines.add(new ListLine(ListLine.CAMPAIGN, 0, entry));
+		}
+		return lines;
 	}
 
 	/**
@@ -142,7 +157,44 @@ public final class CampaignChoice {
 		return furthest;
 	}
 
-	/** The campaign the page shows chosen: the one chosen last while it is open, else the progress's, else the first. */
+	/**
+	 * The campaign the Missions page shows: the one chosen last, a custom one while its file is there, else the
+	 * campaign page's.
+	 */
+	public static CampaignCatalog.Entry chosenCampaign(final GameCatalog.Campaigns campaigns, final Integer stored,
+			final String storedCustom) {
+		if ((stored != null) && (stored == CampaignCatalog.CUSTOM_CAMPAIGN)) {
+			final CampaignCatalog.Entry custom = chosenCustomCampaign(campaigns, storedCustom);
+			if (custom != null) {
+				return custom;
+			}
+		}
+		return chosenGameCampaign(campaigns, stored);
+	}
+
+	/** The game's campaign the campaign page shows chosen: the one chosen last while it is open, else the progress's. */
+	public static CampaignCatalog.Entry chosenGameCampaign(final GameCatalog.Campaigns campaigns,
+			final Integer stored) {
+		return chosenCampaign(campaigns.catalog, campaigns.progress,
+				(stored != null) && (stored == CampaignCatalog.CUSTOM_CAMPAIGN) ? null : stored);
+	}
+
+	/** The custom campaign the custom campaigns page shows chosen: the one chosen last while it is there, else null. */
+	public static CampaignCatalog.Entry chosenCustomCampaign(final GameCatalog.Campaigns campaigns,
+			final String storedCustom) {
+		return storedCustom == null ? null : campaigns.customCampaign(storedCustom);
+	}
+
+	/** The file name a custom campaign is chosen by in the launcher's settings; null for a game's campaign. */
+	public static String customChoice(final CampaignCatalog.Entry entry) {
+		return entry.isCustom() ? entry.getCustomFile().getName() : null;
+	}
+
+	/** The custom campaign a result or a request names, as {@link #customChoice} keeps it; null for none. */
+	public static String customChoice(final String customCampaign) {
+		return customCampaign == null ? null : new java.io.File(customCampaign).getName();
+	}
+
 	public static CampaignCatalog.Entry chosenCampaign(final CampaignCatalog catalog,
 			final CCampaignProgress.Snapshot progress, final Integer stored) {
 		final int menu = catalog.menuCampaignNumber(progress);
@@ -195,107 +247,8 @@ public final class CampaignChoice {
 		}
 	}
 
-	/** Where each classic scene's model stands, as a part of the recording's width (measured from its frames). */
-	public static float modelX(final String scene) {
-		switch (scene) {
-		case "roc_prologue":
-			return 0.32f;
-		case "roc_human":
-			return 0.33f;
-		case "roc_undead":
-			return 0.40f;
-		case "roc_orc":
-			return 0.31f;
-		case "roc_nightelf":
-		case "tft_nightelf":
-			return 0.34f;
-		case "tft_human":
-			return 0.26f;
-		case "tft_undead":
-			return 0.23f;
-		case "tft_orc":
-			return 0.15f;
-		default:
-			return 0.5f;
-		}
-	}
-
-	/** The recordings are 1920 x 810 pixels with a 3:4 pixel shape, so they play at 16:9 (like their posters). */
+	/** The classic recordings are 1920 x 810 pixels with a 3:4 pixel shape, so they play at 16:9 (like their posters). */
 	public static final float RECORDING_ASPECT = 16f / 9f;
-
-	/**
-	 * Where the head of each classic scene's model stands in the recording, as parts of its width and height
-	 * (measured from the frames, so that the pages with a free middle can place it exactly).
-	 */
-	public static float[] bandModel(final String scene) {
-		switch (scene) {
-		case "roc_prologue":
-			return new float[] { 0.31f, 0.21f };
-		case "roc_human":
-			return new float[] { 0.33f, 0.53f };
-		case "roc_undead":
-			return new float[] { 0.33f, 0.30f };
-		case "roc_orc":
-			return new float[] { 0.32f, 0.23f };
-		case "roc_nightelf":
-			return new float[] { 0.31f, 0.12f };
-		case "tft_nightelf":
-			return new float[] { 0.35f, 0.20f };
-		case "tft_human":
-			return new float[] { 0.255f, 0.34f };
-		case "tft_undead":
-			return new float[] { 0.24f, 0.32f };
-		case "tft_orc":
-			return new float[] { 0.15f, 0.35f };
-		default:
-			return new float[] { 0.5f, 0.35f };
-		}
-	}
-
-	/**
-	 * How a recorded scene is framed behind a page whose middle is free (between a rail and a list): {focus, zoom,
-	 * pivotY}. The scene is enlarged by the zoom (at most 1.5) about the left edge at pivotY (a part of the height)
-	 * until the model's head stands at wantedY from the top, or as near as a modest zoom brings it (a picture not enlarged has pivotY 0), and cropped so that it stands at bandMid (a part of the
-	 * screen width); a model near the left edge of the recording is brought right by the zoom as far as it needs.
-	 * The enlarged picture always covers the frame.
-	 */
-	public static float[] bandFrame(final String scene, final float frameAspect, final float sceneAspect,
-			final float bandMid, final float wantedY) {
-		final float[] model = bandModel(scene);
-		final float visible = Math.min(1, frameAspect / sceneAspect);
-		float zoom = 1;
-		if (visible < 1) {
-			zoom = Math.max(zoom, visible * bandMid / model[0]);
-		}
-		// A model high in its recording is lowered only a little: a large zoom would crop the picture too much.
-		zoom = Math.max(zoom, model[1] > wantedY ? (1 - wantedY) / (1 - model[1]) : Math.min(wantedY / model[1], 1.2f));
-		zoom = Math.min(zoom, 1.5f);
-		final float pivotY = zoom > 1.001f ? Math.max(0, Math.min(1, (wantedY - (model[1] * zoom)) / (1 - zoom))) : 0;
-		return new float[] { bandFocus(scene, frameAspect, sceneAspect, bandMid, zoom), zoom, pivotY };
-	}
-
-	/** The crop of a picture of the given aspect that puts the scene's model at bandMid once enlarged by the zoom. */
-	public static float bandFocus(final String scene, final float frameAspect, final float pictureAspect,
-			final float bandMid, final float zoom) {
-		final float visible = Math.min(1, frameAspect / pictureAspect);
-		if (visible >= 1) {
-			return 0.5f;
-		}
-		final float focus = (bandModel(scene)[0] - (visible * bandMid / zoom)) / (1 - visible);
-		return Math.max(0, Math.min(1, focus));
-	}
-
-	/**
-	 * Where to crop a recorded scene so that its model stands in the middle of a narrower frame: the model's x (as a
-	 * part of the recording's width) moved as far as the recording allows.
-	 */
-	public static float modelFocus(final float modelX, final float frameAspect, final float sceneAspect) {
-		final float visible = frameAspect / sceneAspect;
-		if (visible >= 1) {
-			return 0.5f;
-		}
-		return Math.max(0, Math.min(1, (modelX - (visible / 2)) / (1 - visible)));
-	}
 
 	/** A Reforged mission picture of the game data: a jpg in a campaign's own folder (lower case path). */
 	public static boolean missionPicture(final String lowerPath) {

@@ -303,6 +303,16 @@ public final class GlobalScope {
 		return globalId;
 	}
 
+	/** The name a global was declared with, or null; only for reports, it searches every global. */
+	public String getGlobalName(final int globalId) {
+		for (final Map.Entry<String, Integer> entry : this.globals.entrySet()) {
+			if (entry.getValue().intValue() == globalId) {
+				return entry.getKey();
+			}
+		}
+		return null;
+	}
+
 	public GlobalScopeAssignable getAssignableGlobal(final String name) {
 		return this.fastGlobals.get(name);
 	}
@@ -327,6 +337,7 @@ public final class GlobalScope {
 			statement.accept(visitor);
 		}
 		begin.setOpCost(visitor.getLocalsOpCost());
+		begin.setFrameSlots(visitor.getFrameSlots());
 		this.instructions.add(new PushLiteralInstruction(JassType.NOTHING.getNullValue()));
 		this.instructions.add(new ReturnInstruction());
 
@@ -353,6 +364,7 @@ public final class GlobalScope {
 			statement.accept(visitor);
 		}
 		begin.setOpCost(visitor.getLocalsOpCost());
+		begin.setFrameSlots(visitor.getFrameSlots());
 		this.instructions.add(new PushLiteralInstruction(JassType.NOTHING.getNullValue()));
 		this.instructions.add(new ReturnInstruction());
 		function.releaseStatements();
@@ -886,20 +898,45 @@ public final class GlobalScope {
 			final List<VariableEvent> named = this.scriptVariableEvents.computeIfAbsent(varName,
 					name -> new ArrayList<>());
 			named.add(variableEvent);
-			return new RemovableTriggerEvent(trigger) {
-				@Override
-				public void remove() {
-					named.remove(variableEvent);
-				}
-			};
+			return new ScriptVariableRegistration(trigger, named, variableEvent);
 		}
 		assignableGlobal.add(variableEvent);
-		return new RemovableTriggerEvent(trigger) {
-			@Override
-			public void remove() {
-				assignableGlobal.remove(variableEvent);
-			}
-		};
+		return new GlobalVariableRegistration(trigger, assignableGlobal, variableEvent);
+	}
+
+	/** Named, not anonymous: a saved game holds these by their class name. */
+	private static final class ScriptVariableRegistration extends RemovableTriggerEvent {
+		private final List<VariableEvent> named;
+		private final VariableEvent variableEvent;
+
+		private ScriptVariableRegistration(final Trigger trigger, final List<VariableEvent> named,
+				final VariableEvent variableEvent) {
+			super(trigger);
+			this.named = named;
+			this.variableEvent = variableEvent;
+		}
+
+		@Override
+		public void remove() {
+			this.named.remove(this.variableEvent);
+		}
+	}
+
+	private static final class GlobalVariableRegistration extends RemovableTriggerEvent {
+		private final GlobalScopeAssignable assignableGlobal;
+		private final VariableEvent variableEvent;
+
+		private GlobalVariableRegistration(final Trigger trigger, final GlobalScopeAssignable assignableGlobal,
+				final VariableEvent variableEvent) {
+			super(trigger);
+			this.assignableGlobal = assignableGlobal;
+			this.variableEvent = variableEvent;
+		}
+
+		@Override
+		public void remove() {
+			this.assignableGlobal.remove(this.variableEvent);
+		}
 	}
 
 	public void queueTrigger(final TriggerBooleanExpression filter, final TriggerExecutionScope filterScope,

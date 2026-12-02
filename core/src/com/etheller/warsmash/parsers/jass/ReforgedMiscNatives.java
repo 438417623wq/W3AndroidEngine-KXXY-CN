@@ -483,7 +483,7 @@ final class ReforgedMiscNatives {
 			return null;
 		});
 		add("BlzSetTerrainFogDensity", (arguments, globalScope, triggerScope) -> {
-			this.viewer.worldScene.fogSettings.density = real(arguments, 0);
+			this.viewer.worldScene.fogSettings.setDensityPerUnit(real(arguments, 0));
 			return null;
 		});
 		add("BlzSetTerrainFogHeightStart", (arguments, globalScope, triggerScope) -> {
@@ -509,7 +509,7 @@ final class ReforgedMiscNatives {
 			fog.setStyleByIndex(integer(arguments, 0) + 1);
 			fog.start = real(arguments, 1);
 			fog.end = real(arguments, 2);
-			fog.density = real(arguments, 3);
+			fog.setDensityPerUnit(real(arguments, 3));
 			fog.heightMin = real(arguments, 4);
 			fog.heightMax = real(arguments, 5);
 			final float linearStart = real(arguments, 6);

@@ -63,7 +63,16 @@ public class CGameplayConstants {
 	private final int heroMaxReviveCostLumber;
 	private final int heroMaxReviveTime;
 	private final float constructionRefundRate;
+	private final int foodCeiling;
 	private final float upgradeRefundRate;
+	private final float researchRefundRate;
+	private final float trainRefundRate;
+	private final float reviveRefundRate;
+	private final boolean upgradeDamageRefundPenalty;
+	private final boolean constructionDamageRefundPenalty;
+	private final boolean ensnareIsMagic;
+	private final boolean webIsMagic;
+	private final boolean displayEnemyInventory;
 
 	private final int heroMaxAwakenCostGold;
 	private final int heroMaxAwakenCostLumber;
@@ -259,14 +268,38 @@ public class CGameplayConstants {
 		this.maxLevelHeroesDrainExp = miscData.getFieldValue("MaxLevelHeroesDrainExp") != 0;
 		this.buildingKillsGiveExp = miscData.getFieldValue("BuildingKillsGiveExp") != 0;
 
-		this.heroMaxReviveCostGold = miscData.getFieldValue("HeroMaxReviveCostGold");
-		this.heroMaxReviveCostLumber = miscData.getFieldValue("HeroMaxReviveCostLumber");
-		this.heroMaxReviveTime = miscData.getFieldValue("HeroMaxReviveTime");
+		// Measured: a map's cap of 0 makes the price 0 (HeroMaxReviveCostLumber); only a missing key caps nothing.
+		this.heroMaxReviveCostGold = capField(miscData, "HeroMaxReviveCostGold");
+		this.heroMaxReviveCostLumber = capField(miscData, "HeroMaxReviveCostLumber");
+		this.heroMaxReviveTime = capField(miscData, "HeroMaxReviveTime");
 		this.constructionRefundRate = miscData.getFieldFloatValue("ConstructionRefundRate");
+		// Only a map's constants have this key; 0 is the game's own 100.
+		final int foodCeilingField = miscData.getFieldValue("FoodCeiling");
+		this.foodCeiling = foodCeilingField > 0 ? foodCeilingField : 100;
 		this.upgradeRefundRate = miscData.getFieldFloatValue("UpgradeRefundRate");
+		// Measured: a map's war3mapMisc.txt sets it; without the key a cancelled research gives everything back.
+		this.researchRefundRate = miscData.hasFieldValue("ResearchRefundRate")
+				? miscData.getFieldFloatValue("ResearchRefundRate")
+				: 1.0f;
+		// Measured: a map's war3mapMisc.txt rate applies to a cancelled unit in training, rounded down.
+		this.trainRefundRate = miscData.hasFieldValue("TrainRefundRate")
+				? miscData.getFieldFloatValue("TrainRefundRate")
+				: 1.0f;
+		// Measured: also for a revival cancelled while queued and for one whose altar dies, rounded down.
+		this.reviveRefundRate = miscData.hasFieldValue("ReviveRefundRate")
+				? miscData.getFieldFloatValue("ReviveRefundRate")
+				: 1.0f;
+		// Measured: a cancel then pays back less by the damage taken meanwhile (CUnitProduction.undamagedShare).
+		this.constructionDamageRefundPenalty = miscData.getFieldValue("ConstructionDamageRefundPenalty") != 0;
+		this.upgradeDamageRefundPenalty = miscData.getFieldValue("UpgradeDamageRefundPenalty") != 0;
+		// Measured: when set, a magic-immune unit cannot be the target, as for other spells.
+		this.ensnareIsMagic = miscData.getFieldValue("EnsnareIsMagic") != 0;
+		this.webIsMagic = miscData.getFieldValue("WebIsMagic") != 0;
+		this.displayEnemyInventory = !miscData.hasFieldValue("DisplayEnemyInventory")
+				|| (miscData.getFieldValue("DisplayEnemyInventory") != 0);
 
-		this.heroMaxAwakenCostGold = miscData.getFieldValue("HeroMaxAwakenCostGold");
-		this.heroMaxAwakenCostLumber = miscData.getFieldValue("HeroMaxAwakenCostLumber");
+		this.heroMaxAwakenCostGold = capField(miscData, "HeroMaxAwakenCostGold");
+		this.heroMaxAwakenCostLumber = capField(miscData, "HeroMaxAwakenCostLumber");
 
 		this.heroReviveManaStart = miscData.getFieldFloatValue("HeroReviveManaStart");
 		this.heroReviveManaFactor = miscData.getFieldFloatValue("HeroReviveManaFactor");
@@ -633,7 +666,11 @@ public class CGameplayConstants {
 	}
 
 	private static int capped(final int value, final int cap) {
-		return cap > 0 ? Math.min(value, cap) : value;
+		return cap >= 0 ? Math.min(value, cap) : value;
+	}
+
+	private static int capField(final Element miscData, final String key) {
+		return miscData.hasFieldValue(key) ? miscData.getFieldValue(key) : -1;
 	}
 
 	public int getHeroReviveLumberCost(final int originalCost, final int level) {
@@ -649,12 +686,49 @@ public class CGameplayConstants {
 				this.heroMaxReviveTime);
 	}
 
+	/** The food cap ceiling the players who take part in the game start with. */
+	public int getFoodCeiling() {
+		return this.foodCeiling;
+	}
+
 	public float getConstructionRefundRate() {
 		return this.constructionRefundRate;
 	}
 
 	public float getUpgradeRefundRate() {
 		return this.upgradeRefundRate;
+	}
+
+	public float getResearchRefundRate() {
+		return this.researchRefundRate;
+	}
+
+	public float getTrainRefundRate() {
+		return this.trainRefundRate;
+	}
+
+	public float getReviveRefundRate() {
+		return this.reviveRefundRate;
+	}
+
+	public boolean isConstructionDamageRefundPenalty() {
+		return this.constructionDamageRefundPenalty;
+	}
+
+	public boolean isUpgradeDamageRefundPenalty() {
+		return this.upgradeDamageRefundPenalty;
+	}
+
+	public boolean isEnsnareIsMagic() {
+		return this.ensnareIsMagic;
+	}
+
+	public boolean isWebIsMagic() {
+		return this.webIsMagic;
+	}
+
+	public boolean isDisplayEnemyInventory() {
+		return this.displayEnemyInventory;
 	}
 
 	public int getHeroAwakenGoldCost(final int originalCost, final int level) {

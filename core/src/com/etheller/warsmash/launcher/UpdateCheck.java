@@ -9,6 +9,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 
 import com.badlogic.gdx.utils.JsonReader;
@@ -48,22 +50,30 @@ public final class UpdateCheck {
 		public final String apkName;
 		public final String apkUrl;
 		public final long apkSize;
+		/** Lower-case hex SHA-256 the release lists for the APK, or null when it lists none. */
+		public final String apkSha256;
 		private final boolean unknown;
 		/** Learned from the web page: no APK is known, but the page is worth opening for any build. */
 		private final boolean pageOnly;
 
 		Release(final String tag, final String pageUrl, final String apkName, final String apkUrl,
 				final long apkSize) {
-			this(tag, pageUrl, apkName, apkUrl, apkSize, false, false);
+			this(tag, pageUrl, apkName, apkUrl, apkSize, null, false, false);
+		}
+
+		Release(final String tag, final String pageUrl, final String apkName, final String apkUrl,
+				final long apkSize, final String apkSha256) {
+			this(tag, pageUrl, apkName, apkUrl, apkSize, apkSha256, false, false);
 		}
 
 		private Release(final String tag, final String pageUrl, final String apkName, final String apkUrl,
-				final long apkSize, final boolean unknown, final boolean pageOnly) {
+				final long apkSize, final String apkSha256, final boolean unknown, final boolean pageOnly) {
 			this.tag = tag;
 			this.pageUrl = pageUrl;
 			this.apkName = apkName;
 			this.apkUrl = apkUrl;
 			this.apkSize = apkSize;
+			this.apkSha256 = apkSha256;
 			this.unknown = unknown;
 			this.pageOnly = pageOnly;
 		}
@@ -79,7 +89,7 @@ public final class UpdateCheck {
 	}
 
 	static Release unknownRelease() {
-		return new Release("", RELEASES_PAGE, null, null, 0, true, false);
+		return new Release("", RELEASES_PAGE, null, null, 0, null, true, false);
 	}
 
 	/** The player closed the prompt of an unknown version: it is not offered again until the app starts anew. */
@@ -273,6 +283,7 @@ public final class UpdateCheck {
 		String name = null;
 		String url = null;
 		long size = 0;
+		String sha256 = null;
 		final JsonValue assets = root.get("assets");
 		if (assets != null) {
 			for (JsonValue asset = assets.child; asset != null; asset = asset.next) {
@@ -283,11 +294,16 @@ public final class UpdateCheck {
 					name = assetName;
 					url = asset.getString("browser_download_url", null);
 					size = asset.getLong("size", 0);
+					// GitHub lists "sha256:<hex>" for an asset it has hashed.
+					final String digest = asset.getString("digest", "");
+					if (digest.startsWith("sha256:")) {
+						sha256 = digest.substring(7).toLowerCase(Locale.ROOT);
+					}
 					break;
 				}
 			}
 		}
-		return new Release(tag, root.getString("html_url", ""), name, url, size);
+		return new Release(tag, root.getString("html_url", ""), name, url, size, sha256);
 	}
 
 	private static HttpURLConnection open(final String address, final int timeoutMillis) throws IOException {
@@ -333,7 +349,7 @@ public final class UpdateCheck {
 		}
 		try {
 			final String tag = URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8");
-			return parse(tag) == null ? null : new Release(tag, RELEASES_PAGE + "/tag/" + raw, null, null, 0, false, true);
+			return parse(tag) == null ? null : new Release(tag, RELEASES_PAGE + "/tag/" + raw, null, null, 0, null, false, true);
 		}
 		catch (final IOException | IllegalArgumentException e) {
 			return null;
@@ -497,6 +513,10 @@ public final class UpdateCheck {
 				part.delete();
 				return LauncherText.get("update_error_size");
 			}
+			if ((release.apkSha256 != null) && !release.apkSha256.equals(sha256(part))) {
+				part.delete();
+				return LauncherText.get("update_error_checksum");
+			}
 			if (target.exists() && !target.delete()) {
 				return LauncherText.get("update_error_replace");
 			}
@@ -514,5 +534,27 @@ public final class UpdateCheck {
 				connection.disconnect();
 			}
 		}
+	}
+
+	private static String sha256(final File file) throws IOException {
+		final MessageDigest digest;
+		try {
+			digest = MessageDigest.getInstance("SHA-256");
+		}
+		catch (final NoSuchAlgorithmException e) {
+			throw new IllegalStateException(e);
+		}
+		try (InputStream in = new java.io.FileInputStream(file)) {
+			final byte[] buffer = new byte[BUFFER];
+			int read;
+			while ((read = in.read(buffer)) != -1) {
+				digest.update(buffer, 0, read);
+			}
+		}
+		final StringBuilder hex = new StringBuilder();
+		for (final byte b : digest.digest()) {
+			hex.append(String.format(Locale.ROOT, "%02x", b & 0xFF));
+		}
+		return hex.toString();
 	}
 }

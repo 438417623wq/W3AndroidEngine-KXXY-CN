@@ -12,6 +12,7 @@ import com.badlogic.gdx.math.collision.BoundingBox;
 import com.etheller.warsmash.parsers.w3x.doo.War3MapDoo;
 import com.etheller.warsmash.parsers.w3x.objectdata.Warcraft3MapRuntimeObjectData;
 import com.etheller.warsmash.parsers.w3x.w3i.War3MapW3i;
+import com.etheller.warsmash.units.Element;
 import com.etheller.warsmash.units.GameObject;
 import com.etheller.warsmash.units.manager.MutableObjectData.WorldEditorDataType;
 import com.etheller.warsmash.util.ArgbImage;
@@ -71,6 +72,7 @@ final class MapViewerDoodads {
 				return doodadRow == null ? null
 						: new float[] { doodadRow.readSLKTagFloat("maxPitch"), doodadRow.readSLKTagFloat("maxRoll") };
 			}, viewer.simulation.getTerrainData());
+			buildFlyerHeights(viewer, modifications, placed);
 
 			viewer.doodadsReady = true;
 			viewer.anyReady = true;
@@ -82,6 +84,40 @@ final class MapViewerDoodads {
 			createDestructableOrDoodad(viewer, doodad.getId(), modifications, doodad.getVariation(), location,
 					doodad.getAngle(), doodad.getLife(), doodad.getScale());
 		}, () -> true, terrainDoodads, doo.getTerrainDoodads().size() + 1);
+	}
+
+	/**
+	 * Fliers keep their height above a surface made once from the map as placed: destructables the script removes or
+	 * adds later do not change it.
+	 */
+	private static void buildFlyerHeights(final War3MapViewer viewer, final Warcraft3MapRuntimeObjectData modifications,
+			final List<com.etheller.warsmash.parsers.w3x.doo.Doodad> placed) {
+		final List<float[]> flyOverAreas = new ArrayList<>();
+		for (final com.etheller.warsmash.parsers.w3x.doo.Doodad doodad : placed) {
+			if ((doodad.getLife() <= 0) || (modifications.getDoodads().get(doodad.getId()) != null)) {
+				continue;
+			}
+			final GameObject row = modifications.getDestructibles().get(doodad.getId());
+			if (row == null) {
+				continue;
+			}
+			final float flyHeight = row.readSLKTagFloat("flyH");
+			final ArgbImage pathing = flyHeight > 0 ? viewer.getDestructablePathingPixelMap(row) : null;
+			if (pathing == null) {
+				continue;
+			}
+			final int rotation = getPathingRotation(getDestructableFacing(row, doodad.getAngle()));
+			final boolean turned = (rotation == 90) || (rotation == 270);
+			final float halfWidth = (turned ? pathing.getHeight() : pathing.getWidth()) * 16f;
+			final float halfHeight = (turned ? pathing.getWidth() : pathing.getHeight()) * 16f;
+			final float[] location = doodad.getLocation();
+			flyOverAreas.add(new float[] { location[0] - halfWidth, location[1] - halfHeight, location[0] + halfWidth,
+					location[1] + halfHeight, flyHeight });
+		}
+		final Element flyerMap = viewer.miscData.get("FlyerMap");
+		final int maximizeRadius = flyerMap != null ? flyerMap.getFieldValue("MaximizeRadius") : 6;
+		final int smoothLevels = flyerMap != null ? flyerMap.getFieldValue("SmoothLevels") : 3;
+		viewer.terrain.buildFlyerHeights(maximizeRadius, smoothLevels, flyOverAreas);
 	}
 
 	private static void loadTerrainDoodad(final War3MapViewer viewer, final Warcraft3MapRuntimeObjectData modifications,
@@ -231,12 +267,18 @@ final class MapViewerDoodads {
 		// read at once; any other may be read in the background while the game goes on.
 		final boolean walkable = row.readSLKTagBoolean("walkable");
 		final MdxModel model;
-		final boolean deferBefore = viewer.setDeferModelLoadsInGame(!walkable);
-		try {
-			model = getDoodadModel(viewer, doodadVariation, row);
+		if (row.readSLKTagBoolean("noRender") && !walkable) {
+			// Pathing and sight blockers are not drawn in game (data field noRender); a map may hold thousands.
+			model = viewer.emptyModel();
 		}
-		finally {
-			viewer.setDeferModelLoadsInGame(deferBefore);
+		else {
+			final boolean deferBefore = viewer.setDeferModelLoadsInGame(!walkable);
+			try {
+				model = getDoodadModel(viewer, doodadVariation, row);
+			}
+			finally {
+				viewer.setDeferModelLoadsInGame(deferBefore);
+			}
 		}
 		final MdxModel portraitModel = viewer.loadWaitingModelMdx(row.readSLKTag("portraitmodel"));
 		final boolean waitForModel = model.isPending();
@@ -253,7 +295,7 @@ final class MapViewerDoodads {
 			}
 			else {
 				destructableShadow = viewer.terrain.addShadow(shadowString, location[0], location[1],
-						!viewer.dynamicShadowManager.castsSceneShadow(model, scale[2]));
+						walkable || !viewer.dynamicShadowManager.castsSceneShadow(model, scale[2]));
 			}
 		}
 

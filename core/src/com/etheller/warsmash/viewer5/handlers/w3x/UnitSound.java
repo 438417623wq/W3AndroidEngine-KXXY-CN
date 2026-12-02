@@ -250,6 +250,14 @@ public final class UnitSound {
 		}
 	}
 
+	/** @return the file a script's sound path plays, null when the data has no such file */
+	public static FileHandle soundFile(final DataSource dataSource, final String filePath) {
+		final String resolvedPath = resolveFilePath(dataSource, filePath);
+		return dataSource.has(resolvedPath)
+				? DataSourceFileHandle.ofResolved(dataSource, DataSourceFileHandle.resolveSoundPath(dataSource, resolvedPath))
+				: null;
+	}
+
 	public static Sound createSound(final DataSource dataSource, final String filePath) {
 		return createSound(dataSource, locate(dataSource, filePath, 0));
 	}
@@ -544,6 +552,12 @@ public final class UnitSound {
 
 	public Sound getLastPlayedSound() {
 		return this.lastPlayedSound;
+	}
+
+	/** @return the path of the file played last, null before any */
+	public String getLastPlayedPath() {
+		return (this.lastPlayedSound == null) || (this.lastPlayedIndex >= this.soundPaths.size()) ? null
+				: this.soundPaths.get(this.lastPlayedIndex);
 	}
 
 	public void stop() {

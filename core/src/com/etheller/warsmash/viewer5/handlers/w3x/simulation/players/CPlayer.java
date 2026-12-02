@@ -41,6 +41,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderTarget
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.vision.CFogModifier;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.vision.CPlayerFogOfWar;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.JassGameEventsWar3;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.CommandStringErrorKeys;
 
 public class CPlayer extends CBasePlayer {
 	private static final War3ID HERO_TECHTREE = War3ID.fromString("HERO");
@@ -182,6 +183,11 @@ public class CPlayer extends CBasePlayer {
 		return this.foodCapCeiling;
 	}
 
+	/** The supply the resource bar shows: what the farms give, never above the ceiling the player may use. */
+	public int getFoodCapShown() {
+		return Math.min(this.foodCap, this.foodCapCeiling);
+	}
+
 	/**
 	 * The food a player may use: the food cap state itself stays above the ceiling, as GetPlayerState shows it.
 	 */
@@ -190,6 +196,17 @@ public class CPlayer extends CBasePlayer {
 			return Integer.MAX_VALUE / 2;
 		}
 		return Math.min(this.foodCap, this.foodCapCeiling);
+	}
+
+	/**
+	 * The error for food that cannot be paid: over the ceiling no farm helps, so the game names the food limit instead
+	 * of asking for farms.
+	 */
+	public String getFoodErrorKey(final int foodNeeded) {
+		if ((this.foodUsed + foodNeeded) > this.foodCapCeiling) {
+			return CommandStringErrorKeys.UNABLE_TO_CREATE_UNIT_DUE_TO_MAXIMUM_FOOD_LIMIT;
+		}
+		return CommandStringErrorKeys.NOT_ENOUGH_FOOD;
 	}
 
 	/** A single player chat cheat in force for this player; see CReleaseCheats for the flags. */
@@ -271,6 +288,11 @@ public class CPlayer extends CBasePlayer {
 		if (raised) {
 			retryFoodWaiters();
 		}
+	}
+
+	/** The ceiling a player starts with, before any state is set or event is registered. */
+	public void initFoodCapCeiling(final int foodCapCeiling) {
+		this.foodCapCeiling = foodCapCeiling;
 	}
 
 	public void setFoodCapCeiling(final int foodCapCeiling) {
@@ -587,8 +609,6 @@ public class CPlayer extends CBasePlayer {
 
 	public void onHeroDeath(final CUnit hero) {
 		this.stateNotifier.heroDeath();
-		firePlayerUnitEvents(hero, CommonTriggerExecutionScope::playerHeroRevivableScope,
-				JassGameEventsWar3.EVENT_PLAYER_HERO_REVIVABLE);
 	}
 
 	public void firePlayerUnitEvents(final CUnit hero,
@@ -738,8 +758,8 @@ public class CPlayer extends CBasePlayer {
 	}
 
 	public void fireHeroLevelEvents(final CUnit hero) {
-		firePlayerUnitEvents(hero, CommonTriggerExecutionScope::playerHeroRevivableScope,
-				JassGameEventsWar3.EVENT_PLAYER_HERO_LEVEL);
+		firePlayerUnitEvents(hero, (eventType, trigger, unit) -> CommonTriggerExecutionScope.heroLevelScope(eventType,
+				trigger, unit, this), JassGameEventsWar3.EVENT_PLAYER_HERO_LEVEL);
 	}
 
 	public void fireUnitDeathEvents(final CUnit dyingUnit, final CUnit killingUnit) {

@@ -137,7 +137,7 @@ public class CAbilityKaboom extends CAbilityUnitOrPointTargetSpellBase implement
 		simulation.getWorldCollision().enumUnitsInRange(caster.getX(), caster.getY(), radius, (enumUnit) -> {
 			if (enumUnit.canBeAreaTargetedBy(simulation, caster, CAreaTargetVisibility.ANY,
 					getTargetsAllowed(),
-					BooleanAbilityTargetCheckReceiver.<CWidget>getInstance().reset())) {
+					new BooleanAbilityTargetCheckReceiver<CWidget>())) {
 				float damageAmount;
 				if (caster.canReach(enumUnit, this.fullDamageRadius)) {
 					damageAmount = this.fullDamageAmount;

@@ -622,6 +622,18 @@ public class MenuUI {
 		return this.campaigns.startCampaignMission(campaignNumber, missionIndex, difficulty, reforgedMaps);
 	}
 
+	/**
+	 * Starts a mission of a custom campaign (.w3n), for a launcher that lists the campaign itself; the campaign's files
+	 * and its own progress are what the games see from now on.
+	 *
+	 * @param missionIndex the mission's button in the campaign's list
+	 * @return false when the campaign cannot be read or has no such mission
+	 */
+	public boolean startCustomCampaignMission(final File campaignFile, final int missionIndex,
+			final CMapDifficulty difficulty) {
+		return this.campaigns.startCustomCampaignMission(campaignFile, missionIndex, difficulty);
+	}
+
 	public boolean isLoadingScreenShown() {
 		return this.loadingScreen.isShown();
 	}
@@ -808,6 +820,10 @@ public class MenuUI {
 	}
 
 	public void resize() {
+		if (this.rootFrame == null) {
+			// the surface can resize before the UI exists; the frames read the viewport when they are created
+			return;
+		}
 		this.rootFrame.updateRootBounds();
 		this.rootFrame.positionBounds(this.rootFrame, this.uiViewport);
 	}
@@ -1143,7 +1159,7 @@ public class MenuUI {
 
 						@Override
 						public boolean replayTryable(final String name) {
-							return !MenuUI.REPLAY_DAMAGED.equals(MenuUI.this.replayProblem(name));
+							return MenuUI.this.replayTryable(name);
 						}
 
 						@Override
@@ -1196,6 +1212,16 @@ public class MenuUI {
 		}
 		catch (final IOException | RuntimeException e) {
 			return REPLAY_DAMAGED;
+		}
+	}
+
+	/** Whether a replay may be tried anyway: a damaged file or one of another simulation version may not. */
+	private boolean replayTryable(final String name) {
+		try (InputStream in = GameReplays.folder().child(name + GameReplays.EXTENSION).read()) {
+			return GameReplays.isSupported(CReplay.readHeader(in));
+		}
+		catch (final IOException | RuntimeException e) {
+			return false;
 		}
 	}
 

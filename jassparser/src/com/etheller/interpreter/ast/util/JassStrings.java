@@ -130,6 +130,9 @@ public final class JassStrings {
 	}
 
 	public static String substring(final String s, int start, int end) {
+		if (s == null) {
+			return null;
+		}
 		final int length = length(s);
 		if (start > length) {
 			start = length;
@@ -162,6 +165,9 @@ public final class JassStrings {
 
 	/** Only ASCII letters change case, like the original. */
 	public static String changeCase(final String s, final boolean upper) {
+		if (s == null) {
+			return null;
+		}
 		char[] chars = null;
 		for (int i = 0, n = s.length(); i < n; i++) {
 			final char c = s.charAt(i);

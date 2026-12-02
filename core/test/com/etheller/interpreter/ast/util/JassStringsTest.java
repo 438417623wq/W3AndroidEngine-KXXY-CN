@@ -1,6 +1,7 @@
 package com.etheller.interpreter.ast.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.junit.jupiter.api.Test;
 
@@ -42,5 +43,11 @@ class JassStringsTest {
 	void caseChangesAsciiOnly() {
 		assertEquals("A\u0105B", JassStrings.changeCase("a\u0105b", true));
 		assertEquals("a\u0104b", JassStrings.changeCase("A\u0104B", false));
+	}
+
+	@Test
+	void nullStringStaysNull() {
+		assertNull(JassStrings.substring(null, 0, 3));
+		assertNull(JassStrings.changeCase(null, true));
 	}
 }

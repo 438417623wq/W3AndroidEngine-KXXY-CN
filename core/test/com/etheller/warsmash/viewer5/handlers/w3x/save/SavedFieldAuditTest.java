@@ -110,8 +110,13 @@ class SavedFieldAuditTest {
 
 	static void audit(final Set<String> transientFields, final Set<String> renderTyped, final Set<String> droppedTyped)
 			throws Exception {
+		audit(transientFields, renderTyped, droppedTyped, new HashSet<>());
+	}
+
+	/** Also gives the classes a save of the simulation reaches, as the graph walks them. */
+	static void audit(final Set<String> transientFields, final Set<String> renderTyped, final Set<String> droppedTyped,
+			final Set<Class<?>> reachable) throws Exception {
 		final List<Class<?>> scanned = scanClasses();
-		final Set<Class<?>> reachable = new HashSet<>();
 		final Deque<Class<?>> queue = new ArrayDeque<>();
 		queue.add(CSimulation.class);
 		reachable.add(CSimulation.class);

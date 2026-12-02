@@ -5736,7 +5736,7 @@ SPLcom/etheller/warsmash/viewer5/handlers/w3x/DynamicShadowManager;->prepareShad
 HPLcom/etheller/warsmash/viewer5/handlers/w3x/DynamicShadowManager;->renderUnitShadowMask(Lcom/etheller/warsmash/viewer5/gl/WebGL;Lcom/etheller/warsmash/viewer5/Scene;Lcom/etheller/warsmash/viewer5/handlers/w3x/environment/Terrain;)Z
 SPLcom/etheller/warsmash/viewer5/handlers/w3x/DynamicShadowManager;->setModelShadows(Z)V
 SPLcom/etheller/warsmash/viewer5/handlers/w3x/DynamicShadowManager;->setSceneShadows(Z)V
-HPLcom/etheller/warsmash/viewer5/handlers/w3x/DynamicShadowManager;->setSunLight(Lcom/badlogic/gdx/math/Vector3;Lcom/badlogic/gdx/math/Vector3;F)V
+HPLcom/etheller/warsmash/viewer5/handlers/w3x/DynamicShadowManager;->setSunLight(Lcom/badlogic/gdx/math/Vector3;F)V
 SPLcom/etheller/warsmash/viewer5/handlers/w3x/DynamicShadowManager;->setup(Lcom/etheller/warsmash/viewer5/gl/WebGL;)Z
 HPLcom/etheller/warsmash/viewer5/handlers/w3x/DynamicShadowManager;->shadowInView(Lcom/badlogic/gdx/math/Matrix4;FFF)Z
 HPLcom/etheller/warsmash/viewer5/handlers/w3x/DynamicShadowManager;->smoothStep(FFF)F

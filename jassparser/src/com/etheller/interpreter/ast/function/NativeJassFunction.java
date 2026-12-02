@@ -55,10 +55,10 @@ public class NativeJassFunction {
 		for (int i = 0; i < this.parameters.size(); i++) {
 			final JassParameter parameter = this.parameters.get(i);
 			JassValue argument = arguments.get(i);
-			if ((argument == null) && (parameter.getType() instanceof HandleJassType)) {
-				// An element of a handle array that was never written reads as a raw null; the natives test for a
-				// null handle, not for a missing value.
-				argument = ((HandleJassType) parameter.getType()).getNullValue();
+			if ((argument == null) && hasNullValueType(parameter.getType())) {
+				// An element of a handle array that was never written, or a null string, reads as a raw null; the
+				// natives test for a null handle or string value, not for a missing value.
+				argument = parameter.getType().getNullValue();
 				try {
 					arguments.set(i, argument);
 				}
@@ -119,12 +119,16 @@ public class NativeJassFunction {
 		}
 	}
 
+	private static boolean hasNullValueType(final JassType type) {
+		return (type instanceof HandleJassType) || (type == JassType.STRING);
+	}
+
 	private JassValue callWithNullHandle(final List<JassValue> arguments, final int nullIndex,
 			final GlobalScope globalScope, final TriggerExecutionScope triggerScope) {
 		final List<JassValue> copy = new java.util.ArrayList<>(arguments);
 		for (int i = nullIndex; i < copy.size(); i++) {
-			if ((copy.get(i) == null) && (this.parameters.get(i).getType() instanceof HandleJassType)) {
-				copy.set(i, ((HandleJassType) this.parameters.get(i).getType()).getNullValue());
+			if ((copy.get(i) == null) && hasNullValueType(this.parameters.get(i).getType())) {
+				copy.set(i, this.parameters.get(i).getType().getNullValue());
 			}
 		}
 		return call(copy, globalScope, triggerScope);

@@ -1,5 +1,6 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
+import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
@@ -23,6 +24,7 @@ import com.etheller.warsmash.datasources.GameLanguage;
 import com.etheller.warsmash.datasources.GraphicsSet;
 import com.etheller.warsmash.datasources.GpuMemory;
 import com.etheller.warsmash.datasources.GraphicsSettings;
+import com.etheller.warsmash.launcher.CustomCampaigns;
 import com.etheller.warsmash.launcher.GameResult;
 import com.etheller.warsmash.launcher.MapIssue;
 import com.etheller.warsmash.launcher.MapIssueException;
@@ -34,6 +36,7 @@ import com.etheller.warsmash.networking.WarsmashClientSendingOrderListener;
 import com.etheller.warsmash.networking.WarsmashClientWriter;
 import com.etheller.warsmash.parsers.jass.Jass2;
 import com.etheller.warsmash.parsers.lua.LuaMapScript;
+import com.etheller.warsmash.parsers.w3x.War3Campaign;
 import com.etheller.warsmash.parsers.w3x.War3Map;
 import com.etheller.warsmash.parsers.w3x.objectdata.Warcraft3MapObjectData;
 import com.etheller.warsmash.parsers.w3x.w3i.War3MapW3i;
@@ -329,9 +332,11 @@ final class MenuMapStart {
 		final LanGameStart lan = this.menu.beginGameInformation.lan;
 		if (replay != null) {
 			viewer.setGameSeed(replay.getHeader().getSeed());
+			viewer.setGameStartTime(replay.getHeader().getStartTime());
 		}
 		else if (lan != null) {
 			viewer.setGameSeed((int) lan.setup().seed);
+			viewer.setGameStartTime(lan.startTime());
 		}
 		if ((replay == null) && !loadingSavedGame
 				&& GameReplays.isRecorded(isCampaignGame(mapFilename), this.menu.beginGameInformation.hostInetAddress != null)) {
@@ -758,6 +763,9 @@ final class MenuMapStart {
 		this.mapLoadFailureIssue = MapIssue.NONE;
 		try {
 			replay = GameReplays.load(file);
+			if (!GameReplays.isSupported(replay.getHeader())) {
+				throw new MapIssueException(MapIssue.REPLAY_VERSION, "v" + replay.getHeader().getEngineVersion());
+			}
 			final MapIssue issue = MapIssue.ofRecordedMap(this.menu.dataSource, replay.getHeader().getMapPath());
 			if (issue != MapIssue.NONE) {
 				throw new MapIssueException(issue, replay.getHeader().getMapPath());
@@ -796,11 +804,31 @@ final class MenuMapStart {
 		return true;
 	}
 
+	/**
+	 * A save of a custom campaign's mission is loaded with that campaign played, so that its map and files are found
+	 * again; any other save stops the custom campaign played before.
+	 *
+	 * @return the issue that keeps the save from being loaded
+	 */
+	private MapIssue playSavedCustomCampaign(final SavedGame.Header header) {
+		if (header.customCampaign == null) {
+			this.menu.campaigns.stopCustomCampaign();
+			return MapIssue.ofRecordedMap(this.menu.dataSource, header.mapFile);
+		}
+		final File campaignFile = CustomCampaigns.find(this.menu.warsmashIni, header.customCampaign);
+		if ((campaignFile == null) || (this.menu.campaigns.playCustomCampaign(campaignFile) == null)) {
+			return MapIssue.MISSING;
+		}
+		final War3Campaign campaign = War3Campaign.playing();
+		return campaign.hasMap(header.mapFile) ? MapIssue.ofName(header.mapFile)
+				: MapIssue.ofRecordedMap(this.menu.dataSource, header.mapFile);
+	}
+
 	boolean startSavedGame(final FileHandle file) {
 		CSaveStorage.finishBackgroundWrites();
 		try {
 			final SavedGame.Header header = SavedGame.readHeader(file);
-			final MapIssue issue = MapIssue.ofRecordedMap(this.menu.dataSource, header.mapFile);
+			final MapIssue issue = playSavedCustomCampaign(header);
 			if (issue != MapIssue.NONE) {
 				this.mapLoadFailureReason = issue.english;
 				this.mapLoadFailureIssue = issue;
@@ -843,6 +871,7 @@ final class MenuMapStart {
 		final WTS wtsFile = Warcraft3MapObjectData.loadWTS(map);
 		this.menu.rootFrame.setMapStrings(wtsFile);
 		final War3MapConfig war3MapConfig = new War3MapConfig(WarsmashConstants.MAX_PLAYERS);
+		war3MapConfig.applyPlayerLayout(mapInfo);
 		war3MapConfig.applyPlayerNames(mapInfo, this.menu.rootFrame::getTrigStr);
 		war3MapConfig.applyMapInformation(mapInfo);
 		final Jass2.ConfigEnvironment configEnvironment = Jass2.loadConfig(map, this.menu.uiViewport,

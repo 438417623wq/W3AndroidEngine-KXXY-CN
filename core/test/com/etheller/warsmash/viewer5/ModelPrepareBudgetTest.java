@@ -22,27 +22,27 @@ class ModelPrepareBudgetTest {
 	@Test
 	void parsedModelsWaitingForTheirBuildStopNewStarts() {
 		final ModelPrepareBudget budget = new ModelPrepareBudget();
-		assertTrue(budget.admits(0, 20 * MB));
+		assertTrue(budget.admits(0, 6 * MB));
 		assertFalse(budget.admits(0, ModelPrepareBudget.MAX_FILE_BYTES));
-		assertFalse(budget.admits(1, 30 * MB));
+		assertFalse(budget.admits(1, 10 * MB));
 	}
 
 	@Test
 	void unreadFilesCountAsTheAverageFileReadSoFar() {
 		final ModelPrepareBudget hd = new ModelPrepareBudget();
 		for (int i = 0; i < 10; i++) {
-			hd.read(6 * MB);
+			hd.read(2 * MB);
 		}
-		assertTrue(hd.admits(1, 6 * MB));
-		// three queued HD files and two parsed ones are 30 MB of files
-		assertFalse(hd.admits(3, 12 * MB));
+		assertTrue(hd.admits(1, 2 * MB));
+		// three queued HD files and two parsed ones are 10 MB of files
+		assertFalse(hd.admits(3, 4 * MB));
 
 		final ModelPrepareBudget classic = new ModelPrepareBudget();
 		for (int i = 0; i < 10; i++) {
 			classic.read(300 << 10);
 		}
 		// Classic files stay far below the bytes: only the number of queued files is limited
-		assertTrue(classic.admits(ModelPrepareBudget.MAX_UNREAD - 1, 6 * MB));
+		assertTrue(classic.admits(ModelPrepareBudget.MAX_UNREAD - 1, 5 * MB));
 		assertFalse(classic.admits(ModelPrepareBudget.MAX_UNREAD, 0));
 	}
 

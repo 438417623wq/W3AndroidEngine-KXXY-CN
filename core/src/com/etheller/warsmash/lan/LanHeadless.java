@@ -297,7 +297,7 @@ public final class LanHeadless {
 		hc.header = new java.util.function.Supplier<byte[]>() {
 			@Override
 			public byte[] get() {
-				return LanGameStart.header(System.currentTimeMillis());
+				return LanGameStart.header();
 			}
 		};
 		return hc;
@@ -773,14 +773,16 @@ public final class LanHeadless {
 		final CPlayerUnitOrderListener sender = this.start.commandSender();
 		final AbilityPointTarget point = new AbilityPointTarget(x, y);
 		for (final CAbility ability : unit.getAbilities()) {
+			final BooleanAbilityActivationReceiver activation = new BooleanAbilityActivationReceiver();
 			ability.checkCanUse(game, unit, me, OrderIds.smart, false,
-					BooleanAbilityActivationReceiver.INSTANCE.reset());
-			if (!BooleanAbilityActivationReceiver.INSTANCE.isOk()) {
+					activation);
+			if (!activation.isOk()) {
 				continue;
 			}
+			final PointAbilityTargetCheckReceiver pointReceiver = new PointAbilityTargetCheckReceiver();
 			ability.checkCanTarget(game, unit, me, OrderIds.smart, false, point,
-					PointAbilityTargetCheckReceiver.INSTANCE.reset());
-			if (PointAbilityTargetCheckReceiver.INSTANCE.getTarget() != null) {
+					pointReceiver);
+			if (pointReceiver.getTarget() != null) {
 				sender.selectUnits(new int[0], new int[] { unit.getHandleId() });
 				sender.issuePointOrder(unit.getHandleId(), ability.getHandleId(), OrderIds.smart, x, y, false);
 				return;

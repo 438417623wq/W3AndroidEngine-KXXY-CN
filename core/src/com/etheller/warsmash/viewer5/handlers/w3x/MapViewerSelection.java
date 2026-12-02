@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.math.Vector3;
@@ -314,11 +315,9 @@ final class MapViewerSelection {
 		War3MapViewer.gdxRayHeap.set(ray[0], ray[1], ray[2], ray[3] - ray[0], ray[4] - ray[1], ray[5] - ray[2]);
 		War3MapViewer.gdxRayHeap.direction.nor();// needed for libgdx
 		if (intersectWithWater) {
-			RenderMathUtils.intersectRayTriangles(War3MapViewer.gdxRayHeap, viewer.terrain.softwareWaterAndGroundMesh.vertices,
-					viewer.terrain.softwareWaterAndGroundMesh.indices, 3, out);
+			viewer.terrain.softwareWaterAndGroundMesh.intersect(War3MapViewer.gdxRayHeap, out);
 		} else {
-			RenderMathUtils.intersectRayTriangles(War3MapViewer.gdxRayHeap, viewer.terrain.softwareGroundMesh.vertices,
-					viewer.terrain.softwareGroundMesh.indices, 3, out);
+			viewer.terrain.softwareGroundMesh.intersect(War3MapViewer.gdxRayHeap, out);
 		}
 		War3MapViewer.rectangleHeap.set(Math.min(out.x, War3MapViewer.gdxRayHeap.origin.x), Math.min(out.y, War3MapViewer.gdxRayHeap.origin.y),
 				Math.abs(out.x - War3MapViewer.gdxRayHeap.origin.x), Math.abs(out.y - War3MapViewer.gdxRayHeap.origin.y));
@@ -360,6 +359,39 @@ final class MapViewerSelection {
 		viewer.confirmationInstance.vertexColor[2] = blue;
 	}
 
+	/** The width of the quad of the target ring model, which the ring's size is scaled from. */
+	private static final float TARGET_FEEDBACK_MODEL_SIZE = 76.34f;
+
+	static void showTargetFeedback(final War3MapViewer viewer, final RenderWidget widget) {
+		final MdxComplexInstance ring = viewer.targetFeedbackInstance;
+		if ((ring == null) || (widget == null) || (widget.getSelectionScale() <= 0)) {
+			return;
+		}
+		Color color = viewer.selectionCircleColorNeutral;
+		if (widget instanceof RenderUnit) {
+			final CUnit unit = ((RenderUnit) widget).getSimulationUnit();
+			final CPlayer localPlayer = viewer.simulation.getPlayer(viewer.localPlayerIndex);
+			if (!localPlayer.hasAlliance(unit.getFakePlayerIndex(), CAllianceType.PASSIVE)) {
+				color = viewer.selectionCircleColorEnemy;
+			}
+			else if (localPlayer.hasAlliance(unit.getPlayerIndex(), CAllianceType.SHARED_CONTROL)
+					|| localPlayer.hasAlliance(unit.getFakePlayerIndex(), CAllianceType.SHARED_CONTROL)) {
+				color = viewer.selectionCircleColorFriend;
+			}
+		}
+		final float x = widget.getX();
+		final float y = widget.getY();
+		final float z = Math.max(viewer.getWalkableRenderHeight(x, y), viewer.terrain.getGroundHeight(x, y));
+		ring.show();
+		ring.setSequence(0);
+		ring.setLocation(x, y, z);
+		ring.setUniformScale(widget.getSelectionScale() / TARGET_FEEDBACK_MODEL_SIZE);
+		viewer.worldScene.instanceMoved(ring, x, y);
+		ring.vertexColor[0] = color.r;
+		ring.vertexColor[1] = color.g;
+		ring.vertexColor[2] = color.b;
+	}
+
 	static RenderWidget rayPickUnit(final War3MapViewer viewer, final float x, final float y) {
 		return rayPickUnit(viewer, x, y, CWidgetFilterFunction.ACCEPT_ALL);
 	}
@@ -372,26 +404,74 @@ final class MapViewerSelection {
 		War3MapViewer.gdxRayHeap.direction.nor();// needed for libgdx
 
 		RenderWidget entity = null;
+		RenderWidget tree = null;
+		float treeDepth = Float.MAX_VALUE;
 		War3MapViewer.intersectionHeap2.set(ray[3], ray[4], ray[5]);
 		for (final RenderWidget unit : viewer.widgets) {
 			final MdxComplexInstance instance = unit.getInstance();
-			if (instance.shown() && instance.isVisible(viewer.worldScene.camera)
-					&& (instance.intersectRayWithCollisionSimple(War3MapViewer.gdxRayHeap, War3MapViewer.intersectionHeap)
-							|| (viewer.isPackageInterface() && intersectRayWithUnitPickVolume(War3MapViewer.gdxRayHeap,
-									unit, War3MapViewer.intersectionHeap)))) {
-				if (filter.call(unit.getSimulationWidget())) {
-					final float groundHeight = viewer.terrain.getGroundHeight(War3MapViewer.intersectionHeap.x, War3MapViewer.intersectionHeap.y);
-					if (War3MapViewer.intersectionHeap.z > groundHeight) {
-						if ((entity == null) && !unit.isIntersectedOnMeshAlways()) {
+			if (isPickedByVolume(unit)) {
+				if (instance.shown() && instance.isVisible(viewer.worldScene.camera)
+						&& filter.call(unit.getSimulationWidget())
+						&& intersectRayWithTreePickVolume(War3MapViewer.gdxRayHeap, unit, War3MapViewer.intersectionHeap)
+						&& (War3MapViewer.intersectionHeap.z > viewer.terrain.getGroundHeight(
+								War3MapViewer.intersectionHeap.x, War3MapViewer.intersectionHeap.y))) {
+					viewer.worldScene.camera.worldToCamera(War3MapViewer.intersectionHeap, War3MapViewer.intersectionHeap);
+					if (War3MapViewer.intersectionHeap.z < treeDepth) {
+						tree = unit;
+						treeDepth = War3MapViewer.intersectionHeap.z;
+					}
+				}
+				continue;
+			}
+			if (viewer.isPackageInterface()) {
+				if (!instance.shown() || !instance.isVisible(viewer.worldScene.camera)
+						|| !filter.call(unit.getSimulationWidget())) {
+					continue;
+				}
+				if (unit.isIntersectedOnMeshAlways()) {
+					// A building is picked on its drawn mesh. Its collision shapes are not a gate: those of the graphics
+					// packages' models cover only parts of it, and where one is entered below the terrain (a building
+					// partly sunk into the ground) the hit would be discarded though the mesh above it is clicked.
+					if (instance.intersectRayBounds(War3MapViewer.gdxRayHeap, War3MapViewer.intersectionHeap)
+							&& instance.intersectRayWithMeshSlow(War3MapViewer.gdxRayHeap, War3MapViewer.intersectionHeap)
+							&& isAboveGround(viewer, War3MapViewer.intersectionHeap)) {
+						viewer.worldScene.camera.worldToCamera(War3MapViewer.intersectionHeap, War3MapViewer.intersectionHeap);
+						if ((entity == null) || (War3MapViewer.intersectionHeap.z < War3MapViewer.intersectionHeap2.z)) {
 							entity = unit;
-						} else {
-							if (instance.intersectRayWithMeshSlow(War3MapViewer.gdxRayHeap, War3MapViewer.intersectionHeap)) {
-								if (War3MapViewer.intersectionHeap.z > viewer.terrain.getGroundHeight(War3MapViewer.intersectionHeap.x,
-										War3MapViewer.intersectionHeap.y)) {
-									viewer.worldScene.camera.worldToCamera(War3MapViewer.intersectionHeap, War3MapViewer.intersectionHeap);
-									if ((entity == null) || (War3MapViewer.intersectionHeap.z < War3MapViewer.intersectionHeap2.z)) {
-										entity = unit;
-										War3MapViewer.intersectionHeap2.set(War3MapViewer.intersectionHeap);
+							War3MapViewer.intersectionHeap2.set(War3MapViewer.intersectionHeap);
+						}
+					}
+					continue;
+				}
+				// A hit of the collision shapes that lies under the terrain does not rule out the pick volume.
+				if ((instance.intersectRayWithCollisionSimple(War3MapViewer.gdxRayHeap, War3MapViewer.intersectionHeap)
+						&& isAboveGround(viewer, War3MapViewer.intersectionHeap))
+						|| (intersectRayWithUnitPickVolume(War3MapViewer.gdxRayHeap, unit, War3MapViewer.intersectionHeap)
+								&& isAboveGround(viewer, War3MapViewer.intersectionHeap))) {
+					viewer.worldScene.camera.worldToCamera(War3MapViewer.intersectionHeap, War3MapViewer.intersectionHeap);
+					if ((entity == null) || (War3MapViewer.intersectionHeap.z < War3MapViewer.intersectionHeap2.z)) {
+						entity = unit;
+						War3MapViewer.intersectionHeap2.set(War3MapViewer.intersectionHeap);
+					}
+				}
+			}
+			else {
+				if (instance.shown() && instance.isVisible(viewer.worldScene.camera)
+						&& instance.intersectRayWithCollisionSimple(War3MapViewer.gdxRayHeap, War3MapViewer.intersectionHeap)) {
+					if (filter.call(unit.getSimulationWidget())) {
+						final float groundHeight = viewer.terrain.getGroundHeight(War3MapViewer.intersectionHeap.x, War3MapViewer.intersectionHeap.y);
+						if (War3MapViewer.intersectionHeap.z > groundHeight) {
+							if ((entity == null) && !unit.isIntersectedOnMeshAlways()) {
+								entity = unit;
+							} else {
+								if (instance.intersectRayWithMeshSlow(War3MapViewer.gdxRayHeap, War3MapViewer.intersectionHeap)) {
+									if (War3MapViewer.intersectionHeap.z > viewer.terrain.getGroundHeight(War3MapViewer.intersectionHeap.x,
+											War3MapViewer.intersectionHeap.y)) {
+										viewer.worldScene.camera.worldToCamera(War3MapViewer.intersectionHeap, War3MapViewer.intersectionHeap);
+										if ((entity == null) || (War3MapViewer.intersectionHeap.z < War3MapViewer.intersectionHeap2.z)) {
+											entity = unit;
+											War3MapViewer.intersectionHeap2.set(War3MapViewer.intersectionHeap);
+										}
 									}
 								}
 							}
@@ -401,9 +481,38 @@ final class MapViewerSelection {
 			}
 		}
 		if (entity == null) {
+			entity = tree;
+		}
+		if (entity == null) {
 			entity = pickConstructionByFootprint(viewer, x, y, filter);
 		}
 		return entity;
+	}
+
+	private static boolean isAboveGround(final War3MapViewer viewer, final Vector3 point) {
+		return point.z > viewer.terrain.getGroundHeight(point.x, point.y);
+	}
+
+	/** The tree pick volume is a cylinder as wide as a unit's, as tall as a tree is high in units of its selection circle. */
+	private static final float TREE_PICK_HEIGHT_PER_SELECTION_SIZE = 2.1f;
+
+	/**
+	 * Standing trees are picked by a volume on their selection circle, not by their model, so that a click picks the
+	 * same tree whichever graphics set draws it: the models of the graphics packages have bones that move the mesh
+	 * away from where a picking pass reads it, and the Classic ones pick on their meshes.
+	 */
+	private static boolean isPickedByVolume(final RenderWidget widget) {
+		if (!(widget instanceof RenderDestructable) || (widget.getSelectionScale() <= 0)) {
+			return false;
+		}
+		final CDestructable tree = ((RenderDestructable) widget).getSimulationDestructable();
+		return !tree.isDead() && tree.getDestType().getTargetedAs().contains(CTargetType.TREE);
+	}
+
+	static boolean intersectRayWithTreePickVolume(final Ray ray, final RenderWidget widget, final Vector3 out) {
+		final float size = widget.getSelectionScale();
+		return intersectRayWithCylinder(ray, widget.getX(), widget.getY(), widget.getZ(),
+				size * PICK_RADIUS_PER_SELECTION_SIZE, size * TREE_PICK_HEIGHT_PER_SELECTION_SIZE, out);
 	}
 
 	/**

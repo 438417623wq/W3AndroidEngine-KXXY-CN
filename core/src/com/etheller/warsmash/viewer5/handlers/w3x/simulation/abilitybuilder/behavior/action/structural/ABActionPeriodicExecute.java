@@ -86,6 +86,10 @@ public class ABActionPeriodicExecute implements ABAction {
 	 * float) counts as exactly that, so its periods neither come a step early nor drift.
 	 */
 	private static double periodSteps(final float seconds) {
+		if (!(seconds > 0)) {
+			// no delay: the actions run once in each step, not over and over in the same step
+			return 1;
+		}
 		final double steps = seconds / (double) WarsmashConstants.SIMULATION_STEP_TIME;
 		final int whole = CTimer.wholeSteps(seconds);
 		return Math.abs(steps - whole) < 1e-3 ? whole : steps;

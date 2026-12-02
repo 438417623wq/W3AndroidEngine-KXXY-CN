@@ -75,7 +75,9 @@ final class GameOptionsDialog {
 	private ScrollBarFrame keyScroll;
 	private CheckBoxFrame tooltips;
 	private CheckBoxFrame healthBars;
+	private CheckBoxFrame formationToggle;
 	private CheckBoxFrame cinematicPortraits;
+	private CheckBoxFrame newHeroBars;
 
 	private ScrollBarFrame gamma;
 	private CheckBoxFrame vSync;
@@ -231,12 +233,15 @@ final class GameOptionsDialog {
 		enable(this.keyScroll,
 				!TouchInputRouter.isActive() || Gdx.input.isPeripheralAvailable(Input.Peripheral.HardwareKeyboard));
 		disableCheckBox("SubgroupCheckBox");
-		disableCheckBox("FormationToggleCheckBox");
+		this.formationToggle = (CheckBoxFrame) frame("FormationToggleCheckBox");
 		hide("CustomKeysLabel", "CustomKeysValue", "DifficultyLabel", "DifficultyValue");
 		// Reforged has this choice in its own options screen; the panel gets it in the place of the hidden lines.
 		this.cinematicPortraits = addCheckBox("CinematicPortraitsCheckBox", "HealthBarsCheckBox",
 				"OPTIONS_SHOW_CINE_PORTRAITS",
 				this.rootFrame.smashString("SMASH_SHOW_CINE_PORTRAITS", "Show Portraits in Cinematics"));
+		this.newHeroBars = addCheckBox("NewHeroBarsCheckBox", "CinematicPortraitsCheckBox",
+				"OPTIONS_NEW_HERO_BARS",
+				this.rootFrame.smashString("SMASH_NEW_HERO_BARS", "New hero bars"));
 		addCustomFolderRow();
 	}
 
@@ -246,7 +251,7 @@ final class GameOptionsDialog {
 	 */
 	private void addCustomFolderRow() {
 		final CustomFolderChooser chooser = CustomFolderChooser.Holder.get();
-		final UIFrame above = frame("CinematicPortraitsCheckBox");
+		final UIFrame above = frame("NewHeroBarsCheckBox");
 		final FrameDefinition buttonTemplate = this.rootFrame.getTemplates().getFrame("EscMenuButtonTemplate");
 		final FrameDefinition labelTemplate = this.rootFrame.getTemplates().getFrame("EscMenuLabelTextTemplate");
 		if ((chooser == null) || !this.host.offersCustomFolder() || (above == null) || !(above.getParent() instanceof AbstractUIFrame)
@@ -547,7 +552,9 @@ final class GameOptionsDialog {
 		check(this.mouseScrollDisable, options.isMouseScrollDisabled());
 		check(this.tooltips, options.isEnhancedTooltips());
 		check(this.healthBars, options.isAlwaysShowStatusBars());
+		check(this.formationToggle, options.isFormationToggle());
 		check(this.cinematicPortraits, options.isCinematicPortraits());
+		check(this.newHeroBars, options.isNewHeroBars());
 	}
 
 	private void writeGameplay() {
@@ -557,7 +564,9 @@ final class GameOptionsDialog {
 		options.setMouseScrollDisabled(checked(this.mouseScrollDisable, options.isMouseScrollDisabled()));
 		options.setEnhancedTooltips(checked(this.tooltips, options.isEnhancedTooltips()));
 		options.setAlwaysShowStatusBars(checked(this.healthBars, options.isAlwaysShowStatusBars()));
+		options.setFormationToggle(checked(this.formationToggle, options.isFormationToggle()));
 		options.setCinematicPortraits(checked(this.cinematicPortraits, options.isCinematicPortraits()));
+		options.setNewHeroBars(checked(this.newHeroBars, options.isNewHeroBars()));
 	}
 
 	private void readVideo() {

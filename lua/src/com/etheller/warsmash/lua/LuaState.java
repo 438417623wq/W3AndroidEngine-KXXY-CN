@@ -26,6 +26,11 @@ public final class LuaState implements AutoCloseable {
 	public static final int TYPE_FUNCTION = 6;
 	public static final int TYPE_USERDATA = 7;
 	public static final int TYPE_THREAD = 8;
+	/**
+	 * The pseudo-index of the registry (LUA_REGISTRYINDEX with the 32-bit int of every platform): a table that only the
+	 * engine reaches, for its own values that scripts must not see.
+	 */
+	public static final int REGISTRY_INDEX = -1_001_000;
 
 	private static final int NO_MEMORY = Integer.MIN_VALUE;
 	private static final int STATUS_FINISHED = 0;
@@ -103,8 +108,15 @@ public final class LuaState implements AutoCloseable {
 
 	/** The values of {@code os.time()} (seconds) and {@code os.clock()}, taken from the game, not from the machine. */
 	public void setClock(final long timeSeconds, final double clockSeconds) {
+		setClock(timeSeconds, 0, clockSeconds);
+	}
+
+	/**
+	 * @param zoneOffsetSeconds how far the local time of {@code os.date} and {@code os.time{...}} is ahead of UTC
+	 */
+	public void setClock(final long timeSeconds, final int zoneOffsetSeconds, final double clockSeconds) {
 		handle();
-		nSetTime(this.state, timeSeconds, clockSeconds);
+		nSetTime(this.state, timeSeconds, zoneOffsetSeconds, clockSeconds);
 	}
 
 	public void setMemoryLimit(final long bytes) {
@@ -606,7 +618,7 @@ public final class LuaState implements AutoCloseable {
 
 	private static native void nSetRandomHook(long state, boolean on);
 
-	private static native void nSetTime(long state, long seconds, double clock);
+	private static native void nSetTime(long state, long seconds, int zoneOffset, double clock);
 
 	private static native long nMemoryUsed(long state);
 

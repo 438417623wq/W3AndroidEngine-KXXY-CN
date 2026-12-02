@@ -78,6 +78,26 @@ public final class GameMarks {
 		return out.toString();
 	}
 
+	/** How many moments a marks file holds; none when it cannot be read. */
+	public static int count(final java.io.File file) {
+		if ((file == null) || !file.isFile()) {
+			return 0;
+		}
+		int marks = 0;
+		try (java.io.BufferedReader in = java.nio.file.Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
+			String line;
+			while ((line = in.readLine()) != null) {
+				if (line.startsWith("mark ")) {
+					marks++;
+				}
+			}
+		}
+		catch (final IOException | RuntimeException e) {
+			return marks;
+		}
+		return marks;
+	}
+
 	/**
 	 * Adds a mark to the file; the first mark of a game starts the file anew.
 	 *

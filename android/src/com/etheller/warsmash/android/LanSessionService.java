@@ -113,16 +113,18 @@ public final class LanSessionService extends Service {
 
 	private void showNotification() {
 		final NotificationManager manager = getSystemService(NotificationManager.class);
-		manager.createNotificationChannel(
-				new NotificationChannel(CHANNEL, getString(R.string.lan_channel_name), NotificationManager.IMPORTANCE_LOW));
+		// The application's resources are in the launcher's language; the service's own are in the system's.
+		final Context words = getApplicationContext();
+		manager.createNotificationChannel(new NotificationChannel(CHANNEL, words.getString(R.string.lan_channel_name),
+				NotificationManager.IMPORTANCE_LOW));
 		// The launch intent of the app brings its task back to the front, whatever page it was left on.
 		final Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
 		final PendingIntent tap = launch == null ? null
 				: PendingIntent.getActivity(this, 0, launch,
 						PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 		final Notification notification = new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_lan)
-				.setContentTitle(getString(R.string.lan_notification_title))
-				.setContentText(getString(R.string.lan_notification_text)).setContentIntent(tap).setOngoing(true)
+				.setContentTitle(words.getString(R.string.lan_notification_title))
+				.setContentText(words.getString(R.string.lan_notification_text)).setContentIntent(tap).setOngoing(true)
 				.setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_SERVICE).build();
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
 			startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);

@@ -324,7 +324,7 @@ public class CAbilityHero extends AbstractCAbility {
 	}
 
 	public void selectHeroSkill(final CSimulation game, final CUnit caster, final War3ID skillId) {
-		final BooleanAbilityActivationReceiver activationReceiver = BooleanAbilityActivationReceiver.INSTANCE.reset();
+		final BooleanAbilityActivationReceiver activationReceiver = new BooleanAbilityActivationReceiver();
 		checkCanUse(game, caster, caster.getPlayerIndex(), skillId.getValue(), false, activationReceiver);
 		if (activationReceiver.isOk()) {
 			learnSkill(game, caster, skillId);
@@ -556,9 +556,7 @@ public class CAbilityHero extends AbstractCAbility {
 							(neededTotalXp - this.xp) / simulation.getPlayer(unit.getPlayerIndex()).getHandicapXP()),
 					showEffect);
 		}
-		else {
-			// remove xp TODO
-		}
+		// Measured: a level below the hero's own changes nothing; only UnitStripHeroLevel lowers a level.
 	}
 
 	public void setStrengthBase(final CSimulation game, final CUnit unit, final int strengthBase) {

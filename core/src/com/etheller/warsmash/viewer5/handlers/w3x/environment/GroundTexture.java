@@ -7,6 +7,7 @@ import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.units.Element;
 import com.etheller.warsmash.util.ImageUtils;
 import com.etheller.warsmash.util.ImageUtils.RgbaImage;
+import com.etheller.warsmash.util.SafeParse;
 
 public class GroundTexture {
 	/** Where the image lies in the ground arrays, -1 when they are full. */
@@ -23,7 +24,7 @@ public class GroundTexture {
 		if (terrainTileInfo != null) {
 			this.tileId = terrainTileInfo.getId();
 			final String buildableFieldValue = terrainTileInfo.getField("buildable");
-			this.buildable = buildableFieldValue.isEmpty() ? false : Integer.parseInt(buildableFieldValue) == 1;
+			this.buildable = buildableFieldValue.isEmpty() ? false : SafeParse.parseInt(buildableFieldValue) == 1;
 		}
 		else {
 			this.buildable = true;

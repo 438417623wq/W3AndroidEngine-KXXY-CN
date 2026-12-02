@@ -10,6 +10,8 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.inventory
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.CAbilitySpellBase;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityPointTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTargetStillAliveAndTargetableVisitor;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTargetVisitor;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.BooleanAbilityTargetCheckReceiver;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CAbstractRangedBehavior;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorCategory;
@@ -31,6 +33,11 @@ public class CBehaviorTargetSpellBase extends CAbstractRangedBehavior {
 	private int castStartTick = 0;
 	private boolean doneEffect = false;
 	private boolean channeling = false;
+	/**
+	 * A spell a script orders a hidden caster to cast keeps a target the fog hides (measured on 1.29: Dark Conversion
+	 * by a hidden caster); a caster on the map drops it (Mass Teleport onto a unit out of its player's sight).
+	 */
+	private boolean throughFog = false;
 	private boolean castEventsFired = false;
 	private int castEventTick = -1;
 	private final CExactExpiry castPoint = new CExactExpiry();
@@ -49,6 +56,7 @@ public class CBehaviorTargetSpellBase extends CAbstractRangedBehavior {
 
 	public CBehavior reset(CSimulation game, final CWidget target, final boolean autoOrder) {
 		this.reachSlack = autoOrder ? AUTO_CAST_REACH_SLACK : 0;
+		this.throughFog = game.isScriptTargetOrder() && this.unit.isHidden();
 		this.castStartTick = 0;
 		this.castPoint.cancel(game);
 		cancelBackswing(game);
@@ -268,6 +276,11 @@ public class CBehaviorTargetSpellBase extends CAbstractRangedBehavior {
 		 * BELOW: "doneEffect" allows us to channel "at" something that died, if you hit
 		 * a bug with that, then fix it here
 		 */
+		final CUnit targetUnit = (this.throughFog && !this.doneEffect) ? this.target.visit(AbilityTargetVisitor.UNIT) : null;
+		if (targetUnit != null) {
+			return !targetUnit.isDead() && !targetUnit.isHidden() && targetUnit.canBeTargetedBy(simulation, this.unit,
+					true, this.ability.getTargetsAllowed(), new BooleanAbilityTargetCheckReceiver<CWidget>(), true);
+		}
 		return this.doneEffect || this.target.visit(this.stillAliveVisitor.reset(simulation, this.unit,
 				this.ability.getTargetsAllowed()));
 	}

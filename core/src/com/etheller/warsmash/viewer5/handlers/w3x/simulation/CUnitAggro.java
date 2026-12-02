@@ -359,7 +359,7 @@ final class CUnitAggro {
 	 * Chain Lightning raises none.
 	 */
 	private static boolean raisesHitEventAtEffect(final CSimulation simulation, final CAbility ability) {
-		if (ability == null) {
+		if ((ability == null) || (ability.getAlias() == null)) {
 			return false;
 		}
 		final GameObject data = simulation.getAbilityData().getEditorData(ability.getAlias().asStringValue());
@@ -410,7 +410,7 @@ final class CUnitAggro {
 		for (final CUnitAttack attack : self.getCurrentAttacks()) {
 			// 1.29 (creep-wake-sleep r1): an attacker out of sight in the fog is still chased.
 			if (source.canBeTargetedBy(simulation, self, true, attack.getTargetsAllowed(),
-					BooleanAbilityTargetCheckReceiver.<CWidget>getInstance().reset(), true)) {
+					new BooleanAbilityTargetCheckReceiver<CWidget>(), true)) {
 				return attack;
 			}
 		}

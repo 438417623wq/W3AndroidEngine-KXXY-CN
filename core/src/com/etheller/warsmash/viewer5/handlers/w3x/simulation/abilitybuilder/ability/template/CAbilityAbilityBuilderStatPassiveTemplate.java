@@ -55,6 +55,9 @@ public class CAbilityAbilityBuilderStatPassiveTemplate extends AbilityGenericSin
 	}
 
 	private void removeExistingBuffs(CSimulation game, StatBuffFromDataField statBuff) {
+		if (statBuff.getBuff() == null) {
+			return;
+		}
 		this.caster.removeNonStackingStatBuff(game, statBuff.getBuff());
 		if (statBuff.getSecondAtkBuff() != null) {
 			this.caster.removeNonStackingStatBuff(game, statBuff.getSecondAtkBuff());
@@ -69,6 +72,9 @@ public class CAbilityAbilityBuilderStatPassiveTemplate extends AbilityGenericSin
 		}
 		removeExistingBuffs(game, statBuff);
 		createNewBuffs(statBuff);
+		if (statBuff.getBuff() == null) {
+			return;
+		}
 		this.caster.addNonStackingStatBuff(game, statBuff.getBuff());
 		if (statBuff.getSecondAtkBuff() != null) {
 			this.caster.addNonStackingStatBuff(game, statBuff.getSecondAtkBuff());
@@ -76,8 +82,13 @@ public class CAbilityAbilityBuilderStatPassiveTemplate extends AbilityGenericSin
 	}
 
 	private void createNewBuffs(StatBuffFromDataField parsedBuff) {
+		parsedBuff.setBuff(null);
 		parsedBuff.setSecondAtkBuff(null);
 		NonStackingStatBuffType type = parsedBuff.convertToNonStackingType(levelData.get(getLevel() - 1));
+		if (type == null) {
+			// An attack bonus that names neither melee nor ranged attackers gives nothing.
+			return;
+		}
 		NonStackingStatBuff newBuff = null;
 		switch (type) {
 		case RNGDATK:
@@ -180,6 +191,9 @@ public class CAbilityAbilityBuilderStatPassiveTemplate extends AbilityGenericSin
 		game.getAbilityData().createAbility(getAlias(), game.getHandleIdAllocator().createId());
 
 		for (StatBuffFromDataField statBuff : this.statBuffDataFields) {
+			if (statBuff.getBuff() == null) {
+				continue;
+			}
 			unit.addNonStackingStatBuff(game, statBuff.getBuff());
 			if (statBuff.getSecondAtkBuff() != null) {
 				unit.addNonStackingStatBuff(game, statBuff.getSecondAtkBuff());
@@ -201,6 +215,9 @@ public class CAbilityAbilityBuilderStatPassiveTemplate extends AbilityGenericSin
 			unit.removeNonStackingDisplayBuff(game, auraStackingKey, buff);
 		}
 		for (StatBuffFromDataField statBuff : this.statBuffDataFields) {
+			if (statBuff.getBuff() == null) {
+				continue;
+			}
 			unit.removeNonStackingStatBuff(game, statBuff.getBuff());
 			if (statBuff.getSecondAtkBuff() != null) {
 				unit.removeNonStackingStatBuff(game, statBuff.getSecondAtkBuff());

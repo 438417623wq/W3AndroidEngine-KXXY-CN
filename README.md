@@ -6,7 +6,7 @@
 
 <p align="center">
   <img alt="Platform: Windows and Android" src="https://img.shields.io/badge/platform-Windows%20%7C%20Android%208.0%2B-3DDC84?logo=android&logoColor=white">
-  <img alt="Version 0.5.67-hotfix1" src="https://img.shields.io/badge/version-0.5.67--hotfix1-blue">
+  <img alt="Version 0.5.132" src="https://img.shields.io/badge/version-0.5.132-blue">
   <img alt="Licence: AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-orange">
   <img alt="Engine: Warsmash" src="https://img.shields.io/badge/engine-Warsmash-8a2be2">
   <img alt="Languages: Java 17, JASS2, GLSL" src="https://img.shields.io/badge/code-Java%2017%20%7C%20JASS2%20%7C%20GLSL-lightgrey">
@@ -46,9 +46,9 @@ and Android. It has two parts:
   with OpenGL ES shaders. This fork adds touch and S Pen controls, the campaign flow, save and load, cinematics,
   graphics sets (Classic, HD, Reforged), determinism work for replays, and the memory and speed work needed on phones.
 - **The launcher** — the front end that replaces the engine's own menus: game data check, player profiles,
-  campaign and mission lists, Custom Game, Load Game, Options, Help and the result page after every campaign
-  mission. It is built from your game data in either the Classic or the Reforged look, and the same launcher
-  runs on Android (native views) and on Windows.
+  campaign and mission lists, Custom Campaigns, Custom Game, Load Game, Options and the result page after every
+  campaign mission. It is built from your game data in either the Classic or the Reforged look, and the same
+  launcher runs on Android (native views) and on Windows.
 
 The aim is to play W3 on phones and tablets with classic graphics at a steady 30 FPS on weaker devices and up to
 120 FPS on faster ones, with game rules as close to the original as measurements allow.
@@ -81,13 +81,13 @@ Legend: **Working** — used in the regular test runs or played on real devices 
 |---|---|---|---|
 | Game data | Game data folder screen and check on first start | Working | CASC install or extracted files; 1.31 and newer, including Reforged |
 | Game data | Import ZIP of prepared data | Working | Classic data, graphics sets and language packs, into the game data folder in use |
-| Launcher | Home, player profiles, Options, Help | Working | Classic and Reforged look; on Android profiles, progress and saves can be kept after uninstall |
+| Launcher | Home, player profiles, Options | Working | Classic and Reforged look; on Android profiles, progress and saves can be kept after uninstall |
 | Launcher | Campaign and mission lists | Working | Reign of Chaos and The Frozen Throne, grouped by game; campaign version and difficulty |
 | Launcher | Custom Game, Load Game | Working | Save filter on Load Game |
 | Launcher | Result page after every campaign mission, Continue to the next or Restart after a defeat | Working | Scores, hero, time and difficulty; both looks |
 | Launcher | Windows launcher | Working | Same pages and recorded scenes as on Android |
 | Launcher | View Replay | Working | Games are recorded automatically; playback on Android and Windows with any graphics set |
-| Launcher | Bug reports | Working | Capture a Bug marks the moment in the game; Report a Bug packs replay, logs and settings into one ZIP you share yourself |
+| Launcher | Bug reports | Working | Session logs of the last 5 runs are kept on the device; Capture a Bug marks the moment in the game with a screenshot; Report a Bug packs logs, crashes, replay and settings into one ZIP of at most 24 MB, saved in Download/Warsmash for a GitHub issue |
 | Game | Campaigns: cinematics, missions, victory and defeat, carry-over to the next mission | Working | Every Reign of Chaos and The Frozen Throne mission can be completed; tweaking required |
 | Game | Forsaken Kingdom campaigns | Planned | Listed as coming soon; needs Reforged 3.0 data |
 | Game | Custom games against computer players | Working | Score screen at the end; full melee AI (expanding, buying items, attack waves) is planned |
@@ -248,12 +248,12 @@ docs/images/            images used in this file
 
 ## Status and roadmap
 
-Current version: **v0.5.67-hotfix1**
+Current version: **v0.5.132**
 
 - **Custom games:** work end-to-end.
 - **Campaigns:** Reign of Chaos and The Frozen Throne can be completed to the end. Tweaking required.
 - **Controls:** full touch screen control, with S Pen support.
-- **Launcher:** built from your own game data, with Campaign, Custom Game, Load Game, Options and Help; the same
+- **Launcher:** built from your own game data, with Campaign, Custom Campaigns, Custom Game, Load Game and Options; the same
   launcher on Android and Windows.
 - **Cinematics:** campaign intro, opening and ending movies play from the game data (Windows x64 and Android).
 - **Save and load**, also from the main menu.

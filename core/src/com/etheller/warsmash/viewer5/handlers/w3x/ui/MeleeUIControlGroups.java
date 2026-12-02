@@ -13,6 +13,7 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.TimeUtils;
+import com.badlogic.gdx.utils.viewport.ExtendViewport;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.parsers.fdf.GameUI;
 import com.etheller.warsmash.parsers.fdf.datamodel.FramePoint;
@@ -43,11 +44,11 @@ final class MeleeUIControlGroups {
 	private static final int HERO_BAR_SIZE = 7;
 	/** F1 to F3 select the first three heroes of the bar. */
 	static final int HERO_HOTKEYS = 3;
-	private static final float HERO_BAR_LEFT = 0.004f;
+	static final float HERO_BAR_LEFT = 0.004f;
 	private static final float HERO_BAR_TOP = 0.034f;
-	private static final float HERO_BUTTON_SIZE = 0.038f;
+	static final float HERO_BUTTON_SIZE = 0.038f;
 	private static final float HERO_BUTTON_STEP = 0.056f;
-	private static final float IDLE_WORKER_BOTTOM = 0.17f;
+	static final float IDLE_WORKER_BOTTOM = 0.17f;
 	private static final long IDLE_WORKER_HOLD_MILLIS = 500;
 	// Measured on 1.29: the skill point badge shows 0.32 of the button wide (its art has a clear margin), in the
 	// button's bottom right corner.
@@ -262,6 +263,12 @@ final class MeleeUIControlGroups {
 		parent.add(icon);
 		icon.setVisible(false);
 		return icon;
+	}
+
+	/** Left edge of the idle worker button's slot, which it holds whether or not the button is shown. */
+	static float idleWorkerLeft(final ExtendViewport viewport) {
+		final float screenLeft = (viewport.getMinWorldWidth() - viewport.getWorldWidth()) / 2;
+		return Math.min(0, screenLeft) + GameUI.convertX(viewport, HERO_BAR_LEFT);
 	}
 
 	/**
@@ -522,6 +529,17 @@ final class MeleeUIControlGroups {
 		this.ui.cameraManager.jumpTo(x / members.size(), y / members.size());
 	}
 
+	/** The dead stay in a group until it is next selected, so the bar and the plus button count only the living. */
+	static int livingCount(final List<RenderUnit> members) {
+		int count = 0;
+		for (final RenderUnit member : members) {
+			if (!member.getSimulationUnit().isDead()) {
+				count++;
+			}
+		}
+		return count;
+	}
+
 	/** The unit a group is shown by: a hero before other units, then the higher level, then the dearer one. */
 	static CUnit strongestUnit(final List<RenderUnit> members) {
 		CUnit best = null;
@@ -560,7 +578,7 @@ final class MeleeUIControlGroups {
 	}
 
 	ControlGroupBar getControlGroupBar() {
-		if ((this.controlGroupBar == null) && TouchInputRouter.isActive()) {
+		if ((this.controlGroupBar == null) && (TouchInputRouter.installedRouter() != null)) {
 			final String buttonTexture = this.ui.rootFrame.trySkinField("UpperMenuButtonTexture");
 			this.controlGroupBar = new ControlGroupBar(this.ui.uiViewport,
 					buttonTexture == null ? null : this.ui.rootFrame.loadTexture(buttonTexture),
@@ -575,22 +593,28 @@ final class MeleeUIControlGroups {
 		return bar == null ? -1 : bar.slotAt(screenX, screenY);
 	}
 
+	/** The bar's buttons confirm a registered tap with the interface click; the keyboard hotkeys stay silent. */
 	public void selectControlGroupSlot(final int slot) {
-		switch (slot) {
-		case ControlGroupBar.PLUS_SLOT:
-			assignFirstFreeControlGroup();
-			return;
-		default:
-			selectControlGroup(ControlGroupBar.groupOfSlot(slot));
+		final boolean done = slot == ControlGroupBar.PLUS_SLOT ? assignFirstFreeControlGroup()
+				: selectControlGroup(ControlGroupBar.groupOfSlot(slot));
+		if (done) {
+			playInterfaceClick();
 		}
 	}
 
 	public void assignControlGroupSlot(final int slot, final boolean add) {
 		if (slot == ControlGroupBar.PLUS_SLOT) {
-			assignFirstFreeControlGroup();
+			if (assignFirstFreeControlGroup()) {
+				playInterfaceClick();
+			}
 			return;
 		}
 		assignControlGroup(ControlGroupBar.groupOfSlot(slot), add);
+		playInterfaceClick();
+	}
+
+	private void playInterfaceClick() {
+		this.ui.war3MapViewer.getUiSounds().getSound("InterfaceClick").play(this.ui.uiScene.audioContext, 0, 0, 0);
 	}
 
 	/**
@@ -622,13 +646,14 @@ final class MeleeUIControlGroups {
 		return true;
 	}
 
-	private void assignFirstFreeControlGroup() {
+	private boolean assignFirstFreeControlGroup() {
 		for (int slot = 0; slot < ControlGroupBar.SLOT_COUNT; slot++) {
 			final int group = ControlGroupBar.groupOfSlot(slot);
-			if (getControlGroup(group).isEmpty()) {
+			if (livingCount(getControlGroup(group)) == 0) {
 				assignControlGroup(group, false);
-				return;
+				return true;
 			}
 		}
+		return false;
 	}
 }

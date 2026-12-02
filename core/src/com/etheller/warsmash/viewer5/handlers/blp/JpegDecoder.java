@@ -140,7 +140,9 @@ public final class JpegDecoder {
 					return table.values[code + table.valueOffset[length]] & 0xFF;
 				}
 			}
-			throw new IOException("Invalid Huffman code");
+			// libjpeg, which the game decodes with, warns about a code no table entry has and reads it as
+			// symbol 0, so a corrupt stretch of an image decodes as flat blocks instead of failing the file.
+			return 0;
 		}
 
 		void resetForRestart() {

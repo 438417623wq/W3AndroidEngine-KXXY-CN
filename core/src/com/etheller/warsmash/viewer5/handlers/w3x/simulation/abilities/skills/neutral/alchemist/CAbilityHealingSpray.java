@@ -129,7 +129,7 @@ public class CAbilityHealingSpray extends CAbilityPointTargetSpellBase {
 						if (possibleTarget.canReach(point, CAbilityHealingSpray.this.areaOfEffect)
 								&& possibleTarget.canBeAreaTargetedBy(simulation, caster, CAreaTargetVisibility.ANY,
 										getTargetsAllowed(),
-										BooleanAbilityTargetCheckReceiver.<CWidget>getInstance().reset())) {
+										new BooleanAbilityTargetCheckReceiver<CWidget>())) {
 							healed.add(possibleTarget);
 						}
 						return false;

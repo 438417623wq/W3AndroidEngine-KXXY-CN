@@ -1,5 +1,6 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,5 +30,14 @@ class MeleeUIInputKeyTest {
 	@Test
 	void escapeAnswersToTheTildeKey() {
 		assertTrue(MeleeUIInput.slotMatches(false, '~', ' ', Input.Keys.ESCAPE, Input.Keys.C));
+	}
+
+	@Test
+	void aKeyWithoutNameIsNoLetter() {
+		// Android's own codes of the Control keys (113, 114) have no name in libGDX; the key press must not fail on that.
+		assertEquals(' ', MeleeUIInput.keyLetter(113));
+		assertEquals(' ', MeleeUIInput.keyLetter(114));
+		assertEquals(' ', MeleeUIInput.keyLetter(Input.Keys.CONTROL_LEFT));
+		assertEquals('W', MeleeUIInput.keyLetter(Input.Keys.W));
 	}
 }

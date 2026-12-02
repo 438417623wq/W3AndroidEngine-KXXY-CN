@@ -262,9 +262,10 @@ void JFUNC(nSetRandomHook)(JNIEnv *env, jclass cls, jlong p, jboolean on) {
   JS(p)->base.random_hook = on ? java_random : NULL;
 }
 
-void JFUNC(nSetTime)(JNIEnv *env, jclass cls, jlong p, jlong seconds, jdouble clock) {
+void JFUNC(nSetTime)(JNIEnv *env, jclass cls, jlong p, jlong seconds, jint zoneOffset, jdouble clock) {
   (void)env; (void)cls;
   JS(p)->base.time_seconds = (LUA_INTEGER)seconds;
+  JS(p)->base.zone_offset_seconds = (LUA_INTEGER)zoneOffset;
   JS(p)->base.clock_seconds = clock;
 }
 

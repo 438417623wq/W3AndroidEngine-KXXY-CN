@@ -336,6 +336,23 @@ class LuaEnvironmentTest {
 	}
 
 	@Test
+	void theGlobalsHoldOnlyFunctionsTheGameGivesScripts() throws Exception {
+		final Fixture fixture = new Fixture(null);
+		try (LuaEnvironment lua = new LuaEnvironment(fixture.program.getGlobalScope(), host(90))) {
+			lua.runNow(lua.loadChunk(String.join("\n",
+					"local engine = {}",
+					"for k, v in pairs(_G) do",
+					"  if type(v) == 'function' and k:sub(1, 2) == '__' then engine[#engine + 1] = k end",
+					"end",
+					"table.sort(engine)",
+					"Log(table.concat(engine, ' '))",
+					"Log(os.date('!%Y-%m-%d %H:%M:%S') .. ' ' .. os.date('*t').min .. ' ' .. os.time())")
+					.getBytes(StandardCharsets.UTF_8), "globals"));
+			assertEquals(Arrays.asList("__jarray", "1970-01-12 13:48:10 48 1000090"), fixture.log);
+		}
+	}
+
+	@Test
 	void handlesAreOneValuePerObjectAndWorkAsKeys() throws Exception {
 		final Fixture fixture = new Fixture(null);
 		try (LuaEnvironment lua = new LuaEnvironment(fixture.program.getGlobalScope(), host())) {
@@ -408,8 +425,9 @@ class LuaEnvironmentTest {
 	void functionsOfCallsThatKeepNothingAreFreedAndThoseOfRunningThreadsStayUntilTheyEnd() throws Exception {
 		final Fixture fixture = new Fixture(null);
 		try (LuaEnvironment lua = new LuaEnvironment(fixture.program.getGlobalScope(), host())) {
+			lua.runEngineChunk(
+					"function _G.Count() local n = 0 for _ in pairs(__wc.codes) do n = n + 1 end return n end");
 			lua.runNow(lua.loadChunk(String.join("\n",
-					"function Count() local n = 0 for _ in pairs(__wc.codes) do n = n + 1 end return n end",
 					"function Later1() TriggerSleepAction(1.0) Log('later done') end")
 					.getBytes(StandardCharsets.UTF_8), "defs"));
 			lua.runNow(lua.loadChunk(String.join("\n",
@@ -452,6 +470,34 @@ class LuaEnvironmentTest {
 			lua.runNow(lua.loadChunk("Log(tostring(os.time()) .. ' ' .. tostring(os.clock()))"
 					.getBytes(StandardCharsets.UTF_8), "clock"));
 			assertEquals(Arrays.asList("1000012 12.75"), fixture.log);
+		}
+	}
+
+	@Test
+	void aMapScriptHasOnlyTheLibrariesOfTheGame() throws Exception {
+		final Fixture fixture = new Fixture(null);
+		try (LuaEnvironment lua = new LuaEnvironment(fixture.program.getGlobalScope(), host())) {
+			final String script = String.join("\n",
+					"local gone = {'io', 'package', 'require', 'dofile', 'loadfile', 'loadstring', 'debug', 'collectgarbage',",
+					"  'os.execute', 'os.remove', 'os.rename', 'os.exit', 'os.getenv', 'os.tmpname', 'os.setlocale', 'string.dump'}",
+					"local present = {}",
+					"for _, name in ipairs(gone) do",
+					"  local ok, v = pcall(load('return ' .. name))",
+					"  if ok and v ~= nil then present[#present + 1] = name end",
+					"end",
+					"Log('present: ' .. table.concat(present, ','))",
+					"local kept = {'os.time', 'os.clock', 'os.date', 'os.difftime', 'load', 'pcall', 'select', 'string.format',",
+					"  'table.sort', 'math.floor', 'coroutine.wrap', 'utf8.char'}",
+					"local missing = {}",
+					"for _, name in ipairs(kept) do",
+					"  if type(load('return ' .. name)()) ~= 'function' then missing[#missing + 1] = name end",
+					"end",
+					"Log('missing: ' .. table.concat(missing, ','))",
+					"Log('binary: ' .. tostring(load(string.char(27) .. 'Lua', 'b', 'b')))",
+					"Log('reach: ' .. tostring(load('return io', 'c', 't', _G)()) .. ' ' .. tostring(_G.io) .. ' ' .. tostring(_ENV.os.execute))",
+					"");
+			lua.runNow(lua.loadChunk(script.getBytes(StandardCharsets.UTF_8), "sandbox"));
+			assertEquals(Arrays.asList("present: ", "missing: ", "binary: nil", "reach: nil nil nil"), fixture.log);
 		}
 	}
 

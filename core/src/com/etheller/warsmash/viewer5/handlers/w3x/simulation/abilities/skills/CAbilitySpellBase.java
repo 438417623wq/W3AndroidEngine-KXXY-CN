@@ -61,7 +61,7 @@ public abstract class CAbilitySpellBase extends AbstractGenericSingleIconNoSmart
 
 		this.targetsAllowed = CTargetType
 				.parseTargetTypeSet(worldEditorAbility.getFieldAsList(AbilityFields.TARGETS_ALLOWED + level));
-		if ((requiredLevel < 6) && !isPhysical() && !isUniversal()) {
+		if ((requiredLevel < 6) && !isPhysical() && !isUniversal() && isResistedByMagicImmunity()) {
 			this.targetsAllowed.add(CTargetType.NON_MAGIC_IMMUNE);
 		}
 		if (isPhysical() && !isUniversal()) {
@@ -321,6 +321,11 @@ public abstract class CAbilitySpellBase extends AbstractGenericSingleIconNoSmart
 	@Override
 	public boolean isUniversal() {
 		return false;
+	}
+
+	/** Whether a magic-immune unit refuses this spell as a target (most spells below level 6). */
+	protected boolean isResistedByMagicImmunity() {
+		return true;
 	}
 
 	@Override

@@ -68,7 +68,7 @@ public class CAbilityItemAreaBuff extends AbstractCAbilityItemInstantUse {
 		}
 		game.getWorldCollision().enumUnitsInRange(caster.getX(), caster.getY(), this.areaOfEffect, (enumUnit) -> {
 			if (enumUnit.canBeAreaTargetedBy(game, caster, CAreaTargetVisibility.ANY, getTargetsAllowed(),
-					BooleanAbilityTargetCheckReceiver.<CWidget>getInstance().reset())) {
+					new BooleanAbilityTargetCheckReceiver<CWidget>())) {
 				applyBuff(game, enumUnit);
 				if (this.life > 0) {
 					enumUnit.heal(game, this.life);

@@ -755,8 +755,13 @@ void luaV_finishOp (lua_State *L) {
 /* fetch an instruction and prepare its execution */
 #define vmfetch()	{ \
   i = *(ci->u.l.savedpc++); \
-  if (L->hookmask & (LUA_MASKLINE | LUA_MASKCOUNT)) \
-    Protect(luaG_traceexec(L)); \
+  if (L->hookmask & (LUA_MASKLINE | LUA_MASKCOUNT)) { \
+    /* a count hook alone is due only when the count runs out: count down here, without the call */ \
+    if ((L->hookmask & LUA_MASKLINE) || L->hookcount <= 1 || (ci->callstatus & CIST_HOOKYIELD)) \
+    { Protect(luaG_traceexec(L)); } \
+    else \
+      L->hookcount--; \
+  } \
   ra = RA(i); /* WARNING: any stack reallocation invalidates 'ra' */ \
   lua_assert(base == ci->u.l.base); \
   lua_assert(base <= L->top && L->top < L->stack + L->stacksize); \

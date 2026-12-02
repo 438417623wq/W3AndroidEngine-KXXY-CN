@@ -8,7 +8,7 @@ import java.util.Arrays;
 import com.etheller.warsmash.util.OffHeapBlock;
 
 /**
- * Decodes a DDS image (DXT1, DXT3, DXT5, ATI2, and BC1 to BC3 or four byte pixels under a DX10 header) into RGBA
+ * Decodes a DDS image (DXT1, DXT3, DXT5, ATI2, and BC1 to BC5, BC7 or four byte pixels under a DX10 header) into RGBA
  * bytes, without depending on java.awt or javax.imageio: the largest stored mip level within a size limit, and the
  * smaller stored levels below it when asked.
  */
@@ -26,6 +26,9 @@ public final class DdsDecoder {
 	/** Formats a DX10 header names that no legacy four character code does; never found in a file as a code. */
 	private static final int FORMAT_RGBA = fourCC("RGBA");
 	private static final int FORMAT_BGRA = fourCC("BGRA");
+	private static final int FORMAT_BC4 = fourCC("BC4U");
+	private static final int FORMAT_BC5 = fourCC("BC5U");
+	private static final int FORMAT_BC7 = fourCC("BC7U");
 
 	private final MipLevels levels;
 
@@ -174,7 +177,7 @@ public final class DdsDecoder {
 			}
 			final int fourCC = layout.fourCC;
 			if ((fourCC != FOURCC_DXT1) && (fourCC != FOURCC_DXT3) && (fourCC != FOURCC_DXT5)
-					&& (fourCC != FOURCC_ATI2) && !isRaw(fourCC)) {
+					&& (fourCC != FOURCC_ATI2) && !isRaw(fourCC) && !isDecodeOnly(fourCC)) {
 				throw new IOException("Unsupported DDS format: " + Integer.toHexString(fourCC));
 			}
 			layout.blockSize = blockSize(fourCC);
@@ -213,7 +216,7 @@ public final class DdsDecoder {
 			return null;
 		}
 		final int fourCC = layout.fourCC;
-		if (isRaw(fourCC) || (layout.offsets[layout.first + 1] > data.limit())) {
+		if (isRaw(fourCC) || isDecodeOnly(fourCC) || (layout.offsets[layout.first + 1] > data.limit())) {
 			return null;
 		}
 		final CompressedMips levels = new CompressedMips(fourCC == FOURCC_DXT1 ? CompressedMips.FORMAT_RGBA_S3TC_DXT1
@@ -250,7 +253,12 @@ public final class DdsDecoder {
 	}
 
 	private static int blockSize(final int format) {
-		return format == FOURCC_DXT1 ? 8 : isRaw(format) ? 4 : 16;
+		return (format == FOURCC_DXT1) || (format == FORMAT_BC4) ? 8 : isRaw(format) ? 4 : 16;
+	}
+
+	/** Block formats the GPU upload path has no counterpart for, which are only decoded on the CPU. */
+	private static boolean isDecodeOnly(final int format) {
+		return (format == FORMAT_BC4) || (format == FORMAT_BC5) || (format == FORMAT_BC7);
 	}
 
 	/** Whether the format stores a pixel in four bytes, not a block of them. */
@@ -270,6 +278,13 @@ public final class DdsDecoder {
 		case 77: // BC3_UNORM
 		case 78: // BC3_UNORM_SRGB
 			return FOURCC_DXT5;
+		case 80: // BC4_UNORM
+			return FORMAT_BC4;
+		case 83: // BC5_UNORM
+			return FORMAT_BC5;
+		case 98: // BC7_UNORM
+		case 99: // BC7_UNORM_SRGB
+			return FORMAT_BC7;
 		case 28: // R8G8B8A8_UNORM
 		case 29: // R8G8B8A8_UNORM_SRGB
 			return FORMAT_RGBA;
@@ -428,6 +443,28 @@ public final class DdsDecoder {
 			for (int i = 0; i < 16; i++) {
 				block[(i * 4) + 3] = channelA[i];
 			}
+		}
+		else if (fourCC == FORMAT_BC4) {
+			decodeInterpolatedBlock(src, offset, channelA, values);
+			for (int i = 0; i < 16; i++) {
+				block[i * 4] = channelA[i];
+				block[(i * 4) + 1] = channelA[i];
+				block[(i * 4) + 2] = channelA[i];
+				block[(i * 4) + 3] = (byte) 0xFF;
+			}
+		}
+		else if (fourCC == FORMAT_BC5) {
+			decodeInterpolatedBlock(src, offset, channelA, values);
+			decodeInterpolatedBlock(src, offset + 8, channelB, values);
+			for (int i = 0; i < 16; i++) {
+				block[i * 4] = channelA[i];
+				block[(i * 4) + 1] = channelB[i];
+				block[(i * 4) + 2] = 0;
+				block[(i * 4) + 3] = (byte) 0xFF;
+			}
+		}
+		else if (fourCC == FORMAT_BC7) {
+			Bc7Decoder.decode(src, offset, block);
 		}
 		else if (fourCC == FOURCC_ATI2) {
 			// Unlike BC5, the legacy ATI2 code stores the green block first.

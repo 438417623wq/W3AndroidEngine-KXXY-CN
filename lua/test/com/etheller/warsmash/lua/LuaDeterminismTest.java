@@ -160,6 +160,27 @@ class LuaDeterminismTest {
 		assertEquals(counts[0], counts[1]);
 	}
 
+	/**
+	 * The interpreter counts the budget down without calling the hook on every instruction; the limit must still stop a
+	 * script at the instruction where Lua's own count hook stops it, in the main thread and in a script's coroutines.
+	 */
+	@Test
+	void operationLimitStopsAtTheSameInstructionAsTheCountHook() {
+		final long[] limits = { 999, 1_234_567 };
+		final String[][] expected = { { "109", "113" }, { "123500", "123571" } };
+		for (int i = 0; i < limits.length; i++) {
+			try (LuaState lua = new LuaState()) {
+				lua.setOperationLimit(limits[i]);
+				assertThrows(LuaException.class, () -> lua.run(
+						"n = 0 local t = {} while true do n = n + 1 t[n % 7] = tostring(n) end", "=loop"));
+				assertThrows(LuaException.class, () -> lua.run("m = 0 local co = coroutine.wrap(function() "
+						+ "while true do m = m + 1 coroutine.yield() end end) while true do co() end", "=co"));
+				assertEquals(expected[i][0], eval(lua, "n"));
+				assertEquals(expected[i][1], eval(lua, "m"));
+			}
+		}
+	}
+
 	@Test
 	void operationLimitCanBeRemovedAndAppliesToCoroutines() {
 		try (LuaState lua = new LuaState()) {

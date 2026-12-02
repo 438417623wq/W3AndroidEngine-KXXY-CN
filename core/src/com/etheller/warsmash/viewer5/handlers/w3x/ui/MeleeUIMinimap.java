@@ -56,6 +56,9 @@ public class MeleeUIMinimap {
 	private boolean scriptVisible = true;
 	private boolean terrainVisible = true;
 	private boolean maskedAreasPartiallyVisible;
+	// Neutral Hostile dots take MiscData's FogColorCreepNormal / FogColorCreepAllied (dark navy), not the team color.
+	private final float[] creepColor = { 0, 0, 50 / 255f };
+	private final float[] alliedCreepColor = { 0, 0, 50 / 255f };
 	private final float[] cameraFootprint = new float[8];
 	// Measured on 1.29: a remembered building's player-coloured dot in the fog is drawn at 75 % of its colour.
 	private static final float FOGGED_ICON_SHADE = 0.75f;
@@ -405,6 +408,14 @@ public class MeleeUIMinimap {
 			else if (fakePlayerIndex == player.getId()) {
 				minimapIcon = this.specialIcons[5];
 			}
+			else if (game.isNeutralAggressive(fakePlayerIndex)) {
+				minimapIcon = this.specialIcons[5];
+				final float[] creep = player.hasAlliance(fakePlayerIndex, CAllianceType.PASSIVE) ? this.alliedCreepColor
+						: this.creepColor;
+				red = creep[0];
+				green = creep[1];
+				blue = creep[2];
+			}
 			else {
 				minimapIcon = this.teamColors[fakePlayerIndex];
 			}
@@ -554,6 +565,11 @@ public class MeleeUIMinimap {
 
 	public boolean isVisible() {
 		return this.visible;
+	}
+
+	public void setCreepColors(final float[] normal, final float[] allied) {
+		System.arraycopy(normal, 0, this.creepColor, 0, 3);
+		System.arraycopy(allied, 0, this.alliedCreepColor, 0, 3);
 	}
 
 	public void setMaskedAreasPartiallyVisible(final boolean maskedAreasPartiallyVisible) {

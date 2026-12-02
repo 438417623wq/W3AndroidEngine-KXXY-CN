@@ -673,7 +673,11 @@ public abstract class CAbilityAbilityBuilderGenericActive extends AbstractGeneri
 	}
 
 	protected ABBehavior createNoTargetBehavior(CUnit unit) {
-		ABBehavior beh = new CBehaviorAbilityBuilderNoTarget(unit, localStore, this);
+		final CBehaviorAbilityBuilderNoTarget beh = new CBehaviorAbilityBuilderNoTarget(unit, localStore, this);
+		if ((this.config.getDisplayFields() != null) && (this.config.getDisplayFields().getEffectAtCastStart() != null)
+				&& this.config.getDisplayFields().getEffectAtCastStart().callback(null, unit, localStore, castId)) {
+			beh.setEffectAtCastStart(true);
+		}
 		if (this.item != null
 				|| (this.config.getDisplayFields() != null && this.config.getDisplayFields().getInstantCast() != null
 						&& this.config.getDisplayFields().getInstantCast().callback(null, unit, localStore, castId))) {
@@ -750,7 +754,7 @@ public abstract class CAbilityAbilityBuilderGenericActive extends AbstractGeneri
 				} else if (this.getUILumberCost() > p.getLumber()) {
 					receiver.activationCheckFailed(CommandStringErrorKeys.NOT_ENOUGH_LUMBER);
 				} else if (this.getUIFoodCost() > 0 && this.getUIFoodCost() > p.getFoodCapLimit() - p.getFoodUsed()) {
-					receiver.activationCheckFailed(CommandStringErrorKeys.NOT_ENOUGH_FOOD);
+					receiver.activationCheckFailed(p.getFoodErrorKey(this.getUIFoodCost()));
 				} else {
 					innerCheckExtraCastConditions(game, unit, orderId, receiver);
 				}

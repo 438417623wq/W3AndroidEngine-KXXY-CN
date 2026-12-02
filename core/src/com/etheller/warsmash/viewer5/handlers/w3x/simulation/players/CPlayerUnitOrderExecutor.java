@@ -141,6 +141,10 @@ public class CPlayerUnitOrderExecutor implements CPlayerUnitOrderListener {
 			noteCommand(unit, abilityHandleId, orderId);
 			if (abilityHandleId == 0) {
 				if (orderId == OrderIds.stop) {
+					// Measured on 1.29: a stop fires the order events like any other order.
+					if (!unit.isDead()) {
+						unit.fireOrderEvents(this.game, new COrderNoTarget(this.playerIndex, 0, orderId, queue));
+					}
 					unit.order(this.game, null, queue);
 				}
 				else if (orderId == OrderIds.holdposition) {
@@ -164,7 +168,7 @@ public class CPlayerUnitOrderExecutor implements CPlayerUnitOrderListener {
 			return;
 		}
 		if ((this.playerIndex == unit.getPlayerIndex()) || sharedControl(unit)) {
-			unit.cancelBuildQueueItem(this.game, cancelIndex);
+			unit.cancelBuildQueueItemByOrder(this.game, cancelIndex);
 		}
 	}
 

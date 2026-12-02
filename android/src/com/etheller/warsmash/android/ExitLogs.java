@@ -20,11 +20,13 @@ import android.util.Log;
 
 import com.etheller.warsmash.BuildInfo;
 import com.etheller.warsmash.launcher.CrashReport;
+import com.etheller.warsmash.launcher.SessionLog;
 
 /**
  * A process the system ended without an exception (the low-memory killer, a native crash, an application-not-responding
  * kill) leaves no crash log of its own. From Android 11 on the system keeps a record of how each process ended; the
- * next start turns an abnormal one into a crash log, so that a game that closed silently is in the bug report.
+ * next start turns an abnormal one into a crash log and a line at the end of that session's log, so that a game that
+ * closed silently is in the bug report.
  */
 final class ExitLogs {
 	private static final String TAG = "Warsmash";
@@ -94,6 +96,7 @@ final class ExitLogs {
 			preferences.edit().putString(KEY_SUMMARY, summary).apply();
 			if (CrashLogs.enabled(context)) {
 				write(context, exit, summary);
+				logInSessions(exit, summary);
 			}
 		}
 		if (newest != seen) {
@@ -197,6 +200,25 @@ final class ExitLogs {
 		CrashLogs.store(context, name,
 				CrashReport.text(details, ZoneId.systemDefault()).getBytes(StandardCharsets.UTF_8));
 		Log.i(TAG, "Logged the earlier process exit: " + summary);
+	}
+
+	/**
+	 * The session that ended gets the reason at its end, where its log stops; this session names it too. Only exits
+	 * since the last start are read, so the exit is the one of the session before this one.
+	 */
+	private static void logInSessions(final ApplicationExitInfo exit, final String summary) {
+		final String line = "PROCESS EXIT " + summary + " importance=" + importance(exit.getImportance()) + " pss="
+				+ exit.getPss() + "kB rss=" + exit.getRss() + "kB description=" + exit.getDescription();
+		final File previous = AndroidSessionLog.previousSession();
+		if ((previous != null) && previous.isFile()) {
+			try {
+				SessionLog.append(previous, "\n" + line);
+			}
+			catch (final java.io.IOException e) {
+				Log.w(TAG, "Unable to add the exit to the earlier session log", e);
+			}
+		}
+		AndroidSessionLog.line("The earlier session ended: " + line);
 	}
 
 	private static String importance(final int value) {

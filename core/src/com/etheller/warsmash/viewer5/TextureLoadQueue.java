@@ -17,6 +17,8 @@ import java.util.function.LongSupplier;
  * uploaded.
  */
 public final class TextureLoadQueue implements AutoCloseable {
+	private static final long TIGHT_HEAP_BYTES = 96L << 20;
+	private static final int TIGHT_READY_DIVISOR = 4;
 	private final ExecutorService executor;
 	private final int threads;
 	private final long readyLimit;
@@ -136,16 +138,28 @@ public final class TextureLoadQueue implements AutoCloseable {
 		if (this.closed) {
 			return;
 		}
+		final boolean tight = isHeapTight();
 		for (final Entry entry : this.entries) {
 			if (entry.future != null) {
 				continue;
 			}
-			if ((this.running >= this.threads) || (this.readyBytes >= this.readyLimit)) {
+			if ((this.running >= (tight ? 1 : this.threads))
+					|| (this.readyBytes >= (tight ? this.readyLimit / TIGHT_READY_DIVISOR : this.readyLimit))) {
 				return;
 			}
 			this.running++;
 			entry.future = this.executor.submit(() -> run(entry));
 		}
+	}
+
+	/**
+	 * Whether the heap is short enough that the work of two helpers (each a decoded texture of some 20 MB beside its
+	 * file and result) and a full queue of results could not all fit: one helper at a time and a smaller queue then.
+	 */
+	private static boolean isHeapTight() {
+		final Runtime runtime = Runtime.getRuntime();
+		final long free = runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory());
+		return free < TIGHT_HEAP_BYTES;
 	}
 
 	private void run(final Entry entry) {

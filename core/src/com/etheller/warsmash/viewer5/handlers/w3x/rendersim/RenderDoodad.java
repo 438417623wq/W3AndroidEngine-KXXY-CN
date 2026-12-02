@@ -22,7 +22,6 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.C
 
 public class RenderDoodad {
 	private static final int SAMPLE_RADIUS = 4;
-	private static final float[] VERTEX_COLOR_HEAP = { 0f, 0f, 0f, 1f };
 	public final ModelInstance instance;
 	private final GameObject row;
 	private final float maxPitch;
@@ -46,8 +45,6 @@ public class RenderDoodad {
 	/** Whether the doodad keeps animating and emitting while its place is not in sight (data field animInFog). */
 	private final boolean animatesInFog;
 	private boolean fogFrozen;
-	private byte lastFogStateColor;
-	private final float[] vertexColorBase;
 
 	/**
 	 * A non-looping sequence a script chose stays on its last frame (a banner that died stays gone); the stand
@@ -221,9 +218,10 @@ public class RenderDoodad {
 		final RenderDoodad doodad = new RenderDoodad(map, model, row, location3D, scale3D, facingRadians, maxPitch, maxRoll,
 				selectionScale, doodadVariation, false, true);
 		final float scaleZ = scale3D[2];
+		final boolean walkable = row.readSLKTagBoolean("walkable");
 		((MdxComplexInstance) doodad.instance).modelLoadedObserver = () -> {
-			((MdxComplexInstance) doodad.instance).sceneryShadow = map.getDynamicShadowManager().castsSceneShadow(model,
-					scaleZ);
+			((MdxComplexInstance) doodad.instance).sceneryShadow = !walkable
+					&& map.getDynamicShadowManager().castsSceneShadow(model, scaleZ);
 			doodad.startStandSequence();
 		};
 		return doodad;
@@ -269,8 +267,9 @@ public class RenderDoodad {
 		}
 
 		if (!waitForModel && !instance.isWaiting()) {
-			((MdxComplexInstance) instance).sceneryShadow = map.getDynamicShadowManager().castsSceneShadow(model,
-					scale3D[2]);
+			// What is walked on is part of the ground, which has no shadow of its own shape.
+			((MdxComplexInstance) instance).sceneryShadow = !row.readSLKTagBoolean("walkable")
+					&& map.getDynamicShadowManager().castsSceneShadow(model, scale3D[2]);
 		}
 		instance.move(location3D);
 		// TODO: the following pitch/roll system is a heuristic, and we probably want to
@@ -284,8 +283,9 @@ public class RenderDoodad {
 		this.x = location3D[0];
 		this.y = location3D[1];
 		applyColor(row, doodadVariation + 1, instance);
-		this.vertexColorBase = new float[] { ((MdxComplexInstance) instance).vertexColor[0],
-				((MdxComplexInstance) instance).vertexColor[1], ((MdxComplexInstance) instance).vertexColor[2] };
+		// The fog of war shade is the ground's, read where each part of the model stands, so that a doodad at the
+		// soft edge of the seen cells fades with the ground beside it.
+		((MdxComplexInstance) instance).groundFog = map.terrain;
 		final float pitchSampleForwardX = this.x + (SAMPLE_RADIUS * (float) Math.cos(facingRadians));
 		final float pitchSampleForwardY = this.y + (SAMPLE_RADIUS * (float) Math.sin(facingRadians));
 		final float pitchSampleBackwardX = this.x - (SAMPLE_RADIUS * (float) Math.cos(facingRadians));
@@ -321,11 +321,6 @@ public class RenderDoodad {
 		final int fogOfWarIndexX = pathingGrid.getFogOfWarIndexX(this.x);
 		final int fogOfWarIndexY = pathingGrid.getFogOfWarIndexY(this.y);
 		this.fogState = fogOfWar.getFogState(map.simulation, fogOfWarIndexX, fogOfWarIndexY);
-		this.lastFogStateColor = map.getFogShade(this.fogState.getMask());
-		for (int i = 0; i < this.vertexColorBase.length; i++) {
-			VERTEX_COLOR_HEAP[i] = (this.vertexColorBase[i] * (255 - (this.lastFogStateColor & 0xFF))) / 255f;
-		}
-		((MdxComplexInstance) this.instance).setVertexColor(VERTEX_COLOR_HEAP);
 		applyFogAnimation();
 	}
 
@@ -377,34 +372,12 @@ public class RenderDoodad {
 	}
 
 
-	/**
-	 * @param shadeByState fog shade of each {@link CFogState}, by ordinal, worked out once for the whole pass
-	 */
+	/** Follows the fog state of the doodad's place, which decides whether it animates there. */
 	public void updateFog(final War3MapViewer war3MapViewer, final CPlayerFogOfWar fogOfWar,
-			final PathingGrid pathingGrid, final byte[] shadeByState) {
-		updateFog(war3MapViewer, fogOfWar, pathingGrid, shadeByState, false);
-	}
-
-	/**
-	 * @param snap whether the shade jumps to the fog state instead of fading to it, as when a loaded game puts the
-	 *             fog in place at once
-	 * @return whether the shade has not reached the fog state yet
-	 */
-	public boolean updateFog(final War3MapViewer war3MapViewer, final CPlayerFogOfWar fogOfWar,
-			final PathingGrid pathingGrid, final byte[] shadeByState, final boolean snap) {
-		final CFogState newFogState = fogOfWar.getFogState(war3MapViewer.simulation,
-				pathingGrid.getFogOfWarIndexX(this.x), pathingGrid.getFogOfWarIndexY(this.y));
-		this.fogState = newFogState;
+			final PathingGrid pathingGrid) {
+		this.fogState = fogOfWar.getFogState(war3MapViewer.simulation, pathingGrid.getFogOfWarIndexX(this.x),
+				pathingGrid.getFogOfWarIndexY(this.y));
 		applyFogAnimation();
-		final byte shade = shadeByState[newFogState.ordinal()];
-		if (shade != this.lastFogStateColor) {
-			this.lastFogStateColor = snap ? shade : War3MapViewer.fadeLineOfSightColor(this.lastFogStateColor, shade);
-			for (int i = 0; i < this.vertexColorBase.length; i++) {
-				VERTEX_COLOR_HEAP[i] = (this.vertexColorBase[i] * (255 - (this.lastFogStateColor & 0xFF))) / 255f;
-			}
-			((MdxComplexInstance) this.instance).setVertexColor(VERTEX_COLOR_HEAP);
-		}
-		return shade != this.lastFogStateColor;
 	}
 
 	public float[] getVertexColor() {

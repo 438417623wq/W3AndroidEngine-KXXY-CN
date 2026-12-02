@@ -531,6 +531,51 @@ public enum RenderMathUtils {
 		return intersectRayTriangles(ray, vertices, indices, null, indices.length, vertexSize, intersection);
 	}
 
+	/**
+	 * The same for vertices whose third coordinate is kept apart: heights[v] stands for vertices[(v * vertexSize) + 2],
+	 * which is not read.
+	 */
+	public static boolean intersectRayTriangles(final Ray ray, final float[] vertices, final float[] heights,
+			final int[] indices, final int vertexSize, final Vector3 intersection) {
+		float min_dist = Float.MAX_VALUE;
+		boolean hit = false;
+
+		if ((indices.length % 3) != 0) {
+			throw new RuntimeException("triangle list size is not a multiple of 3");
+		}
+
+		for (int i = 0; i < indices.length; i += 3) {
+			final int v1 = indices[i];
+			final int v2 = indices[i + 1];
+			final int v3 = indices[i + 2];
+			final int i1 = v1 * vertexSize;
+			final int i2 = v2 * vertexSize;
+			final int i3 = v3 * vertexSize;
+
+			final boolean result = FixedIntersector.intersectRayTriangle(ray,
+					tmp1.set(vertices[i1], vertices[i1 + 1], heights[v1]),
+					tmp2.set(vertices[i2], vertices[i2 + 1], heights[v2]),
+					tmp3.set(vertices[i3], vertices[i3 + 1], heights[v3]), tmp);
+
+			if (result) {
+				final float dist = ray.origin.dst2(tmp);
+				if (dist < min_dist) {
+					min_dist = dist;
+					best.set(tmp);
+					hit = true;
+				}
+			}
+		}
+
+		if (!hit) {
+			return false;
+		}
+		if (intersection != null) {
+			intersection.set(best);
+		}
+		return true;
+	}
+
 	/** The same with the unsigned 16 bit indices of a model, kept as chars to halve their size. */
 	public static boolean intersectRayTriangles(final Ray ray, final float[] vertices, final char[] indices,
 			final int vertexSize, final Vector3 intersection) {

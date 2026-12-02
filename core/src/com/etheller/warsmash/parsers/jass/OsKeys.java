@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import com.badlogic.gdx.Input.Keys;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.JassGameEventsWar3;
 
 /**
  * The oskeytype constants of common.j are Windows virtual key codes; the interface works with libGDX key codes.
@@ -94,6 +95,24 @@ public final class OsKeys {
 	public static int toVirtual(final int gdxKey) {
 		final Integer virtual = GDX_TO_VIRTUAL.get(gdxKey);
 		return virtual == null ? -1 : virtual;
+	}
+
+	/** The arrow key event of a libGDX key press or release, or null for any other key. */
+	public static JassGameEventsWar3 arrowEvent(final int gdxKey, final boolean down) {
+		switch (gdxKey) {
+		case Keys.LEFT:
+			return down ? JassGameEventsWar3.EVENT_PLAYER_ARROW_LEFT_DOWN : JassGameEventsWar3.EVENT_PLAYER_ARROW_LEFT_UP;
+		case Keys.RIGHT:
+			return down ? JassGameEventsWar3.EVENT_PLAYER_ARROW_RIGHT_DOWN
+					: JassGameEventsWar3.EVENT_PLAYER_ARROW_RIGHT_UP;
+		case Keys.UP:
+			return down ? JassGameEventsWar3.EVENT_PLAYER_ARROW_UP_DOWN : JassGameEventsWar3.EVENT_PLAYER_ARROW_UP_UP;
+		case Keys.DOWN:
+			return down ? JassGameEventsWar3.EVENT_PLAYER_ARROW_DOWN_DOWN
+					: JassGameEventsWar3.EVENT_PLAYER_ARROW_DOWN_UP;
+		default:
+			return null;
+		}
 	}
 
 	/** The meta keys held now, as the mask the key event natives use. */

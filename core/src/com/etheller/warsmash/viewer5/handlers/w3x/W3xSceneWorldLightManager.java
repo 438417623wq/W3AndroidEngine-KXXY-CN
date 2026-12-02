@@ -87,8 +87,8 @@ public class W3xSceneWorldLightManager implements SceneLightManager, W3xSceneLig
 		this.lightDataCopyHeap.clear();
 		int offset = 0;
 		if (this.viewer.dncUnit != null) {
-			if (!this.viewer.dncUnit.lights.isEmpty()) {
-				this.viewer.dncUnit.lights.get(0).bind(0, this.lightDataCopyHeap);
+			if (!this.viewer.dncUnit.getLights().isEmpty()) {
+				this.viewer.dncUnit.getLights().get(0).bind(0, this.lightDataCopyHeap);
 				adjustPackageLight(this.lightDataCopyHeap, false);
 				offset += 16;
 				this.unitLightCount++;
@@ -106,8 +106,8 @@ public class W3xSceneWorldLightManager implements SceneLightManager, W3xSceneLig
 		this.lightDataCopyHeap.clear();
 		offset = 0;
 		if (this.viewer.dncTerrain != null) {
-			if (!this.viewer.dncTerrain.lights.isEmpty()) {
-				this.viewer.dncTerrain.lights.get(0).bind(0, this.lightDataCopyHeap);
+			if (!this.viewer.dncTerrain.getLights().isEmpty()) {
+				this.viewer.dncTerrain.getLights().get(0).bind(0, this.lightDataCopyHeap);
 				adjustPackageLight(this.lightDataCopyHeap, true);
 				offset += 16;
 				this.terrainLightCount++;

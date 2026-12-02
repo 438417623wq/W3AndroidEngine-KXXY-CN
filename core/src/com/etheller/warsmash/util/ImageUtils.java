@@ -52,6 +52,15 @@ public final class ImageUtils {
 	public static final boolean IMAGE_IO_AVAILABLE = isClassPresent("javax.imageio.ImageIO");
 	public static final String DEFAULT_ICON_PATH = "ReplaceableTextures\\CommandButtons\\BTNTemp.blp";
 
+	/**
+	 * The texture a splat or lightning table row names: its file in its Dir, or at the top of the files when a map's
+	 * table leaves Dir empty.
+	 */
+	public static String tableTexturePath(final Object dir, final Object file) {
+		final String folder = dir == null ? "" : dir.toString();
+		return folder.isEmpty() ? String.valueOf(file) : folder + "\\" + file;
+	}
+
 	public static Texture getAnyExtensionTexture(final DataSource dataSource, final String path) {
 		BufferedImage image;
 		if ((recordedTextures != null) && (Thread.currentThread() == recordingThread)) {
@@ -486,6 +495,9 @@ public final class ImageUtils {
 			return new RgbaImage(blpImage.getWidth(), blpImage.getHeight(), blpImage.getRgba(), false);
 		}
 		final AnyExtensionImage imageInfo = getAnyExtensionImageFixRGB(dataSource, path, errorType);
+		if (imageInfo.getImageData() == null) {
+			throw new IOException("The " + errorType + " " + path + " is no image");
+		}
 		final BufferedImage image = sRGBCorrect ? imageInfo.getRGBCorrectImageData() : imageInfo.getImageData();
 		return new RgbaImage(image.getWidth(), image.getHeight(), (ByteBuffer) getTextureBuffer(image),
 				imageInfo.isNeedsSRGBFix());

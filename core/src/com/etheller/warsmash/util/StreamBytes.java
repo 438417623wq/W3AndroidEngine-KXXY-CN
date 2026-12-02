@@ -14,12 +14,20 @@ import java.util.Arrays;
  */
 public final class StreamBytes {
 	private static final int MIN_GROWTH = 1 << 16;
-	/** The largest file {@link #parse} reads into the array it keeps for the thread. */
-	private static final int PARSE_SCRATCH_MAX = (int) Math.min(32 << 20, Runtime.getRuntime().maxMemory() / 32);
+	/**
+	 * The largest file {@link #parse} reads into the array it keeps for the thread. Each thread that parses keeps one,
+	 * and a bigger file than this is rare enough to take its own array.
+	 */
+	private static final int PARSE_SCRATCH_MAX = (int) Math.min(32 << 20, Runtime.getRuntime().maxMemory() / 128);
 	private static final ThreadLocal<SoftReference<byte[]>> PARSE_SCRATCH = new ThreadLocal<>();
 	private static final ThreadLocal<boolean[]> PARSING = ThreadLocal.withInitial(() -> new boolean[1]);
 
 	private StreamBytes() {
+	}
+
+	/** Lets go of the array {@link #parse} kept for the calling thread, which a thread done with loading does not need. */
+	public static void releaseScratch() {
+		PARSE_SCRATCH.remove();
 	}
 
 	/**

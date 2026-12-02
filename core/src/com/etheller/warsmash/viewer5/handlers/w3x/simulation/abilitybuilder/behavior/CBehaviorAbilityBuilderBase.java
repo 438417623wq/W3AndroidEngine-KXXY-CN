@@ -213,8 +213,9 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 				return this.unit.pollNextOrderBehavior(game);
 			}
 
-			this.ability.checkCanUse(game, unit, issuingPlayerIndex, orderId, autoOrder, BooleanAbilityActivationReceiver.INSTANCE.reset());
-			if (!BooleanAbilityActivationReceiver.INSTANCE.isOk()) {
+			final BooleanAbilityActivationReceiver activation = new BooleanAbilityActivationReceiver();
+			this.ability.checkCanUse(game, unit, issuingPlayerIndex, orderId, autoOrder, activation);
+			if (!activation.isOk()) {
 				cleanupInputs();
 				return this.unit.pollNextOrderBehavior(game);
 			}
@@ -272,8 +273,9 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 					return this.unit.pollNextOrderBehavior(game);
 				}
 
-				this.ability.checkCanUse(game, unit, issuingPlayerIndex, orderId, autoOrder, BooleanAbilityActivationReceiver.INSTANCE.reset());
-				if (!BooleanAbilityActivationReceiver.INSTANCE.isOk()) {
+				final BooleanAbilityActivationReceiver activation = new BooleanAbilityActivationReceiver();
+				this.ability.checkCanUse(game, unit, issuingPlayerIndex, orderId, autoOrder, activation);
+				if (!activation.isOk()) {
 					cleanupInputs();
 					return this.unit.pollNextOrderBehavior(game);
 				}
@@ -383,9 +385,10 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 				this.issuingPlayerIndex, this.orderId))) {
 			return false;
 		}
+		final BooleanAbilityActivationReceiver activation = new BooleanAbilityActivationReceiver();
 		this.ability.checkCanUse(game, this.unit, this.issuingPlayerIndex, this.orderId, this.autoOrder,
-				BooleanAbilityActivationReceiver.INSTANCE.reset());
-		return BooleanAbilityActivationReceiver.INSTANCE.isOk();
+				activation);
+		return activation.isOk();
 	}
 
 	private void restartCast() {

@@ -1357,8 +1357,15 @@ final class Gui {
 	private void drawTooltip(final String text) {
 		final float size = this.b.tablet ? 30 : 22;
 		final float pad = size * 0.5f;
-		final float w = Math.min(this.b.width * 0.75f, width(text, size) + (2 * pad));
-		final float h = size * 1.8f;
+		// A tip of several lines, such as what each gesture of a control scheme does, keeps one line per line.
+		final String[] lines = text.split("\n");
+		float widest = 0;
+		for (final String line : lines) {
+			widest = Math.max(widest, width(line, size));
+		}
+		final float lineH = size * 1.4f;
+		final float w = Math.min(this.b.width * 0.75f, widest + (2 * pad));
+		final float h = lines.length == 1 ? size * 1.8f : (lines.length * lineH) + (2 * pad);
 		float x = this.mouseX + (size * 0.8f);
 		float y = this.mouseY + (size * 1.2f);
 		if ((x + w) > this.b.width) {
@@ -1369,6 +1376,12 @@ final class Gui {
 		}
 		fill(x, y, w, h, 0xF0000000);
 		outline(x, y, w, h, 2, this.palette.line | 0xFF000000);
-		text(text, x + pad, y, w - (2 * pad), h, size, this.palette.text, Align.left);
+		if (lines.length == 1) {
+			text(text, x + pad, y, w - (2 * pad), h, size, this.palette.text, Align.left);
+			return;
+		}
+		for (int i = 0; i < lines.length; i++) {
+			text(lines[i], x + pad, y + pad + (i * lineH), w - (2 * pad), lineH, size, this.palette.text, Align.left);
+		}
 	}
 }

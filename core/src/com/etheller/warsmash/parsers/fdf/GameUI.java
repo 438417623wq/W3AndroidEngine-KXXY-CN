@@ -1,13 +1,13 @@
 package com.etheller.warsmash.parsers.fdf;
 
-import java.io.BufferedReader;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -63,6 +63,7 @@ import com.etheller.warsmash.parsers.fdf.frames.SimpleFrame;
 import com.etheller.warsmash.parsers.fdf.frames.SimpleStatusBarFrame;
 import com.etheller.warsmash.parsers.fdf.frames.SpriteFrame;
 import com.etheller.warsmash.parsers.fdf.frames.SpriteFrame2;
+import com.etheller.warsmash.parsers.fdf.frames.StatusBarSpriteFrame;
 import com.etheller.warsmash.parsers.fdf.frames.StringFrame;
 import com.etheller.warsmash.parsers.fdf.frames.TextAreaFrame;
 import com.etheller.warsmash.parsers.fdf.frames.TextButtonFrame;
@@ -74,6 +75,7 @@ import com.etheller.warsmash.units.custom.WTS;
 import com.etheller.warsmash.util.DataErrors;
 import com.etheller.warsmash.util.ImageUtils;
 import com.etheller.warsmash.util.Log;
+import com.etheller.warsmash.util.StreamBytes;
 import com.etheller.warsmash.util.StringBundle;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.Scene;
@@ -85,8 +87,18 @@ import com.hiveworkshop.rms.parsers.mdlx.MdlxLayer.FilterMode;
 
 public final class GameUI extends AbstractUIFrame implements UIFrame {
 	private static final boolean SHOW_BLACKNESS_BEHIND_DIALOGS = false;
+	/**
+	 * The font height of a text frame without a font of its own or of its parent (a script's BlzCreateFrameByType
+	 * "TEXT" without a template), in the 0.6 high screen, so it keeps its size at every resolution (Reforged).
+	 */
+	private static final float DEFAULT_TEXT_FONT_HEIGHT = 0.0104f;
 	public static final boolean DEBUG = false;
 	public static final boolean DEBUG_LOG = false;
+	/**
+	 * The depth of the models in the frames of a map's script: over the frames drawn over the minimap and the console's
+	 * models under them, under the dialogs.
+	 */
+	public static final float SCRIPT_SPRITE_DEPTH = 0.7f;
 	private static final boolean PIN_FAIL_IS_FATAL = false;
 	private final DataSource dataSource;
 	private final Element skin;
@@ -97,6 +109,7 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 	private final int racialCommandIndex;
 	private final FrameTemplateEnvironment templates;
 	private final List<String> loadedTocs = new ArrayList<>();
+	private final List<DataSource> loadedTocSources = new ArrayList<>();
 	private final Map<String, Texture> pathToTexture = new HashMap<>();
 	/** Paths with no texture in the data, each with the file name to report for it or null. */
 	private final Map<String, String> missingTextures = new HashMap<>();
@@ -106,6 +119,9 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 	private final Map<String, UIFrame> nameToFrame = new HashMap<>();
 	/** The frames of one name by the create context the script gave, as a script's own frames of one name differ by it. */
 	private final Map<String, Map<Integer, UIFrame>> namedByContext = new HashMap<>();
+	private UIFrame addUnder;
+	private int renderedFrom;
+	private int renderedTo = Integer.MAX_VALUE;
 	private int createContext;
 	private final Viewport fdfCoordinateResolutionDummyViewport;
 	private final DataTable skinData;
@@ -294,17 +310,30 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 	}
 
 	public void loadTOCFile(final String tocFilePath) throws IOException {
-		readTOCFile(this.dataSource, this.templates, tocFilePath);
-		this.loadedTocs.add(tocFilePath);
+		loadTOCFile(this.dataSource, tocFilePath);
 	}
 
 	/**
-	 * Takes the templates of TOC files that were read ahead, on another thread, from this interface's data source
-	 * instead of reading them here.
+	 * Reads a TOC file from the given data, such as the game's own files for the interface templates, which the game
+	 * reads before any map and which a map's files of the same name do not replace.
 	 */
-	public void adoptTemplates(final FrameTemplateEnvironment ready, final List<String> tocFilePaths) {
+	public void loadTOCFile(final DataSource tocDataSource, final String tocFilePath) throws IOException {
+		readTOCFile(tocDataSource, this.templates, tocFilePath);
+		this.loadedTocs.add(tocFilePath);
+		this.loadedTocSources.add(tocDataSource);
+	}
+
+	/**
+	 * Takes the templates of TOC files that were read ahead, on another thread, from the given data instead of
+	 * reading them here.
+	 */
+	public void adoptTemplates(final FrameTemplateEnvironment ready, final List<String> tocFilePaths,
+			final DataSource tocDataSource) {
 		this.templates.addAll(ready);
-		this.loadedTocs.addAll(tocFilePaths);
+		for (final String tocFilePath : tocFilePaths) {
+			this.loadedTocs.add(tocFilePath);
+			this.loadedTocSources.add(tocDataSource);
+		}
 	}
 
 	/**
@@ -314,8 +343,8 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 	public void releaseTemplates() {
 		this.templates.release(() -> {
 			try {
-				for (final String tocFilePath : this.loadedTocs) {
-					readTOCFile(this.dataSource, this.templates, tocFilePath);
+				for (int i = 0; i < this.loadedTocs.size(); i++) {
+					readTOCFile(this.loadedTocSources.get(i), this.templates, this.loadedTocs.get(i));
 				}
 			}
 			catch (final IOException e) {
@@ -337,20 +366,26 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 		if (tocStream == null) {
 			throw new FileNotFoundException(tocFilePath);
 		}
-		try (BufferedReader reader = new BufferedReader(new InputStreamReader(tocStream))) {
-			String line;
-			int tocLines = 0;
-			while ((line = reader.readLine()) != null) {
-				line = line.trim();
-				// A TOC file ends with an empty line, which names no file.
-				if (line.isEmpty()) {
-					continue;
-				}
-				fdfVisitor.visit(dataSourceFDFParserBuilder.buildProgram(line));
-				tocLines++;
-			}
-			Log.info("TOC file loaded " + tocLines + " lines");
+		final String toc;
+		try (InputStream stream = tocStream) {
+			toc = new String(StreamBytes.readAll(stream), StandardCharsets.UTF_8);
 		}
+		int tocLines = 0;
+		for (final String entry : toc.split("[\r\n]")) {
+			final String line = entry.trim();
+			// A TOC file ends with an empty line, which names no file.
+			if (line.isEmpty()) {
+				continue;
+			}
+			if (!dataSource.has(line)) {
+				// The files that are there are still read and the TOC counts as loaded.
+				Log.warn("TOC file " + tocFilePath + " names a file that is not there: " + line);
+				continue;
+			}
+			fdfVisitor.visit(dataSourceFDFParserBuilder.buildProgram(line));
+			tocLines++;
+		}
+		Log.info("TOC file loaded " + tocLines + " lines");
 	}
 
 	public boolean hasSkinField(final String file) {
@@ -521,8 +556,75 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 			((AbstractUIFrame) owner).add(frame);
 		}
 		else {
-			add(frame);
+			addAbove(frame, owner);
 		}
+	}
+
+	/**
+	 * A frame made under one that keeps no children of its own (a button, a text) is held by the nearest frame up the
+	 * owner's parents that keeps children, just after the owner's branch, so that it is drawn over its owner and under
+	 * what is over the owner, as children are.
+	 */
+	public void addAbove(final UIFrame frame, final UIFrame owner) {
+		UIFrame branch = owner;
+		AbstractUIFrame holder = null;
+		while ((branch != null) && ((holder = holderOf(branch)) == null)) {
+			branch = branch.getParent();
+		}
+		if (holder == null) {
+			add(frame);
+			return;
+		}
+		final List<UIFrame> held = holder.getChildFrames();
+		int index = held.indexOf(branch) + 1;
+		while ((index < held.size()) && isUnder(held.get(index), branch)) {
+			index++;
+		}
+		holder.add(index, frame);
+		if (holder == this) {
+			registerName(frame.getName(), frame);
+		}
+	}
+
+	/** The frame whose children list has this frame, or null when none has it. */
+	public AbstractUIFrame holderOf(final UIFrame frame) {
+		final UIFrame parent = frame.getParent();
+		if ((parent instanceof AbstractUIFrame) && ((AbstractUIFrame) parent).getChildFrames().contains(frame)) {
+			return (AbstractUIFrame) parent;
+		}
+		return getChildFrames().contains(frame) ? this : null;
+	}
+
+	/**
+	 * Takes out the frames under this one that were held above their owners outside it, to be held again with
+	 * {@link #addAbove} once the frame has moved.
+	 */
+	public List<UIFrame> takeHeldUnder(final UIFrame frame) {
+		final List<UIFrame> taken = new ArrayList<>();
+		UIFrame branch = frame;
+		AbstractUIFrame holder = null;
+		while ((branch != null) && ((holder = holderOf(branch)) == null)) {
+			branch = branch.getParent();
+		}
+		if (holder != null) {
+			for (final Iterator<UIFrame> iterator = holder.getChildFrames().iterator(); iterator.hasNext();) {
+				final UIFrame held = iterator.next();
+				if ((held != frame) && isUnder(held, frame)) {
+					taken.add(held);
+					iterator.remove();
+				}
+			}
+		}
+		return taken;
+	}
+
+	private static boolean isUnder(final UIFrame frame, final UIFrame ancestor) {
+		for (UIFrame parent = frame.getParent(); parent != null; parent = parent.getParent()) {
+			if (parent == ancestor) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public UIFrame createSimpleFrame(final String name, final UIFrame owner, final int createContext) {
@@ -543,7 +645,7 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 				((AbstractUIFrame) owner).add(simpleFrame);
 			}
 			else {
-				add(simpleFrame);
+				addAbove(simpleFrame, owner);
 			}
 			return simpleFrame;
 		}
@@ -553,7 +655,7 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 				((AbstractUIFrame) owner).add(inflated);
 			}
 			else {
-				add(inflated);
+				addAbove(inflated, owner);
 			}
 			return inflated;
 		}
@@ -709,6 +811,33 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 					simpleStatusBarFrame.getBorderFrame().setTexture(barTexture + "Border", this);
 				}
 				inflatedFrame = simpleStatusBarFrame;
+			}
+			else if ("STATUSBAR".equals(frameDefinition.getFrameType())) {
+				final StatusBarSpriteFrame statusBarFrame = new StatusBarSpriteFrame(frameDefinition.getName(), parent,
+						this.uiScene, viewport2);
+				this.spriteFrames.add(statusBarFrame);
+				String spriteModel = frameDefinition.getString("StatusBarSprite");
+				if (((frameDefinition.has("DecorateFileNames") || inDecorateFileNames) && (spriteModel != null))
+						&& this.skin.hasField(spriteModel)) {
+					spriteModel = this.skin.getField(spriteModel);
+				}
+				if (spriteModel != null) {
+					setSpriteFrameModel(statusBarFrame, spriteModel);
+				}
+				final Vector4Definition spriteScale = frameDefinition.getVector4("SpriteScale");
+				if (spriteScale != null) {
+					statusBarFrame.setModelScale(spriteScale.getX());
+				}
+				final Float alpha = frameDefinition.getFloat("Alpha");
+				if (alpha != null) {
+					statusBarFrame.setModelAlpha(Math.max(0, Math.min(255, alpha)) / 255f);
+				}
+				registerName(frameDefinition.getName(), statusBarFrame);
+				for (final FrameDefinition childDefinition : frameDefinition.getInnerFrames()) {
+					statusBarFrame.add(inflate(childDefinition, statusBarFrame, frameDefinition,
+							inDecorateFileNames || childDefinition.has("DecorateFileNames")));
+				}
+				inflatedFrame = statusBarFrame;
 			}
 			else if ("SCROLLBAR".equals(frameDefinition.getFrameType())
 					|| "SLIDER".equals(frameDefinition.getFrameType())) {
@@ -946,20 +1075,20 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 				if ((font == null) && (parentDefinitionIfAvailable != null)) {
 					font = parentDefinitionIfAvailable.getFont("FrameFont");
 				}
-				final Float height = frameDefinition.getFloat("Height");
 				this.fontParam.size = fontPixelSize(viewport2,
-						(font == null ? (height == null ? 0.06f : height) : font.getFontSize()));
+						font == null ? DEFAULT_TEXT_FONT_HEIGHT : font.getFontSize());
 				if (this.fontParam.size == 0) {
 					this.fontParam.size = 24;
 				}
 				if (font == null) {
-					frameFont = this.font;
+					frameFont = this.fontGenerator.generateFont(this.fontParam);
 				}
 				else {
 					frameFont = this.dynamicFontGeneratorHolder.getFontGenerator(font.getFontName())
 							.generateFont(this.fontParam);
 				}
-				String textString = frameDefinition.getName();
+				// A text frame without a Text field is empty until a script or the interface sets one.
+				String textString = "";
 				String text = frameDefinition.getString("Text");
 				if (text != null) {
 					final String decoratedString = this.templates.getDecoratedString(text);
@@ -2042,6 +2171,10 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 	 *                      what stays missing
 	 */
 	public Texture loadTexture(String path, final boolean reportMissing) {
+		if (path == null) {
+			// A texture frame without a File field draws nothing.
+			return null;
+		}
 		Texture texture = this.pathToTexture.get(path);
 		if (texture == null) {
 			if (this.missingTextures.containsKey(path)) {
@@ -2086,17 +2219,48 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 
 	@Override
 	protected void internalRender(final SpriteBatch batch, final BitmapFont baseFont, final GlyphLayout glyphLayout) {
-		for (int i = 0; i < this.spriteFrames.size(); i++) {
-			this.spriteFrames.get(i).refreshInstance();
+		if (this.renderedFrom == 0) {
+			for (int i = 0; i < this.spriteFrames.size(); i++) {
+				this.spriteFrames.get(i).refreshInstance();
+			}
 		}
-		super.internalRender(batch, baseFont, glyphLayout);
+		final List<UIFrame> children = getChildFrames();
+		final int end = Math.min(this.renderedTo, children.size());
+		for (int i = this.renderedFrom; i < end; i++) {
+			children.get(i).render(batch, baseFont, glyphLayout);
+		}
+	}
+
+	/**
+	 * Until set back to 0 and Integer.MAX_VALUE, rendering draws only these children, from the first to before the
+	 * last: the interface is drawn in layers with models between them.
+	 */
+	public void setRenderedChildren(final int from, final int to) {
+		this.renderedFrom = from;
+		this.renderedTo = to;
 	}
 
 	@Override
 	public void add(final UIFrame childFrame) {
-		super.add(childFrame);
+		final int under = this.addUnder == null ? -1 : getChildFrames().indexOf(this.addUnder);
+		if ((under >= 0) && (childFrame != null)) {
+			super.add(under, childFrame);
+		}
+		else {
+			super.add(childFrame);
+		}
 		registerName(childFrame.getName(), childFrame);
 		checkInternalMappingSize();
+	}
+
+	/**
+	 * Until set back, the frames added to the interface go just under this one of its children instead of over all of
+	 * them; returns the one set before.
+	 */
+	public UIFrame setAddUnder(final UIFrame child) {
+		final UIFrame previous = this.addUnder;
+		this.addUnder = child;
+		return previous;
 	}
 
 	public void checkInternalMappingSize() {

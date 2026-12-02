@@ -10,6 +10,7 @@ import com.etheller.warsmash.parsers.fdf.GameUI;
 import com.etheller.warsmash.parsers.fdf.frames.GlueTextButtonFrame;
 import com.etheller.warsmash.parsers.fdf.frames.StringFrame;
 import com.etheller.warsmash.parsers.jass.scope.CommonTriggerExecutionScope;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedFormerly;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.JassGameEventsWar3;
 
 public class CScriptDialogButton extends AllocatedHandle {
@@ -68,7 +69,7 @@ public class CScriptDialogButton extends AllocatedHandle {
 	}
 
 	public void click(final CScriptDialog dialog) {
-		for (final Trigger trigger : this.eventTriggers) {
+		for (final Trigger trigger : new ArrayList<>(this.eventTriggers)) {
 			final CommonTriggerExecutionScope scope = CommonTriggerExecutionScope
 					.triggerDialogScope(JassGameEventsWar3.EVENT_DIALOG_BUTTON_CLICK, trigger, dialog, this);
 			dialog.getGlobalScope().queueTrigger(null, null, trigger, scope, scope);
@@ -90,11 +91,24 @@ public class CScriptDialogButton extends AllocatedHandle {
 
 	public RemovableTriggerEvent addEvent(final Trigger trigger) {
 		this.eventTriggers.add(trigger);
-		return new RemovableTriggerEvent(trigger) {
-			@Override
-			public void remove() {
-				CScriptDialogButton.this.eventTriggers.remove(trigger);
-			}
-		};
+		return new EventRegistration(this, trigger);
+	}
+
+	private static final class EventRegistration extends RemovableTriggerEvent {
+		@SavedFormerly("this$0")
+		private final CScriptDialogButton button;
+		@SavedFormerly("val$trigger")
+		private final Trigger trigger;
+
+		private EventRegistration(final CScriptDialogButton button, final Trigger trigger) {
+			super(trigger);
+			this.button = button;
+			this.trigger = trigger;
+		}
+
+		@Override
+		public void remove() {
+			this.button.eventTriggers.remove(this.trigger);
+		}
 	}
 }

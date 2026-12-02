@@ -39,13 +39,19 @@ class JassToLuaTranspilerTest {
 				l.pushNumber(StrictMath.sqrt(l.toNumber(1)));
 				return 1;
 			});
-			// The environment defines this one for scripts; here the test does.
-			state.run("function __ra(a, b) return a + b end function __rs(a, b) return a - b end "
-					+ "function __rm(a, b) return a * b end function __rd(a, b) return a / b end "
-					+ "function __req(a, b) return a == b end function __i2r(a) return a + 0.0 end", "=arithmetic");
+			// The environment gives these to the chunk; here the test does.
+			state.run("arithmetic = {function(a, b) return a + b end, function(a, b) return a - b end, "
+					+ "function(a, b) return a * b end, function(a, b) return a / b end, "
+					+ "function(a, b) return a == b end, function(a) return a + 0.0 end}", "=arithmetic");
 			state.run("function __jarray(default) return setmetatable({}, {__index = function() return default end}) end",
 					"=jarray");
-			state.run(lua, "=transpiled");
+			state.load(lua, "=transpiled");
+			state.getGlobal("arithmetic");
+			for (int i = 1; i <= 6; i++) {
+				state.getIndex(-i, i);
+			}
+			state.remove(-7);
+			state.call(6, 0);
 			state.run("result = tostring(" + call + ")", "=call");
 			state.getGlobal("result");
 			return state.toStringValue(-1);

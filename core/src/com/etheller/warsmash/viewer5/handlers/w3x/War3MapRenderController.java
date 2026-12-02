@@ -6,6 +6,7 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.etheller.warsmash.units.Element;
 import com.etheller.warsmash.units.GameObject;
+import com.etheller.warsmash.util.ImageUtils;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.SoundLoops;
@@ -73,7 +74,7 @@ public class War3MapRenderController implements SimulationRenderController {
 		final float y = projectile.getY();
 		final float launchZ = settings.getZ() != null ? settings.getZ()
 				: source.getFlyHeight() + this.viewer.simulation.getUnitData().getProjectileLaunchZ(source.getTypeId());
-		final float height = this.viewer.terrain.getGroundHeight(x, y) + launchZ;
+		final float height = this.viewer.getFlyHeightBase(source, x, y) + launchZ;
 		final MdxModel model = this.viewer.loadModelMdx(settings.getProjectileArt());
 		if (model == null) {
 			return;
@@ -112,7 +113,7 @@ public class War3MapRenderController implements SimulationRenderController {
 		}
 		final float x = projectile.getX();
 		final float y = projectile.getY();
-		final float height = this.viewer.terrain.getGroundHeight(x, y) + source.getFlyHeight()
+		final float height = this.viewer.getFlyHeightBase(source, x, y) + source.getFlyHeight()
 				+ this.viewer.simulation.getUnitData().getProjectileLaunchZ(source.getTypeId());
 		final MdxComplexInstance modelInstance = (MdxComplexInstance) model.addInstance();
 		modelInstance.setTeamColor(this.viewer.getMissileTeamColor(source));
@@ -145,7 +146,7 @@ public class War3MapRenderController implements SimulationRenderController {
 		final float targetY = target.getY();
 		final float angleToTarget = (float) Math.atan2(targetY - y, targetX - x);
 
-		final float height = this.viewer.terrain.getGroundHeight(targetX, targetY)
+		final float height = this.viewer.getFlyHeightBase(target, targetX, targetY)
 				+ target.getFlyHeight() + target.getImpactZ();
 
 		final MdxModel model = this.viewer.loadWaitingModelMdx(missileArt);
@@ -208,8 +209,8 @@ public class War3MapRenderController implements SimulationRenderController {
 			final Element uberSplatInfo = this.viewer.terrain.uberSplatTable
 					.get(uberId.asStringValue());
 			if (uberSplatInfo != null) {
-				String uberSplatTexturePath = uberSplatInfo.getField("Dir") + "\\"
-						+ uberSplatInfo.getField("file") + ".blp";
+				String uberSplatTexturePath = ImageUtils.tableTexturePath(uberSplatInfo.getField("Dir"),
+						uberSplatInfo.getField("file")) + ".blp";
 				float uberSplatScaleValue = uberSplatInfo.getFieldFloatValue("Scale");
 				final SplatMover buildingUberSplatDynamicIngame = this.viewer.terrain
 						.addUberSplat(uberSplatTexturePath, x, y, 1, uberSplatScaleValue, false,

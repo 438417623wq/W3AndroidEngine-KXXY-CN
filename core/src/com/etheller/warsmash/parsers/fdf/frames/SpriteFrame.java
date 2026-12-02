@@ -199,8 +199,8 @@ public class SpriteFrame extends AbstractUIFrame {
 				final AbstractRenderableFrame holder = (AbstractRenderableFrame) ancestor;
 				final float holderScale = holder.getRenderScale();
 				if (holderScale != 1f) {
-					final float centerX = holder.renderBounds.x + (holder.renderBounds.width / 2);
-					final float centerY = holder.renderBounds.y + (holder.renderBounds.height / 2);
+					final float centerX = holder.getScalePivotX();
+					final float centerY = holder.getScalePivotY();
 					x = centerX + ((x - centerX) * holderScale);
 					y = centerY + ((y - centerY) * holderScale);
 					scale *= holderScale;

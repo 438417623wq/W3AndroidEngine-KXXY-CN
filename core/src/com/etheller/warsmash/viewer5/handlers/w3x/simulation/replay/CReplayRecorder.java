@@ -14,7 +14,8 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerComm
  * Records a game into a replay: after every step the commands the game's command log got since the last step, every
  * {@link CReplayHeader#getChecksumInterval()} steps the game's checksum (see {@link ChecksumSteps}), the game cache files the game reads and
  * the local values its scripts read.
- * A replay that cannot be written any more stops recording; the game goes on.
+ * A replay that cannot be written or checksummed any more stops recording, with the failure logged as an error; the
+ * game goes on.
  */
 public final class CReplayRecorder {
 	private final CSimulation game;
@@ -54,7 +55,7 @@ public final class CReplayRecorder {
 			}
 			this.lastRecordedStep = tick;
 		}
-		catch (final IOException e) {
+		catch (final IOException | RuntimeException e) {
 			fail(e);
 			return;
 		}
@@ -89,7 +90,7 @@ public final class CReplayRecorder {
 					try {
 						CReplayRecorder.this.writer.cacheRead(CReplayRecorder.this.game.getGameTurnTick(), bytes);
 					}
-					catch (final IOException e) {
+					catch (final IOException | RuntimeException e) {
 						fail(e);
 					}
 				}
@@ -112,7 +113,7 @@ public final class CReplayRecorder {
 			try {
 				this.writer.localValue(this.game.getGameTurnTick(), value);
 			}
-			catch (final IOException e) {
+			catch (final IOException | RuntimeException e) {
 				fail(e);
 			}
 		}
@@ -140,7 +141,7 @@ public final class CReplayRecorder {
 			this.stopped = true;
 			this.ended = true;
 		}
-		catch (final IOException e) {
+		catch (final IOException | RuntimeException e) {
 			fail(e);
 		}
 	}
@@ -155,13 +156,18 @@ public final class CReplayRecorder {
 		this.writtenCommands = entries.size();
 	}
 
-	private void fail(final IOException e) {
-		Log.warn("Replay recording stopped: " + e);
+	private void fail(final Exception e) {
+		if (e instanceof RuntimeException) {
+			Log.error("Replay recording stopped by a failure in the recorder, the game goes on", e);
+		}
+		else {
+			Log.warn("Replay recording stopped: " + e);
+		}
 		this.stopped = true;
 		try {
 			this.writer.close();
 		}
-		catch (final IOException closeFailure) {
+		catch (final IOException | RuntimeException closeFailure) {
 			// The recording is given up either way.
 		}
 	}

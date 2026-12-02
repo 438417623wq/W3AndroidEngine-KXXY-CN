@@ -136,10 +136,8 @@ public class CTimerDialog extends AllocatedHandle {
 				return;
 			}
 			this.shownSeconds = secondsRemaining;
-			final int minutes = secondsRemaining / 60;
-			final int seconds = secondsRemaining % 60;
-
-			rootFrame.setText(this.valueFrame, minutes + ":" + (seconds < 10 ? "0" : "") + seconds);
+			rootFrame.setText(this.valueFrame, String.format("%02d:%02d:%02d", secondsRemaining / 3600,
+					(secondsRemaining / 60) % 60, secondsRemaining % 60));
 		}
 	}
 

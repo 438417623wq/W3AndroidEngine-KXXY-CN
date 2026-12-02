@@ -182,7 +182,7 @@ public class CAbilityBlizzard extends CAbilityPointTargetSpellBase implements CC
 						if (possibleTarget.canReach(target, CAbilityBlizzard.this.areaOfEffect)
 								&& possibleTarget.canBeAreaTargetedBy(simulation, caster, CAreaTargetVisibility.ANY,
 										getTargetsAllowed(),
-										BooleanAbilityTargetCheckReceiver.<CWidget>getInstance().reset())
+										new BooleanAbilityTargetCheckReceiver<CWidget>())
 								&& !hasHitBuff(possibleTarget)) {
 							damageTargets.add(possibleTarget);
 						}

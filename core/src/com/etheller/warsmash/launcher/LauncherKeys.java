@@ -14,8 +14,8 @@ public final class LauncherKeys {
 	public static final String KEY_UPDATE_SKIPPED = "updateSkipped";
 	/** Whether the profiles are kept in the shared storage, where an uninstall leaves them (on by default; Android). */
 	public static final String KEY_PROFILES_SHARED = "profilesShared";
-	/** Whether a crash leaves a log file on the phone (off by default; the player turns it on knowing what it holds). */
-	public static final String KEY_CRASH_LOGS = "crashLogs";
+	/** Set once the player was told that the session logs are kept (they are on by default). */
+	public static final String KEY_SESSION_LOG_NOTICE = "sessionLogNotice";
 	/** Set once the player has read what unlocking a campaign by hand does and agreed. */
 	public static final String KEY_UNLOCK_ASKED = "campaignUnlockAsked";
 	/** The desktop's in-game graphics and texture size limit; Android keeps them in the engine configuration. */
@@ -24,14 +24,14 @@ public final class LauncherKeys {
 	public static final String KEY_RENDER_SCALE = "renderScale";
 	public static final String KEY_CAMPAIGN = "campaign";
 	public static final String KEY_MISSION = "mission";
+	/** The custom campaign chosen while {@link #KEY_CAMPAIGN} names custom campaigns: its file name. */
+	public static final String KEY_CUSTOM_CAMPAIGN = "customCampaign";
 	public static final String KEY_DIFFICULTY = "difficulty";
 	public static final String KEY_MAP = "customMap";
 	public static final String KEY_OPTIONS = "customOptions";
 	public static final String KEY_SAVE = "save";
 	public static final String KEY_REPLAY = "replay";
 	public static final String KEY_RETURN_PAGE = "returnPage";
-	/** What the Continue Campaign banner showed last, so that it shows at once: scene, mission, campaign line. */
-	public static final String KEY_BANNER = "banner";
 	/** The race the player chose for the custom game started last (lobby race index), for the statistics. */
 	public static final String KEY_LAUNCH_RACE = "launchRace";
 	/** Set while a game started from here runs; a launcher that finds it without a result knows the game died. */

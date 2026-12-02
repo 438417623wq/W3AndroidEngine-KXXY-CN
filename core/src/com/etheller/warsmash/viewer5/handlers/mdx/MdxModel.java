@@ -15,6 +15,7 @@ import java.util.concurrent.FutureTask;
 
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.datasources.IndependentStream;
+import com.etheller.warsmash.util.SafeParse;
 import com.etheller.warsmash.util.StreamBytes;
 
 import com.etheller.warsmash.util.Log;
@@ -53,9 +54,23 @@ public class MdxModel extends com.etheller.warsmash.viewer5.Model<MdxHandler> {
 	public List<Sequence> sequences = new ArrayList<>();
 	/** Only while the model loads. */
 	ArrayPool arrayPool;
+	private KeyStore keyStore;
 	private byte[] noVariants = new byte[0];
 
 	private boolean[] noFlags = new boolean[0];
+
+	private synchronized void sealKeys() {
+		if (this.keyStore != null) {
+			this.keyStore.seal();
+		}
+	}
+
+	synchronized KeyStore keyStore() {
+		if (this.keyStore == null) {
+			this.keyStore = new KeyStore();
+		}
+		return this.keyStore;
+	}
 
 	/** The flags of an object that varies in no sequence are only read: they share one array of the model. */
 	synchronized boolean[] noFlags(final int length) {
@@ -117,6 +132,8 @@ public class MdxModel extends com.etheller.warsmash.viewer5.Model<MdxHandler> {
 	public List<Geoset> geosets = new ArrayList<>();
 	public List<GeosetAnimation> geosetAnimations = new ArrayList<>();
 	public List<Bone> bones = new ArrayList<>();
+	/** The points that bound the top of the mesh over each sequence, as {@link ModelTop} works them out. */
+	float[][] standingPoints;
 	public List<Light> lights = new ArrayList<>();
 	public List<Helper> helpers = new ArrayList<>();
 	public List<Attachment> attachments = new ArrayList<>();
@@ -280,7 +297,7 @@ public class MdxModel extends com.etheller.warsmash.viewer5.Model<MdxHandler> {
 		while ((end < file.length()) && Character.isDigit(file.charAt(end))) {
 			end++;
 		}
-		return end == "cliff".length() ? -1 : Integer.parseInt(file.substring("cliff".length(), end));
+		return end == "cliff".length() ? -1 : SafeParse.parseInt(file.substring("cliff".length(), end), -1);
 	}
 
 	/**
@@ -341,8 +358,26 @@ public class MdxModel extends com.etheller.warsmash.viewer5.Model<MdxHandler> {
 			}
 		}
 
+		final int packageEnd = path.indexOf(".w3mod:");
 		if ("".equals(path)) {
 			path = "Textures\\white.blp";
+		}
+		else if (packageEnd > 0) {
+			// "_HD.w3mod:<path>" names a texture of a graphics package, whose textures are .dds files.
+			final String inPackage = path.substring(packageEnd + 7);
+			final int dot = inPackage.lastIndexOf('.');
+			final String dds = (dot > Math.max(inPackage.lastIndexOf('\\'), inPackage.lastIndexOf('/'))
+					? inPackage.substring(0, dot)
+					: inPackage) + ".dds";
+			final String found = dataSource.findFirst(dds, path.substring(0, packageEnd + 6) + "\\" + dds);
+			path = found != null ? found : dds;
+		}
+		else if (path.lastIndexOf('.') <=Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'))) {
+			// Models made for the Reforged editor may name a texture without its extension; the file is the .dds or
+			// the .blp of that name.
+			final String name = path.replace('/', '\\');
+			final String found = dataSource.findFirst(name + ".dds", name + ".blp");
+			path = found != null ? found : name + ".blp";
 		}
 		else if (reforged && !path.endsWith(".dds")) {
 			final String ddsPath = path.substring(0, path.length() - 4) + ".dds";
@@ -494,6 +529,7 @@ public class MdxModel extends com.etheller.warsmash.viewer5.Model<MdxHandler> {
 			}
 			this.build = null;
 			this.arrayPool = null;
+			sealKeys();
 			this.ok = true;
 			lateLoad();
 		}
@@ -528,6 +564,7 @@ public class MdxModel extends com.etheller.warsmash.viewer5.Model<MdxHandler> {
 		}
 		finally {
 			this.arrayPool = null;
+			sealKeys();
 			if (!built && (build != null)) {
 				build.discard();
 			}

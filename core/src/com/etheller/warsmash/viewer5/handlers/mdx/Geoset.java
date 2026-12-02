@@ -55,6 +55,8 @@ public class Geoset {
 	private ByteBuffer unsafePickVertices;
 	private ByteBuffer unsafePickFaces;
 	public final float centerZ;
+	/** What the top of the posed mesh is read from; null for a mesh without bones. */
+	public ModelTop.Points topPoints;
 
 	public Geoset(final MdxModel model, final int index, final int fileIndex, final int positionOffset,
 			final int normalOffset, final int uvOffset, final int tangentOffset, final int skinOffset,

@@ -251,15 +251,16 @@ static const char *checkoption (lua_State *L, const char *conv,
 static int os_date (lua_State *L) {
   size_t slen;
   const char *s = luaL_optlstring(L, 1, "%c", &slen);
-  time_t t = luaL_opt(L, l_checktime, 2, time(NULL));
+  wc_ctx *ctx = wc_getctx(L);
+  time_t t = luaL_opt(L, l_checktime, 2, (time_t)ctx->time_seconds);  /* WC-DET: the game's clock */
   const char *se = s + slen;  /* 's' end */
   struct tm tmr, *stm;
-  if (1) {  /* WC-DET: always UTC */
-    stm = l_gmtime(&t, &tmr);
-    if (*s == '!') s++;  /* skip '!' */
-  }
-  else
-    stm = NULL;
+  /* WC-DET: local time is the game's offset from UTC, not the machine's time zone; the platform's gmtime and strftime
+     differ (dates before 1970, the text of %c), so they are the engine's own */
+  int utc = (*s == '!');
+  LUA_INTEGER offset = utc ? 0 : ctx->zone_offset_seconds;
+  if (utc) s++;  /* skip '!' */
+  stm = wc_gmtime((int64_t)t + offset, &tmr);
   if (stm == NULL)  /* invalid date? */
     return luaL_error(L,
                  "time result cannot be represented in this installation");
@@ -280,7 +281,7 @@ static int os_date (lua_State *L) {
         char *buff = luaL_prepbuffsize(&b, SIZETIMEFMT);
         s++;  /* skip '%' */
         s = checkoption(L, s, se - s, cc + 1);  /* copy specifier to 'cc' */
-        reslen = strftime(buff, SIZETIMEFMT, cc, stm);
+        reslen = wc_strftime(buff, SIZETIMEFMT, cc + 1, stm, offset, utc);
         luaL_addsize(&b, reslen);
       }
     }
@@ -305,10 +306,11 @@ static int os_time (lua_State *L) {
     ts.tm_mon = getfield(L, "month", -1, 1);
     ts.tm_year = getfield(L, "year", -1, 1900);
     ts.tm_isdst = getboolfield(L, "isdst");
-    t = wc_timegm(&ts);  /* WC-DET: UTC; mktime depends on the time zone of the machine */
+    /* WC-DET: the table is the game's local time (see os_date); mktime depends on the time zone of the machine */
+    t = wc_timegm(&ts) - (time_t)wc_getctx(L)->zone_offset_seconds;
     {
       struct tm tmr;
-      struct tm *norm = l_gmtime(&t, &tmr);
+      struct tm *norm = wc_gmtime((int64_t)t + wc_getctx(L)->zone_offset_seconds, &tmr);
       if (norm != NULL) ts = *norm;
     }
     setallfields(L, &ts);  /* update fields with normalized values */

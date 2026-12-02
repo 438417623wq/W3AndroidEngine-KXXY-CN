@@ -23,8 +23,12 @@ public class CWorldCollision {
 	private static final int AIR_TREE = 8;
 	private static final int SEA_TREE = 16;
 	private static final int BUILDING_TREE = 32;
+	private static final int DYING_TREE = 64;
 	private static final boolean REACH_CHECK = Boolean.getBoolean("warsmash.collisionReachCheck");
 	private final Quadtree<CUnit> deadUnitCollision;
+	// Measured on 1.29: a dead unit that leaves no corpse to use (a building, a mechanical unit, a hero until it
+	// dissipates) is found by the script enumerations until it is gone, but by nothing that targets or collides.
+	private final Quadtree<CUnit> dyingUnitCollision;
 	private final Quadtree<CUnit> groundUnitCollision;
 	private final Quadtree<CUnit> airUnitCollision;
 	private final Quadtree<CUnit> seaUnitCollision;
@@ -49,6 +53,7 @@ public class CWorldCollision {
 
 	public CWorldCollision(final Rectangle entireMapBounds, final float maxCollisionRadius) {
 		this.deadUnitCollision = new Quadtree<>(entireMapBounds);
+		this.dyingUnitCollision = new Quadtree<>(entireMapBounds);
 		this.groundUnitCollision = new Quadtree<>(entireMapBounds);
 		this.airUnitCollision = new Quadtree<>(entireMapBounds);
 		this.seaUnitCollision = new Quadtree<>(entireMapBounds);
@@ -84,6 +89,9 @@ public class CWorldCollision {
 		if ((trees & DEAD_TREE) != 0) {
 			this.deadUnitCollision.add(unit, bounds);
 		}
+		if ((trees & DYING_TREE) != 0) {
+			this.dyingUnitCollision.add(unit, bounds);
+		}
 		if ((trees & ANY_TREE) != 0) {
 			this.anyUnitEnumerableCollision.add(unit, bounds);
 		}
@@ -106,6 +114,9 @@ public class CWorldCollision {
 	private static int treesFor(final CUnit unit) {
 		if (unit.isUsableCorpse()) {
 			return DEAD_TREE;
+		}
+		if (unit.isDead()) {
+			return DYING_TREE;
 		}
 		if (unit.isBuilding()) {
 			return ANY_TREE | BUILDING_TREE;
@@ -146,6 +157,9 @@ public class CWorldCollision {
 		}
 		if ((trees & DEAD_TREE) != 0) {
 			this.deadUnitCollision.remove(unit, bounds);
+		}
+		if ((trees & DYING_TREE) != 0) {
+			this.dyingUnitCollision.remove(unit, bounds);
 		}
 		if ((trees & BUILDING_TREE) != 0) {
 			this.buildingUnitCollision.remove(unit, bounds);
@@ -190,16 +204,21 @@ public class CWorldCollision {
 		unit.setCollisionRectangle(null);
 	}
 
+	public static boolean isInDeadTrees(final CUnit unit) {
+		return (unit.placement.collisionTrees & (DEAD_TREE | DYING_TREE)) != 0;
+	}
+
 	public void enumUnitsInRect(final Rectangle rect, final CUnitEnumFunction callback) {
-		enumSnapshot(rect, callback, true, false);
+		enumSnapshot(rect, callback, true, false, false);
 	}
 
 	public void enumCorpsesInRect(final Rectangle rect, final CUnitEnumFunction callback) {
-		enumSnapshot(rect, callback, false, true);
+		enumSnapshot(rect, callback, false, true, false);
 	}
 
+	/** What the script enumerations find: the living, the corpses and the dead not removed yet. */
 	public void enumUnitsOrCorpsesInRect(final Rectangle rect, final CUnitEnumFunction callback) {
-		enumSnapshot(rect, callback, true, true);
+		enumSnapshot(rect, callback, true, true, true);
 	}
 
 	/**
@@ -210,7 +229,7 @@ public class CWorldCollision {
 	 * unit carries the stamp of the last walk that met it, which replaces a set that had to be emptied each time.
 	 */
 	private void enumSnapshot(final Rectangle rect, final CUnitEnumFunction callback, final boolean units,
-			final boolean corpses) {
+			final boolean corpses, final boolean dying) {
 		if (this.foundListDepth == this.foundLists.size()) {
 			this.foundLists.add(new ArrayList<>());
 		}
@@ -225,6 +244,9 @@ public class CWorldCollision {
 			}
 			if (corpses) {
 				this.deadUnitCollision.intersect(rect, collector);
+			}
+			if (dying) {
+				this.dyingUnitCollision.intersect(rect, collector);
 			}
 			collector.found = null;
 			for (int i = 0, size = found.size(); i < size; i++) {
@@ -342,7 +364,8 @@ public class CWorldCollision {
 		final Set<Object> seen = acquireOtherEnumSet();
 		try {
 			this.itemsForEnum.intersect(rect, (item) -> {
-				if (!item.isHidden() && seen.add(item)) {
+				// Measured on 1.29: an item a script hid still counts; only held ones do not.
+				if ((item.getContainedInventory() == null) && seen.add(item)) {
 					found.add(item);
 				}
 				return false;
@@ -353,7 +376,7 @@ public class CWorldCollision {
 		}
 		for (final CItem item : found) {
 			// One that an earlier callback removed or gave to a unit is no longer on the ground.
-			if (!item.isHidden() && callback.call(item)) {
+			if ((item.getContainedInventory() == null) && !item.isRemoved() && callback.call(item)) {
 				return;
 			}
 		}
@@ -563,13 +586,16 @@ public class CWorldCollision {
 		final Rectangle bounds = unit.getCollisionRectangle();
 		if (bounds != null) {
 			// Also the trees it belongs in now: one put in while it could not move goes into the ground tree once it
-			// moves again.
-			final int trees = unit.placement.collisionTrees | treesFor(unit);
+			// moves again. A dead one stays where it was put.
+			final int trees = unit.isDead() ? registeredTrees(unit) : unit.placement.collisionTrees | treesFor(unit);
 			unit.placement.collisionTrees = trees;
 			final float oldX = bounds.x;
 			final float oldY = bounds.y;
 			if ((trees & DEAD_TREE) != 0) {
 				translateIn(this.deadUnitCollision, unit, bounds, oldX, oldY, xShift, yShift);
+			}
+			if ((trees & DYING_TREE) != 0) {
+				translateIn(this.dyingUnitCollision, unit, bounds, oldX, oldY, xShift, yShift);
 			}
 			if ((trees & ANY_TREE) != 0) {
 				translateIn(this.anyUnitEnumerableCollision, unit, bounds, oldX, oldY, xShift, yShift);

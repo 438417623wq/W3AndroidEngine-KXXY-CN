@@ -26,6 +26,8 @@ typedef struct wc_ctx {
   double clock_seconds;
   /* last id given to a printed table, function or userdata */
   LUA_INTEGER next_objid;
+  /* how far the local time of os.date and os.time{...} is ahead of UTC: the game's, not the machine's */
+  LUA_INTEGER zone_offset_seconds;
 } wc_ctx;
 
 /* Division of floats as the game does it: a divisor of zero gives 2^127 with the sign of the quotient, and 0/0 gives 1. */
@@ -45,6 +47,11 @@ void wc_ctx_init(wc_ctx *ctx);
 uint64_t wc_random(struct lua_State *L);
 void wc_seed_random(struct lua_State *L, LUA_INTEGER seed);
 time_t wc_timegm(struct tm *tm);
+/* like gmtime, also for the times the platform's refuses (before 1970, for one) */
+struct tm *wc_gmtime(int64_t t, struct tm *tm);
+/* One conversion of strftime ("c", "Ex", "Od", ...) as the C locale of Windows has it, the same on every platform; the
+   zone is UTC or the given offset, never the machine's. Returns the length written. */
+size_t wc_strftime(char *buf, size_t max, const char *conv, const struct tm *tm, LUA_INTEGER zone_offset, int utc);
 
 /* Runs f(L, ud) so that a Lua error raised inside (out of memory in a push, for example) comes back as the status
    instead of unwinding to whatever handler is installed, which for the bridge may be a Java frame or none at all. */

@@ -13,6 +13,7 @@ public class CRegionManager {
 	private static final Rectangle tempRect = new Rectangle();
 	private final Quadtree<CRegion> regionTree;
 	private final RegionChecker regionChecker = new RegionChecker();
+	/** Rows are made when a region first takes a cell in them: a big map has millions of cells and few regions. */
 	private final List<CRegion>[][] cellRegions;
 	private final PathingGrid pathingGrid;
 	private transient int enterTriggerDepth;
@@ -21,8 +22,25 @@ public class CRegionManager {
 
 	public CRegionManager(final Rectangle entireMapBounds, final PathingGrid pathingGrid) {
 		this.regionTree = new Quadtree<>(entireMapBounds, true);
-		this.cellRegions = new List[pathingGrid.getHeight()][pathingGrid.getWidth()];
+		this.cellRegions = new List[pathingGrid.getHeight()][];
 		this.pathingGrid = pathingGrid;
+	}
+
+	private List<CRegion> cellRegionsAt(final int y, final int x) {
+		final List<CRegion>[] row = this.cellRegions[y];
+		return (row == null) ? null : row[x];
+	}
+
+	private List<CRegion> cellRegionsForAdd(final int y, final int x) {
+		List<CRegion>[] row = this.cellRegions[y];
+		if (row == null) {
+			this.cellRegions[y] = row = new List[this.pathingGrid.getWidth()];
+		}
+		List<CRegion> list = row[x];
+		if (list == null) {
+			row[x] = list = new ArrayList<>();
+		}
+		return list;
 	}
 
 	public void addRectForRegion(final CRegion region, final Rectangle rect) {
@@ -49,7 +67,7 @@ public class CRegionManager {
 			final int maxY = cellY(area.y + area.height);
 			for (int x = minX; x <= maxX; x++) {
 				for (int y = minY; y <= maxY; y++) {
-					final List<CRegion> cellRegionsAtPoint = this.cellRegions[y][x];
+					final List<CRegion> cellRegionsAtPoint = cellRegionsAt(y, x);
 					if (cellRegionsAtPoint != null) {
 						for (final CRegion region : cellRegionsAtPoint) {
 							if (enumFunction.call(region)) {
@@ -99,12 +117,15 @@ public class CRegionManager {
 		final int maxY = cellY(currentBounds.y + currentBounds.height);
 		for (int x = minX; x <= maxX; x++) {
 			for (int y = minY; y <= maxY; y++) {
-				List<CRegion> list = this.cellRegions[y][x];
-				if (list == null) {
-					this.cellRegions[y][x] = list = new ArrayList<>();
-				}
-				list.add(region);
+				addOnce(cellRegionsForAdd(y, x), region);
 			}
+		}
+	}
+
+	/** A cell holds a region once, so that taking the cell out of the region takes it out of the cell. */
+	private static void addOnce(final List<CRegion> cell, final CRegion region) {
+		if (!cell.contains(region)) {
+			cell.add(region);
 		}
 	}
 
@@ -115,7 +136,7 @@ public class CRegionManager {
 		final int maxY = cellY(currentBounds.y + currentBounds.height);
 		for (int x = minX; x <= maxX; x++) {
 			for (int y = minY; y <= maxY; y++) {
-				final List<CRegion> list = this.cellRegions[y][x];
+				final List<CRegion> list = cellRegionsAt(y, x);
 				if (list != null) {
 					list.remove(region);
 				}
@@ -134,7 +155,7 @@ public class CRegionManager {
 		float newMaxY = this.pathingGrid.getWorldY(0);
 		for (int x = minX; x <= maxX; x++) {
 			for (int y = minY; y <= maxY; y++) {
-				final List<CRegion> list = this.cellRegions[y][x];
+				final List<CRegion> list = cellRegionsAt(y, x);
 				if (list != null) {
 					if (list.contains(region)) {
 						final float worldX = this.pathingGrid.getWorldX(x);
@@ -159,6 +180,11 @@ public class CRegionManager {
 				}
 			}
 		}
+		if ((newMinX > newMaxX) || (newMinY > newMaxY)) {
+			// No cell is left: the bounds of an empty region are a point, not inverted.
+			complexRegionBounds.set(complexRegionBounds.x, complexRegionBounds.y, 0, 0);
+			return;
+		}
 		complexRegionBounds.set(newMinX, newMinY, newMaxX - newMinX, newMaxY - newMinY);
 	}
 
@@ -166,11 +192,7 @@ public class CRegionManager {
 			final Rectangle boundsToUpdate) {
 		final int cellX = cellX(x);
 		final int cellY = cellY(y);
-		List<CRegion> list = this.cellRegions[cellY][cellX];
-		if (list == null) {
-			this.cellRegions[cellY][cellX] = list = new ArrayList<>();
-		}
-		list.add(region);
+		addOnce(cellRegionsForAdd(cellY, cellX), region);
 		final float worldX = this.pathingGrid.getWorldX(cellX);
 		final float worldY = this.pathingGrid.getWorldY(cellY);
 		final float wMinX = worldX - 16f;
@@ -182,9 +204,16 @@ public class CRegionManager {
 			final Rectangle boundsToUpdate) {
 		final int cellX = cellX(x);
 		final int cellY = cellY(y);
-		final List<CRegion> list = this.cellRegions[cellY][cellX];
+		final List<CRegion> list = cellRegionsAt(cellY, cellX);
 		if (list != null) {
 			list.remove(region);
+		}
+		// A cell strictly inside the bounds leaves them as they are: other cells still reach every edge.
+		final float worldX = this.pathingGrid.getWorldX(cellX);
+		final float worldY = this.pathingGrid.getWorldY(cellY);
+		if ((worldX - 16f > boundsToUpdate.x) && (worldX + 15f < boundsToUpdate.x + boundsToUpdate.width)
+				&& (worldY - 16f > boundsToUpdate.y) && (worldY + 15f < boundsToUpdate.y + boundsToUpdate.height)) {
+			return;
 		}
 		computeNewMinimumComplexRegionBounds(region, boundsToUpdate);
 	}
@@ -192,7 +221,7 @@ public class CRegionManager {
 	public boolean isPointInComplexRegion(final CRegion region, final float x, final float y) {
 		final int cellX = cellX(x);
 		final int cellY = cellY(y);
-		final List<CRegion> list = this.cellRegions[cellY][cellX];
+		final List<CRegion> list = cellRegionsAt(cellY, cellX);
 		if (list != null) {
 			return list.contains(region);
 		}

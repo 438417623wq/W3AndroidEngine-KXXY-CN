@@ -315,19 +315,30 @@ public class MdxShaders {
 				"varying vec3 v_worldTangent;\r\n" + //
 				"varying vec3 v_worldBinormal;\r\n" + //
 				"varying vec3 v_worldEye;\r\n" + //
-				"#ifdef GROUND_SHADED\r\n" + //
 				"uniform vec3 u_eyePos;\r\n" + //
 				"uniform vec4 u_groundMapping;\r\n" + //
-				"uniform sampler2D u_groundShadowMap;\r\n" + //
 				"uniform sampler2D u_groundFogOfWarMap;\r\n" + //
 				"uniform vec2 u_fogTexel;\r\n" + //
 				GROUND_FOG + //
 				// The world position comes back from the eye vector rather than from a varying of its own: the
 				// shader is already close to the varying limit of the older GLES drivers.
+				"vec2 groundUv() {\r\n" + //
+				"  return (u_eyePos.xy - v_worldEye.xy - u_groundMapping.xy) * u_groundMapping.zw;\r\n" + //
+				"}\r\n" + //
+				"#ifdef GROUND_SHADED\r\n" + //
+				"uniform sampler2D u_groundShadowMap;\r\n" + //
 				"vec3 groundShaded(vec3 color) {\r\n" + //
-				"  vec2 uv = (u_eyePos.xy - v_worldEye.xy - u_groundMapping.xy) * u_groundMapping.zw;\r\n" + //
+				"  vec2 uv = groundUv();\r\n" + //
 				"  float shadow = texture2D(u_groundShadowMap, uv).r + groundFog(uv);\r\n" + //
 				"  return color * (1.0 - clamp(shadow, 0.0, 1.0));\r\n" + //
+				"}\r\n" + //
+				"#else\r\n" + //
+				"uniform float u_groundFog;\r\n" + //
+				"vec3 groundShaded(vec3 color) {\r\n" + //
+				"  if (u_groundFog > 0.5) {\r\n" + //
+				"    color *= 1.0 - clamp(groundFog(groundUv()), 0.0, 1.0);\r\n" + //
+				"  }\r\n" + //
+				"  return color;\r\n" + //
 				"}\r\n" + //
 				"#endif\r\n" + //
 				"// varying vec3 v_lightDirWorld;\r\n" + //
@@ -553,9 +564,7 @@ public class MdxShaders {
 				"  vec4 baseColor = getDiffuseColor();\r\n" + //
 				"  if (u_unlit > 0.5 || u_unshaded > 0.5) {\r\n" + //
 				"    vec3 color = baseColor.rgb * u_vertexColor.rgb;\r\n" + //
-				"    #ifdef GROUND_SHADED\r\n" + //
 				"    color = groundShaded(color);\r\n" + //
-				"    #endif\r\n" + //
 				Shaders.fogSystem("u_unfogged < 0.5", null) + //
 				"    gl_FragColor = vec4(color, baseColor.a * v_layerAlpha * u_vertexColor.a);\r\n" + //
 				"    return;\r\n" + //
@@ -641,9 +650,7 @@ public class MdxShaders {
 				"  }\r\n" + //
 				// The fog of war shade and the unit tint come in the vertex color, as with the classic models.
 				"  color *= u_vertexColor.rgb;\r\n" + //
-				"  #ifdef GROUND_SHADED\r\n" + //
 				"  color = groundShaded(color);\r\n" + //
-				"  #endif\r\n" + //
 				Shaders.fogSystem("u_unfogged < 0.5", null) + //
 				// The unit's own transparency (invisibility, fading corpses, a trigger's alpha) and the geoset and layer alpha.
 				"  gl_FragColor = vec4(color, baseColor.a * v_layerAlpha * u_vertexColor.a);\r\n" + //
@@ -690,9 +697,14 @@ public class MdxShaders {
 				"    uniform float u_uvScale;\r\n" + //
 				"    uniform bool u_hasBones;\r\n" + //
 				"    uniform bool u_unshaded;\r\n" + //
-				"    #ifdef GROUND_SHADED\r\n" + //
 				"    uniform vec4 u_groundMapping;\r\n" + //
+				"    #ifdef GROUND_SHADED\r\n" + //
 				"    varying vec2 v_groundUv;\r\n" + //
+				"    #else\r\n" + //
+				"    uniform float u_groundFog;\r\n" + //
+				"    uniform sampler2D u_groundFogOfWarMap;\r\n" + //
+				"    uniform vec2 u_fogTexel;\r\n" + //
+				GROUND_FOG + //
 				"    #endif\r\n" + //
 				"    attribute vec3 a_position;\r\n" + //
 				"    attribute vec3 a_normal;\r\n" + //
@@ -762,6 +774,13 @@ public class MdxShaders {
 				+ "\r\n" + //
 				"        v_color.xyz *= clamp(lightFactor, 0.0, 1.0);\r\n" + //
 				"      }\r\n" + //
+				// Read at each vertex rather than at each pixel: the soft edge spans cells, far wider than the
+				// triangles of a model, and the vertices are far fewer.
+				"      #ifndef GROUND_SHADED\r\n" + //
+				"      if (u_groundFog > 0.5) {\r\n" + //
+				"        v_color.xyz *= 1.0 - clamp(groundFog((position.xy - u_groundMapping.xy) * u_groundMapping.zw), 0.0, 1.0);\r\n" + //
+				"      }\r\n" + //
+				"      #endif\r\n" + //
 				"    }";
 	}
 

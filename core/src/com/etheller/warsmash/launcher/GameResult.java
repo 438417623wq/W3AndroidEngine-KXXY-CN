@@ -21,6 +21,15 @@ public final class GameResult {
 	public String source;
 	/** The campaign the game played was a mission of, by the number scripts know it by. */
 	public int campaign = CAMPAIGN_UNKNOWN;
+	/** The custom campaign (.w3n) the game was a mission of, its file; null for none. */
+	public String customCampaign;
+	/** The map a won game named to go on to, which the launcher starts as the next mission; null for none. */
+	public String nextLevel;
+	/**
+	 * The won game went on to {@link #nextLevel} without a score screen (a cinematic's victory without its dialog):
+	 * the launcher starts that mission at once, as the original loads the next level, with no result page between.
+	 */
+	public boolean straightOn;
 	public String map;
 	public String profile;
 	public String loadFailure;
@@ -110,6 +119,15 @@ public final class GameResult {
 		if (this.campaign != CAMPAIGN_UNKNOWN) {
 			json.addChild("campaign", new JsonValue(this.campaign));
 		}
+		if (this.customCampaign != null) {
+			json.addChild("customCampaign", new JsonValue(this.customCampaign));
+		}
+		if (this.nextLevel != null) {
+			json.addChild("nextLevel", new JsonValue(this.nextLevel));
+		}
+		if (this.straightOn) {
+			json.addChild("straightOn", new JsonValue(true));
+		}
 		json.addChild("map", text(this.map));
 		json.addChild("profile", text(this.profile));
 		if (this.loadFailure != null) {
@@ -167,6 +185,9 @@ public final class GameResult {
 		result.result = json.getString("result", "quit");
 		result.source = json.getString("source", "");
 		result.campaign = json.getInt("campaign", CAMPAIGN_UNKNOWN);
+		result.customCampaign = json.has("customCampaign") ? json.getString("customCampaign", null) : null;
+		result.nextLevel = json.has("nextLevel") ? json.getString("nextLevel", null) : null;
+		result.straightOn = json.getBoolean("straightOn", false);
 		result.map = json.getString("map", "");
 		result.profile = json.getString("profile", "");
 		result.loadFailure = json.has("loadFailure") ? json.getString("loadFailure", null) : null;

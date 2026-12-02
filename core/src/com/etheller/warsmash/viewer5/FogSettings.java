@@ -26,6 +26,14 @@ public class FogSettings {
 	/** w3i v39+: draw the fog over the sky too (the sky scene then uses the world fog). */
 	public boolean drawOverSky;
 
+	/**
+	 * The density a fog native gives: the exponential styles fog by 1 - exp(-density * depth) with the depth in world
+	 * units (measured), while a map's density keeps the editor scale of {@link #EXP_DENSITY_SCALE}.
+	 */
+	public void setDensityPerUnit(final float densityPerUnit) {
+		this.density = densityPerUnit / EXP_DENSITY_SCALE;
+	}
+
 	public boolean hasHeightFog() {
 		return this.heightMax > this.heightMin;
 	}

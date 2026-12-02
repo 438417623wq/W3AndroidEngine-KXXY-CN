@@ -61,9 +61,9 @@ public class MdlxGeoset implements MdlxBlock, MdlxChunk {
 		final long size = reader.readUInt32();
 
 		reader.readInt32(); // skip VRTX
-		this.vertices = reader.readFloat32Array(reader.readInt32() * 3);
+		this.vertices = reader.readFloat32Array(reader.readCount(12) * 3);
 		reader.readInt32(); // skip NRMS
-		this.normals = reader.readFloat32Array(reader.readInt32() * 3);
+		this.normals = reader.readFloat32Array(reader.readCount(12) * 3);
 		reader.readInt32(); // skip PTYP
 		this.faceTypeGroups = reader.readUInt32Array(reader.readInt32());
 		reader.readInt32(); // skip PCNT
@@ -99,7 +99,7 @@ public class MdlxGeoset implements MdlxBlock, MdlxChunk {
 
 		if ((version > 800) && (id != UVAS.getValue())) {
 			if (id == TANG.getValue()) {
-				this.tangents = reader.readFloat32Array(reader.readInt32() * 4);
+				this.tangents = reader.readFloat32Array(reader.readCount(16) * 4);
 
 				id = reader.readTag(); // SKIN or UVAS
 			}
@@ -116,11 +116,11 @@ public class MdlxGeoset implements MdlxBlock, MdlxChunk {
 			}
 		}
 
-		final long numUVLayers = reader.readUInt32();
-		this.uvSets = new float[(int) numUVLayers][];
+		final int numUVLayers = reader.readCount(8);
+		this.uvSets = new float[numUVLayers][];
 		for (int i = 0; i < numUVLayers; i++) {
 			reader.readInt32(); // skip UVBS
-			this.uvSets[i] = reader.readFloat32Array(reader.readInt32() * 2);
+			this.uvSets[i] = reader.readFloat32Array(reader.readCount(8) * 2);
 		}
 	}
 

@@ -1,6 +1,8 @@
 package com.etheller.warsmash.parsers.jass;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -13,6 +15,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import com.badlogic.gdx.files.FileHandle;
@@ -26,6 +29,7 @@ import com.etheller.interpreter.ast.scope.TriggerExecutionScope;
 import com.etheller.interpreter.ast.scope.trigger.Trigger;
 import com.etheller.interpreter.ast.util.JassLog;
 import com.etheller.interpreter.ast.definition.JassDefinitionBlock;
+import com.etheller.interpreter.ast.util.JassParseCache;
 import com.etheller.interpreter.ast.util.JassProgram;
 import com.etheller.interpreter.ast.value.BooleanJassValue;
 import com.etheller.interpreter.ast.value.HandleJassType;
@@ -59,6 +63,7 @@ import com.etheller.warsmash.util.PerfStats;
 import com.etheller.warsmash.viewer5.Scene;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedGame;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CGameStartTime;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.HandleIdAllocator;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.config.CBasePlayer;
@@ -68,7 +73,6 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerStat
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.region.CRegion;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimerJass;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CGameType;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.CHashtable;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.dialog.CScriptDialog;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.WarsmashUI;
 import net.warsmash.parsers.jass.SmashJassParser;
@@ -205,8 +209,44 @@ public class Jass2 {
 		}
 
 		private void readFile(final String path) {
-			this.environment.scriptFailed(readJassFile(this.scripts, this.jassProgramVisitor, path));
+			final List<JassDefinitionBlock> blocks = this.jassProgramVisitor.everythingElse;
+			final int engineBlocks = blocks.size();
+			Exception failure = readJassFile(this.scripts, this.jassProgramVisitor, path, false);
+			if ((failure == null) && path.toLowerCase(Locale.US).endsWith("war3map.j")) {
+				failure = checkMapScriptNatives(new ArrayList<>(blocks.subList(0, engineBlocks)),
+						new ArrayList<>(blocks.subList(engineBlocks, blocks.size())));
+			}
+			this.environment.scriptFailed(failure);
 			this.readPaths.add(path);
+		}
+
+		/** @return the reason the map script declares natives the original game refuses, or null */
+		private Exception checkMapScriptNatives(final List<JassDefinitionBlock> engineBlocks,
+				final List<JassDefinitionBlock> mapBlocks) {
+			Set<String> sharedWithAI = Collections.emptySet();
+			if (this.scripts.has(AI_COMMON_SCRIPT)) {
+				try (InputStream stream = this.scripts.getResourceAsStream(AI_COMMON_SCRIPT)) {
+					final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+					final byte[] buffer = new byte[8192];
+					int read;
+					while ((read = stream.read(buffer)) != -1) {
+						bytes.write(buffer, 0, read);
+					}
+					sharedWithAI = MapScriptNatives.declaredIn(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+				}
+				catch (final IOException e) {
+					Log.error(e);
+					return null;
+				}
+			}
+			final String refusal = MapScriptNatives.refusal(engineBlocks, mapBlocks, sharedWithAI);
+			if (refusal == null) {
+				return null;
+			}
+			final Exception failure = new IllegalStateException(refusal);
+			Log.error(failure);
+			JassLog.report(failure);
+			return failure;
 		}
 
 		private void initialize() {
@@ -262,15 +302,16 @@ public class Jass2 {
 		}
 	}
 
-	/** @return the reason the file does not compile, or null */
+	/**
+	 * @param keep whether the game will load the same file again after this load (the lobby's)
+	 * @return the reason the file does not compile, or null
+	 */
 	private static Exception readJassFile(final DataSource dataSource, final JassProgram jassProgramVisitor,
-			final String jassFilePath) {
+			final String jassFilePath, final boolean keep) {
 		final String jassFile = jassFilePath;
 		try {
-			try (InputStreamReader reader = new InputStreamReader(dataSource.getResourceAsStream(jassFile),
-					StandardCharsets.UTF_8)) {
-				final SmashJassParser smashJassParser = new SmashJassParser(reader);
-				smashJassParser.scanAndParse(jassFile, jassProgramVisitor);
+			try (InputStream stream = dataSource.getResourceAsStream(jassFile)) {
+				JassParseCache.parse(jassFile, stream, jassProgramVisitor, keep);
 			}
 			return null;
 		}
@@ -308,7 +349,7 @@ public class Jass2 {
 					if (lowerCasePath.startsWith(lowerCaseDirectoryPath)
 							|| lowerCasePath.startsWith(lowerCaseDirectoryPathLinux)) {
 						try {
-							environment.scriptFailed(readJassFile(dataSource, jassProgramVisitor, realPath));
+							environment.scriptFailed(readJassFile(dataSource, jassProgramVisitor, realPath, true));
 						}
 						catch (final Exception e) {
 							Log.error(e);
@@ -318,7 +359,7 @@ public class Jass2 {
 				}
 			}
 			else {
-				environment.scriptFailed(readJassFile(dataSource, jassProgramVisitor, jassFilePath));
+				environment.scriptFailed(readJassFile(dataSource, jassProgramVisitor, jassFilePath, true));
 			}
 		}
 		try {
@@ -364,6 +405,7 @@ public class Jass2 {
 	/** What a Lua script sees of the game: the simulation's random numbers and time, the text it prints. */
 	private static LuaEnvironment.Host luaHost(final CSimulation simulation, final WarsmashUI ui) {
 		final java.util.Random configRandom = new java.util.Random(0);
+		final CGameStartTime lobbyStart = simulation == null ? CGameStartTime.chosen() : null;
 		if (simulation != null) {
 			simulation.setLateCreationRegionEvents(true);
 		}
@@ -392,7 +434,13 @@ public class Jass2 {
 			@Override
 			public long startTimeSeconds() {
 				// The clock of a game is its own: the same on every machine and in a replay.
-				return 1_700_000_000L;
+				return simulation == null ? lobbyStart.getSeconds() : simulation.getStartTimeSeconds();
+			}
+
+			@Override
+			public int timeZoneOffsetSeconds() {
+				return simulation == null ? lobbyStart.getZoneOffsetSeconds()
+						: simulation.getStartTimeZoneOffset();
 			}
 
 			@Override
@@ -844,6 +892,7 @@ public class Jass2 {
 			case 3:
 				new DestructableNatives(this).register();
 				new ItemNatives(this).register();
+				new PoolNatives(this).register();
 				new WorldNatives(this).register();
 				break;
 			case 4:
@@ -1156,9 +1205,11 @@ public class Jass2 {
 				return new HandleJassValue(rectType,
 						configHandleIds.assign(new CRect(minx, miny, maxx - minx, maxy - miny)));
 			});
-			jassProgramVisitor.getJassNativeManager().createNative("InitHashtable",
-					(arguments, globalScope, triggerScope) -> new HandleJassValue(hashtableType,
-							configHandleIds.assign(new CHashtable())));
+			new HashtableNatives(jassProgramVisitor, configHandleIds).register();
+			new PoolNatives(jassProgramVisitor, configHandleIds).register();
+			CampaignNatives.registerGameCacheStore(jassProgramVisitor);
+			ReforgedInputNatives.registerClientSize(jassProgramVisitor);
+			jassProgramVisitor.getJassNativeManager().setNoGame(true);
 			// There is no screen in this phase; a dialog made here only holds what the script gives it.
 			jassProgramVisitor.getJassNativeManager().createNative("DialogCreate",
 					(arguments, globalScope, triggerScope) -> new HandleJassValue(dialogType,

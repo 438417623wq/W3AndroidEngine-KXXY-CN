@@ -79,7 +79,7 @@ class LuaCodeReleaseTest {
 	}
 
 	private static int codes(final LuaEnvironment lua) {
-		lua.run("__n = 0 for _ in pairs(__wc.codes) do __n = __n + 1 end", "=count");
+		lua.runEngineChunk("_G.__n = 0 for _ in pairs(__wc.codes) do _G.__n = _G.__n + 1 end");
 		lua.lua().getGlobal("__n");
 		final int n = (int) lua.lua().toInteger(-1);
 		lua.lua().pop(1);

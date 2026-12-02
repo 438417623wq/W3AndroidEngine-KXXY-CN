@@ -40,6 +40,29 @@ class GameResultTest {
 	}
 
 	@Test
+	void aCinematicsVictoryGoesStraightOnAndAMissionsShowsItsResult() {
+		final GameResult cinematic = won();
+		cinematic.nextLevel = "BloodElves01.w3x";
+		cinematic.straightOn = true;
+		final GameResult read = GameResult.fromJson(cinematic.toJson());
+		assertTrue(read.straightOn);
+		assertTrue(CampaignResult.goesStraightOn(read));
+		assertTrue(CampaignResult.returnsToCampaign(read));
+		final GameResult mission = GameResult.fromJson(won().toJson());
+		assertFalse(mission.straightOn);
+		assertFalse(CampaignResult.goesStraightOn(mission));
+		assertTrue(CampaignResult.shows(mission));
+		final GameResult lost = won();
+		lost.result = "defeat";
+		lost.straightOn = true;
+		assertFalse(CampaignResult.goesStraightOn(lost));
+		final GameResult custom = won();
+		custom.source = LaunchRequest.SOURCE_CUSTOM;
+		custom.straightOn = true;
+		assertFalse(CampaignResult.goesStraightOn(custom));
+	}
+
+	@Test
 	void everyFieldComesBack() {
 		final GameResult read = GameResult.fromJson(won().toJson());
 		assertEquals("victory", read.result);

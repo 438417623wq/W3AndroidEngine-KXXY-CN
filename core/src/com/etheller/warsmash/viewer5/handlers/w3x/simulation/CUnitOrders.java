@@ -99,6 +99,10 @@ final class CUnitOrders {
 					// not allowed to use ability of other unit...
 					return;
 				}
+				final boolean eventsFirst = ability.firesOrderEventsBeforeQueueCheck(order.getOrderId());
+				if (eventsFirst) {
+					order.fireEvents(game, self);
+				}
 				// Allow the ability to response to the order without actually placing itself in
 				// the queue, nor modifying (interrupting) the queue.
 				if (!ability.checkBeforeQueue(game, self, order.getPlayerIndex(), order.getOrderId(), autoOrder, order.getTarget(game))) {
@@ -112,7 +116,9 @@ final class CUnitOrders {
 						self.aggro.guardX = self.getX();
 						self.aggro.guardY = self.getY();
 					}
-					order.fireEvents(game, self);
+					if (!eventsFirst) {
+						order.fireEvents(game, self);
+					}
 					self.stateNotifier.ordersChanged();
 					return;
 				}
@@ -138,6 +144,14 @@ final class CUnitOrders {
 			}
 			self.orders.orderQueue.clear();
 			self.orders.orderQueue.add(order);
+			if (self.orders.interruptedBehavior != null) {
+				// Measured on 1.29: an order given to a stunned unit (a stop, a move, or the idle of an owner change)
+				// is what it does when the stun ends; the order the stun interrupted is dropped.
+				final CBehavior dropped = self.orders.interruptedBehavior;
+				self.orders.interruptedBehavior = null;
+				self.orders.interruptedDefaultBehavior = self.stopBehavior;
+				dropped.end(game, true);
+			}
 			self.stateNotifier.ordersChanged();
 			self.stateNotifier.waypointsChanged();
 		} else if (queue && (self.orders.currentBehavior != self.stopBehavior)
@@ -280,12 +294,11 @@ final class CUnitOrders {
 			if (simulation.getAbility(ability.getHandleId()) != ability) {
 				continue;
 			}
-			final BooleanAbilityActivationReceiver activationReceiver = BooleanAbilityActivationReceiver.INSTANCE.reset();
+			final BooleanAbilityActivationReceiver activationReceiver = new BooleanAbilityActivationReceiver();
 			ability.checkCanUse(simulation, self, self.playerIndex, orderId, false, activationReceiver);
 			if (activationReceiver.isOk()) {
 				if (target == null) {
-					final BooleanAbilityTargetCheckReceiver<Void> booleanTargetReceiver = BooleanAbilityTargetCheckReceiver
-							.<Void>getInstance().reset();
+					final BooleanAbilityTargetCheckReceiver<Void> booleanTargetReceiver = new BooleanAbilityTargetCheckReceiver<Void>();
 					ability.checkCanTargetNoTarget(simulation, self, self.playerIndex, orderId, false, booleanTargetReceiver);
 					if (booleanTargetReceiver.isTargetable()) {
 						order(self, simulation, new COrderNoTarget(self.playerIndex, ability.getHandleId(), orderId, false, autoOrder), false,
@@ -296,8 +309,7 @@ final class CUnitOrders {
 					final boolean targetable = target.visit(new AbilityTargetVisitor<Boolean>() {
 						@Override
 						public Boolean accept(final AbilityPointTarget target) {
-							final BooleanAbilityTargetCheckReceiver<AbilityPointTarget> booleanTargetReceiver = BooleanAbilityTargetCheckReceiver
-									.<AbilityPointTarget>getInstance().reset();
+							final BooleanAbilityTargetCheckReceiver<AbilityPointTarget> booleanTargetReceiver = new BooleanAbilityTargetCheckReceiver<AbilityPointTarget>();
 							ability.checkCanTarget(simulation, self, self.playerIndex, orderId, false, target,
 									booleanTargetReceiver);
 							final boolean pointTargetable = booleanTargetReceiver.isTargetable();
@@ -310,8 +322,7 @@ final class CUnitOrders {
 						}
 
 						public Boolean acceptWidget(final CWidget target) {
-							final BooleanAbilityTargetCheckReceiver<CWidget> booleanTargetReceiver = BooleanAbilityTargetCheckReceiver
-									.<CWidget>getInstance().reset();
+							final BooleanAbilityTargetCheckReceiver<CWidget> booleanTargetReceiver = new BooleanAbilityTargetCheckReceiver<CWidget>();
 							ability.checkCanTarget(simulation, self, self.playerIndex, orderId, autoOrder, target,
 									booleanTargetReceiver);
 							final boolean widgetTargetable = booleanTargetReceiver.isTargetable();
@@ -392,11 +403,11 @@ final class CUnitOrders {
 		public Void accept(final AbilityPointTarget target) {
 			CAbility abilityToUse = null;
 			for (final CAbility ability : this.trainedUnit.getAbilities()) {
+				final BooleanAbilityActivationReceiver activation = new BooleanAbilityActivationReceiver();
 				ability.checkCanUse(this.game, this.trainedUnit, this.playerIndex, this.rallyOrderId, false,
-						BooleanAbilityActivationReceiver.INSTANCE.reset());
-				if (BooleanAbilityActivationReceiver.INSTANCE.isOk()) {
-					final BooleanAbilityTargetCheckReceiver<AbilityPointTarget> targetCheckReceiver = BooleanAbilityTargetCheckReceiver
-							.<AbilityPointTarget>getInstance().reset();
+						activation);
+				if (activation.isOk()) {
+					final BooleanAbilityTargetCheckReceiver<AbilityPointTarget> targetCheckReceiver = new BooleanAbilityTargetCheckReceiver<AbilityPointTarget>();
 					ability.checkCanTarget(this.game, this.trainedUnit, this.playerIndex, this.rallyOrderId, false, target,
 							targetCheckReceiver);
 					if (targetCheckReceiver.isTargetable()) {
@@ -420,10 +431,10 @@ final class CUnitOrders {
 				final CWidget target) {
 			CAbility abilityToUse = null;
 			for (final CAbility ability : trainedUnit.getAbilities()) {
-				ability.checkCanUse(game, trainedUnit, this.playerIndex, rallyOrderId, false, BooleanAbilityActivationReceiver.INSTANCE.reset());
-				if (BooleanAbilityActivationReceiver.INSTANCE.isOk()) {
-					final BooleanAbilityTargetCheckReceiver<CWidget> targetCheckReceiver = BooleanAbilityTargetCheckReceiver
-							.<CWidget>getInstance().reset();
+				final BooleanAbilityActivationReceiver activation = new BooleanAbilityActivationReceiver();
+				ability.checkCanUse(game, trainedUnit, this.playerIndex, rallyOrderId, false, activation);
+				if (activation.isOk()) {
+					final BooleanAbilityTargetCheckReceiver<CWidget> targetCheckReceiver = new BooleanAbilityTargetCheckReceiver<CWidget>();
 					ability.checkCanTarget(game, trainedUnit, this.playerIndex, rallyOrderId, false, target, targetCheckReceiver);
 					if (targetCheckReceiver.isTargetable()) {
 						abilityToUse = ability;

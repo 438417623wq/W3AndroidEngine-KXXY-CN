@@ -150,6 +150,7 @@ final class MenuSkirmish {
 		final WTS wtsFile = Warcraft3MapObjectData.loadWTS(map);
 		rootFrame.setMapStrings(wtsFile);
 		final War3MapConfig war3MapConfig = new War3MapConfig(WarsmashConstants.MAX_PLAYERS);
+		war3MapConfig.applyPlayerLayout(mapInfo);
 		war3MapConfig.applyPlayerNames(mapInfo, rootFrame::getTrigStr);
 		war3MapConfig.setMapName("NOTEXTERN: default name string");
 		war3MapConfig.setMapDescription("NOTEXTERN: default description string");

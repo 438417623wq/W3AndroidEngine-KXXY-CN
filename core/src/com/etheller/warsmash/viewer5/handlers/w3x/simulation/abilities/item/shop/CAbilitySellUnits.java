@@ -124,7 +124,7 @@ public final class CAbilitySellUnits extends AbstractCAbility {
 		}
 		else if ((unitType.getFoodUsed() != 0)
 				&& ((buyer.getFoodUsed() + unitType.getFoodUsed()) > buyer.getFoodCapLimit())) {
-			receiver.activationCheckFailed(CommandStringErrorKeys.NOT_ENOUGH_FOOD);
+			receiver.activationCheckFailed(buyer.getFoodErrorKey(unitType.getFoodUsed()));
 		}
 		else {
 			receiver.useOk();

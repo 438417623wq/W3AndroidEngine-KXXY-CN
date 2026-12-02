@@ -218,8 +218,7 @@ final class CUnitAcquisition {
 		if ((self.autocastAbility != null) && !self.autocastAbility.isDisabled()
 				&& self.autocastAbility.getAutocastType() != AutocastType.NOAUTOCASTBEHAVIOR) {
 			if (self.autocastAbility.getAutocastType() == AutocastType.NOTARGET) {
-				final BooleanAbilityTargetCheckReceiver<Void> booleanTargetReceiver = BooleanAbilityTargetCheckReceiver
-						.<Void>getInstance().reset();
+				final BooleanAbilityTargetCheckReceiver<Void> booleanTargetReceiver = new BooleanAbilityTargetCheckReceiver<Void>();
 				self.autocastAbility.checkCanAutoTargetNoTarget(game, self, self.playerIndex,
 						self.autocastAbility.getBaseOrderId(), booleanTargetReceiver);
 				if (booleanTargetReceiver.isTargetable()) {
@@ -314,8 +313,7 @@ final class CUnitAcquisition {
 	}
 
 	static final class AutocastTargetFinderEnum implements CUnitEnumFunction {
-		final static BooleanAbilityTargetCheckReceiver<CWidget> targetCheckReceiver = BooleanAbilityTargetCheckReceiver
-				.<CWidget>getInstance();
+		final BooleanAbilityTargetCheckReceiver<CWidget> targetCheckReceiver = new BooleanAbilityTargetCheckReceiver<CWidget>();
 		CSimulation game;
 		CUnit source;
 		CAutocastAbility ability;
@@ -550,9 +548,9 @@ final class CUnitAcquisition {
 				final CSimulation game = this.game;
 				final CUnit source = this.source;
 				final CUnit target = this.nearestTarget;
-				final CBehavior attack = source.getAttackBehavior().reset(game, OrderIds.attack,
-						this.nearestTargetAttack, target, this.disableMove, CBehaviorAttackListener.DO_NOTHING);
-				source.getAttackBehavior().delayFirstSwing(game);
+				final CBehavior attack = source.getAttackBehavior().delayFirstSwing(game,
+						source.getAttackBehavior().reset(game, OrderIds.attack, this.nearestTargetAttack, target,
+								this.disableMove, CBehaviorAttackListener.DO_NOTHING));
 				final boolean fromIdle = CUnitAggro.isIdleForAttack(source);
 				source.beginBehavior(game, attack, true);
 				CUnitAggro.beginPostFight(source, fromIdle);

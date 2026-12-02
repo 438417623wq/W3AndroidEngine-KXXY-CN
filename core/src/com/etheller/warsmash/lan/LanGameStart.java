@@ -9,6 +9,7 @@ import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.parsers.w3x.War3Map;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.replay.GameReplays;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CGameStartTime;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.ai.AIDifficulty;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.config.CBasePlayer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.config.War3MapConfig;
@@ -107,9 +108,32 @@ public final class LanGameStart {
 				: System.currentTimeMillis();
 	}
 
+	/** When the game started by the host's wall clock: every player's scripts see the same dates. */
+	public CGameStartTime startTime() {
+		return startTime(this.setup.header);
+	}
+
+	static CGameStartTime startTime(final byte[] header) {
+		if (header.length >= HEADER_LENGTH) {
+			final ByteBuffer buffer = ByteBuffer.wrap(header);
+			buffer.getLong();
+			return new CGameStartTime(buffer.getLong(), buffer.getInt());
+		}
+		return header.length >= 8 ? new CGameStartTime(Math.floorDiv(ByteBuffer.wrap(header).getLong(), 1000L), 0)
+				: CGameStartTime.BEFORE_KEPT;
+	}
+
+	private static final int HEADER_LENGTH = 8 + 8 + 4;
+
+	/** The setup header a host of a game that starts now sends. */
+	public static byte[] header() {
+		return header(System.currentTimeMillis(), CGameStartTime.chosen());
+	}
+
 	/** The setup header a host sends: what every player's replay records the same. */
-	public static byte[] header(final long recordedAt) {
-		return ByteBuffer.allocate(8).putLong(recordedAt).array();
+	public static byte[] header(final long recordedAt, final CGameStartTime startTime) {
+		return ByteBuffer.allocate(HEADER_LENGTH).putLong(recordedAt).putLong(startTime.getSeconds())
+				.putInt(startTime.getZoneOffsetSeconds()).array();
 	}
 
 	public int checksumInterval() {

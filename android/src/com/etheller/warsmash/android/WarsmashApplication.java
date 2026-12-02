@@ -1,5 +1,6 @@
 package com.etheller.warsmash.android;
 
+import java.io.ByteArrayOutputStream;
 import java.security.MessageDigest;
 import java.util.Locale;
 
@@ -11,21 +12,28 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.content.res.Resources;
+import android.graphics.Bitmap;
 import android.os.Build;
 
 import com.etheller.warsmash.BuildInfo;
 import com.etheller.warsmash.launcher.BuildOrigin;
+import com.etheller.warsmash.launcher.LauncherKeys;
+import com.etheller.warsmash.launcher.LauncherLanguage;
+import com.etheller.warsmash.viewer5.handlers.w3x.replay.BugShot;
 
 /** Tells the engine which certificate this APK is signed with, so that it knows whether it is an official build. */
 public class WarsmashApplication extends Application {
 	private static volatile String signer = "";
-	/** The resources in the game language, set by the launcher; null while the language of the system is used. */
-	private static volatile Resources languageResources;
+	private final LanguageResources languageResources = new LanguageResources();
 
 	@Override
 	public void onCreate() {
 		super.onCreate();
 		PrefsRepair.run(this);
+		AndroidSessionLog.start(this);
+		BugShot.setEncoder(WarsmashApplication::jpeg);
+		LauncherLanguage.use(getSharedPreferences(LauncherKeys.PREFERENCES, MODE_PRIVATE)
+				.getString(LauncherLanguage.KEY, LauncherLanguage.ENGLISH));
 		signer = signingCertificateSha256();
 		BuildInfo.setSigningCertificate(signer);
 		ProfileStorageAndroid.init(this);
@@ -33,13 +41,26 @@ public class WarsmashApplication extends Application {
 		EngineResources.prepareInBackground(this);
 		com.etheller.warsmash.lan.LanSessions.setNetwork(new AndroidLanNetwork(this));
 		com.etheller.warsmash.launcher.LauncherText.use((name, arguments) -> {
-			final Resources words = languageResources != null ? languageResources : getResources();
+			final Resources words = getResources();
 			final int id = words.getIdentifier(name, "string", getPackageName());
 			if (id == 0) {
 				return name;
 			}
 			return arguments.length == 0 ? words.getString(id) : words.getString(id, arguments);
 		});
+	}
+
+	/** Capture a Bug's screenshot. */
+	private static byte[] jpeg(final int[] argb, final int width, final int height, final int quality) {
+		final Bitmap bitmap = Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888);
+		try {
+			final ByteArrayOutputStream out = new ByteArrayOutputStream(256 << 10);
+			bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out);
+			return out.toByteArray();
+		}
+		finally {
+			bitmap.recycle();
+		}
 	}
 
 	/** At the levels where the system takes cached processes (the app is hidden) or runs low, the caches go. */
@@ -61,8 +82,11 @@ public class WarsmashApplication extends Application {
 		MemoryState.release(this, "low memory");
 	}
 
-	static void useLanguageResources(final Resources resources) {
-		languageResources = resources;
+	/** The launcher's texts, which any page, notification and the game itself ask for, are in its language. */
+	@Override
+	public Resources getResources() {
+		final Resources plain = super.getResources();
+		return getBaseContext() == null ? plain : this.languageResources.get(this, plain);
 	}
 
 	/** The not-official notice or "Debug build" when this APK is not signed with the project's key, else an empty text. */

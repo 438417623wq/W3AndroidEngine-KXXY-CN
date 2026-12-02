@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -54,6 +55,54 @@ class SavedObjectGraphTest {
 	}
 
 	static final class NewBuild extends MovedBase {
+	}
+
+	static final class OldPlaced {
+		int value;
+	}
+
+	static final class NewPlaced {
+		int value;
+		boolean unset = true;
+	}
+
+	static final class PlacedHolder {
+		Object placed;
+	}
+
+	static final class OldWidth {
+		int texture;
+		short[] overlay;
+	}
+
+	static final class NewWidth {
+		byte texture;
+		byte[] overlay;
+	}
+
+	static class OldBehavior {
+		int target;
+	}
+
+	static class NewBehavior {
+		int target;
+		boolean throughFog;
+	}
+
+	static final class OldAnonMaker {
+		static Object make(final int kept) {
+			return new OldBehavior() {
+				final int captured = kept;
+			};
+		}
+	}
+
+	static final class NewAnonMaker {
+		static Object make(final int kept) {
+			return new NewBehavior() {
+				final int captured = kept;
+			};
+		}
 	}
 
 	static final class OldHolder {
@@ -154,7 +203,7 @@ class SavedObjectGraphTest {
 		Runnable lambda;
 	}
 
-	private static final class Rules implements SavedObjectGraph.Rules {
+	private static class Rules implements SavedObjectGraph.Rules {
 		private final Map<String, Object> externals = new HashMap<>();
 		private final List<String> droppedFields = new ArrayList<>();
 
@@ -348,6 +397,106 @@ class SavedObjectGraphTest {
 					bodies).readRoot();
 			assertEquals(7, ((NewBuild) loaded).orderId);
 		}
+	}
+
+	private static byte[][] savedAs(final Object old, final String... renames) throws IOException {
+		final ByteArrayOutputStream bodyBytes = new ByteArrayOutputStream();
+		final SavedObjectGraph.Writer writer;
+		try (DataOutputStream bodies = new DataOutputStream(bodyBytes)) {
+			writer = new SavedObjectGraph.Writer(new Rules(), bodies);
+			writer.writeRoot(old);
+		}
+		String table = new String(writer.finishTable(), StandardCharsets.ISO_8859_1);
+		for (int i = 0; i < renames.length; i += 2) {
+			table = table.replace(renames[i], renames[i + 1]);
+		}
+		return new byte[][] { table.getBytes(StandardCharsets.ISO_8859_1), bodyBytes.toByteArray() };
+	}
+
+	private static Object readSaved(final byte[][] saved) throws IOException {
+		try (DataInputStream bodies = new DataInputStream(new ByteArrayInputStream(saved[1]))) {
+			return new SavedObjectGraph.Reader(new Rules(), saved[0], bodies).readRoot();
+		}
+	}
+
+	@Test
+	void wholeNumbersStoredNarrowerKeepTheirValues() throws IOException {
+		final OldWidth old = new OldWidth();
+		old.texture = 12;
+		old.overlay = new short[] { 0, 3, 127, -2 };
+		// The save of an engine that still kept these as an int and a short array.
+		final byte[][] saved = savedAs(old, "$OldWidth", "$NewWidth");
+		SavedObjectGraph.checkClassesMatch(saved[0]);
+		final NewWidth loaded = (NewWidth) readSaved(saved);
+		assertEquals(12, loaded.texture);
+		assertArrayEquals(new byte[] { 0, 3, 127, -2 }, loaded.overlay);
+
+		old.texture = 300;
+		assertThrows(IOException.class, () -> readSaved(savedAs(old, "$OldWidth", "$NewWidth")));
+	}
+
+	@Test
+	void anInPlaceObjectWhoseSaveLacksAFieldIsReported() throws IOException {
+		final PlacedHolder holder = new PlacedHolder();
+		final OldPlaced old = new OldPlaced();
+		old.value = 9;
+		holder.placed = old;
+		final ByteArrayOutputStream bodyBytes = new ByteArrayOutputStream();
+		final SavedObjectGraph.Writer writer;
+		try (DataOutputStream bodies = new DataOutputStream(bodyBytes)) {
+			writer = new SavedObjectGraph.Writer(new PlacedRules(null), bodies);
+			writer.writeRoot(holder);
+		}
+		final String table = new String(writer.finishTable(), StandardCharsets.ISO_8859_1).replace("$OldPlaced",
+				"$NewPlaced");
+		final NewPlaced existing = new NewPlaced();
+		final PlacedRules readRules = new PlacedRules(existing);
+		try (DataInputStream bodies = new DataInputStream(new ByteArrayInputStream(bodyBytes.toByteArray()))) {
+			final PlacedHolder loaded = (PlacedHolder) new SavedObjectGraph.Reader(readRules,
+					table.getBytes(StandardCharsets.ISO_8859_1), bodies).readRoot();
+			assertSame(existing, loaded.placed);
+		}
+		assertEquals(9, existing.value);
+		assertEquals(new HashSet<>(Arrays.asList("unset")), readRules.missing.get(existing));
+	}
+
+	private static final class PlacedRules extends Rules {
+		private final Object existing;
+		private final Map<Object, Set<String>> missing = new IdentityHashMap<>();
+
+		PlacedRules(final Object existing) {
+			this.existing = existing;
+		}
+
+		@Override
+		public String externalName(final Object object) {
+			return (object instanceof OldPlaced) || (object instanceof NewPlaced) ? "placed" : null;
+		}
+
+		@Override
+		public boolean isInPlace(final Object object) {
+			return (object instanceof OldPlaced) || (object instanceof NewPlaced);
+		}
+
+		@Override
+		public Object resolveExternal(final String name) {
+			return this.existing;
+		}
+
+		@Override
+		public void inPlaceFieldsMissing(final Object object, final Set<String> fieldNames) {
+			this.missing.put(object, new HashSet<>(fieldNames));
+		}
+	}
+
+	@Test
+	void anAnonymousClassLoadsWhenOnlyItsSuperclassGainedAField() throws IOException {
+		final byte[][] saved = savedAs(OldAnonMaker.make(5), "$OldAnonMaker", "$NewAnonMaker", "$OldBehavior",
+				"$NewBehavior");
+		SavedObjectGraph.checkClassesMatch(saved[0]);
+		final NewBehavior loaded = (NewBehavior) readSaved(saved);
+		assertEquals(NewAnonMaker.make(0).getClass(), loaded.getClass());
+		assertEquals(false, loaded.throughFog);
 	}
 
 	@Test

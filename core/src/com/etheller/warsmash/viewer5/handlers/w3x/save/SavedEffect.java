@@ -88,6 +88,7 @@ public final class SavedEffect extends AllocatedHandle implements SimulationRend
 		if (effect != null) {
 			this.liveObject = new LiveRenderObject<>(effect);
 			effect.setSavedForm(this);
+			effect.holdUntilDestroyed();
 			effect.setAnimations(RenderSpellEffect.STAND_THEN_DEATH, false);
 			if (this.widget == null) {
 				effect.setHeight(this.z);

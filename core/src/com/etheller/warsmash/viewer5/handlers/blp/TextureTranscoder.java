@@ -68,8 +68,18 @@ public final class TextureTranscoder {
 	 */
 	public static CompressedMips transcode(final String path, final byte[] file, final int limit,
 			final Decoder decoder, final boolean normals) {
+		return transcode(path, new byte[][] { file }, limit, decoder, normals);
+	}
+
+	/**
+	 * As above, with the file in a holder the decoder empties once it has read the file: the file is some 5 MB of a
+	 * 2048 pixel texture, and the encoding that follows takes long enough for it to be let go meanwhile. Nothing here
+	 * reads the file past the checksum of its cache key.
+	 */
+	public static CompressedMips transcode(final String path, final byte[][] source, final int limit,
+			final Decoder decoder, final boolean normals) {
 		try {
-			final File cacheFile = cacheFile(path, file, limit);
+			final File cacheFile = cacheFile(path, source[0], limit);
 			if ((cacheFile != null) && cacheFile.isFile()) {
 				final CompressedMips cached = read(cacheFile);
 				if (cached != null) {

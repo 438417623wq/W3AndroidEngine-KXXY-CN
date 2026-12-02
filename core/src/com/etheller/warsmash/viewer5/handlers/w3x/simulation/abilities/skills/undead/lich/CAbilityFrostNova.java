@@ -67,7 +67,7 @@ public class CAbilityFrostNova extends CAbilityTargetSpellBase {
 					if ((alliesHit || !enumUnit.isUnitAlly(casterPlayer))
 							&& enumUnit.canBeAreaTargetedBy(simulation, caster, CAreaTargetVisibility.ANY,
 									getTargetsAllowed(),
-									BooleanAbilityTargetCheckReceiver.<CWidget>getInstance().reset())) {
+									new BooleanAbilityTargetCheckReceiver<CWidget>())) {
 						enumUnit.damage(simulation, caster, DAMAGE_FLAGS, CAttackType.SPELLS, CDamageType.UNIVERSAL,
 								CWeaponSoundTypeJass.WHOKNOWS.name(), this.areaDamage);
 						enumUnit.add(simulation,

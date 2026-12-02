@@ -610,9 +610,9 @@ public class CascDataSource implements DataSource {
 				Listed listed = awaitSaved(saved);
 				final boolean listSaved = listed != null;
 				if (listed == null) {
-					final List<String> paths = this.fileSystem.enumerateFiles();
-					writeListFile(savedListFile(key), listFileStamp(key, buildInfo), paths);
-					listed = new Listed(paths);
+					final List<String> enumerated = this.fileSystem.enumerateFiles();
+					writeListFile(savedListFile(key), listFileStamp(key, buildInfo), enumerated);
+					listed = new Listed(PackedPaths.of(enumerated));
 				}
 				this.listFile = listed.paths;
 				this.index = listed.index;
@@ -717,13 +717,13 @@ public class CascDataSource implements DataSource {
 						new GZIPInputStream(new FileInputStream(cached), 65536), StandardCharsets.UTF_8), 65536)) {
 					if (stamp.equals(reader.readLine())) {
 						final int count = Integer.parseInt(reader.readLine());
-						final List<String> paths = new ArrayList<>(count);
+						final PackedPaths.Builder paths = new PackedPaths.Builder(count);
 						String line;
 						while ((line = reader.readLine()) != null) {
 							paths.add(line);
 						}
 						if (paths.size() == count) {
-							return paths;
+							return paths.build();
 						}
 					}
 				}

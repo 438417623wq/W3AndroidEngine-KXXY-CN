@@ -162,7 +162,8 @@ public final class LauncherOptions {
 			slider("options_scroll", "mouseScroll", 50, "options_slow", "options_fast"),
 			check("options_tooltips", "enhancedTooltips", true), check("options_health_bars", "statusBars", false),
 			check("options_formation", "formationMovement", true),
-			check("options_cine_portraits", "cinePortraits", false)));
+			check("options_cine_portraits", "cinePortraits", false),
+			check("options_hero_bars", "newHeroBars", true)));
 
 	private LauncherOptions() {
 	}

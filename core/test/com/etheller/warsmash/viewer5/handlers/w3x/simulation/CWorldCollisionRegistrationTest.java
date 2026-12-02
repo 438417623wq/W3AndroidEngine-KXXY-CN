@@ -32,6 +32,7 @@ class CWorldCollisionRegistrationTest {
 		TestObjects.set(type, "movementType", MovementType.FOOT);
 		final CUnit unit = TestObjects.allocate(CUnit.class);
 		TestObjects.set(unit, "unitType", type);
+		TestObjects.set(unit, "life", 100f);
 		TestObjects.set(unit, "placement", new CUnitPlacementState());
 		TestObjects.set(unit, "death", new CUnitDeathState());
 		TestObjects.set(unit, "movement", new CUnitMovementState());
@@ -203,5 +204,34 @@ class CWorldCollisionRegistrationTest {
 		collision.removeUnit(hero);
 		assertFalse(blocksGround(collision, 1200, 1200));
 		assertTrue(unitsAt(collision, 1200, 1200).isEmpty());
+	}
+
+	/** A dead unit with no corpse to use is found by the script enumerations only, until it is taken out. */
+	@Test
+	void deadUnitWithoutCorpseIsOnlyEnumerated() {
+		final CWorldCollision collision = collision();
+		final CUnit unit = unit(300, 300);
+		collision.addUnit(unit);
+		collision.removeUnit(unit);
+		TestObjects.set(unit, "life", 0f);
+		collision.addUnit(unit);
+		assertFalse(blocksGround(collision, 300, 300), "a dead unit blocks");
+		assertTrue(unitsAt(collision, 300, 300).isEmpty());
+		assertTrue(corpsesAt(collision, 300, 300).isEmpty());
+		final List<CUnit> found = new ArrayList<>();
+		collision.enumUnitsOrCorpsesInRect(new Rectangle(292, 292, 16, 16), (enumUnit) -> {
+			found.add(enumUnit);
+			return false;
+		});
+		assertEquals(1, found.size());
+
+		move(collision, unit, 1200, 1200);
+		collision.removeUnit(unit);
+		found.clear();
+		collision.enumUnitsOrCorpsesInRect(new Rectangle(1192, 1192, 16, 16), (enumUnit) -> {
+			found.add(enumUnit);
+			return false;
+		});
+		assertTrue(found.isEmpty());
 	}
 }

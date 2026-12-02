@@ -3,12 +3,14 @@ package com.etheller.warsmash.android;
 import static com.etheller.warsmash.launcher.CustomGame.RACES;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_ANIMATED;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_CAMPAIGN;
+import static com.etheller.warsmash.launcher.LauncherKeys.KEY_CUSTOM_CAMPAIGN;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_EDITION;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_LAUNCHED;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_LAUNCH_RACE;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MISSION;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MUSIC;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_RETURN_PAGE;
+import static com.etheller.warsmash.launcher.LauncherKeys.KEY_SESSION_LOG_NOTICE;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_SKIN;
 import static com.etheller.warsmash.launcher.LauncherKeys.PREFERENCES;
 
@@ -23,7 +25,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Resources;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
@@ -48,7 +52,6 @@ import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration;
 import com.badlogic.gdx.math.Rectangle;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CCampaignProgress;
 import com.etheller.warsmash.GlueBackdropRenderer;
-import com.etheller.warsmash.datasources.GameLanguage;
 import com.etheller.warsmash.launcher.CampaignChoice;
 import com.etheller.warsmash.launcher.DataFolderCheck;
 import com.etheller.warsmash.launcher.CampaignResult;
@@ -60,14 +63,16 @@ import com.etheller.warsmash.launcher.lan.LanLauncherModel;
 import net.warsmash.lan.maps.LanMapIndex;
 import com.etheller.warsmash.launcher.LauncherBoard;
 import com.etheller.warsmash.launcher.LauncherKeys;
+import com.etheller.warsmash.launcher.LauncherLanguage;
+import com.etheller.warsmash.launcher.ScenePlacement;
 import com.etheller.warsmash.launcher.SkinArt;
 import com.etheller.warsmash.units.DataTable;
 import com.etheller.warsmash.viewer5.FogSettings;
 
 /**
  * The launcher after the game data is chosen: prepares its art from the game data once (Prep), then shows the main
- * menu (Home), the Campaign, Missions, Custom Game and Load pages that start a game directly in the engine, and its
- * own Options and Help pages and the player profiles. The entries it has no page for yet open the engine's own menu.
+ * menu (Home), the Campaign, Custom Campaigns, Missions, Custom Game and Load pages that start a game directly in the
+ * engine, and its own Options page and the player profiles. The entries it has no page for yet open the engine's own menu.
  * Behind its pages it plays the original 3D glue scenes with the engine's viewer, or their recordings when the game
  * data has them.
  */
@@ -77,21 +82,21 @@ public class LauncherActivity extends AndroidApplication {
 
 	/** Home rail in its original order: the glue string and the text used when the game data lacks it. */
 	static final String[] RAIL = { "KEY_CAMPAIGN", "KEY_LOAD_SAVED_GAME", "KEY_VIEW_REPLAY", "KEY_CUSTOM_GAME",
-		"KEY_LOCAL_AREA_NETWORK", "KEY_OPTIONS", "KEY_HELP" };
+		"KEY_CUSTOM_CAMPAIGNS", "KEY_LOCAL_AREA_NETWORK", "KEY_OPTIONS" };
 	static final int RAIL_CAMPAIGN = 0;
 	static final int RAIL_LOAD = 1;
 	static final int RAIL_REPLAY = 2;
 	static final int RAIL_CUSTOM = 3;
-	static final int RAIL_LAN = 4;
-	static final int RAIL_OPTIONS = 5;
-	static final int RAIL_HELP = 6;
+	static final int RAIL_CUSTOM_CAMPAIGNS = 4;
+	static final int RAIL_LAN = 5;
+	static final int RAIL_OPTIONS = 6;
 	/** No rail entry is pressed (the profile page). */
 	static final int RAIL_NONE = RAIL.length;
 
 	static final int PAGE_PREP = -1;
 	static final int PAGE_HOME = 0;
 	static final int PAGE_OPTIONS = 1;
-	static final int PAGE_HELP = 2;
+	static final int PAGE_CUSTOM_CAMPAIGNS = 2;
 	static final int PAGE_CAMPAIGN = 3;
 	static final int PAGE_MISSIONS = 4;
 	static final int PAGE_CUSTOM = 5;
@@ -100,11 +105,8 @@ public class LauncherActivity extends AndroidApplication {
 	static final int PAGE_REPLAY = 8;
 	static final int PAGE_LAN = 9;
 
-	/** The layers of the live scenes: the page's backdrop and the Continue Campaign banner. */
+	/** The layer of the live scene: the page's backdrop. */
 	static final int LAYER_PAGE = 0;
-	static final int LAYER_BANNER = 1;
-	/** The recorded scenes are 1920 x 810; their models are framed for that width. */
-	private static final float SCENE_ASPECT = 1920f / 810f;
 
 	LauncherBoard board;
 	float scale;
@@ -149,7 +151,6 @@ public class LauncherActivity extends AndroidApplication {
 	final PrepPage prepPage = new PrepPage(this);
 	final HomePage homePage = new HomePage(this);
 	final OptionsPage optionsPage = new OptionsPage(this);
-	final HelpPage helpPage = new HelpPage(this);
 	final CampaignPage campaignPage = new CampaignPage(this);
 	final CustomGamePage customPage = new CustomGamePage(this);
 	final CustomContentActions customContent = new CustomContentActions(this);
@@ -229,24 +230,14 @@ public class LauncherActivity extends AndroidApplication {
 
 	private final LanguageResources languageResources = new LanguageResources();
 
-	/**
-	 * The launcher's own texts follow the game language the configuration chooses, where a translation of them exists
-	 * (values-xx), and the language of the system otherwise.
-	 */
+	/** The launcher's own texts are in the language chosen for it in Options, never the system's. */
 	@Override
 	public Resources getResources() {
 		final Resources plain = super.getResources();
-		if (getBaseContext() == null) {
-			return plain;
-		}
-		final Resources found = this.languageResources.get(this, plain,
-				this.ini == null ? "" : GameLanguage.configured(this.ini));
-		// The LAN texts, which any page and the game itself ask for, are told the same language.
-		WarsmashApplication.useLanguageResources(found == plain ? null : found);
-		return found;
+		return getBaseContext() == null ? plain : this.languageResources.get(this, plain);
 	}
 
-	/** The launcher's own text for a glue string the game data lacks, in the language of the game. */
+	/** The launcher's own text for a glue string the game data lacks, in the launcher's language. */
 	String glueFallback(final String key) {
 		final int id = getResources().getIdentifier("glue_" + key.toLowerCase(Locale.ROOT), "string", getPackageName());
 		return id != 0 ? getString(id) : key;
@@ -273,6 +264,7 @@ public class LauncherActivity extends AndroidApplication {
 		final File iniFile = SkinCache.iniFile(this);
 		try {
 			this.ini = iniFile.isFile() ? AndroidLauncher.loadWarsmashIni(iniFile) : null;
+			LauncherLanguage.useData(this.ini);
 		}
 		catch (final IOException e) {
 			Log.e(TAG, "Unable to read " + iniFile, e);
@@ -386,7 +378,7 @@ public class LauncherActivity extends AndroidApplication {
 			this.afterPrep = PAGE_HOME;
 		}
 		this.campaignResult = null;
-		if (CampaignResult.shows(this.returned)) {
+		if (CampaignResult.returnsToCampaign(this.returned)) {
 			// As the Reforged campaign screen does, the mission's result comes first, over its campaign; both skins
 			// share the flow and differ only in its look.
 			this.campaignResult = this.returned;
@@ -402,10 +394,13 @@ public class LauncherActivity extends AndroidApplication {
 			this.profiles.record(result.profile, result.result, played);
 		}
 		final SharedPreferences.Editor editor = this.preferences.edit().remove(KEY_LAUNCHED);
-		if (CampaignResult.shows(this.returned) && (this.returned.campaign >= 0)
+		if (CampaignResult.returnsToCampaign(this.returned) && (this.returned.campaign >= 0)
 				&& (this.preferences.getInt(KEY_CAMPAIGN, -1) != this.returned.campaign)) {
 			// The result is of the campaign the game played, which a save loaded in the game may have changed.
 			editor.putInt(KEY_CAMPAIGN, this.returned.campaign).remove(KEY_MISSION);
+		}
+		if (CampaignResult.returnsToCampaign(this.returned) && (this.returned.customCampaign != null)) {
+			editor.putString(KEY_CUSTOM_CAMPAIGN, CampaignChoice.customChoice(this.returned.customCampaign));
 		}
 		if ((this.returned != null) && "victory".equals(this.returned.result)
 				&& LaunchRequest.SOURCE_CAMPAIGN.equals(this.returned.source)) {
@@ -597,13 +592,13 @@ public class LauncherActivity extends AndroidApplication {
 			this.campaignPage.showMissions();
 		}
 		else if (this.shown == PAGE_MISSIONS) {
-			this.campaignPage.showCampaign();
+			this.campaignPage.showCampaignList();
 		}
 		else if ((this.shown == PAGE_LAN) && lan().inSession()) {
 			// A lobby is left with its own button, which asks a host once more.
 			this.lobbyPage.leave();
 		}
-		else if ((this.shown == PAGE_OPTIONS) || (this.shown == PAGE_HELP) || (this.shown == PAGE_CAMPAIGN)
+		else if ((this.shown == PAGE_OPTIONS) || (this.shown == PAGE_CUSTOM_CAMPAIGNS) || (this.shown == PAGE_CAMPAIGN)
 				|| (this.shown == PAGE_LAN)
 				|| (this.shown == PAGE_CUSTOM) || (this.shown == PAGE_LOAD) || (this.shown == PAGE_PROFILE)
 				|| (this.shown == PAGE_REPLAY)) {
@@ -710,6 +705,21 @@ public class LauncherActivity extends AndroidApplication {
 		if (this.returnedUnexpectedly || (this.returned != null)) {
 			showReturnDialog();
 		}
+		showSessionLogNotice();
+	}
+
+	/** Once: the session logs are on by default, so the player is told what they keep and where to turn them off. */
+	private void showSessionLogNotice() {
+		if (this.preferences.getBoolean(KEY_SESSION_LOG_NOTICE, false)) {
+			return;
+		}
+		this.preferences.edit().putBoolean(KEY_SESSION_LOG_NOTICE, true).apply();
+		if (AndroidSessionLog.enabled(this)) {
+			this.dialogs.showQuestion(getString(R.string.session_logs_notice_title),
+					getString(R.string.session_logs_notice_line),
+					new CharSequence[] { this.dialogs.glueLabel("OK", getString(R.string.game_ok)) },
+					new Runnable[] { null }, null, 12, true);
+		}
 	}
 
 	void showPage(final int kind) {
@@ -719,6 +729,9 @@ public class LauncherActivity extends AndroidApplication {
 			break;
 		case PAGE_CAMPAIGN:
 			this.campaignPage.showCampaign();
+			break;
+		case PAGE_CUSTOM_CAMPAIGNS:
+			this.campaignPage.showCustomCampaigns();
 			break;
 		case PAGE_MISSIONS:
 			this.campaignPage.showMissions();
@@ -748,53 +761,29 @@ public class LauncherActivity extends AndroidApplication {
 		return this.preferences.getBoolean(KEY_ANIMATED, true) && ValueAnimator.areAnimatorsEnabled();
 	}
 
-	/** An original scene behind a page: its recording when the data has one and animations are on, else the still. */
-	BackdropView backdrop(final Drawable still, final String scene, final float focus) {
-		return backdrop(still, scene, focus, 1, 1);
-	}
-
-	/** As above, the scene enlarged by the zoom about its left edge at pivotY of the height. */
-	BackdropView backdrop(final Drawable still, final String scene, final float focus, final float zoom,
-			final float pivotY) {
-		final BackdropView view = new BackdropView(this, still, animated() ? this.art.recording(scene) : null, focus,
-				zoom, pivotY);
-		this.building.add(view);
-		return view;
-	}
-
 	/**
-	 * A page's original scene: its recording when the game data has one, else the live 3D scene drawn behind the
-	 * page once it is loaded, with the still until then. With a model x (a part of the recorded width, else negative)
-	 * the scene is cropped around its model the way the recording is.
+	 * A page's original scene over the whole board, its picture placed so that its subject stands in the free area
+	 * right of the rail: its recording when the game data has one and animations are on, else the live 3D scene drawn
+	 * behind the page once it is loaded, with the first frame (or the stand-in) until then.
 	 */
-	BackdropView sceneBackdrop(final Drawable still, final String recorded, final float focus, final int layer,
-			final String skinField, final String fallbackField, final FogSettings fog, final int fogVersion,
-			final float x, final float y, final float w, final float h, final float modelX) {
-		return sceneBackdrop(still, recorded, focus, layer, skinField, fallbackField, fog, fogVersion, x, y, w, h,
-				modelX, 1, 1);
-	}
-
-	BackdropView sceneBackdrop(final Drawable still, final String recorded, final float focus, final int layer,
-			final String skinField, final String fallbackField, final FogSettings fog, final int fogVersion,
-			final float x, final float y, final float w, final float h, final float modelX, final float zoom,
-			final float pivotY) {
-		final BackdropView view = backdrop(still, recorded, focus, zoom, pivotY);
+	BackdropView sceneBackdrop(final String scene, final Drawable stand, final int layer, final String skinField,
+			final String fallbackField, final FogSettings fog, final int fogVersion) {
+		final LauncherBoard b = this.board;
+		final String recorded = this.art.sceneName(scene);
+		final Bitmap still = this.art.poster(scene);
+		final float aspect = still != null ? still.getWidth() / (float) still.getHeight()
+				: CampaignChoice.RECORDING_ASPECT;
+		final ScenePlacement placed = ScenePlacement.onBoard(recorded, b, aspect);
+		final RectF place = new RectF(px(placed.x), px(placed.y), px(placed.x + placed.w), px(placed.y + placed.h));
+		final Drawable shown = still != null ? new LauncherKit.PlacedDrawable(still, place) : stand;
+		final BackdropView view = new BackdropView(this, shown, animated() ? this.art.recording(scene) : null, place);
+		this.building.add(view);
 		if (!view.hasRecording() && animated() && (this.renderer != null)) {
-			final Rectangle clip = glRect(x, y, w, h);
-			Rectangle viewport = clip;
-			final float sceneW = h * SCENE_ASPECT;
-			if ((zoom > 1) || (pivotY < 1)) {
-				// A framed scene (pivotY under 1) is placed as its recording is: cropped by the focus, then enlarged.
-				final float framedW = h * CampaignChoice.RECORDING_ASPECT;
-				viewport = glRect(x - (Math.max(0, framedW - w) * focus * zoom), y + (pivotY * h * (1 - zoom)),
-						framedW * zoom, h * zoom);
-			}
-			else if ((modelX >= 0) && (sceneW > w)) {
-				final float crop = CampaignChoice.modelFocus(modelX, w / h, SCENE_ASPECT);
-				viewport = glRect(x - (crop * (sceneW - w)), y, sceneW, h);
-			}
+			// The live scene is placed as its recording would be.
+			final ScenePlacement live = ScenePlacement.onBoard(recorded, b, CampaignChoice.RECORDING_ASPECT);
+			final Rectangle clip = glRect(0, 0, b.width, b.height);
 			this.buildingScenes[layer] = new GlueBackdropRenderer.Request(++this.sceneRequests, skinField,
-					fallbackField, fog, fogVersion, viewport, viewport == clip ? null : clip);
+					fallbackField, fog, fogVersion, glRect(live.x, live.y, live.w, live.h), clip);
 			this.buildingSceneViews[layer] = view;
 		}
 		return view;
@@ -816,11 +805,11 @@ public class LauncherActivity extends AndroidApplication {
 			this.optionsPage
 					.showOptions(this.shown == PAGE_OPTIONS ? this.optionsPage.optionsTab : OptionsPage.TAB_GRAPHICS);
 		}
-		else if (entry == RAIL_HELP) {
-			this.helpPage.showHelp(this.shown == PAGE_HELP ? this.helpPage.helpTab : 0);
-		}
 		else if (entry == RAIL_CAMPAIGN) {
 			this.campaignPage.showCampaign();
+		}
+		else if (entry == RAIL_CUSTOM_CAMPAIGNS) {
+			this.campaignPage.showCustomCampaigns();
 		}
 		else if (entry == RAIL_LOAD) {
 			this.loadPage.showLoad();
@@ -909,6 +898,9 @@ public class LauncherActivity extends AndroidApplication {
 			// A campaign mission's save ends on its campaign's result, over that campaign as a mission started from
 			// its list does.
 			editor.putInt(KEY_CAMPAIGN, request.campaign);
+			if (request.customCampaign != null) {
+				editor.putString(KEY_CUSTOM_CAMPAIGN, CampaignChoice.customChoice(request.customCampaign));
+			}
 			if (request.mission >= 0) {
 				editor.putInt(KEY_MISSION, request.mission);
 			}
@@ -962,6 +954,7 @@ public class LauncherActivity extends AndroidApplication {
 		final File iniFile = SkinCache.iniFile(this);
 		try {
 			this.ini = AndroidLauncher.loadWarsmashIni(iniFile);
+			LauncherLanguage.useData(this.ini);
 		}
 		catch (final IOException e) {
 			Log.e(TAG, "Unable to read " + iniFile, e);

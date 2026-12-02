@@ -20,6 +20,10 @@ import com.etheller.warsmash.viewer5.handlers.w3x.ui.dialog.CTimerDialog;
 
 public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 
+	/** Once the frame is drawn, before it is shown: a screenshot the interface asked for is taken here. */
+	default void afterFrame() {
+	}
+
 	/** The listener this machine's input goes through, or null when the game has none (a test). */
 	default CPlayerUnitOrderListener getUnitOrderListener() {
 		return null;
@@ -97,6 +101,14 @@ public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 	boolean isOverInventorySlot(int screenX, int screenY);
 
 	boolean isOverAutocastButton(int screenX, int screenY);
+
+	int inventorySlotAt(int screenX, int screenY);
+
+	boolean isCarryingItem();
+
+	void cancelCarriedItem();
+
+	boolean isOverInterface(int screenX, int screenY);
 
 	boolean hasActiveCommand();
 

@@ -11,7 +11,13 @@ final class ModelPrepareBudget {
 	 * The file bytes of the started models that are not built yet (their parsed form takes a few times that on the
 	 * heap); a started model whose file is not read yet counts as large as the files read so far on average.
 	 */
-	static final long MAX_FILE_BYTES = 24L << 20;
+	static final long MAX_FILE_BYTES = 8L << 20;
+	/** What the budget shrinks to when the heap is short, so that a few models can still be read ahead. */
+	static final long MIN_FILE_BYTES = 4L << 20;
+	/** A parsed HD model holds this many times its file's bytes on the heap until it is built. */
+	private static final int PARSED_FACTOR = 4;
+	/** The share of the heap's limit left free for the rest of the load. */
+	private static final int RESERVE_SHARE = 8;
 	/** Started models whose file is not read yet: queued for the helper, holding nothing but a stream to open. */
 	static final int MAX_UNREAD = 8;
 
@@ -39,6 +45,15 @@ final class ModelPrepareBudget {
 			// one at a time always goes, however big
 			return true;
 		}
-		return (unread < MAX_UNREAD) && ((readBytes + (unread * averageFileBytes())) < MAX_FILE_BYTES);
+		return (unread < MAX_UNREAD) && ((readBytes + (unread * averageFileBytes())) < fileBytesLimit());
+	}
+
+	/** The file bytes of waiting models that the free heap can take in parsed form, between the minimum and maximum. */
+	static long fileBytesLimit() {
+		final Runtime runtime = Runtime.getRuntime();
+		final long max = runtime.maxMemory();
+		final long free = max - (runtime.totalMemory() - runtime.freeMemory());
+		final long room = (free - (max / RESERVE_SHARE)) / PARSED_FACTOR;
+		return Math.max(MIN_FILE_BYTES, Math.min(MAX_FILE_BYTES, room));
 	}
 }

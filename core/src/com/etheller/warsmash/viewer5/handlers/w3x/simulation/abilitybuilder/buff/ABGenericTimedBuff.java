@@ -81,6 +81,10 @@ public abstract class ABGenericTimedBuff extends ABBuff {
 		return (float) this.expiry.getRemaining(game);
 	}
 
+	protected int getSkippedSteps(final CSimulation game) {
+		return game.getGameTurnTick() - this.lastTick - 1;
+	}
+
 	@Override
 	public void onTick(final CSimulation game, final CUnit caster) {
 		// Steps its unit spent paused, without ticking its buffs, do not count.

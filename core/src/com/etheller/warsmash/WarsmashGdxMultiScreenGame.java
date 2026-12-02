@@ -14,6 +14,7 @@ public class WarsmashGdxMultiScreenGame extends Game implements CanvasProvider {
 
 	@Override
 	public void create() {
+		GraphicsContext.contextCreated();
 	}
 
 	/**

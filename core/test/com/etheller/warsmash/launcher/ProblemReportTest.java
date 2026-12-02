@@ -123,51 +123,104 @@ class ProblemReportTest {
 		request.facts.put("Commit", "abc1234");
 		request.facts.put("Device", "Samsung SM-X906B");
 		request.facts.put("GPU", "Adreno (TM) 650");
-		request.appLog = Arrays.asList("line one", "line two");
 		return request;
 	}
 
+	/** Bytes that do not compress, so that a file takes in the zip what it takes on the disk. */
+	private File random(final String name, final int length) throws IOException {
+		final byte[] bytes = new byte[length];
+		new java.util.Random(length).nextBytes(bytes);
+		return file(name, bytes);
+	}
+
 	@Test
-	void theReportHoldsTheReplayTheMarksTheLogsAndTheFacts() throws IOException {
+	void theReportHoldsTheLogsTheReplayTheMarksAndTheFacts() throws IOException {
 		final ProblemReport.Request request = request();
 		request.replay = replay("Maps/FrozenThrone/(2)EchoIsles.w3x");
 		request.marks = file("LastReplay.marks", "map=x\nmark 1 tick=31 time=1.55 camera=0.0,0.0\n"
 				.getBytes(StandardCharsets.UTF_8));
-		request.crashLog = file("crash-20261121-120000.txt", "Warsmash crash log\n".getBytes(StandardCharsets.UTF_8));
+		request.screenshot = file("BugCapture.jpg", new byte[] { (byte) 0xFF, (byte) 0xD8, 1, 2 });
+		request.crashLogs.add(file("crash-20261121-120000.txt", "Warsmash crash log\n".getBytes(StandardCharsets.UTF_8)));
+		request.sessionLogs.add(file("session-20261121-120500.log", "newest\n".getBytes(StandardCharsets.UTF_8)));
+		request.sessionLogs.add(file("session-20261121-110000.log", "older\n".getBytes(StandardCharsets.UTF_8)));
 		final Map<String, byte[]> zip = written(request);
 
 		assertArrayEquals(Files.readAllBytes(request.replay.toPath()), zip.get(ProblemReport.REPLAY));
 		assertEquals("map=x\nmark 1 tick=31 time=1.55 camera=0.0,0.0\n", text(zip.get(ProblemReport.MARKS)));
-		assertEquals("line one\nline two\n", text(zip.get(ProblemReport.APP_LOG)));
-		assertEquals("Warsmash crash log\n", text(zip.get(ProblemReport.CRASH_LOG)));
+		assertEquals("Warsmash crash log\n", text(zip.get("crash/crash-20261121-120000.txt")));
+		assertEquals("newest\n", text(zip.get("sessions/session-20261121-120500.log")));
+		assertEquals("older\n", text(zip.get("sessions/session-20261121-110000.log")));
+		assertArrayEquals(new byte[] { (byte) 0xFF, (byte) 0xD8, 1, 2 }, zip.get(ProblemReport.SCREENSHOT));
 		final String info = text(zip.get(ProblemReport.INFO));
 		assertTrue(info.startsWith("Warsmash bug report\nTime: 2023-11-14 22:13:20 +0000\n"), info);
 		assertTrue(info.contains("App version: 0.4.300\nCommit: abc1234\nDevice: Samsung SM-X906B\n"), info);
-		assertTrue(info.contains("- Replay LastReplay.wsr\n- Marked moments\n- App log\n- Latest crash log\n"), info);
+		assertTrue(info.contains("- Crash log crash-20261121-120000.txt\n- Session log session-20261121-120500.log (newest)\n"
+				+ "- Marked moments\n- Screenshot of the last marked moment\n- Replay LastReplay.wsr\n"
+				+ "- Session log session-20261121-110000.log\n"), info);
 		assertFalse(info.contains("Left out"), info);
-		assertEquals(Arrays.asList(ProblemReport.REPLAY, ProblemReport.MARKS, ProblemReport.APP_LOG,
-				ProblemReport.CRASH_LOG, ProblemReport.INFO), Arrays.asList(zip.keySet().toArray()));
+		assertEquals(Arrays.asList("crash/crash-20261121-120000.txt", "sessions/session-20261121-120500.log",
+				ProblemReport.MARKS, ProblemReport.SCREENSHOT, ProblemReport.REPLAY,
+				"sessions/session-20261121-110000.log", ProblemReport.INFO), Arrays.asList(zip.keySet().toArray()));
 	}
 
 	@Test
-	void theMapAndTheSaveAlwaysGoInWhenSmallEnough() throws IOException {
+	void theMapAndTheSaveGoInWhenTheyFit() throws IOException {
 		final ProblemReport.Request request = request();
 		request.map = file("My Map.w3x", new byte[] { 'H', 'M', '3', 'W' });
 		request.save = file("Chapter 3.w3z", new byte[] { 7, 7, 7 });
-		Map<String, byte[]> zip = written(request);
+		final Map<String, byte[]> zip = written(request);
 		assertArrayEquals(new byte[] { 'H', 'M', '3', 'W' }, zip.get("map/My Map.w3x"));
 		assertArrayEquals(new byte[] { 7, 7, 7 }, zip.get("save/Chapter 3.w3z"));
+	}
 
-		request.map = sized("Big Map.w3x", ProblemReport.MAP_LIMIT + 1);
-		request.save = null;
+	@Test
+	void theZipStaysUnderItsLimitAndTheLargestOwnFileIsLeftOut() throws IOException {
+		final long limit = 2L << 20;
+		final ProblemReport.Request request = request();
+		final StringBuilder log = new StringBuilder();
+		final java.util.Random letters = new java.util.Random(7);
+		while (log.length() < (300 << 10)) {
+			log.append((char) ('a' + letters.nextInt(26))).append((log.length() % 80) == 79 ? "\n" : "");
+		}
+		request.sessionLogs.add(file("session-20261121-120500.log", log.toString().getBytes(StandardCharsets.UTF_8)));
+		request.map = random("Big Map.w3x", 1 << 20);
+		request.save = random("Chapter 3.w3z", 600 << 10);
 		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		final List<String> included = new java.util.ArrayList<>();
 		final List<String> leftOut = new java.util.ArrayList<>();
-		ProblemReport.write(request, bytes, UTC, new java.util.ArrayList<>(), leftOut);
-		zip = unzip(bytes.toByteArray());
+		ProblemReport.write(request, bytes, UTC, included, leftOut, limit);
+		assertTrue(bytes.size() <= limit, "zip of " + bytes.size() + " bytes");
+		final Map<String, byte[]> zip = unzip(bytes.toByteArray());
+		assertNotNull(zip.get("save/Chapter 3.w3z"));
 		assertNull(zip.get("map/Big Map.w3x"));
-		assertEquals(Arrays.asList("Replay: no replay was found (campaign missions and loaded saves are not recorded)",
-				"Map: Big Map.w3x is larger than 64 MB (67108865 bytes, SHA-1 e86b0f6894957e6491651921c60fe783069885c2)"),
-				leftOut);
+		final String bigMap = leftOut.get(leftOut.size() - 1);
+		assertTrue(bigMap.startsWith("Map Big Map.w3x: 1.0 MB, would make the report larger than"), bigMap);
+		assertTrue(bigMap.contains("(1048576 bytes, SHA-1 "), bigMap);
+		assertTrue(text(zip.get(ProblemReport.INFO)).contains("Left out\n"));
+		assertTrue(text(zip.get(ProblemReport.INFO)).contains(bigMap));
+
+		// The real limit is what GitHub takes as an attachment.
+		assertTrue(ProblemReport.LIMIT <= (25L << 20));
+	}
+
+	@Test
+	void pathsAndMailThatNameThePlayerAreCutOut() throws IOException {
+		final String text = "map C:\\Users\\Jonas Example\\Documents\\Warcraft III\\Maps\\x.w3x\n"
+				+ "save /storage/emulated/0/Warsmash/Save/a.w3z\napp /data/user/0/com.etheller.warsmash.android/files/x\n"
+				+ "home /home/jonas/w3 and /Users/jonas/w3\nmail jonas.example@mail.example.com\n";
+		final String clean = ProblemReport.scrub(text);
+		assertFalse(clean.contains("Jonas"), clean);
+		assertFalse(clean.contains("jonas"), clean);
+		assertTrue(clean.contains("<HOME>\\Documents\\Warcraft III\\Maps\\x.w3x"), clean);
+		assertTrue(clean.contains("<STORAGE>/Warsmash/Save/a.w3z"), clean);
+		assertTrue(clean.contains("<APP>/files/x"), clean);
+
+		final ProblemReport.Request request = request();
+		request.facts.put("Map path", "C:\\Users\\Jonas Example\\Maps\\x.w3x");
+		request.sessionLogs.add(file("session-20261121-120500.log", text.getBytes(StandardCharsets.UTF_8)));
+		final Map<String, byte[]> zip = written(request);
+		assertFalse(text(zip.get(ProblemReport.INFO)).contains("Jonas"));
+		assertFalse(text(zip.get("sessions/session-20261121-120500.log")).contains("Jonas"));
 	}
 
 	@Test
@@ -182,11 +235,14 @@ class ProblemReportTest {
 	void reportsAreNamedByTimeAndOnlyTheNewestStay() throws IOException {
 		final File reports = this.folder.resolve("Reports").toFile();
 		final ProblemReport.Request request = request();
+		request.facts.put("Map", "(2)EchoIsles.w3x");
+		ProblemReport.Result result = null;
 		for (int i = 0; i < (ProblemReport.KEEP + 2); i++) {
 			request.time = 1_700_000_000_000L + (i * 1000L);
-			final ProblemReport.Result result = ProblemReport.write(request, reports, UTC);
+			result = ProblemReport.write(request, reports, UTC);
 			assertTrue(result.file.isFile());
 			assertTrue(ProblemReport.isReport(result.file.getName()), result.file.getName());
+			assertEquals(result.file.length(), result.size);
 		}
 		final String[] left = reports.list();
 		Arrays.sort(left);
@@ -197,5 +253,8 @@ class ProblemReportTest {
 		try (InputStream in = Files.newInputStream(new File(reports, left[2]).toPath())) {
 			assertNotNull(unzip(in.readAllBytes()).get(ProblemReport.INFO));
 		}
+		assertTrue(result.issueText.startsWith("**Version:** 0.4.300 (abc1234)\n**Device:** Samsung SM-X906B\n"
+				+ "**Map:** (2)EchoIsles.w3x\n**Report:** bug-report-20231114-221324.zip ("), result.issueText);
+		assertTrue(result.issueText.contains("**What happened:**"), result.issueText);
 	}
 }

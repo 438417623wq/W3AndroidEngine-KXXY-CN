@@ -132,6 +132,9 @@ public class CBehaviorLoad implements CRangedBehavior {
 
 	private boolean isWithinCargoRange() {
 		final CAbilityCargoHold cargoData = this.unit.getCargoData();
+		if ((cargoData != null) && !this.ability.isMovingTransport()) {
+			return CAbilityLoad.isAtStandingTransport(this.unit, this.target);
+		}
 		return (cargoData != null) && this.unit.canReach(this.target, cargoData.getCastRange());
 	}
 

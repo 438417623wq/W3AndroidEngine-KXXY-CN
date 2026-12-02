@@ -20,7 +20,6 @@ import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.Bounds;
 import com.etheller.warsmash.viewer5.GenericNode;
 import com.etheller.warsmash.viewer5.ModelInstance;
-import com.etheller.warsmash.viewer5.Node;
 import com.etheller.warsmash.viewer5.PathSolver;
 import com.etheller.warsmash.viewer5.RenderBatch;
 import com.etheller.warsmash.viewer5.Scene;
@@ -51,8 +50,13 @@ public class MdxComplexInstance extends ModelInstance {
 	public List<ParticleEmitter2> particleEmitters2 = Collections.emptyList();
 	public List<RibbonEmitter> ribbonEmitters = Collections.emptyList();
 	public List<EventObjectEmitter<?, ?>> eventObjectEmitters = Collections.emptyList();
+	/** Null until the instance is loaded and its nodes are first needed, see {@link #ensureSkeleton()}. */
 	public MdxNode[] nodes;
 	public SkeletalNode[] sortedNodes;
+	/** Loaded, with the nodes not made yet. */
+	private boolean skeletonPending;
+	/** The models whose attachments were being made when this instance loaded (see attachingModels), or null. */
+	private MdxModel[] attachingContext;
 	public int frame = 0;
 	public float floatingFrame = 0;
 	// Global sequences
@@ -85,7 +89,8 @@ public class MdxComplexInstance extends ModelInstance {
 	/** What a layer without a texture animation shows, shared by all of them as nothing writes to it. */
 	private static final float[] UV_NOT_ANIMATED = { 0, 0, 0, 1, 1 };
 	public float[][] uvAnims;
-	public Matrix4[] worldMatrices;
+	/** The world transforms of the nodes, {@link SkeletalNode#WORLD_STRIDE} values each in the order of nodes. */
+	private float[] nodeWorlds;
 	// Filled first and copied in one call: one put per float into a direct buffer is slow on Android.
 	private float[] worldMatricesCopyArray;
 	// Only for frames in which the instance was not packed into its scene's bone atlas.
@@ -102,6 +107,8 @@ public class MdxComplexInstance extends ModelInstance {
 	public boolean teamGlowHidden;
 	/** The ground this instance is drawn as part of, or null for one drawn on its own. */
 	public GroundShading groundShading;
+	/** The ground whose fog of war darkens this instance where it stands, or null for one the fog leaves alone. */
+	public GroundFog groundFog;
 	// Only instances of a team colored or skinned HD model have these.
 	public Texture[] replaceableTextures_diffuse;
 	public Texture[] replaceableTextures_normal;
@@ -150,17 +157,55 @@ public class MdxComplexInstance extends ModelInstance {
 			this.uvAnims[i] = model.layers.get(i).textureAnimation == null ? UV_NOT_ANIMATED : new float[5];
 		}
 
-		// Create the needed amount of shared nodes.
-		final Object[] sharedNodeData = Node.createSkeletalNodes(model.genericObjects.size(),
-				MdxNodeDescriptor.INSTANCE);
-		final List<MdxNode> nodes = (List<MdxNode>) sharedNodeData[0];
-		int nodeIndex = 0;
-		this.nodes = nodes.toArray(new MdxNode[nodes.size()]);
-
-		// A shared typed array for all world matrices of the internal nodes.
-		this.worldMatrices = ((List<Matrix4>) sharedNodeData[1]).toArray(new Matrix4[0]);
 		// only the bones are drawn with, and they come first among the nodes
 		this.worldMatricesCopyArray = null;
+		this.attachingContext = attachingModels.isEmpty() ? null : attachingModels.toArray(new MdxModel[0]);
+		this.skeletonPending = true;
+
+		// If the sequence was changed before the model was loaded, reset it now that
+		// the model loaded.
+		setSequence(this.sequence);
+
+		this.hasBones = model.bones.size() != 0;
+	}
+
+	/**
+	 * Makes the nodes of a loaded instance and the lights, attachments and emitters that hang on them, which wait until
+	 * the instance is first updated or drawn or its nodes are asked for: most units, buildings and the models attached
+	 * to them on a big map are never in view, and nothing of theirs changes before then.
+	 *
+	 * @return false while the instance is not loaded
+	 */
+	private boolean ensureSkeleton() {
+		if (this.skeletonPending) {
+			buildSkeleton();
+		}
+		return this.sortedNodes != null;
+	}
+
+	/** Whether the instance is loaded, so that it has nodes or makes them when they are asked for. */
+	private boolean hasSkeleton() {
+		return this.skeletonPending || (this.sortedNodes != null);
+	}
+
+	/** Whether a search of the instance's nodes may find one (it is loaded); the search makes the nodes. */
+	public boolean hasNodes() {
+		return this.model.ok && hasSkeleton();
+	}
+
+	private void buildSkeleton() {
+		this.skeletonPending = false;
+		final MdxModel model = (MdxModel) this.model;
+		final MdxModel[] attachingContext = this.attachingContext;
+		this.attachingContext = null;
+
+		final int nodeCount = model.genericObjects.size();
+		this.nodeWorlds = new float[nodeCount * SkeletalNode.WORLD_STRIDE];
+		this.nodes = new MdxNode[nodeCount];
+		for (int i = 0; i < nodeCount; i++) {
+			this.nodes[i] = new MdxNode(this.nodeWorlds, i * SkeletalNode.WORLD_STRIDE);
+		}
+		int nodeIndex = 0;
 
 		// And now initialize all of the nodes and objects
 		for (final Bone bone : model.bones) {
@@ -184,7 +229,7 @@ public class MdxComplexInstance extends ModelInstance {
 			// Attachments may have game models attached to them, such as Undead and
 			// Nightelf building animations.
 			// A model reached again through its own attachments (A attaches B, B attaches A) is left out there.
-			if ((attachment.internalModel != null) && !attachingModels.contains(attachment.internalModel)) {
+			if ((attachment.internalModel != null) && !contains(attachingContext, attachment.internalModel)) {
 				attachmentInstance = new AttachmentInstance(this, attachment);
 
 				this.attachments = growable(this.attachments);
@@ -253,29 +298,52 @@ public class MdxComplexInstance extends ModelInstance {
 		// This allows for flat iteration when updating.
 		final List<Integer> hierarchy = model.hierarchy;
 
-		this.sortedNodes = new SkeletalNode[nodes.size()];
-		for (int i = 0, l = nodes.size(); i < l; i++) {
+		this.sortedNodes = new SkeletalNode[nodeCount];
+		for (int i = 0; i < nodeCount; i++) {
 			this.sortedNodes[i] = this.nodes[hierarchy.get(i)];
 		}
 
 		// Below, we allow attachments to initialize after the node tree
 		// is finished building. This allows "internalInstance.setParent(...)"
 		// to link the child model instance to the parent
-		attachingModels.add(model);
-		try {
-			for (final AttachmentInstance attachment : this.attachments) {
-				attachment.initialize();
+		if (!this.attachments.isEmpty()) {
+			// The attached models load as they would have inside this instance's load: with the models whose
+			// attachments were being made then, and this one.
+			final List<MdxModel> outer = attachingModels.isEmpty() ? null : new ArrayList<>(attachingModels);
+			attachingModels.clear();
+			if (attachingContext != null) {
+				Collections.addAll(attachingModels, attachingContext);
+			}
+			attachingModels.add(model);
+			try {
+				for (final AttachmentInstance attachment : this.attachments) {
+					attachment.initialize();
+				}
+			}
+			finally {
+				attachingModels.clear();
+				if (outer != null) {
+					attachingModels.addAll(outer);
+				}
+			}
+			// What was given to the attached models while they did not exist yet.
+			if (this.teamColor != -1) {
+				for (final AttachmentInstance attachment : this.attachments) {
+					attachment.internalInstance.setTeamColor(this.teamColor);
+				}
 			}
 		}
-		finally {
-			attachingModels.remove(attachingModels.size() - 1);
+	}
+
+	private static boolean contains(final MdxModel[] models, final MdxModel model) {
+		if (models != null) {
+			for (final MdxModel each : models) {
+				if (each == model) {
+					return true;
+				}
+			}
 		}
-
-		// If the sequence was changed before the model was loaded, reset it now that
-		// the model loaded.
-		setSequence(this.sequence);
-
-		this.hasBones = model.bones.size() != 0;
+		return false;
 	}
 
 	/*
@@ -369,7 +437,7 @@ public class MdxComplexInstance extends ModelInstance {
 	 */
 	public boolean updateNodes(final float dt, final boolean forced) {
 		// A model that finishes loading late loads its instances afterwards; until then they have no nodes.
-		if (!this.model.ok || (this.sortedNodes == null)) {
+		if (!this.model.ok || !ensureSkeleton()) {
 			return false;
 		}
 		boolean updated = false;
@@ -648,25 +716,10 @@ public class MdxComplexInstance extends ModelInstance {
 		if (this.hasBones) {
 			final float[] copy = worldMatricesCopy();
 			// Only the bones are drawn with (they come first among the nodes); the textures hold no more of them.
-			for (int i = 0, l = ((MdxModel) this.model).bones.size(); i < l; i++) {
-				final float[] val = this.worldMatrices[i].val;
-				final int base = i * 16;
-				copy[base + 0] = val[Matrix4.M00];
-				copy[base + 1] = val[Matrix4.M10];
-				copy[base + 2] = val[Matrix4.M20];
-				copy[base + 3] = val[Matrix4.M30];
-				copy[base + 4] = val[Matrix4.M01];
-				copy[base + 5] = val[Matrix4.M11];
-				copy[base + 6] = val[Matrix4.M21];
-				copy[base + 7] = val[Matrix4.M31];
-				copy[base + 8] = val[Matrix4.M02];
-				copy[base + 9] = val[Matrix4.M12];
-				copy[base + 10] = val[Matrix4.M22];
-				copy[base + 11] = val[Matrix4.M32];
-				copy[base + 12] = val[Matrix4.M03];
-				copy[base + 13] = val[Matrix4.M13];
-				copy[base + 14] = val[Matrix4.M23];
-				copy[base + 15] = val[Matrix4.M33];
+			final int bones = ((MdxModel) this.model).bones.size();
+			final float[] worlds = this.nodeWorlds;
+			for (int i = 0; i < bones; i++) {
+				System.arraycopy(worlds, (i * SkeletalNode.WORLD_STRIDE) + SkeletalNode.WORLD_MATRIX, copy, i * 16, 16);
 			}
 			this.boneTextureStale = true;
 		}
@@ -754,6 +807,7 @@ public class MdxComplexInstance extends ModelInstance {
 	@Override
 	public void renderOpaque(final Matrix4 mvp) {
 		final MdxModel model = (MdxModel) this.model;
+		ensureSkeleton();
 
 		if (!this.additiveOverrideMeshMode) {
 			for (int i = 0, n = model.opaqueGroups.size(); i < n; i++) {
@@ -780,6 +834,7 @@ public class MdxComplexInstance extends ModelInstance {
 			return;
 		}
 		final MdxModel model = (MdxModel) this.model;
+		ensureSkeleton();
 
 		if (this.additiveOverrideMeshMode) {
 			for (int i = 0, n = model.opaqueGroups.size(); i < n; i++) {
@@ -934,7 +989,7 @@ public class MdxComplexInstance extends ModelInstance {
 
 	@Override
 	public void updateAnimations(final float dt) {
-		if (this.sortedNodes == null) {
+		if (!ensureSkeleton()) {
 			// the model is built but this instance is not loaded yet
 			return;
 		}
@@ -985,10 +1040,20 @@ public class MdxComplexInstance extends ModelInstance {
 		if (this.afterlife) {
 			return;
 		}
+		// A light shows by its own timeline, even on a hidden instance (an attached model not shown yet).
+		if (this.skeletonPending && !((MdxModel) this.model).lights.isEmpty()) {
+			buildSkeleton();
+		}
 		for (int i = 0, n = this.lights.size(); i < n; i++) {
 			final LightInstance light = this.lights.get(i);
 			light.update(scene);
 		}
+	}
+
+	/** The lights of the model on this instance; they are made with its nodes. */
+	public List<LightInstance> getLights() {
+		ensureSkeleton();
+		return this.lights;
 	}
 
 	@Override
@@ -1198,6 +1263,7 @@ public class MdxComplexInstance extends ModelInstance {
 	 */
 	public MdxNode getAttachment(final int id) {
 		loadNow();
+		ensureSkeleton();
 		final MdxModel model = (MdxModel) this.model;
 		final Attachment attachment = model.attachments.get(id);
 
@@ -1269,7 +1335,7 @@ public class MdxComplexInstance extends ModelInstance {
 	public boolean intersectRayWithCollisionSimple(final Ray ray, final Vector3 intersection) {
 		loadForIntersection();
 		// A model that finishes loading late loads its instances afterwards; until then they have no nodes.
-		if (this.nodes == null) {
+		if (!ensureSkeleton()) {
 			return false;
 		}
 		final MdxModel mdxModel = (MdxModel) this.model;
@@ -1334,13 +1400,15 @@ public class MdxComplexInstance extends ModelInstance {
 		}
 		else {
 			loadForIntersection();
-			if (this.nodes == null) {
+			if (!hasSkeleton()) {
 				return false;
 			}
 		}
 		final MdxModel mdxModel = (MdxModel) this.model;
 		final List<CollisionShape> collisionShapes = mdxModel.collisionShapes;
 		if (!onlyUseMesh) {
+			// the triangles alone are tried in the instance's own space, the shapes on their nodes
+			ensureSkeleton();
 			for (final CollisionShape collisionShape : collisionShapes) {
 				final MdxNode mdxNode = this.nodes[collisionShape.index];
 				if (collisionShape.checkIntersect(ray, mdxNode, intersection)) {
@@ -1425,7 +1493,7 @@ public class MdxComplexInstance extends ModelInstance {
 	}
 
 	public MdxNode inefficientlyGetNodeByNameSearch(final String name) {
-		if (this.model.ok && (this.nodes != null)) {
+		if (this.model.ok && ensureSkeleton()) {
 			for (final MdxNode node : this.nodes) {
 				if ((node.name != null) && node.name.equalsIgnoreCase(name)) {
 					return node;

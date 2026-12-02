@@ -640,7 +640,11 @@ final class MeleeUIInfoPanel {
 	}
 
 	public void portraitTalk(final UnitSound us) {
+		final boolean spoken = !this.ui.portrait.isFaceLocked();
 		this.ui.portrait.talk(us, 0);
+		if (spoken && (us != null)) {
+			this.ui.lipSync().unitSpoke(this.ui.portrait.modelInstance, us.getLastPlayedPath());
+		}
 	}
 
 	static final class Portrait {
@@ -701,6 +705,11 @@ final class MeleeUIInfoPanel {
 
 		public boolean isResetNeeded() {
 			return (this.faceLockTime != 0) && (this.portraitCurrentDuration > this.faceLockTime);
+		}
+
+		/** @return whether a scene's talking head holds the portrait */
+		boolean isFaceLocked() {
+			return (this.faceLockTime > 0) && (this.portraitCurrentDuration <= this.faceLockTime);
 		}
 
 		public void talk(final UnitSound us, final float extraDuration) {
@@ -1301,6 +1310,11 @@ final class MeleeUIInfoPanel {
 		}
 		CAbilityInventory inventory = simulationUnit.getInventoryData();
 		if ((inventory != null) && !inventory.isRequirementsMet(this.ui.war3MapViewer.simulation, simulationUnit)) {
+			inventory = null;
+		}
+		if ((inventory != null) && !this.ui.war3MapViewer.simulation.getGameplayConstants().isDisplayEnemyInventory()
+				&& !simulationUnit.isUnitAlly(
+						this.ui.war3MapViewer.simulation.getPlayer(this.ui.war3MapViewer.getLocalPlayerIndex()))) {
 			inventory = null;
 		}
 		boolean inventoryEnabled = simulationUnit.getPlayerIndex() == this.ui.war3MapViewer.getLocalPlayerIndex();

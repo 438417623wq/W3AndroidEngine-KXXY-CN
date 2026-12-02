@@ -523,6 +523,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return locationType.getNullValue();
+					}
 					final String childKey = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 					Object object = localStore.get(childKey);
 					if (object != null) {
@@ -539,6 +542,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final String childKey = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 					final Object unwrappedHandleUnderlyingJavaObject = nullable(arguments, 2,
 							ObjectJassValueVisitor.getInstance());
@@ -632,6 +638,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return JassType.STRING.getNullValue();
+					}
 					final String childKey = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 					final Object object = localStore.get(childKey);
 					if (object != null) {
@@ -643,6 +652,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return IntegerJassValue.ZERO;
+					}
 					final String childKey = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 					final Object object = localStore.get(childKey);
 					if (object != null) {
@@ -657,6 +669,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return RealJassValue.ZERO;
+					}
 					final String childKey = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 					final Object object = localStore.get(childKey);
 					if (object != null) {
@@ -668,6 +683,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return JassType.CODE.getNullValue();
+					}
 					final String childKey = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 					final Object object = localStore.get(childKey);
 					if (object instanceof CodeJassValue) {
@@ -679,6 +697,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final String childKey = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 					final Object object = localStore.get(childKey);
 					if (object != null) {
@@ -690,6 +711,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final String childKey = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 					final String value = nullable(arguments, 2, StringJassValueVisitor.getInstance());
 					final Object object = localStore.put(childKey, value);
@@ -699,6 +723,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final String childKey = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 					final Integer value = arguments.get(2).visit(IntegerJassValueVisitor.getInstance());
 					final Object object = localStore.put(childKey, value);
@@ -708,6 +735,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final String childKey = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 					final float value = arguments.get(2).visit(RealJassValueVisitor.getInstance()).floatValue();
 					final Object object = localStore.put(childKey, value);
@@ -717,6 +747,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final String childKey = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 					final Boolean value = arguments.get(2).visit(BooleanJassValueVisitor.getInstance());
 					final Object object = localStore.put(childKey, value);
@@ -726,6 +759,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final String childKey = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 					final CodeJassValue value = arguments.get(2).visit(CodeJassValueVisitor.getInstance());
 					final Object object = localStore.put(childKey, value);
@@ -735,11 +771,17 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final String childKey = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 					return BooleanJassValue.of(localStore.containsKey(childKey));
 				});
 		final JassFunction flushParentLocalStore = (arguments, globalScope, triggerScope) -> {
 			final Map<String, Object> localStore = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
+			if (localStore == null) {
+				return null;
+			}
 			localStore.clear();
 			return null;
 		};
@@ -749,6 +791,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final String childKey = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 					return BooleanJassValue.of(localStore.remove(childKey) != null);
 				});
@@ -756,6 +801,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return null;
+					}
 					final int castId = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 					final Set<String> keySet = new HashSet<>(localStore.keySet());
 					for (final String key : keySet) {
@@ -800,6 +848,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final AbilityBuilderConfiguration abConf = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (abConf == null) {
+						return null;
+					}
 					final String castId = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 
 					abConf.setCastId(castId);
@@ -809,6 +860,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final AbilityBuilderConfiguration abConf = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (abConf == null) {
+						return null;
+					}
 					final String castId = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 
 					abConf.setUncastId(castId);
@@ -818,6 +872,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final AbilityBuilderConfiguration abConf = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (abConf == null) {
+						return null;
+					}
 					final String castId = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 
 					abConf.setAutoCastOnId(castId);
@@ -827,6 +884,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final AbilityBuilderConfiguration abConf = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (abConf == null) {
+						return null;
+					}
 					final String castId = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 
 					abConf.setAutoCastOffId(castId);
@@ -836,6 +896,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final AbilityBuilderConfiguration abConf = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (abConf == null) {
+						return null;
+					}
 					final AutocastType whichAutocastType = nullable(arguments, 1,
 							ObjectJassValueVisitor.getInstance());
 
@@ -846,6 +909,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final AbilityBuilderConfiguration abConf = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (abConf == null) {
+						return null;
+					}
 					final AbilityBuilderType whichType = nullable(arguments, 1,
 							ObjectJassValueVisitor.getInstance());
 
@@ -1100,6 +1166,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final WorldEditorDataType dataType = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (dataType == null) {
+						return gameobjectType.getNullValue();
+					}
 					final int rawcode = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 					return new HandleJassValue(gameobjectType,
 							war3MapViewer.getAllObjectData().getDataByType(dataType).get(new War3ID(rawcode)));
@@ -1223,7 +1292,7 @@ final class AbilityDataNatives extends CommonNatives {
 							ObjectJassValueVisitor.getInstance());
 					final int level = arguments.get(3).visit(IntegerJassValueVisitor.getInstance());
 					final boolean targetedEffect = arguments.get(4).visit(BooleanJassValueVisitor.getInstance());
-					if (targetUnit != null) {
+					if ((targetUnit != null) && (levelData != null)) {
 
 						final EnumSet<CTargetType> targetsAllowed = levelData.get(level).getTargetsAllowed();
 						if (targetsAllowed.isEmpty()) {
@@ -1232,7 +1301,7 @@ final class AbilityDataNatives extends CommonNatives {
 
 						return BooleanJassValue.of(targetUnit.canBeTargetedBy(this.simulation, casterUnit,
 								targetedEffect, targetsAllowed,
-								BooleanAbilityTargetCheckReceiver.<CWidget>getInstance().reset()));
+								new BooleanAbilityTargetCheckReceiver<CWidget>()));
 					}
 					return JassType.BOOLEAN.getNullValue();
 				});
@@ -1247,8 +1316,7 @@ final class AbilityDataNatives extends CommonNatives {
 						if (targetsAllowed == null) {
 							return JassType.STRING.getNullValue();
 						}
-						final ExternStringMsgTargetCheckReceiver<CWidget> externStringMsgReceiver = ExternStringMsgTargetCheckReceiver
-								.<CWidget>getInstance().reset();
+						final ExternStringMsgTargetCheckReceiver<CWidget> externStringMsgReceiver = new ExternStringMsgTargetCheckReceiver<>();
 						targetUnit.canBeTargetedBy(this.simulation, casterUnit, targetedEffect, targetsAllowed,
 								externStringMsgReceiver);
 						return StringJassValue.of(externStringMsgReceiver.getExternStringKey());
@@ -1262,7 +1330,7 @@ final class AbilityDataNatives extends CommonNatives {
 					final List<CAbilityTypeAbilityBuilderLevelData> levelData = nullable(arguments, 2,
 							ObjectJassValueVisitor.getInstance());
 					final int level = arguments.get(3).visit(IntegerJassValueVisitor.getInstance());
-					if (targetUnit != null) {
+					if ((targetUnit != null) && (levelData != null)) {
 
 						final EnumSet<CTargetType> targetsAllowed = levelData.get(level).getTargetsAllowed();
 						if (targetsAllowed.isEmpty()) {
@@ -1270,7 +1338,7 @@ final class AbilityDataNatives extends CommonNatives {
 						}
 
 						return BooleanJassValue.of(targetUnit.canBeTargetedBy(this.simulation, casterUnit,
-								targetsAllowed, BooleanAbilityTargetCheckReceiver.<CWidget>getInstance().reset()));
+								targetsAllowed, new BooleanAbilityTargetCheckReceiver<CWidget>()));
 					}
 					return JassType.BOOLEAN.getNullValue();
 				});
@@ -1285,8 +1353,7 @@ final class AbilityDataNatives extends CommonNatives {
 							return JassType.STRING.getNullValue();
 						}
 
-						final ExternStringMsgTargetCheckReceiver<CWidget> externStringMsgReceiver = ExternStringMsgTargetCheckReceiver
-								.<CWidget>getInstance().reset();
+						final ExternStringMsgTargetCheckReceiver<CWidget> externStringMsgReceiver = new ExternStringMsgTargetCheckReceiver<>();
 						targetUnit.canBeTargetedBy(this.simulation, casterUnit, targetsAllowed,
 								externStringMsgReceiver);
 						return StringJassValue.of(externStringMsgReceiver.getExternStringKey());
@@ -1302,6 +1369,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final EnumSet<CTargetType> whichSet = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (whichSet == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final CTargetType whichType = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
 					return BooleanJassValue.of(whichSet.add(whichType));
 				});
@@ -1309,6 +1379,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final EnumSet<CTargetType> whichSet = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (whichSet == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final CTargetType whichType = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
 					return BooleanJassValue.of(whichSet.remove(whichType));
 				});
@@ -1316,6 +1389,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final EnumSet<CTargetType> whichSet = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (whichSet == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final CTargetType whichType = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
 					return BooleanJassValue.of(whichSet.contains(whichType));
 				});
@@ -1334,6 +1410,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final EnumSetHandle<PrimaryTag> whichSet = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (whichSet == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final PrimaryTag whichType = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
 					return BooleanJassValue.of(whichSet.getEnumSet().add(whichType));
 				});
@@ -1341,6 +1420,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final EnumSetHandle<PrimaryTag> whichSet = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (whichSet == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final PrimaryTag whichType = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
 					return BooleanJassValue.of(whichSet.getEnumSet().remove(whichType));
 				});
@@ -1348,6 +1430,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final EnumSetHandle<PrimaryTag> whichSet = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (whichSet == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final PrimaryTag whichType = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
 					return BooleanJassValue.of(whichSet.getEnumSet().contains(whichType));
 				});
@@ -1355,12 +1440,18 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final EnumSetHandle<PrimaryTag> whichSet = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (whichSet == null) {
+						return IntegerJassValue.ZERO;
+					}
 					return IntegerJassValue.of(whichSet.getEnumSet().size());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("PrimaryTagsAny",
 				(arguments, globalScope, triggerScope) -> {
 					final EnumSetHandle<PrimaryTag> whichSet = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (whichSet == null) {
+						return primarytagType.getNullValue();
+					}
 					return new HandleJassValue(primarytagType, Sequence.any(whichSet.getEnumSet()));
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("DestroyPrimaryTags",
@@ -1384,6 +1475,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final EnumSetHandle<SecondaryTag> whichSet = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (whichSet == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final SecondaryTag whichType = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
 					return BooleanJassValue.of(whichSet.getEnumSet().add(whichType));
 				});
@@ -1391,6 +1485,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final EnumSetHandle<SecondaryTag> whichSet = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (whichSet == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final SecondaryTag whichType = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
 					return BooleanJassValue.of(whichSet.getEnumSet().remove(whichType));
 				});
@@ -1398,6 +1495,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final EnumSetHandle<SecondaryTag> whichSet = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (whichSet == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final SecondaryTag whichType = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
 					return BooleanJassValue.of(whichSet.getEnumSet().contains(whichType));
 				});
@@ -1405,12 +1505,18 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final EnumSetHandle<SecondaryTag> whichSet = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (whichSet == null) {
+						return IntegerJassValue.ZERO;
+					}
 					return IntegerJassValue.of(whichSet.getEnumSet().size());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SecondaryTagsAny",
 				(arguments, globalScope, triggerScope) -> {
 					final EnumSetHandle<SecondaryTag> whichSet = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (whichSet == null) {
+						return secondarytagType.getNullValue();
+					}
 					return new HandleJassValue(secondarytagType, Sequence.anySecondary(whichSet.getEnumSet()));
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("DestroySecondaryTags",
@@ -1423,8 +1529,14 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final EnumSetHandle<PrimaryTag> whichPrimarySet = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (whichPrimarySet == null) {
+						return null;
+					}
 					final EnumSetHandle<SecondaryTag> whichSecondarySet = arguments.get(1)
 							.visit(ObjectJassValueVisitor.getInstance());
+					if (whichSecondarySet == null) {
+						return null;
+					}
 					final String animationSelector = nullable(arguments, 2, StringJassValueVisitor.getInstance());
 
 					Sequence.populateTags(whichPrimarySet.getEnumSet(), whichSecondarySet.getEnumSet(),
@@ -1435,11 +1547,17 @@ final class AbilityDataNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("GetAbilityTargetX",
 				(arguments, globalScope, triggerScope) -> {
 					final AbilityTarget target = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (target == null) {
+						return RealJassValue.ZERO;
+					}
 					return RealJassValue.of(target.getX());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetAbilityTargetY",
 				(arguments, globalScope, triggerScope) -> {
 					final AbilityTarget target = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (target == null) {
+						return RealJassValue.ZERO;
+					}
 					return RealJassValue.of(target.getY());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("CreateAbilityTargetVisitor",
@@ -1454,6 +1572,9 @@ final class AbilityDataNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("AbilityTargetAcceptVisitor",
 				(arguments, globalScope, triggerScope) -> {
 					final AbilityTarget target = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (target == null) {
+						return null;
+					}
 					final AbilityTargetVisitorJass visitor = arguments.get(1)
 							.visit(ObjectJassValueVisitor.getInstance());
 					target.visit(visitor);
@@ -1493,6 +1614,9 @@ final class AbilityDataNatives extends CommonNatives {
 					final Map<String, Object> localStore = nullable(arguments, 2,
 							ObjectJassValueVisitor.getInstance());
 					final int castId = arguments.get(3).visit(IntegerJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return null;
+					}
 
 					globalScope.queueThread(globalScope.createThread(threadFunction,
 							CommonTriggerExecutionScope.abilityBuilder(casterUnit, localStore, castId)));
@@ -1512,6 +1636,9 @@ final class AbilityDataNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("ABTimerSetRepeats",
 				(arguments, globalScope, triggerScope) -> {
 					final ABTimer timer = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
+					if (timer == null) {
+						return null;
+					}
 					final boolean flag = arguments.get(1).visit(BooleanJassValueVisitor.getInstance());
 					timer.setRepeats(flag);
 					return null;
@@ -1519,6 +1646,9 @@ final class AbilityDataNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("ABTimerSetTimeoutTime",
 				(arguments, globalScope, triggerScope) -> {
 					final ABTimer timer = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
+					if (timer == null) {
+						return null;
+					}
 					final float timeoutTime = arguments.get(1).visit(RealJassValueVisitor.getInstance())
 							.floatValue();
 					timer.setTimeoutTime(timeoutTime);
@@ -1527,6 +1657,9 @@ final class AbilityDataNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("ABTimerStartRepeatingTimerWithDelay",
 				(arguments, globalScope, triggerScope) -> {
 					final ABTimer timer = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
+					if (timer == null) {
+						return null;
+					}
 					final float delay = arguments.get(1).visit(RealJassValueVisitor.getInstance()).floatValue();
 					timer.startRepeatingTimerWithDelay(this.simulation, delay);
 					return null;
@@ -1534,6 +1667,9 @@ final class AbilityDataNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("ABTimerStart",
 				(arguments, globalScope, triggerScope) -> {
 					final ABTimer timer = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
+					if (timer == null) {
+						return null;
+					}
 					timer.start(this.simulation);
 					return null;
 				});
@@ -1574,6 +1710,9 @@ final class AbilityDataNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return handleType.getNullValue();
+					}
 					final String childKey = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 					final Object object = localStore.get(childKey);
 					if (object != null) {
@@ -1586,6 +1725,9 @@ final class AbilityDataNatives extends CommonNatives {
 					final Map<String, Object> localStore = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
 					final String childKey = nullable(arguments, 1, StringJassValueVisitor.getInstance());
+					if (localStore == null) {
+						return BooleanJassValue.FALSE;
+					}
 					final Object unwrappedHandleUnderlyingJavaObject = nullable(arguments, 2,
 							ObjectJassValueVisitor.getInstance());
 					final Object object = localStore.put(childKey, unwrappedHandleUnderlyingJavaObject);

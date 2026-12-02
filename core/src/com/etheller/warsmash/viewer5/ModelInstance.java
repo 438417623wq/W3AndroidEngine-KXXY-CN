@@ -3,6 +3,7 @@ package com.etheller.warsmash.viewer5;
 import com.etheller.warsmash.viewer5.gl.BoneAtlas;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import com.badlogic.gdx.math.Matrix4;
@@ -59,7 +60,8 @@ public abstract class ModelInstance extends Node {
 		this.textureMapper = model.viewer.baseTextureMapper(this);
 		this.paused = false;
 		this.rendered = true;
-		this.childrenInstances = new ArrayList<>();
+		// most instances never get a child: the list is made with the first
+		this.childrenInstances = Collections.emptyList();
 	}
 
 	public void setTexture(final int index, final Texture texture) {
@@ -227,7 +229,11 @@ public abstract class ModelInstance extends Node {
 
 		final GenericNode newParentRoot = getRoot(parent);
 		if (newParentRoot instanceof ModelInstance) {
-			((ModelInstance) newParentRoot).childrenInstances.add(this);
+			final ModelInstance root = (ModelInstance) newParentRoot;
+			if (root.childrenInstances.isEmpty()) {
+				root.childrenInstances = new ArrayList<>(2);
+			}
+			root.childrenInstances.add(this);
 		}
 		return returnValue;
 	}

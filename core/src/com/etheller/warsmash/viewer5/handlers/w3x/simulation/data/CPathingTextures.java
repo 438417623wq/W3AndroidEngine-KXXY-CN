@@ -30,10 +30,15 @@ public final class CPathingTextures {
 		}
 		final String key = path.toLowerCase(Locale.ROOT);
 		ArgbImage texture = this.textures.get(key);
-		if (texture == null) {
+		if ((texture == null) && !this.textures.containsKey(key)) {
 			try {
 				// Footprints are simulation data: no graphics package may change them.
 				final DataSource data = this.dataSource.graphicsIndependent();
+				if (!data.has(path)) {
+					Log.warn("Pathing texture not found: " + path);
+					this.textures.put(key, null);
+					return null;
+				}
 				if (key.endsWith(".tga")) {
 					texture = TgaFile.readTGAPixels(path, data.getResourceAsStream(path));
 				}
@@ -45,7 +50,8 @@ public final class CPathingTextures {
 				this.textures.put(key, texture);
 			}
 			catch (final Exception exc) {
-				Log.error("Failure to get pathing: " + exc.getClass() + ":" + exc.getMessage());
+				Log.error("Failure to get pathing " + path + ": " + exc.getClass() + ":" + exc.getMessage());
+				this.textures.put(key, null);
 			}
 		}
 		return texture;

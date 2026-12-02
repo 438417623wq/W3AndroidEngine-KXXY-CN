@@ -30,7 +30,7 @@ public class PathingGrid {
 	}
 
 	private final short[] pathingGrid;
-	private final short[] dynamicPathingOverlay; // for buildings and trees
+	private final byte[] dynamicPathingOverlay; // for buildings and trees; their flags fit in a byte
 	private final int[] pathingGridSizes;
 	private final float[] centerOffset;
 	private final Set<RemovablePathingMapInstance> dynamicPathingInstances;
@@ -97,7 +97,7 @@ public class PathingGrid {
 		this.centerOffset = centerOffset;
 		this.pathingGrid = terrainPathing.getPathing();
 		this.pathingGridSizes = terrainPathing.getSize();
-		this.dynamicPathingOverlay = new short[this.pathingGrid.length];
+		this.dynamicPathingOverlay = new byte[this.pathingGrid.length];
 		this.dynamicPathingInstances = new LinkedHashSet<>();
 	}
 
@@ -171,7 +171,7 @@ public class PathingGrid {
 				for (int y = this.removedCells[(r * 4) + 1]; y <= this.removedCells[(r * 4) + 3]; y++) {
 					final int row = y * this.pathingGridSizes[0];
 					Arrays.fill(this.dynamicPathingOverlay, row + this.removedCells[r * 4],
-							row + this.removedCells[(r * 4) + 2] + 1, (short) 0);
+							row + this.removedCells[(r * 4) + 2] + 1, (byte) 0);
 				}
 			}
 			this.changesSuppressed = true;
@@ -206,7 +206,7 @@ public class PathingGrid {
 			return;
 		}
 		this.removedCount = 0;
-		Arrays.fill(this.dynamicPathingOverlay, (short) 0);
+		Arrays.fill(this.dynamicPathingOverlay, (byte) 0);
 		// The others are laid down again as they were; the cells that differ were logged when the instance was taken out.
 		this.changesSuppressed = true;
 		try {
@@ -656,7 +656,7 @@ public class PathingGrid {
 		// The footprint is inside the map, as checked above.
 		final short[] terrain = this.pathingGrid;
 		refreshOverlay();
-		final short[] overlay = this.dynamicPathingOverlay;
+		final byte[] overlay = this.dynamicPathingOverlay;
 		final int width = this.pathingGridSizes[0];
 		for (int cellY = firstY; cellY < (firstY + cells); cellY++) {
 			int index = (cellY * width) + firstX;

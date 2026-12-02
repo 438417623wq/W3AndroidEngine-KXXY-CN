@@ -16,6 +16,7 @@ import com.etheller.warsmash.units.Element;
 import com.etheller.warsmash.units.GameObject;
 import com.etheller.warsmash.units.ObjectData;
 import com.etheller.warsmash.util.ArgbImage;
+import com.etheller.warsmash.util.ImageUtils;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.ModelViewer;
@@ -326,7 +327,8 @@ public class RenderUnitTypeData extends RenderWidgetTypeData<RenderUnitType> {
 		if (uberSplat != null) {
 			final Element uberSplatInfo = this.uberSplatTable.get(uberSplat);
 			if (uberSplatInfo != null) {
-				uberSplatTexturePath = uberSplatInfo.getField("Dir") + "\\" + uberSplatInfo.getField("file") + ".blp";
+				uberSplatTexturePath = ImageUtils.tableTexturePath(uberSplatInfo.getField("Dir"),
+						uberSplatInfo.getField("file")) + ".blp";
 				uberSplatScaleValue = uberSplatInfo.getFieldFloatValue("Scale");
 			}
 		}

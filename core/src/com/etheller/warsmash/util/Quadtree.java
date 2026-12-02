@@ -171,7 +171,8 @@ public class Quadtree<T> {
 	}
 
 	private void add(final Node<T> node, final int depth) {
-		if ((depth == 0) && !this.bounds.overlaps(node.bounds)) {
+		if ((depth == 0) && !this.bounds.overlaps(node.bounds)
+				&& !(isFlat(node.bounds) && touches(this.bounds, node.bounds))) {
 			// Outside the world (a unit moved off the map edge): it takes no part in collision until it is back.
 			return;
 		}
@@ -185,26 +186,41 @@ public class Quadtree<T> {
 				return;
 			}
 		}
-		boolean overlapsAny = false;
-		if (this.northeast.bounds.overlaps(node.bounds)) {
+		final boolean overlapsAny = overlapsAnyChild(node.bounds);
+		if (meets(this.northeast, node.bounds, overlapsAny)) {
 			this.northeast.add(node, depth + 1);
-			overlapsAny = true;
 		}
-		if (this.northwest.bounds.overlaps(node.bounds)) {
+		if (meets(this.northwest, node.bounds, overlapsAny)) {
 			this.northwest.add(node, depth + 1);
-			overlapsAny = true;
 		}
-		if (this.southwest.bounds.overlaps(node.bounds)) {
+		if (meets(this.southwest, node.bounds, overlapsAny)) {
 			this.southwest.add(node, depth + 1);
-			overlapsAny = true;
 		}
-		if (this.southeast.bounds.overlaps(node.bounds)) {
+		if (meets(this.southeast, node.bounds, overlapsAny)) {
 			this.southeast.add(node, depth + 1);
-			overlapsAny = true;
 		}
-		if (!overlapsAny) {
-			throw new IllegalStateException("Does not overlap anything! " + node.bounds);
-		}
+	}
+
+	private boolean overlapsAnyChild(final Rectangle bounds) {
+		return this.northeast.bounds.overlaps(bounds) || this.northwest.bounds.overlaps(bounds)
+				|| this.southwest.bounds.overlaps(bounds) || this.southeast.bounds.overlaps(bounds);
+	}
+
+	/**
+	 * A rect without width or height (a script rect made from one point, or one pressed against the map edge) overlaps
+	 * nothing: it belongs to the quarters it touches, both of them when it lies on their border.
+	 */
+	private static <T> boolean meets(final Quadtree<T> child, final Rectangle bounds, final boolean overlapsAny) {
+		return overlapsAny ? child.bounds.overlaps(bounds) : touches(child.bounds, bounds);
+	}
+
+	private static boolean isFlat(final Rectangle bounds) {
+		return (bounds.width <= 0) || (bounds.height <= 0);
+	}
+
+	private static boolean touches(final Rectangle a, final Rectangle b) {
+		return (a.x <= (b.x + b.width)) && ((a.x + a.width) >= b.x) && (a.y <= (b.y + b.height))
+				&& ((a.y + a.height) >= b.y);
 	}
 
 	/** Whether this leaf keeps its objects although it is full, see {@link #Quadtree(Rectangle, boolean)}. */
@@ -255,25 +271,26 @@ public class Quadtree<T> {
 			}
 		}
 		else {
-			if (this.northeast.bounds.overlaps(bounds)) {
+			final boolean overlapsAny = overlapsAnyChild(bounds);
+			if (meets(this.northeast, bounds, overlapsAny)) {
 				final Node<T> removed = this.northeast.remove(object, bounds, this);
 				if (removed != null) {
 					returnValue = removed;
 				}
 			}
-			if (this.northwest.bounds.overlaps(bounds)) {
+			if (meets(this.northwest, bounds, overlapsAny)) {
 				final Node<T> removed = this.northwest.remove(object, bounds, this);
 				if (removed != null) {
 					returnValue = removed;
 				}
 			}
-			if (this.southwest.bounds.overlaps(bounds)) {
+			if (meets(this.southwest, bounds, overlapsAny)) {
 				final Node<T> removed = this.southwest.remove(object, bounds, this);
 				if (removed != null) {
 					returnValue = removed;
 				}
 			}
-			if (this.southeast.bounds.overlaps(bounds)) {
+			if (meets(this.southeast, bounds, overlapsAny)) {
 				final Node<T> removed = this.southeast.remove(object, bounds, this);
 				if (removed != null) {
 					returnValue = removed;

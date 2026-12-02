@@ -136,7 +136,9 @@ final class HotkeyEditorPage extends LauncherViews {
 					keys.setGrid(choice == 1, engineStore());
 					this.capturing = null;
 					build();
-				}, null, getString(R.string.controls_layout_tip));
+				}, null, null, new String[] { getString(R.string.controls_classic_tip),
+					getString(R.string.controls_grid_tip) });
+		this.options.holdTip(this.holder, R.string.controls_layout, getString(R.string.controls_layout_tip));
 		resetRow(keys);
 
 		final List<HotkeyCatalog.Race> races = this.hotkeys.races;

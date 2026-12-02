@@ -114,7 +114,7 @@ final class InterfaceNatives extends CommonNatives {
 						if (bounds != null) {
 							estimatedBoundsMaxZ = bounds.getEstimatedMaxZ();
 						}
-						textTag.setPosition(x, y, war3MapViewer.terrain.getGroundHeight(x, y) + flyHeight
+						textTag.setPosition(x, y, war3MapViewer.getFlyHeightBase(whichUnit, x, y) + flyHeight
 								+ estimatedBoundsMaxZ + heightOffset);
 					}
 					return null;
@@ -481,7 +481,8 @@ final class InterfaceNatives extends CommonNatives {
 		final StringBuilder text = new StringBuilder();
 		text.append("function PreloadFiles takes nothing returns nothing\r\n\r\n\tcall PreloadStart()\r\n");
 		for (final String line : lines) {
-			text.append("\tcall Preload( \"").append(line).append("\" )\r\n");
+			// Measured: the game doubles a backslash, so that Preloader reads the line back as it was given.
+			text.append("\tcall Preload( \"").append(line.replace("\\", "\\\\")).append("\" )\r\n");
 		}
 		text.append("\tcall PreloadEnd( 0.0 )\r\n\r\nendfunction\r\n\r\n");
 		try {

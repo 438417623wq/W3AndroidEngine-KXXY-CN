@@ -10,6 +10,7 @@ import java.util.List;
 import com.etheller.warsmash.launcher.MapFiles;
 import com.etheller.warsmash.launcher.ProjectInfo;
 import com.etheller.warsmash.viewer5.handlers.w3x.CampaignMaps;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CGameStartTime;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.ai.AIDifficulty;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.config.CBasePlayer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.config.War3MapConfig;
@@ -24,6 +25,8 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.C
  * slots are kept as the game setup left them, because the setup draws start locations without the game's seed.
  */
 public final class CReplayHeader {
+	/** The simulation version of a replay recorded before replays told it (format 8 and older). */
+	public static final int NO_SIMULATION_VERSION = 0;
 	private final String engineVersion;
 	private final String buildCommit;
 	private final boolean officialBuild;
@@ -41,6 +44,8 @@ public final class CReplayHeader {
 	private final byte[] gameCaches;
 	private final int keyboardAndMouseSlots;
 	private final boolean campaignGame;
+	private final int simulationVersion;
+	private final CGameStartTime startTime;
 	private boolean wholeChecksums;
 
 	/**
@@ -78,6 +83,38 @@ public final class CReplayHeader {
 			final int dataChecksum, final long recordedAt, final int seed, final int localPlayerIndex,
 			final float gameSpeed, final CMapDifficulty difficulty, final int checksumInterval, final List<Slot> slots,
 			final byte[] gameCaches, final int keyboardAndMouseSlots, final boolean campaignGame) {
+		this(engineVersion, buildCommit, officialBuild, mapPath, mapChecksum, mapSize, dataChecksum, recordedAt, seed,
+				localPlayerIndex, gameSpeed, difficulty, checksumInterval, slots, gameCaches, keyboardAndMouseSlots,
+				campaignGame, CReplay.SIMULATION_VERSION);
+	}
+
+	/**
+	 * @param simulationVersion the {@link CReplay#SIMULATION_VERSION} of the engine that recorded the game;
+	 *                          {@link #NO_SIMULATION_VERSION} for a replay that does not tell it
+	 */
+	public CReplayHeader(final String engineVersion, final String buildCommit, final boolean officialBuild,
+			final String mapPath, final int mapChecksum, final long mapSize,
+			final int dataChecksum, final long recordedAt, final int seed, final int localPlayerIndex,
+			final float gameSpeed, final CMapDifficulty difficulty, final int checksumInterval, final List<Slot> slots,
+			final byte[] gameCaches, final int keyboardAndMouseSlots, final boolean campaignGame,
+			final int simulationVersion) {
+		this(engineVersion, buildCommit, officialBuild, mapPath, mapChecksum, mapSize, dataChecksum, recordedAt, seed,
+				localPlayerIndex, gameSpeed, difficulty, checksumInterval, slots, gameCaches, keyboardAndMouseSlots,
+				campaignGame, simulationVersion, CGameStartTime.BEFORE_KEPT);
+	}
+
+	/**
+	 * @param startTime when the game started by the wall clock, for the dates of its scripts; a replay of a format
+	 *                  before 10 played them from {@link CGameStartTime#BEFORE_KEPT}
+	 */
+	public CReplayHeader(final String engineVersion, final String buildCommit, final boolean officialBuild,
+			final String mapPath, final int mapChecksum, final long mapSize,
+			final int dataChecksum, final long recordedAt, final int seed, final int localPlayerIndex,
+			final float gameSpeed, final CMapDifficulty difficulty, final int checksumInterval, final List<Slot> slots,
+			final byte[] gameCaches, final int keyboardAndMouseSlots, final boolean campaignGame,
+			final int simulationVersion, final CGameStartTime startTime) {
+		this.simulationVersion = simulationVersion;
+		this.startTime = startTime;
 		this.keyboardAndMouseSlots = keyboardAndMouseSlots;
 		this.campaignGame = campaignGame;
 		this.engineVersion = engineVersion;
@@ -131,7 +168,20 @@ public final class CReplayHeader {
 		return new CReplayHeader(this.engineVersion, this.buildCommit, this.officialBuild, this.mapPath,
 				this.mapChecksum, this.mapSize, this.dataChecksum, this.recordedAt, this.seed, this.localPlayerIndex,
 				this.gameSpeed, this.difficulty, this.checksumInterval, this.slots, this.gameCaches, slotMask,
-				this.campaignGame);
+				this.campaignGame, this.simulationVersion, this.startTime);
+	}
+
+	/** The same header with the game's start time (see {@link CGameStartTime}). */
+	public CReplayHeader withStartTime(final CGameStartTime startTime) {
+		return new CReplayHeader(this.engineVersion, this.buildCommit, this.officialBuild, this.mapPath,
+				this.mapChecksum, this.mapSize, this.dataChecksum, this.recordedAt, this.seed, this.localPlayerIndex,
+				this.gameSpeed, this.difficulty, this.checksumInterval, this.slots, this.gameCaches,
+				this.keyboardAndMouseSlots, this.campaignGame, this.simulationVersion, startTime);
+	}
+
+	/** When the game started by the wall clock; the replay's scripts see the same dates as the recorded game. */
+	public CGameStartTime getStartTime() {
+		return this.startTime;
 	}
 
 	/** Whether the human in this player slot played with a keyboard and mouse when the game began. */
@@ -219,6 +269,14 @@ public final class CReplayHeader {
 		return this.campaignGame;
 	}
 
+	/**
+	 * The {@link CReplay#SIMULATION_VERSION} the game was recorded by; {@link #NO_SIMULATION_VERSION} for a replay
+	 * older than the field.
+	 */
+	public int getSimulationVersion() {
+		return this.simulationVersion;
+	}
+
 	public byte[] getGameCaches() {
 		return this.gameCaches == null ? null : this.gameCaches.clone();
 	}
@@ -251,6 +309,9 @@ public final class CReplayHeader {
 		out.writeInt(this.keyboardAndMouseSlots);
 		out.writeBoolean(this.campaignGame);
 		out.writeUTF(ProjectInfo.AUTHORSHIP);
+		out.writeInt(this.simulationVersion);
+		out.writeLong(this.startTime.getSeconds());
+		out.writeInt(this.startTime.getZoneOffsetSeconds());
 	}
 
 	static CReplayHeader read(final DataInputStream in, final int formatVersion) throws IOException {
@@ -284,10 +345,13 @@ public final class CReplayHeader {
 			// Who made the build; kept for people reading the file, the simulation never needs it.
 			in.readUTF();
 		}
+		final int simulationVersion = formatVersion >= 9 ? in.readInt() : NO_SIMULATION_VERSION;
+		final CGameStartTime startTime = formatVersion >= 10 ? new CGameStartTime(in.readLong(), in.readInt())
+				: CGameStartTime.BEFORE_KEPT;
 		final CReplayHeader header = new CReplayHeader(engineVersion, buildCommit, officialBuild, mapPath,
 				mapChecksum, mapSize, dataChecksum, recordedAt, seed,
 				localPlayerIndex, gameSpeed, difficulty, checksumInterval, slots, gameCaches, keyboardAndMouseSlots,
-				campaignGame);
+				campaignGame, simulationVersion, startTime);
 		header.wholeChecksums = formatVersion < 8;
 		return header;
 	}

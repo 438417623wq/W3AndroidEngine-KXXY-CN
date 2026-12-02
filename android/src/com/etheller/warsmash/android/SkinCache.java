@@ -603,6 +603,11 @@ final class SkinCache {
 			return this.bitmaps.get(name);
 		}
 
+		/** The name of a scene's recording in this skin. */
+		String sceneName(final String scene) {
+			return this.cache.sceneName(scene);
+		}
+
 		/** A scene's first frame in this skin, or null when the game data has no recording of it. */
 		Bitmap poster(final String scene) {
 			final String recorded = this.cache.sceneName(scene);

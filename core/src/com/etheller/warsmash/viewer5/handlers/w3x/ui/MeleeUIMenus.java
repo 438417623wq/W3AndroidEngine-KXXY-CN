@@ -515,7 +515,7 @@ final class MeleeUIMenus {
 
 	public void foodChanged() {
 		final CPlayer player = resourceBarPlayer();
-		final int foodCap = player.getFoodCap();
+		final int foodCap = player.getFoodCapShown();
 		if (foodCap == 0) {
 			this.ui.rootFrame.setText(this.ui.resourceBarSupplyText, Integer.toString(player.getFoodUsed()));
 			this.ui.resourceBarSupplyText.setColor(Color.WHITE);
@@ -781,6 +781,14 @@ final class MeleeUIMenus {
 		// The script LoadGame comes here without the list, and leaving the game cannot be taken back.
 		final SavedGame.Loadability state = SavedGame.loadability(file, this.ui.war3MapViewer);
 		if (state != SavedGame.Loadability.LOADABLE) {
+			if (byScript) {
+				// The map's scene already holds the game in cinematic mode waiting for this load; the game ends to the
+				// menu, which tells why, instead of staying in it.
+				SavedGame.scriptLoadRefused(file, state);
+				this.ui.war3MapViewer.setGamePaused(War3MapViewer.PauseSource.MENU, false);
+				this.ui.quitMission();
+				return;
+			}
 			this.ui.messages.displayTimedText(0, 0, 10,
 					this.ui.rootFrame.getTemplates().getDecoratedString(SavedGameDialog.reasonKey(state)));
 			return;

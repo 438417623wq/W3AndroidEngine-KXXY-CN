@@ -1257,6 +1257,7 @@ public final class GameCameraManager extends CameraManager {
 
 	public void resetToGameCamera(final float duration) {
 		syncToGameStep();
+		releaseTargetController();
 		this.orientUnit = null;
 		this.rotateModeActive = false;
 		if (this.cinematicCamera != null) {
@@ -1279,8 +1280,14 @@ public final class GameCameraManager extends CameraManager {
 		}
 	}
 
+	/** A camera placed or panned by a call ends the follow that SetCameraTargetController set up. */
+	private void releaseTargetController() {
+		this.targetControllerUnit = null;
+	}
+
 	public void panToTimed(float x, float y, float duration) {
 		syncToGameStep();
+		releaseTargetController();
 		if (duration == 0) {
 			setTarget(x, y);
 		}
@@ -1302,6 +1309,7 @@ public final class GameCameraManager extends CameraManager {
 
 	public void panTo(float x, float y) {
 		syncToGameStep();
+		releaseTargetController();
 		clearPan();
 		this.panDestination = clampToBounds(new Vector2(x, y));
 		// Measured on 1.29: a pan goes straight to the point, 3000 a second along the way, whatever the rates.
@@ -1323,6 +1331,7 @@ public final class GameCameraManager extends CameraManager {
 
 	public void jumpTo(final float x, final float y) {
 		syncToGameStep();
+		releaseTargetController();
 		clearPan();
 		final Vector2 destination = clampToBounds(new Vector2(x, y));
 		setTarget(destination.x, destination.y);

@@ -151,8 +151,18 @@ public class MeleeToggleUI implements WarsmashUI {
 	}
 
 	@Override
+	public void renderUpper(final SpriteBatch batch, final GlyphLayout glyphLayout) {
+		this.currentUI.renderUpper(batch, glyphLayout);
+	}
+
+	@Override
 	public void renderModal(final SpriteBatch batch, final GlyphLayout glyphLayout) {
 		this.currentUI.renderModal(batch, glyphLayout);
+	}
+
+	@Override
+	public void afterFrame() {
+		this.meleeUI.afterFrame();
 	}
 
 	@Override
@@ -315,6 +325,26 @@ public class MeleeToggleUI implements WarsmashUI {
 	@Override
 	public boolean isOverAutocastButton(final int screenX, final int screenY) {
 		return this.meleeUI.isOverAutocastButton(screenX, screenY);
+	}
+
+	@Override
+	public int inventorySlotAt(final int screenX, final int screenY) {
+		return this.meleeUI.inventorySlotAt(screenX, screenY);
+	}
+
+	@Override
+	public boolean isCarryingItem() {
+		return this.meleeUI.isCarryingItem();
+	}
+
+	@Override
+	public void cancelCarriedItem() {
+		this.meleeUI.cancelCarriedItem();
+	}
+
+	@Override
+	public boolean isOverInterface(final int screenX, final int screenY) {
+		return this.meleeUI.isOverInterface(screenX, screenY);
 	}
 
 	@Override

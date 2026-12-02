@@ -20,6 +20,8 @@ import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit.QueueItemType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.ai.AIDifficulty;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
@@ -89,11 +91,54 @@ final class AINatives extends CommonNatives {
 					}
 					return null;
 				});
+		// Measured: a map script may declare this common.ai native itself and call it.
+		jassProgramVisitor.getJassNativeManager().createNative("GetPlayerUnitTypeCount",
+				(arguments, globalScope, triggerScope) -> {
+					final CPlayer player = nullable(arguments, 0, ObjectJassValueVisitor.<CPlayer>getInstance());
+					final Integer typeId = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
+					if ((player == null) || (typeId == null)) {
+						return IntegerJassValue.ZERO;
+					}
+					return IntegerJassValue.of(playerUnitTypeCount(this.simulation, player.getId(), new War3ID(typeId)));
+				});
 		////// ====== Common AI functions =======
 		/// These are getting declared in Jass2 here so that you can magically use them
 		////// from outside
 		// common ai, maybe, sometimes
 		registerSharedCommonAIFunctions(jassProgramVisitor, war3MapViewer, meleeUI, this.simulation);
+	}
+
+	/**
+	 * The units of a type a player has or is making, as the computer players count them: a structure being upgraded
+	 * counts as its new type, and units queued or being revived count too.
+	 */
+	static int playerUnitTypeCount(final CSimulation simulation, final int ownerIndex, final War3ID id) {
+		int count = 0;
+		for (final CUnit unit : simulation.getUnitsIncludingNew()) {
+			if ((unit.getPlayerIndex() != ownerIndex) || unit.isDead()) {
+				continue;
+			}
+			if (unit.isUpgrading() ? id.equals(unit.getUpgradeIdType()) : id.equals(unit.getTypeId())) {
+				count++;
+			}
+			final War3ID[] queue = unit.getBuildQueue();
+			final QueueItemType[] types = unit.getBuildQueueTypes();
+			for (int i = 0; i < queue.length; i++) {
+				if (queue[i] == null) {
+					continue;
+				}
+				if ((types[i] == QueueItemType.UNIT) && id.equals(queue[i])) {
+					count++;
+				}
+				else if (types[i] == QueueItemType.HERO_REVIVE) {
+					final CUnit hero = simulation.getUnit(queue[i].getValue());
+					if ((hero != null) && id.equals(hero.getTypeId())) {
+						count++;
+					}
+				}
+			}
+		}
+		return count;
 	}
 
 	static void registerSharedCommonAIFunctions(final JassProgram jassProgramVisitor,

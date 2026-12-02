@@ -321,6 +321,33 @@ class LuaStateTest {
 	}
 
 	@Test
+	void datesAreTheGamesLocalTimeAndTheSameOnEveryPlatform() {
+		try (LuaState lua = new LuaState()) {
+			// 2026-12-01 13:05:09 UTC, two hours ahead locally
+			lua.setClock(1796130309L, 7200, 0);
+			assertEquals("1796130309", eval(lua, "os.time()"));
+			assertEquals("15:05:09 13:05:09", eval(lua, "os.date('%H:%M:%S') .. ' ' .. os.date('!%H:%M:%S')"));
+			assertEquals("2026 12 1 15 5 9 3 335 false", eval(lua,
+					"(function() local t = os.date('*t') return t.year..' '..t.month..' '..t.day..' '..t.hour..' '..t.min..' '..t.sec"
+							+ "..' '..t.wday..' '..t.yday..' '..tostring(t.isdst) end)()"));
+			assertEquals("13", eval(lua, "os.date('!*t').hour"));
+			assertEquals("1796130309", eval(lua, "os.time(os.date('*t'))"));
+			assertEquals("1796130309", eval(lua, "os.time{year=2026, month=12, day=1, hour=15, min=5, sec=9}"));
+			assertEquals("12/01/26 15:05:09", eval(lua, "os.date()"));
+			assertEquals("Tue Tuesday Dec December 20 01 12/01/26  1 2026-12-01 26 2026 15 03 335 12 05 PM "
+					+ "03:05:09 PM 15:05 09 15:05:09 2 48 49 2 48 26 2026 +0200 UTC+02:00 %", eval(lua,
+							"os.date('%a %A %b %B %C %d %D %e %F %g %G %H %I %j %m %M %p %r %R %S %T %u %U %V %w %W "
+									+ "%y %Y %z %Z %%')"));
+			assertEquals("+0000 UTC 70 00 01 15", eval(lua, "os.date('!%z %Z %Ey %OH', 0) .. os.date(' %Od %OH')"));
+			assertEquals("1968-11-27 01:00:00 Wed 332", eval(lua, "os.date('!%Y-%m-%d %H:%M:%S %a %j', -34556400)"));
+			assertEquals("2020 53 20 01 00|2020 53 52 52 366|2025 01 52 53 365", eval(lua,
+					"(function() local function d(y, m, dd) return os.date('!%G %V %U %W %j', os.time{year=y, month=m, day=dd, hour=0} + 7200) end "
+							+ "return os.date('!%G %V %g %U %W', os.time{year=2021, month=1, day=3, hour=0} + 7200) .. '|' .. "
+							+ "d(2020, 12, 31) .. '|' .. d(2024, 12, 30) end)()"));
+		}
+	}
+
+	@Test
 	void printGoesToTheHandler() {
 		try (LuaState lua = new LuaState()) {
 			final StringBuilder out = new StringBuilder();

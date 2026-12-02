@@ -34,9 +34,15 @@ public final class CapturedMouse {
 		}
 	}
 
+	/** Pointer speed steps like a mouse's DPI stages: the pixels the pointer moves per pixel the mouse reports. */
+	private static final float[] SENSITIVITY_FACTORS = { 0.5f, 0.75f, 1.0f, 1.5f, 2.0f };
+	public static final int SENSITIVITY_STEPS = SENSITIVITY_FACTORS.length;
+	public static final int DEFAULT_SENSITIVITY_STEP = 3;
+
 	private static final Queue<Sample> samples = new ConcurrentLinkedQueue<>();
 	private static volatile boolean active;
 	private static volatile boolean activeChanged;
+	private static volatile float sensitivity = SENSITIVITY_FACTORS[DEFAULT_SENSITIVITY_STEP - 1];
 	private static float x;
 	private static float y;
 	private static int buttons;
@@ -50,6 +56,21 @@ public final class CapturedMouse {
 			active = captured;
 			activeChanged = true;
 			VirtualCursor.setMouseCaptured(captured);
+		}
+	}
+
+	/** @param step 1 to {@link #SENSITIVITY_STEPS}; anything else is clamped to the range */
+	public static void setSensitivityStep(final int step) {
+		sensitivity = SENSITIVITY_FACTORS[Math.max(1, Math.min(SENSITIVITY_STEPS, step)) - 1];
+	}
+
+	/** @return the step the text names, or the default for a missing or unreadable value */
+	public static int parseSensitivityStep(final String value) {
+		try {
+			return Math.max(1, Math.min(SENSITIVITY_STEPS, Integer.parseInt(value.trim())));
+		}
+		catch (final RuntimeException e) {
+			return DEFAULT_SENSITIVITY_STEP;
 		}
 	}
 
@@ -94,8 +115,8 @@ public final class CapturedMouse {
 		final int maxX = Math.max(0, Gdx.graphics.getWidth() - 1);
 		final int maxY = Math.max(0, Gdx.graphics.getHeight() - 1);
 		final boolean moved = (sample.dx != 0) || (sample.dy != 0);
-		x = Math.max(0, Math.min(maxX, x + sample.dx));
-		y = Math.max(0, Math.min(maxY, y + sample.dy));
+		x = Math.max(0, Math.min(maxX, x + (sample.dx * sensitivity)));
+		y = Math.max(0, Math.min(maxY, y + (sample.dy * sensitivity)));
 		final int screenX = Math.round(x);
 		final int screenY = Math.round(y);
 		VirtualCursor.moveTo(screenX, screenY);

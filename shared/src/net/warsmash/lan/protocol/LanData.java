@@ -151,7 +151,8 @@ public final class LanData {
 
 	public static final class MapInfo {
 		public static final int MAX_NAME = 64;
-		public static final int MAX_SIZE = 128 * 1024 * 1024;
+		/** The largest map the Reforged World Editor saves. */
+		public static final int MAX_SIZE = 512 * 1024 * 1024;
 
 		public String name = "";
 		/** The name the map gives itself in its settings; empty when it has none. */

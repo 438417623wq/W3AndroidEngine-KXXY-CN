@@ -8,30 +8,56 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 public class SubdirDataSource implements DataSource {
 	private final DataSource dataSource;
 	private final String subdir;
+	/**
+	 * Gives the file a path is an alias of, or null. A folder of a tileset has to resolve the aliases of the game data
+	 * itself: the data below it only knows an alias by its own path, and so answers an aliased path with the file
+	 * of the game's base folder instead of the tileset's file of that name.
+	 */
+	private final UnaryOperator<String> aliases;
 
 	public SubdirDataSource(final DataSource dataSource, final String subdir) {
+		this(dataSource, subdir, null);
+	}
+
+	public SubdirDataSource(final DataSource dataSource, final String subdir, final UnaryOperator<String> aliases) {
 		this.dataSource = dataSource;
 		this.subdir = subdir;
+		this.aliases = aliases;
+	}
+
+	/** The alias target of a path this folder does not have under its own name, or null. */
+	private String aliasOf(final String filepath) {
+		if ((this.aliases == null) || this.dataSource.has(this.subdir + filepath)) {
+			return null;
+		}
+		final String alias = this.aliases.apply(filepath);
+		return (alias != null) && this.dataSource.has(this.subdir + alias) ? alias : null;
+	}
+
+	private String resolved(final String filepath) {
+		final String alias = aliasOf(filepath);
+		return this.subdir + (alias == null ? filepath : alias);
 	}
 
 	@Override
 	public DataSource graphicsIndependent() {
 		final DataSource inner = this.dataSource.graphicsIndependent();
-		return inner == this.dataSource ? this : new SubdirDataSource(inner, this.subdir);
+		return inner == this.dataSource ? this : new SubdirDataSource(inner, this.subdir, this.aliases);
 	}
 
 	@Override
 	public File getFile(final String filepath) throws IOException {
-		return this.dataSource.getFile(this.subdir + filepath);
+		return this.dataSource.getFile(resolved(filepath));
 	}
 
 	@Override
 	public File fileOnDisk(final String filepath) {
-		return this.dataSource.fileOnDisk(this.subdir + filepath);
+		return this.dataSource.fileOnDisk(resolved(filepath));
 	}
 
 	@Override
@@ -41,22 +67,22 @@ public class SubdirDataSource implements DataSource {
 
 	@Override
 	public ByteBuffer read(final String path) throws IOException {
-		return this.dataSource.read(this.subdir + path);
+		return this.dataSource.read(resolved(path));
 	}
 
 	@Override
 	public InputStream getResourceAsStream(final String filepath) throws IOException {
-		return this.dataSource.getResourceAsStream(this.subdir + filepath);
+		return this.dataSource.getResourceAsStream(resolved(filepath));
 	}
 
 	@Override
 	public IndependentStream.Opener opener(final String filepath) {
-		return this.dataSource.opener(this.subdir + filepath);
+		return this.dataSource.opener(resolved(filepath));
 	}
 
 	@Override
 	public boolean has(final String filepath) {
-		return this.dataSource.has(this.subdir + filepath);
+		return this.dataSource.has(this.subdir + filepath) || (aliasOf(filepath) != null);
 	}
 
 	@Override
@@ -66,7 +92,15 @@ public class SubdirDataSource implements DataSource {
 			subdirPaths[i] = this.subdir + filepaths[i];
 		}
 		final String found = this.dataSource.findFirst(subdirPaths);
-		return found == null ? null : found.substring(this.subdir.length());
+		if (found != null) {
+			return found.substring(this.subdir.length());
+		}
+		for (final String filepath : filepaths) {
+			if (aliasOf(filepath) != null) {
+				return filepath;
+			}
+		}
+		return null;
 	}
 
 	@Override

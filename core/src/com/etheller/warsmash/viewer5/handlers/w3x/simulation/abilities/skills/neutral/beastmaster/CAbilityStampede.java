@@ -133,7 +133,7 @@ public class CAbilityStampede extends CAbilityPointTargetSpellBase {
 				final CUnit unit = target.visit(AbilityTargetVisitor.UNIT);
 				return (unit != null)
 						&& unit.canBeAreaTargetedBy(game, caster, CAreaTargetVisibility.ANY, getTargetsAllowed(),
-								BooleanAbilityTargetCheckReceiver.<CWidget>getInstance().reset());
+								new BooleanAbilityTargetCheckReceiver<CWidget>());
 			}
 
 			@Override
@@ -165,7 +165,7 @@ public class CAbilityStampede extends CAbilityPointTargetSpellBase {
 		simulation.getWorldCollision().enumUnitsInRange(x, y, this.damageRadius, (enumUnit) -> {
 			if (enumUnit.canReach(x, y, this.damageRadius)
 					&& enumUnit.canBeAreaTargetedBy(simulation, caster, CAreaTargetVisibility.ANY, getTargetsAllowed(),
-							BooleanAbilityTargetCheckReceiver.<CWidget>getInstance().reset())) {
+							new BooleanAbilityTargetCheckReceiver<CWidget>())) {
 				targets.add(enumUnit);
 			}
 			return false;

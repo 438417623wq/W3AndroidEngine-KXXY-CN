@@ -56,6 +56,7 @@ import com.etheller.warsmash.WarsmashGdxMapScreen;
 import com.etheller.warsmash.WarsmashGdxMenuScreen;
 import com.etheller.warsmash.WarsmashGdxMultiScreenGame;
 import com.etheller.warsmash.datasources.GraphicsSettings;
+import com.etheller.warsmash.input.touch.CapturedMouse;
 import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.input.touch.OnscreenKeyboard;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
@@ -281,6 +282,7 @@ public class AndroidLauncher extends AndroidApplication {
 				TouchSettings.fromIni(touchSettings, getResources().getDisplayMetrics().density,
 						ControlScheme.TOUCH),
 				SystemClock::uptimeMillis, (touchSettings != null) && (touchSettings.getFieldValue("ShowTouchDebug") != 0));
+		CapturedMouse.setSensitivityStep(CapturedMouse.parseSensitivityStep(touchSettings == null ? null : touchSettings.getField("MouseSensitivity")));
 		router.setPenCapable(AndroidPointerSource.hasStylus());
 		TouchInputRouter.install(router);
 		this.pointerSource = new AndroidPointerSource(router,
@@ -760,9 +762,14 @@ public class AndroidLauncher extends AndroidApplication {
 	 */
 	private void trackOnscreenKeyboard() {
 		final View decor = getWindow().getDecorView();
+		// One listener serves both: a second setOnApplyWindowInsetsListener replaces the first, and the bars that a
+		// keyboard brings in would never be hidden again.
 		decor.setOnApplyWindowInsetsListener((view, insets) -> {
 			updateOnscreenKeyboard(view, insets);
-			return view.onApplyWindowInsets(insets);
+			final WindowInsets applied = view.onApplyWindowInsets(insets);
+			this.barsWatch.removeCallbacks(this.hideBars);
+			this.barsWatch.postDelayed(this.hideBars, 1500);
+			return applied;
 		});
 		decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> updateOnscreenKeyboard(decor, null));
 	}
@@ -809,11 +816,11 @@ public class AndroidLauncher extends AndroidApplication {
 	 * them out; they are hidden again shortly after they appear, which leaves the system's own handling alone.
 	 */
 	private void keepSystemBarsHidden() {
-		getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
-			final WindowInsets applied = view.onApplyWindowInsets(insets);
-			this.barsWatch.removeCallbacks(this.hideBars);
-			this.barsWatch.postDelayed(this.hideBars, 1500);
-			return applied;
+		getWindow().getDecorView().setOnSystemUiVisibilityChangeListener(visibility -> {
+			if ((visibility & View.SYSTEM_UI_FLAG_HIDE_NAVIGATION) == 0) {
+				this.barsWatch.removeCallbacks(this.hideBars);
+				this.barsWatch.postDelayed(this.hideBars, 1500);
+			}
 		});
 	}
 
@@ -831,6 +838,38 @@ public class AndroidLauncher extends AndroidApplication {
 		decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
 				| View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
 				| View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+	}
+
+	/** Typing on a keyboard makes the system bring its bars back on some tablets; they go again right after. */
+	@Override
+	public boolean dispatchKeyEvent(final android.view.KeyEvent event) {
+		if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+			this.barsWatch.removeCallbacks(this.hideBars);
+			this.barsWatch.postDelayed(this.hideBars, 400);
+		}
+		return super.dispatchKeyEvent(libGdxKeyEvent(event));
+	}
+
+	/**
+	 * libGDX hands Android's key codes to the game as they are, but its Control key codes are its own (129 and 130,
+	 * the desktop ones) and no Android key has them; a physical Control key arrives as 113 and 114 and the game sees
+	 * an unknown key. The event is made over with the code the game asks for.
+	 */
+	private static android.view.KeyEvent libGdxKeyEvent(final android.view.KeyEvent event) {
+		final int code;
+		switch (event.getKeyCode()) {
+		case android.view.KeyEvent.KEYCODE_CTRL_LEFT:
+			code = com.badlogic.gdx.Input.Keys.CONTROL_LEFT;
+			break;
+		case android.view.KeyEvent.KEYCODE_CTRL_RIGHT:
+			code = com.badlogic.gdx.Input.Keys.CONTROL_RIGHT;
+			break;
+		default:
+			return event;
+		}
+		return new android.view.KeyEvent(event.getDownTime(), event.getEventTime(), event.getAction(), code,
+				event.getRepeatCount(), event.getMetaState(), event.getDeviceId(), event.getScanCode(),
+				event.getFlags(), event.getSource());
 	}
 
 	@Override
@@ -1017,6 +1056,29 @@ public class AndroidLauncher extends AndroidApplication {
 				catch (final RuntimeException e) {
 					return null;
 				}
+			}
+
+			@Override
+			public java.util.function.Supplier<com.etheller.warsmash.parsers.facefx.SpeechEnvelope> speechEnvelope(
+					final FileHandle file) {
+				if (Gdx.audio instanceof DisabledAndroidAudio) {
+					return null;
+				}
+				final IndependentStream.Opener opener;
+				try {
+					opener = (file instanceof DataSourceFileHandle) ? ((DataSourceFileHandle) file).opener() : null;
+				}
+				catch (final RuntimeException e) {
+					return null;
+				}
+				return () -> {
+					try {
+						return SpeechDecoder.envelope(cachedCopy(soundCache, file, opener).file().getPath());
+					}
+					catch (final RuntimeException e) {
+						return null;
+					}
+				};
 			}
 
 			@Override

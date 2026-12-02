@@ -319,6 +319,7 @@ final class CUnitDamage {
 			}
 
 			final boolean wasAboveMax = self.life > self.stats.maximumLife;
+			final float lifeBefore = self.life;
 			self.life -= trueDamage;
 			if ((result.computeFinalDamage() < 0) && !wasAboveMax && (self.life > self.stats.maximumLife)) {
 				// NOTE wasAboveMax is for that weird life drain power to drain above max... to
@@ -330,6 +331,9 @@ final class CUnitDamage {
 				self.life = 1;
 			} else if (self.life < 0) {
 				self.life = 0;
+			}
+			if (self.production.constructing && (self.life < lifeBefore)) {
+				self.production.constructionDamage += lifeBefore - self.life;
 			}
 			self.stateNotifier.lifeChanged();
 			CUnitStats.checkStateEvents(self, false);

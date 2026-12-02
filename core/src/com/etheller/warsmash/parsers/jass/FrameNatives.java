@@ -46,6 +46,7 @@ import com.etheller.warsmash.parsers.fdf.frames.GlueTextButtonFrame;
 import com.etheller.warsmash.parsers.fdf.frames.SimpleButtonFrame;
 import com.etheller.warsmash.parsers.fdf.frames.SimpleCheckBoxFrame;
 import com.etheller.warsmash.parsers.fdf.frames.SimpleStatusBarFrame;
+import com.etheller.warsmash.parsers.fdf.frames.StatusBarSpriteFrame;
 import com.etheller.warsmash.parsers.fdf.frames.SpriteFrame;
 import com.etheller.warsmash.parsers.fdf.frames.StringFrame;
 import com.etheller.warsmash.parsers.fdf.frames.TextAreaFrame;
@@ -274,8 +275,21 @@ final class FrameNatives implements FrameEventSink {
 			}
 			this.scriptFrames.add(frame);
 			showChosenItems(frame);
+			raiseModels(frame);
 			if (this.viewer.scriptUiState.isOriginFramesHidden()) {
 				idOf(frame);
+			}
+		}
+	}
+
+	/** The models of the script's frames are drawn over the frames that cover the console and the minimap. */
+	private static void raiseModels(final UIFrame frame) {
+		if (frame instanceof SpriteFrame) {
+			((SpriteFrame) frame).setZDepth(GameUI.SCRIPT_SPRITE_DEPTH);
+		}
+		if (frame instanceof AbstractUIFrame) {
+			for (final UIFrame child : ((AbstractUIFrame) frame).getChildFrames()) {
+				raiseModels(child);
 			}
 		}
 	}
@@ -499,16 +513,20 @@ final class FrameNatives implements FrameEventSink {
 			final UIFrame frame = object(arguments, 0);
 			final UIFrame parent = ownerOrRoot(arguments, 1);
 			if ((frame != null) && (frame != parent)) {
-				final UIFrame old = frame.getParent();
-				if (old instanceof AbstractUIFrame) {
-					((AbstractUIFrame) old).remove(frame);
-				}
-				else if (old == null) {
-					gameUI().remove(frame);
+				final List<UIFrame> heldUnder = gameUI().takeHeldUnder(frame);
+				final AbstractUIFrame holder = gameUI().holderOf(frame);
+				if (holder != null) {
+					holder.remove(frame);
 				}
 				frame.setParent(parent);
 				if (parent instanceof AbstractUIFrame) {
 					((AbstractUIFrame) parent).add(frame);
+				}
+				else if (holder != null) {
+					gameUI().addAbove(frame, parent);
+				}
+				for (final UIFrame held : heldUnder) {
+					gameUI().addAbove(held, held.getParent());
 				}
 				markDirty(frame);
 			}
@@ -534,15 +552,14 @@ final class FrameNatives implements FrameEventSink {
 			}
 			return handle(globalScope, null);
 		});
-		// Where a frame sits among the frames of its parent: later in the list is drawn above.
+		// A frame of a higher level is drawn over its siblings of lower levels and takes the mouse before them, also
+		// over those made after it; within one level the later made is on top.
 		add("BlzFrameSetLevel", (arguments, globalScope, triggerScope) -> {
 			final UIFrame frame = object(arguments, 0);
-			final int level = integer(arguments, 1);
-			if ((frame != null) && (frame.getParent() instanceof AbstractUIFrame)) {
-				final AbstractUIFrame parent = (AbstractUIFrame) frame.getParent();
-				final List<UIFrame> children = parent.getChildFrames();
-				if (children.remove(frame)) {
-					children.add(Math.max(0, Math.min(children.size(), level)), frame);
+			if (frame instanceof AbstractRenderableFrame) {
+				((AbstractRenderableFrame) frame).setLevel(integer(arguments, 1));
+				if (frame.getParent() instanceof AbstractUIFrame) {
+					((AbstractUIFrame) frame.getParent()).placeByLevel(frame);
 				}
 			}
 			return null;
@@ -771,6 +788,10 @@ final class FrameNatives implements FrameEventSink {
 				final float ratio = range == null ? value : (value - range[0]) / (range[1] - range[0]);
 				((SimpleStatusBarFrame) frame).setValue(Math.max(0, Math.min(1, ratio)));
 			}
+			else if (frame instanceof StatusBarSpriteFrame) {
+				((StatusBarSpriteFrame) frame)
+						.setValue(range == null ? value : (value - range[0]) / (range[1] - range[0]));
+			}
 			else if (frame instanceof ScrollBarFrame) {
 				((ScrollBarFrame) frame).setValue(gameUI(), this.uiViewport,
 						range == null ? Math.round(value) : toStep(range, value));
@@ -830,6 +851,10 @@ final class FrameNatives implements FrameEventSink {
 		}
 		if (frame instanceof SimpleStatusBarFrame) {
 			final float ratio = ((SimpleStatusBarFrame) frame).getValue();
+			return range == null ? ratio : range[0] + (ratio * (range[1] - range[0]));
+		}
+		if (frame instanceof StatusBarSpriteFrame) {
+			final float ratio = ((StatusBarSpriteFrame) frame).getValue();
 			return range == null ? ratio : range[0] + (ratio * (range[1] - range[0]));
 		}
 		return 0;
@@ -919,7 +944,8 @@ final class FrameNatives implements FrameEventSink {
 			final UIFrame frame = object(arguments, 0);
 			final float min = real(arguments, 1);
 			final float max = real(arguments, 2);
-			if (((frame instanceof ScrollBarFrame) || (frame instanceof SimpleStatusBarFrame)) && (max > min)) {
+			if (((frame instanceof ScrollBarFrame) || (frame instanceof SimpleStatusBarFrame)
+					|| (frame instanceof StatusBarSpriteFrame)) && (max > min)) {
 				final float[] old = this.ranges.get(frame);
 				rangeChanged(frame, new float[] { min, max, old == null ? 0 : old[2] });
 			}
@@ -928,7 +954,8 @@ final class FrameNatives implements FrameEventSink {
 		add("BlzFrameSetStepSize", (arguments, globalScope, triggerScope) -> {
 			final UIFrame frame = object(arguments, 0);
 			final float step = real(arguments, 1);
-			if ((frame instanceof ScrollBarFrame) || (frame instanceof SimpleStatusBarFrame)) {
+			if ((frame instanceof ScrollBarFrame) || (frame instanceof SimpleStatusBarFrame)
+					|| (frame instanceof StatusBarSpriteFrame)) {
 				final float[] old = this.ranges.get(frame);
 				rangeChanged(frame, new float[] { old == null ? 0 : old[0], old == null ? 100 : old[1],
 						Math.max(0, step) });
@@ -943,9 +970,14 @@ final class FrameNatives implements FrameEventSink {
 			return null;
 		});
 		// No mouse capture in the game's frames: a frame takes input where it is clicked, nothing else holds it.
-		for (final String name : new String[] { "BlzFrameCageMouse", "BlzTextAreaFrameSetAutoScroll" }) {
-			add(name, (arguments, globalScope, triggerScope) -> null);
-		}
+		add("BlzFrameCageMouse", (arguments, globalScope, triggerScope) -> null);
+		add("BlzTextAreaFrameSetAutoScroll", (arguments, globalScope, triggerScope) -> {
+			final UIFrame frame = object(arguments, 0);
+			if (frame instanceof TextAreaFrame) {
+				((TextAreaFrame) frame).setAutoScroll(bool(arguments, 1));
+			}
+			return null;
+		});
 	}
 
 	/** What this machine's player does to the frame becomes the command every machine turns into the event. */

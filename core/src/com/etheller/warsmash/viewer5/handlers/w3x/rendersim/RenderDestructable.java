@@ -44,6 +44,7 @@ public class RenderDestructable extends RenderDoodad implements RenderWidget {
 	private boolean released;
 	/** The shadow image to lay once the model says whether it casts a shadow of its own, see {@link #modelBuilt}. */
 	private final String shadowFile;
+	private final boolean walkable;
 	/** What a script asked of the animation while the model was not built, replayed when it is. */
 	private String waitingAnimation;
 	private float waitingSpeed = 1f;
@@ -84,6 +85,7 @@ public class RenderDestructable extends RenderDoodad implements RenderWidget {
 				waitForModel, lazy);
 		this.map = map;
 		this.shadowFile = shadowFile;
+		this.walkable = row.readSLKTagBoolean("walkable");
 		this.portraitModel = portraitModel;
 		this.life = simulationDestructable.getLife();
 		this.destructableShadow = destructableShadow;
@@ -178,7 +180,10 @@ public class RenderDestructable extends RenderDoodad implements RenderWidget {
 	private void modelBuilt(final boolean late) {
 		final MdxModel model = (MdxModel) this.instance.model;
 		final MdxComplexInstance mdxInstance = getInstance();
-		mdxInstance.sceneryShadow = this.map.getDynamicShadowManager().castsSceneShadow(model, getScaleZ());
+		// What is walked on (a bridge, a ramp) is part of the ground, which its data gives no shadow of its own; its
+		// model reaches far below its foot and would throw a shadow over the shore.
+		mdxInstance.sceneryShadow = !this.walkable
+				&& this.map.getDynamicShadowManager().castsSceneShadow(model, getScaleZ());
 		if ((this.replaceableTextureFile != null) && (this.replaceableTextureFile.length() > 1)) {
 			this.instance.setReplaceableTexture(this.replaceableTextureId, this.replaceableTextureFile + ".blp");
 			if (model.hd) {

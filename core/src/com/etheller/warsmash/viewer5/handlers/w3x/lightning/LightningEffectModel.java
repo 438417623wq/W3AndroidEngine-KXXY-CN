@@ -20,6 +20,7 @@ public class LightningEffectModel extends Model<LightningEffectModelHandler> {
 	private final int version;
 	public int elementBuffer;
 	protected Texture texture;
+	private boolean textureLoaded;
 
 	@Override
 	public void dispose() {
@@ -84,6 +85,7 @@ public class LightningEffectModel extends Model<LightningEffectModelHandler> {
 
 	@Override
 	protected ModelInstance createInstance(int type) {
+		loadTexture();
 		return new LightningEffectNode(this);
 	}
 
@@ -99,17 +101,20 @@ public class LightningEffectModel extends Model<LightningEffectModelHandler> {
 	@Override
 	public void loadData(final InputStream src, final Object options) {
 		this.loaded = true;
-		try {
-			load(src, options);
-			this.ok = true;
-		}
-		catch (final Exception e) {
-			error(e);
-		}
+		this.ok = true;
 	}
 
 	@Override
 	protected void load(InputStream src, Object options) {
+		loadTexture();
+	}
+
+	/** The texture and buffer come with the first effect of the type, not with the map's whole table of types. */
+	private void loadTexture() {
+		if (this.textureLoaded) {
+			return;
+		}
+		this.textureLoaded = true;
 		String path = textureFilePath;
 		if ("".equals(path)) {
 			path = "Textures\\white.blp";

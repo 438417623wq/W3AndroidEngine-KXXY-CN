@@ -514,6 +514,7 @@ public class BattleNetUI {
 						final WTS wtsFile = Warcraft3MapObjectData.loadWTS(map);
 						rootFrame.setMapStrings(wtsFile);
 						final War3MapConfig war3MapConfig = new War3MapConfig(WarsmashConstants.MAX_PLAYERS);
+						war3MapConfig.applyPlayerLayout(mapInfo);
 						war3MapConfig.applyPlayerNames(mapInfo, rootFrame::getTrigStr);
 						war3MapConfig.setMapName(rootFrame.getTrigStr(mapInfo.getName()));
 						war3MapConfig.setMapDescription(rootFrame.getTrigStr(mapInfo.getDescription()));
@@ -892,6 +893,7 @@ public class BattleNetUI {
 		this.gameChatroomMap = map;
 		this.gameChatroomMapInfo = mapInfo;
 		this.gameChatroomMapConfig = war3MapConfig;
+		war3MapConfig.applyPlayerLayout(mapInfo);
 		war3MapConfig.applyPlayerNames(mapInfo, this.rootFrame::getTrigStr);
 		Jass2.loadConfig(map, this.uiViewport, this.uiScene, this.rootFrame, war3MapConfig,
 				WarsmashConstants.JASS_FILE_LIST).config();

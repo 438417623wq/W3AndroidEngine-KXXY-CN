@@ -40,6 +40,13 @@ final class OggPcm {
 		}
 	}
 
+	/** @return how loud the sound is over its length, for a sound whose bytes are not made into a native buffer */
+	com.etheller.warsmash.parsers.facefx.SpeechEnvelope speechEnvelope() {
+		return (this.pcm == null) ? null
+				: com.etheller.warsmash.parsers.facefx.SpeechEnvelope.ofPcm16(this.pcm, this.pcm.length,
+						this.channels > 1 ? 2 : 1, this.sampleRate);
+	}
+
 	ByteBuffer buffer() {
 		prepare();
 		return this.direct;

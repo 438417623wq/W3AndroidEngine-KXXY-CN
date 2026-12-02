@@ -327,11 +327,13 @@ final class LauncherArt {
 	}
 
 	/**
-	 * As {@link #font(int, boolean)}, for a text: one with Chinese, Japanese or Korean signs is set in the game
-	 * data's global font (the system's where the data lacks it) when the skin's own font is a Latin one.
+	 * As {@link #font(int, boolean)}, for a text: one with Chinese, Japanese or Korean signs, or signs the skin's own
+	 * font lacks (Cyrillic in the Classic font), is set in the game data's global font (the system's where the data
+	 * lacks it) when the skin's own font is a Latin one.
 	 */
 	BitmapFont font(final int pixels, final boolean bold, final String text) {
-		final boolean wide = (text != null) && needsWide(text) && !fontName(bold).equals(LANGUAGE_FONT);
+		final boolean wide = (text != null) && !fontName(bold).equals(LANGUAGE_FONT)
+				&& (needsWide(text) || lacksSigns(generator(bold), text));
 		final int size = Math.max(6, Math.min(400, pixels)) + (wide ? WIDE_KEY : bold ? BOLD_KEY : 0);
 		BitmapFont font = this.fonts.get(size);
 		if (font == null) {
@@ -368,6 +370,19 @@ final class LauncherArt {
 			if (((c >= 0x1100) && (c <= 0x11FF)) || ((c >= 0x2E80) && (c <= 0xA4CF)) || ((c >= 0xAC00) && (c <= 0xD7FF))
 					|| ((c >= 0xF900) && (c <= 0xFAFF)) || ((c >= 0xFE30) && (c <= 0xFE4F))
 					|| ((c >= 0xFF00) && (c <= 0xFFEF))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean lacksSigns(final FreeTypeFontGenerator generator, final CharSequence text) {
+		if (generator == null) {
+			return false;
+		}
+		for (int i = 0; i < text.length(); i++) {
+			final char c = text.charAt(i);
+			if ((c >= 0x80) && !Character.isWhitespace(c) && !generator.hasGlyph(c)) {
 				return true;
 			}
 		}

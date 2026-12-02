@@ -7,16 +7,22 @@ import com.badlogic.gdx.graphics.GL30;
 import com.etheller.warsmash.util.ImageUtils.RgbaImage;
 
 /**
- * The ground tile images of a map, packed into a few texture arrays. A map can carry up to 17 ground images (16 tile
- * types and the blight), but a fragment shader may read only 16 textures on most phone GPUs, and the ground shader
- * also needs the shadow and fog maps: one array per image left the images past the thirteenth with no sampler.
+ * The ground tile images of a map, packed into a few texture arrays. A map can carry dozens of ground images (the tile
+ * types of a Reforged map and the blight), but a fragment shader may read only 16 textures on most phone GPUs, and the
+ * ground shader also needs the shadow and fog maps: one array per image left the images past the thirteenth with no
+ * sampler. A tile's image id has six bits, as the tile types of a map saved by the Reforged editor do (a map can have
+ * more than forty), and the all ones id is kept for "no image".
  */
 final class GroundBanks {
 	/** Layers one image takes: the 4x4 tiles of the plain image, 4x8 of an extended one. */
 	static final int LAYERS_PER_SLOT = 32;
+	/** Bits of a tile's image id; the variation or corner mask is above them. */
+	static final int ID_BITS = 6;
 	static final int SLOTS_PER_BANK = 6;
-	static final int MAX_BANKS = 3;
-	static final int MAX_SLOTS = SLOTS_PER_BANK * MAX_BANKS;
+	static final int MAX_BANKS = 11;
+	/** The id a corner gives a layer that shows no image. */
+	static final int NO_IMAGE = 63;
+	static final int MAX_SLOTS = Math.min(SLOTS_PER_BANK * MAX_BANKS, NO_IMAGE);
 	private static final int DEFAULT_TILE_SIZE = 64;
 
 	private final int[] banks = new int[MAX_BANKS];

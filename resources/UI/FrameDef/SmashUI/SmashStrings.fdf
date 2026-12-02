@@ -17,6 +17,8 @@ StringList {
     SMASH_CAPTURE_A_BUG_ESES        "Capturar un error",
     SMASH_SHOW_CINE_PORTRAITS       "Show Portraits in Cinematics",
     SMASH_SHOW_CINE_PORTRAITS_ESES  "Mostrar retratos en las cinemáticas",
+    SMASH_NEW_HERO_BARS     "New hero bars",
+    SMASH_NEW_HERO_BARS_ESES "Barras de héroe nuevas",
     SMASH_CUSTOM_CONTENT_FOLDER     "Custom Content Folder...",
     SMASH_CUSTOM_CONTENT_FOLDER_ESES "Carpeta de contenido propio...",
     SMASH_NONE_CHOSEN               "None chosen",

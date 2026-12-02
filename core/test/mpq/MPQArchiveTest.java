@@ -45,7 +45,7 @@ class MPQArchiveTest {
 	}
 
 	/** Lays an archive out: header, file data, hash table, block table, and the bytes ahead of the header. */
-	private static final class Builder {
+	static final class Builder {
 		private final ByteArrayOutputStream data = new ByteArrayOutputStream();
 		private final List<int[]> blocks = new ArrayList<>();
 		private final int hashCount;

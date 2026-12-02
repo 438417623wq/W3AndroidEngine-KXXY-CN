@@ -109,6 +109,9 @@ final class PlayerNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final List<CPlayerJass> force = arguments.get(0)
 							.visit(ObjectJassValueVisitor.<List<CPlayerJass>>getInstance());
+					if (force == null) {
+						return null;
+					}
 					force.clear();
 					return null;
 				});
@@ -116,6 +119,9 @@ final class PlayerNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final List<CPlayerJass> force = arguments.get(0)
 							.visit(ObjectJassValueVisitor.<List<CPlayerJass>>getInstance());
+					if (force == null) {
+						return null;
+					}
 					force.clear();
 					final TriggerBooleanExpression filter = nullable(arguments, 1,
 							ObjectJassValueVisitor.<TriggerBooleanExpression>getInstance());
@@ -136,6 +142,9 @@ final class PlayerNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final List<CPlayerJass> force = arguments.get(0)
 							.visit(ObjectJassValueVisitor.<List<CPlayerJass>>getInstance());
+					if (force == null) {
+						return null;
+					}
 					force.clear();
 					final TriggerBooleanExpression filter = nullable(arguments, 1,
 							ObjectJassValueVisitor.<TriggerBooleanExpression>getInstance());
@@ -158,6 +167,9 @@ final class PlayerNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final List<CPlayerJass> force = arguments.get(0)
 							.visit(ObjectJassValueVisitor.<List<CPlayerJass>>getInstance());
+					if (force == null) {
+						return null;
+					}
 					force.clear();
 					final CPlayerJass player = nullable(arguments, 1,
 							ObjectJassValueVisitor.<CPlayerJass>getInstance());
@@ -185,6 +197,9 @@ final class PlayerNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final List<CPlayerJass> force = arguments.get(0)
 							.visit(ObjectJassValueVisitor.<List<CPlayerJass>>getInstance());
+					if (force == null) {
+						return null;
+					}
 					force.clear();
 					final CPlayerJass player = nullable(arguments, 1,
 							ObjectJassValueVisitor.<CPlayerJass>getInstance());
@@ -297,7 +312,13 @@ final class PlayerNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("RemovePlayer",
 				(arguments, globalScope, triggerScope) -> {
 					final CPlayer player = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					if (player == null) {
+						return null;
+					}
 					final CPlayerGameResult result = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
+					if (result == null) {
+						return null;
+					}
 					if ((player.getSlotState() != CPlayerSlotState.PLAYING) || (player.getRemovedResult() != null)) {
 						// The melee scripts remove an observer once more when the game ends, as a neutral result.
 						if (player.getRemovedResult() == null) {

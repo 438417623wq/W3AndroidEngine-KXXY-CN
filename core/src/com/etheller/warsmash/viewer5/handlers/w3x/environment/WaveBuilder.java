@@ -106,6 +106,10 @@ public class WaveBuilder {
 	}
 
 	private void addModelInstance(final Terrain terrain, final String path, final double rotation) {
+		// Past the playable area the world is black, waves included.
+		if (!terrain.inPlayableArea(this.locations[0], this.locations[1])) {
+			return;
+		}
 		if (!this.models.containsKey(path)) {
 			this.models.put(path,
 					(MdxModel) this.viewer.load(path, this.viewer.wc3PathSolver, this.viewer.solverParams));
@@ -115,9 +119,6 @@ public class WaveBuilder {
 		instance.setLocation(this.locations);
 		instance.setLocalRotation(new Quaternion().setFromAxisRad(RenderMathUtils.VEC3_UNIT_Z, (float) rotation));
 		instance.setScene(this.viewer.worldScene);
-		if (!terrain.inPlayableArea(this.locations[0], this.locations[1])) {
-			instance.setVertexColor(new float[] { 51 / 255f, 51 / 255f, 51 / 255f, 1.0f });
-		}
 		this.viewer.standOnRepeat(instance);
 	}
 

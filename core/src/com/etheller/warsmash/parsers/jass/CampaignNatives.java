@@ -29,6 +29,7 @@ import com.etheller.interpreter.ast.value.visitor.StringJassValueVisitor;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.parsers.fdf.GameUI;
 import com.etheller.warsmash.parsers.jass.scope.CommonTriggerExecutionScope;
+import com.etheller.warsmash.parsers.w3x.War3Campaign;
 import com.etheller.warsmash.units.Element;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.util.WarsmashConstants;
@@ -36,7 +37,6 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.unit.CUnitTypeJass;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.data.CUnitRace;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CRace;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CRaceManager;
-import com.etheller.warsmash.viewer5.FogSettings;
 import com.etheller.warsmash.viewer5.handlers.w3x.UnitSound;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.camera.GameCameraManager;
@@ -92,7 +92,7 @@ final class CampaignNatives {
 		this.globals = program.getGlobalScope();
 		this.viewer = viewer;
 		this.ui = ui;
-		this.simulation = viewer.simulation;
+		this.simulation = viewer == null ? null : viewer.simulation;
 	}
 
 	static void register(final JassProgram program, final War3MapViewer viewer, final WarsmashUI ui) {
@@ -162,9 +162,36 @@ final class CampaignNatives {
 		}
 	}
 
+	/** The cache natives that keep values only: they need no running game, the lobby's script phase has them too. */
+	static void registerGameCacheStore(final JassProgram program) {
+		new CampaignNatives(program, null, null).registerGameCacheStore();
+	}
+
 	private void registerGameCache() {
-		final HandleJassType gamecacheType = type("gamecache");
+		registerGameCacheStore();
 		final HandleJassType unitType = type("unit");
+		add("StoreUnit", (arguments, globalScope, triggerScope) -> {
+			final CGameCache cache = object(arguments, 0);
+			final CUnit unit = object(arguments, 3);
+			if ((cache == null) || (unit == null)) {
+				return BooleanJassValue.FALSE;
+			}
+			return BooleanJassValue.of(cache.storeUnit(string(arguments, 1), string(arguments, 2), new CStoredUnit(unit)));
+		});
+		add("RestoreUnit", (arguments, globalScope, triggerScope) -> {
+			final CGameCache cache = object(arguments, 0);
+			final CPlayer player = object(arguments, 3);
+			final CStoredUnit stored = cache == null ? null : cache.getUnit(string(arguments, 1), string(arguments, 2));
+			if ((stored == null) || (player == null)) {
+				return new HandleJassValue(unitType, null);
+			}
+			return new HandleJassValue(unitType, stored.restore(this.simulation, player.getId(), real(arguments, 4),
+					real(arguments, 5), real(arguments, 6)));
+		});
+	}
+
+	private void registerGameCacheStore() {
+		final HandleJassType gamecacheType = type("gamecache");
 		add("InitGameCache", (arguments, globalScope, triggerScope) -> new HandleJassValue(gamecacheType,
 				new CGameCache(noneIfNull(string(arguments, 0)))));
 		add("SaveGameCache", (arguments, globalScope, triggerScope) -> {
@@ -214,24 +241,6 @@ final class CampaignNatives {
 			final CGameCache cache = object(arguments, 0);
 			return BooleanJassValue.of((cache != null)
 					&& cache.storeString(string(arguments, 1), string(arguments, 2), noneIfNull(string(arguments, 3))));
-		});
-		add("StoreUnit", (arguments, globalScope, triggerScope) -> {
-			final CGameCache cache = object(arguments, 0);
-			final CUnit unit = object(arguments, 3);
-			if ((cache == null) || (unit == null)) {
-				return BooleanJassValue.FALSE;
-			}
-			return BooleanJassValue.of(cache.storeUnit(string(arguments, 1), string(arguments, 2), new CStoredUnit(unit)));
-		});
-		add("RestoreUnit", (arguments, globalScope, triggerScope) -> {
-			final CGameCache cache = object(arguments, 0);
-			final CPlayer player = object(arguments, 3);
-			final CStoredUnit stored = cache == null ? null : cache.getUnit(string(arguments, 1), string(arguments, 2));
-			if ((stored == null) || (player == null)) {
-				return new HandleJassValue(unitType, null);
-			}
-			return new HandleJassValue(unitType, stored.restore(this.simulation, player.getId(), real(arguments, 4),
-					real(arguments, 5), real(arguments, 6)));
 		});
 		add("GetStoredInteger", (arguments, globalScope, triggerScope) -> {
 			final CGameCache cache = object(arguments, 0);
@@ -389,6 +398,7 @@ final class CampaignNatives {
 			final boolean showScoreScreen = bool(arguments, 1);
 			this.viewer.runAfterPendingSave(() -> {
 				this.viewer.getGameExit().setNextLevel(level, null);
+				this.viewer.getGameExit().setNextLevelScoreScreen(showScoreScreen);
 				this.ui.endGame(showScoreScreen);
 			});
 			return null;
@@ -479,7 +489,12 @@ final class CampaignNatives {
 	private boolean isCampaignMission() {
 		final String mapFile = this.viewer.getMapFileName();
 		final String mapPath = mapFile == null ? "" : mapFile.toLowerCase(Locale.ROOT).replace('/', '\\');
-		return mapPath.contains(CLASSIC_CAMPAIGN_FOLDER) || mapPath.contains(REFORGED_CAMPAIGN_FOLDER);
+		if (mapPath.contains(CLASSIC_CAMPAIGN_FOLDER) || mapPath.contains(REFORGED_CAMPAIGN_FOLDER)) {
+			return true;
+		}
+		// A map of the custom campaign being played is that campaign's mission.
+		final War3Campaign custom = War3Campaign.playing();
+		return (custom != null) && custom.hasMap(mapFile);
 	}
 
 	/** Classic Reign of Chaos maps are .w3m, The Frozen Throne and Reforged ones .w3x. */
@@ -859,18 +874,9 @@ final class CampaignNatives {
 			this.viewer.viewSettings.waterDeforms = bool(arguments, 0);
 			return null;
 		});
-		// The old fog natives take the style, the z range and the density of SetTerrainFogEx, with no colour and one
-		// more value this engine has no use for. Terrain and units are fogged by the one world fog.
-		for (final String name : new String[] { "SetTerrainFog", "SetUnitFog" }) {
-			add(name, (arguments, globalScope, triggerScope) -> {
-				final FogSettings fog = this.viewer.worldScene.fogSettings;
-				fog.setStyleByIndex(Math.round(real(arguments, 0)) + 1);
-				fog.start = real(arguments, 1);
-				fog.end = real(arguments, 2);
-				fog.density = real(arguments, 3);
-				return null;
-			});
-		}
+		// Measured on 1.29: the old fog natives, with their five unnamed reals, change nothing on screen whatever the
+		// arguments; SetTerrainFogEx is the one that fogs.
+		ignored("SetTerrainFog", "SetUnitFog");
 		ignored("SetIntroShotText", "SetIntroShotModel");
 		ignored("SetHDWaterParamsEx", "PreloadRefresh", "PreloadEndEx");
 	}

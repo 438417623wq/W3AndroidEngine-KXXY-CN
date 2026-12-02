@@ -1,9 +1,14 @@
 package com.etheller.warsmash.viewer5.handlers.mdx;
 
+import com.badlogic.gdx.math.Quaternion;
+import com.badlogic.gdx.math.Vector3;
 import com.etheller.warsmash.viewer5.EmittedObject;
 import com.etheller.warsmash.viewer5.Scene;
 
 public class EventObjectSpn extends EmittedObject<MdxComplexInstance, EventObjectSpnEmitter> {
+	private static final Vector3 worldLocationHeap = new Vector3();
+	private static final Quaternion worldRotationHeap = new Quaternion();
+	private static final Vector3 worldScaleHeap = new Vector3();
 	private final MdxComplexInstance internalInstance;
 
 	public EventObjectSpn(final EventObjectSpnEmitter emitter) {
@@ -24,7 +29,8 @@ public class EventObjectSpn extends EmittedObject<MdxComplexInstance, EventObjec
 		final MdxComplexInstance internalInstance = this.internalInstance;
 
 		internalInstance.setSequence(0);
-		internalInstance.setTransformation(node.worldLocation, node.worldRotation, node.worldScale);
+		internalInstance.setTransformation(node.getWorldLocation(worldLocationHeap),
+				node.getWorldRotation(worldRotationHeap), node.getWorldScale(worldScaleHeap));
 		internalInstance.show();
 
 		scene.addInstance(internalInstance);
