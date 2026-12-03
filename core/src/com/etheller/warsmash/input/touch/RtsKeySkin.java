@@ -74,6 +74,11 @@ public final class RtsKeySkin {
 	public Shape shape = Shape.ROUNDED;
 	/** How round a {@link Shape#ROUNDED} button is, as a percentage of half its shorter side. */
 	public int radiusPercent = 32;
+	/**
+	 * How solid the button is drawn, as a percentage. A player who wants to see the map through their keys turns this
+	 * down; the colours keep their own transparency, and this scales it.
+	 */
+	public int opacityPercent = 100;
 	public int background = THEMES[0].background;
 	public int border = THEMES[0].border;
 	public int text = THEMES[0].text;
@@ -95,8 +100,9 @@ public final class RtsKeySkin {
 	public boolean isDefault() {
 		final Theme base = THEMES[0];
 		return THEME_DARK.equals(this.theme) && (this.shape == Shape.ROUNDED) && (this.radiusPercent == 32)
-				&& (this.background == base.background) && (this.border == base.border) && (this.text == base.text)
-				&& (this.pressed == base.pressed) && (this.pressedText == base.pressedText);
+				&& (this.opacityPercent == 100) && (this.background == base.background)
+				&& (this.border == base.border) && (this.text == base.text) && (this.pressed == base.pressed)
+				&& (this.pressedText == base.pressedText);
 	}
 
 	/** Copies a theme's colours into this skin; the shape stays as it was, since it is not a colour. */
@@ -179,6 +185,7 @@ public final class RtsKeySkin {
 		copy.theme = this.theme;
 		copy.shape = this.shape;
 		copy.radiusPercent = this.radiusPercent;
+		copy.opacityPercent = this.opacityPercent;
 		copy.background = this.background;
 		copy.border = this.border;
 		copy.text = this.text;
@@ -191,6 +198,7 @@ public final class RtsKeySkin {
 		item.addChild("skinTheme", new JsonValue(this.theme));
 		item.addChild("shape", new JsonValue(this.shape.id));
 		item.addChild("radius", new JsonValue(this.radiusPercent));
+		item.addChild("opacity", new JsonValue(this.opacityPercent));
 		item.addChild("bg", new JsonValue(this.background));
 		item.addChild("border", new JsonValue(this.border));
 		item.addChild("fg", new JsonValue(this.text));
@@ -207,6 +215,7 @@ public final class RtsKeySkin {
 		skin.theme = item.getString("skinTheme", skin.theme);
 		skin.shape = Shape.parse(item.getString("shape", null), skin.shape);
 		skin.radiusPercent = Math.max(0, Math.min(50, item.getInt("radius", skin.radiusPercent)));
+		skin.opacityPercent = Math.max(20, Math.min(100, item.getInt("opacity", skin.opacityPercent)));
 		skin.background = item.getInt("bg", skin.background);
 		skin.border = item.getInt("border", skin.border);
 		skin.text = item.getInt("fg", skin.text);

@@ -23,10 +23,10 @@ import com.etheller.warsmash.input.touch.RtsKeyBinding;
  * pictures offers to delete it, so the library is managed where it is used instead of somewhere else.
  */
 final class RtsIconPicker extends LinearLayout {
-	private static final int CARD = 0xFF141C1F;
-	private static final int ACCENT = 0xFF2FD8CB;
-	private static final int TEXT = 0xFFE8F1F2;
-	private static final int TEXT_DIM = 0xFF8FA3A8;
+	private static final int CARD = RtsEditorTheme.CARD;
+	private static final int ACCENT = RtsEditorTheme.ACCENT;
+	private static final int TEXT = RtsEditorTheme.INK;
+	private static final int TEXT_DIM = RtsEditorTheme.INK_DIM;
 	private static final int COLUMNS = 5;
 
 	private final float density;
@@ -38,7 +38,7 @@ final class RtsIconPicker extends LinearLayout {
 		this.sink = sink;
 		setOrientation(VERTICAL);
 		setPadding(px(12), px(10), px(12), px(12));
-		setBackground(rounded(CARD, 0x772FD8CB, 18, 1));
+		setBackground(rounded(CARD, 0x1A000000, 12, 1));
 
 		addView(header(context));
 		addView(mineTitle(context));
@@ -82,6 +82,7 @@ final class RtsIconPicker extends LinearLayout {
 		title.setText("图标库");
 		title.setTextColor(TEXT);
 		title.setTextSize(13);
+		title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
 		row.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 		final TextView close = new TextView(context);
 		close.setText("关闭");
@@ -108,7 +109,7 @@ final class RtsIconPicker extends LinearLayout {
 		add.setTextColor(ACCENT);
 		add.setTextSize(11);
 		add.setPadding(px(10), px(5), px(10), px(5));
-		add.setBackground(rounded(0x222FD8CB, 0x552FD8CB, 9, 1));
+		add.setBackground(rounded(0x141E88E5, ACCENT, 7, 1));
 		add.setOnClickListener(v -> this.sink.onImport());
 		row.addView(add);
 		return row;
@@ -189,9 +190,9 @@ final class RtsIconPicker extends LinearLayout {
 		@Override
 		protected void onDraw(final Canvas canvas) {
 			final GradientDrawable background = new GradientDrawable();
-			background.setColor(this.chosen ? 0x332FD8CB : 0x22000000);
-			background.setCornerRadius(px(10));
-			background.setStroke(px(1), this.chosen ? ACCENT : 0x33FFFFFF);
+			background.setColor(this.chosen ? 0x141E88E5 : 0xFFF7F9FA);
+			background.setCornerRadius(px(7));
+			background.setStroke(Math.max(1, px(1)), this.chosen ? ACCENT : RtsEditorTheme.LINE);
 			background.setBounds(0, 0, getWidth(), getHeight());
 			background.draw(canvas);
 			if (RtsIcons.isCustom(this.id)) {

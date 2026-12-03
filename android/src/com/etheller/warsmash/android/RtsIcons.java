@@ -258,6 +258,172 @@ final class RtsIcons {
 	}
 
 	/**
+	 * Draws one of the editor's own line icons — the plus, the bin, the gear — from the same 24 by 24 box the key
+	 * pictures use. They are kept apart from {@link #ALL} because that list is what the icon library offers for keys;
+	 * a trash can is not something a button should send.
+	 */
+	static void glyph(final Canvas canvas, final Paint paint, final String name, final float cx, final float cy,
+			final float size, final int color) {
+		final int restore = canvas.save();
+		canvas.translate(cx - (size / 2f), cy - (size / 2f));
+		canvas.scale(size / 24f, size / 24f);
+		paint.setStyle(Paint.Style.STROKE);
+		paint.setStrokeCap(Paint.Cap.ROUND);
+		paint.setStrokeJoin(Paint.Join.ROUND);
+		paint.setStrokeWidth(2f);
+		paint.setColor(color);
+		drawGlyph(canvas, paint, name == null ? "question" : name);
+		canvas.restoreToCount(restore);
+		paint.setStyle(Paint.Style.FILL);
+	}
+
+	private static void drawGlyph(final Canvas canvas, final Paint paint, final String name) {
+		final Path path = new Path();
+		switch (name) {
+		case "add":
+			path.moveTo(12, 5);
+			path.lineTo(12, 19);
+			path.moveTo(5, 12);
+			path.lineTo(19, 12);
+			canvas.drawPath(path, paint);
+			break;
+		case "remove":
+			path.moveTo(5, 12);
+			path.lineTo(19, 12);
+			canvas.drawPath(path, paint);
+			break;
+		case "settings": {
+			// Three sliders rather than a cog: a cog at this size reads as a sun, and a slider bank says "settings"
+			// without needing to be drawn at forty pixels across.
+			for (int i = 0; i < 3; i++) {
+				final float y = 6 + (i * 6);
+				path.moveTo(4, y);
+				path.lineTo(20, y);
+			}
+			canvas.drawPath(path, paint);
+			path.reset();
+			path.addCircle(8, 6, 2.4f, Path.Direction.CW);
+			path.addCircle(15, 12, 2.4f, Path.Direction.CW);
+			path.addCircle(10, 18, 2.4f, Path.Direction.CW);
+			canvas.drawPath(path, paint);
+			break;
+		}
+		case "trash":
+			path.moveTo(4, 7);
+			path.lineTo(20, 7);
+			path.moveTo(9.5f, 7);
+			path.lineTo(9.5f, 4.5f);
+			path.lineTo(14.5f, 4.5f);
+			path.lineTo(14.5f, 7);
+			path.moveTo(6, 7);
+			path.lineTo(7.2f, 20);
+			path.lineTo(16.8f, 20);
+			path.lineTo(18, 7);
+			path.moveTo(10.5f, 10.5f);
+			path.lineTo(10.5f, 16.5f);
+			path.moveTo(13.5f, 10.5f);
+			path.lineTo(13.5f, 16.5f);
+			canvas.drawPath(path, paint);
+			break;
+		case "list":
+			for (int i = 0; i < 3; i++) {
+				final float y = 6 + (i * 6);
+				path.moveTo(4, y);
+				path.lineTo(20, y);
+			}
+			canvas.drawPath(path, paint);
+			break;
+		case "menu":
+			for (int i = 0; i < 3; i++) {
+				final float y = 6 + (i * 6);
+				path.moveTo(4, y);
+				path.lineTo(20, y);
+			}
+			path.reset();
+			path.addRect(3, 3, 21, 21, Path.Direction.CW);
+			canvas.drawPath(path, paint);
+			break;
+		case "undo":
+			path.moveTo(9, 6);
+			path.lineTo(4, 11);
+			path.lineTo(9, 16);
+			path.moveTo(4, 11);
+			path.lineTo(14, 11);
+			path.quadTo(20, 11, 20, 16);
+			path.quadTo(20, 20, 14, 20);
+			path.lineTo(9, 20);
+			canvas.drawPath(path, paint);
+			break;
+		case "redo":
+			path.moveTo(15, 6);
+			path.lineTo(20, 11);
+			path.lineTo(15, 16);
+			path.moveTo(20, 11);
+			path.lineTo(10, 11);
+			path.quadTo(4, 11, 4, 16);
+			path.quadTo(4, 20, 10, 20);
+			path.lineTo(15, 20);
+			canvas.drawPath(path, paint);
+			break;
+		case "check":
+			path.moveTo(5, 12);
+			path.lineTo(9, 16);
+			path.lineTo(19, 6);
+			canvas.drawPath(path, paint);
+			break;
+		case "close":
+			path.moveTo(6, 6);
+			path.lineTo(18, 18);
+			path.moveTo(18, 6);
+			path.lineTo(6, 18);
+			canvas.drawPath(path, paint);
+			break;
+		case "move":
+			path.moveTo(12, 3);
+			path.lineTo(12, 21);
+			path.moveTo(3, 12);
+			path.lineTo(21, 12);
+			path.moveTo(9, 6);
+			path.lineTo(12, 3);
+			path.lineTo(15, 6);
+			path.moveTo(9, 18);
+			path.lineTo(12, 21);
+			path.lineTo(15, 18);
+			path.moveTo(6, 9);
+			path.lineTo(3, 12);
+			path.lineTo(6, 15);
+			path.moveTo(18, 9);
+			path.lineTo(21, 12);
+			path.lineTo(18, 15);
+			canvas.drawPath(path, paint);
+			break;
+		case "image":
+			strokeRect(canvas, paint, 3, 5, 18, 14);
+			path.addCircle(8.5f, 10, 1.6f, Path.Direction.CW);
+			canvas.drawPath(path, paint);
+			path.reset();
+			path.moveTo(5, 17);
+			path.lineTo(10, 12);
+			path.lineTo(14, 16);
+			path.lineTo(16.5f, 13.5f);
+			path.lineTo(20, 17);
+			canvas.drawPath(path, paint);
+			break;
+		case "keyboard":
+			strokeRect(canvas, paint, 2.5f, 6, 19, 12);
+			path.moveTo(6, 10);
+			path.lineTo(18, 10);
+			path.moveTo(6, 14);
+			path.lineTo(14, 14);
+			canvas.drawPath(path, paint);
+			break;
+		default:
+			drawWord(canvas, paint, word(name), paint.getColor());
+			break;
+		}
+	}
+
+	/**
 	 * Draws a player's own picture into the button's box, cropped to a square and, for a round button, masked to the
 	 * circle, so a photo never spills over the outline.
 	 */

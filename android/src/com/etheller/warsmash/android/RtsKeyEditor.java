@@ -3,37 +3,41 @@ package com.etheller.warsmash.android;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
-import android.view.GestureDetector;
-import android.view.MotionEvent;
-import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.View.OnTouchListener;
 import android.widget.EditText;
-import android.widget.GridLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.etheller.warsmash.input.touch.RtsKeyBinding;
 import com.etheller.warsmash.input.touch.RtsKeyCatalog;
 import com.etheller.warsmash.input.touch.RtsKeySkin;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The panel that edits one button: which modifiers it carries, how a resting finger behaves, which key it sends and how
- * big it is. It sits along the bottom of the screen during layout mode, so the key it changes stays visible above it.
+ * The properties of the key that is being edited, on a card that stands beside it.
  *
  * <p>
- * The controls share a single row so the key grid keeps the room that is left; the grid alone scrolls, which means the
- * size slider and the copy and delete buttons stay in reach whatever group is open.
+ * The card is laid out the way the reference control editor does it: a label over each field, the value in a box that
+ * opens a list, sliders that spell their own value out at the right. That shape was borrowed on purpose — it is what a
+ * player who has configured a Windows emulator already knows how to read, and it keeps a field from looking like a
+ * button that does something when tapped.
+ * </p>
+ *
+ * <p>
+ * The card is light while the rest of the game is dark. It is a form rather than a control: a list of options has to be
+ * read, and reading it over a moving map is worse than reading it on paper. It closes with the cross, and the key stays
+ * selected so the toolbar can still act on it.
  * </p>
  */
-final class RtsKeyEditor extends LinearLayout {
+final class RtsKeyEditor extends ScrollView {
 	interface Host {
 		/** The button changed and the layer should be redrawn and saved. */
 		void onKeyChanged();
@@ -42,288 +46,174 @@ final class RtsKeyEditor extends LinearLayout {
 
 		void onDuplicate(RtsKeyBinding key);
 
-		/** The player put the panel away without leaving layout mode. */
+		/** The player put the card away without leaving layout mode. */
 		void onClose();
 
-		/** The player wants one of the built-in pictures on this key. */
+		/** The player wants a picture on this key, picked from the library. */
 		void onPickIcon(RtsKeyBinding key);
 
 		/** The player wants a picture of their own on this key. */
 		void onPickImage(RtsKeyBinding key);
 
-		/** The player wants the last change to the layer taken back. */
-		void onUndo();
-
-		/** The player wants the change that was taken back put in place again. */
-		void onRedo();
+		/** The card may have changed height, so it has to be measured and placed again. */
+		void onResized();
 	}
 
-	private static final int CARD = 0xFF141C1F;
-	private static final int ACCENT = 0xFF2FD8CB;
-	private static final int TEXT = 0xFFE8F1F2;
-	private static final int TEXT_DIM = 0xFF8FA3A8;
-	private static final int PANEL_BORDER = 0x772FD8CB;
+	/** The families a binding is chosen from, in the order the card lists them. */
+	private static final String FAMILY_KEY = "key";
+	private static final String FAMILY_MOUSE = "mouse";
+	private static final String FAMILY_GROUP = "group";
+	private static final String FAMILY_MOD = "mod";
+	private static final String[] FAMILY_IDS = { FAMILY_KEY, FAMILY_MOUSE, FAMILY_GROUP, FAMILY_MOD };
+	private static final String[] FAMILY_NAMES = { "键盘按键", "鼠标按键", "编队键", "修饰键" };
+
+	/** A key is 46dp at 100%, which is the size the default layer uses for its letters. */
+	private static final float BASE_DP = 46f;
 
 	private final Host host;
 	private final float density;
+	private final LinearLayout column;
+	private final RtsKeyView preview;
+	private final TextView caption;
 	private RtsKeyBinding binding;
+	/** Set while the card is being filled in, so writing a value does not count as the player changing it. */
+	private boolean loading;
 
-	private TextView preview;
-	private TextView previewCaption;
+	private RtsCombo familyCombo;
+	private RtsCombo bindingCombo;
 	private LinearLayout modRow;
-	private LinearLayout triggerRow;
-	private LinearLayout holdStepper;
-	private TextView holdValue;
-	private LinearLayout tabRow;
-	private GridLayout grid;
-	private TextView sizeValue;
-	private SeekBar sizeBar;
-	private TextView actionValue;
-	private TextView lockHint;
-	private LinearLayout pageTabs;
-	private LinearLayout behaviorPage;
-	private LinearLayout lookPage;
-	private LinearLayout iconPage;
-	private TextView undoButton;
-	private TextView redoButton;
-	private String page = "behavior";
-	private LinearLayout shapeRow;
-	private LinearLayout radiusRow;
-	private SeekBar radiusBar;
-	private TextView radiusValue;
-	private LinearLayout displayRow;
-	private LinearLayout themeRow;
-	private LinearLayout backgroundRow;
-	private LinearLayout pressedRow;
-	private TextView iconValue;
+	private EditText labelField;
+	private RtsCombo shapeCombo;
+	private LinearLayout radiusGroup;
+	private RtsSlider radiusSlider;
+	private RtsSlider sizeSlider;
+	private RtsSlider opacitySlider;
+	private RtsCombo themeCombo;
+	private RtsColorField backgroundField;
+	private RtsColorField borderField;
+	private RtsColorField textField;
+	private RtsColorField pressedField;
+	private RtsColorField pressedTextField;
+	private RtsCombo displayCombo;
+	private TextView iconNote;
+	private RtsCombo triggerCombo;
+	private LinearLayout holdGroup;
+	private RtsSlider holdSlider;
+	private RtsIconButton closeButton;
 
-	private String group = RtsKeyCatalog.COMMON;
-	/** How large the panel is drawn, set by a pinch so the keys can be placed on a small screen. */
-	private float panelScale = 1f;
-	private final ScaleGestureDetector pinches;
-	private final GestureDetector taps;
+	/** The tallest the card may grow before it scrolls, in pixels; the overlay sets it from the screen height. */
+	private int maxHeightPx;
 
 	RtsKeyEditor(final Context context, final Host host) {
 		super(context);
 		this.host = host;
 		this.density = context.getResources().getDisplayMetrics().density;
-		this.pinches = new ScaleGestureDetector(context, new Pinch());
-		this.taps = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
-			@Override
-			public boolean onDoubleTap(final MotionEvent event) {
-				resetView();
-				return true;
-			}
-		});
-		setOrientation(VERTICAL);
-		setBackground(rounded(CARD, PANEL_BORDER, 18, 1));
-		setPadding(px(12), px(6), px(12), px(20));
+		setFillViewport(false);
+		setVerticalScrollBarEnabled(true);
+		setClipToOutline(true);
+		setElevation(px(10));
+		setBackground(card());
 
-		// Every row is as wide as the panel: a row added without params would measure to its children and run past the
-		// right edge, which cut the close and delete buttons in half.
-		addView(buildHeader(), rowParams());
-		addView(buildPageTabs(), rowParams());
-
-		// One page at a time, the way a desktop control editor groups a button's properties: what it does, how it
-		// looks, and what picture it wears. Stacking every row made a panel taller than the phone.
-		this.behaviorPage = new LinearLayout(context);
-		this.behaviorPage.setOrientation(VERTICAL);
-		this.behaviorPage.addView(buildControls(), rowParams());
-
-		this.lockHint = new TextView(context);
-		this.lockHint.setTextColor(TEXT_DIM);
-		this.lockHint.setTextSize(10);
-		this.lockHint.setPadding(0, px(2), 0, px(2));
-		this.lockHint.setVisibility(GONE);
-		this.behaviorPage.addView(this.lockHint, rowParams());
-
-		this.behaviorPage.addView(buildTabs(), rowParams());
-
-		// Two rows that scroll sideways: the whole keyboard stays one fixed height above the slider.
-		final HorizontalScrollView gridScroll = new HorizontalScrollView(context);
-		gridScroll.setVerticalScrollBarEnabled(false);
-		gridScroll.setHorizontalScrollBarEnabled(false);
-		gridScroll.setPadding(0, px(2), 0, 0);
-		this.grid = new GridLayout(context);
-		this.grid.setRowCount(2);
-		this.grid.setOrientation(GridLayout.VERTICAL);
-		gridScroll.addView(this.grid, new HorizontalScrollView.LayoutParams(
-				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-		this.behaviorPage.addView(gridScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+		this.column = new LinearLayout(context);
+		this.column.setOrientation(LinearLayout.VERTICAL);
+		this.column.setPadding(px(12), px(10), px(12), px(10));
+		addView(this.column, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 				ViewGroup.LayoutParams.WRAP_CONTENT));
-		addView(this.behaviorPage, rowParams());
 
-		this.lookPage = buildLook();
-		addView(this.lookPage, rowParams());
+		this.preview = new RtsKeyView(context, null);
+		this.caption = new TextView(context);
+		this.column.addView(buildHeader());
 
-		this.iconPage = buildIconPage();
-		addView(this.iconPage, rowParams());
+		buildBindingRows();
+		buildAppearanceRows();
+		buildColorRows();
+		buildIconRows();
+		buildBehaviorRows();
+		buildFooter();
 
-		addView(buildFooter(), rowParams());
-
-		showPage("behavior");
 		setVisibility(GONE);
 	}
 
-	/** A row that fills the panel from side to side. */
-	private static LinearLayout.LayoutParams rowParams() {
-		return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-				ViewGroup.LayoutParams.WRAP_CONTENT);
+	@Override
+	protected void onMeasure(final int widthMeasureSpec, final int heightMeasureSpec) {
+		final int cap = (this.maxHeightPx > 0) ? this.maxHeightPx : MeasureSpec.getSize(heightMeasureSpec);
+		final int mode = MeasureSpec.getMode(heightMeasureSpec);
+		final int limit = (mode == MeasureSpec.UNSPECIFIED) ? cap
+				: Math.min(MeasureSpec.getSize(heightMeasureSpec), cap);
+		super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(Math.max(1, limit), MeasureSpec.AT_MOST));
+	}
+
+	/** The overlay knows how much of the screen the card may take; the rest scrolls. */
+	void setMaxHeight(final int pixels) {
+		this.maxHeightPx = pixels;
+		requestLayout();
 	}
 
 	// ------------------------------------------------------------------ header
 
 	private View buildHeader() {
 		final LinearLayout row = new LinearLayout(getContext());
-		row.setOrientation(HORIZONTAL);
+		row.setOrientation(LinearLayout.HORIZONTAL);
 		row.setGravity(Gravity.CENTER_VERTICAL);
 
-		// A grip, because the panel covers the lower part of a phone screen: it has to be movable for a button that
-		// sits under it to be reached at all.
-		final TextView grip = new TextView(getContext());
-		grip.setText("≡");
-		grip.setTextColor(TEXT_DIM);
-		grip.setTextSize(16);
-		grip.setGravity(Gravity.CENTER);
-		grip.setPadding(0, 0, px(8), 0);
-		grip.setOnTouchListener(new DragListener());
-		row.addView(grip, new LinearLayout.LayoutParams(px(24), px(40)));
-
-		this.preview = new TextView(getContext());
-		this.preview.setGravity(Gravity.CENTER);
-		this.preview.setTextColor(0xFF06181A);
-		this.preview.setTextSize(15);
-		this.preview.setTypeface(Typeface.DEFAULT_BOLD);
-		this.preview.setBackground(rounded(ACCENT, 0, 12, 0));
+		// A live copy of the key, so a shape, colour or picture change is seen on the thing it applies to.
 		final LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(px(40), px(40));
 		previewParams.rightMargin = px(10);
+		this.preview.setOnTouchListener((v, event) -> true);
+		this.preview.setClickable(false);
 		row.addView(this.preview, previewParams);
 
 		final LinearLayout titles = new LinearLayout(getContext());
-		titles.setOrientation(VERTICAL);
+		titles.setOrientation(LinearLayout.VERTICAL);
 		final TextView title = new TextView(getContext());
 		title.setText("编辑按键");
-		title.setTextColor(TEXT);
-		title.setTextSize(13);
+		title.setTextColor(RtsEditorTheme.INK);
+		title.setTextSize(14);
 		title.setTypeface(Typeface.DEFAULT_BOLD);
 		titles.addView(title);
-		this.previewCaption = new TextView(getContext());
-		this.previewCaption.setTextColor(TEXT_DIM);
-		this.previewCaption.setTextSize(10);
-		titles.addView(this.previewCaption);
+		this.caption.setTextColor(RtsEditorTheme.INK_DIM);
+		this.caption.setTextSize(10);
+		this.caption.setSingleLine(true);
+		titles.addView(this.caption);
 		row.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-		this.actionValue = new TextView(getContext());
-		this.actionValue.setTextColor(ACCENT);
-		this.actionValue.setTextSize(11);
-		this.actionValue.setGravity(Gravity.END);
-		row.addView(this.actionValue);
-
-		final TextView close = pill("收回", false);
-		final LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(
-				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-		closeParams.leftMargin = px(10);
+		final RtsIconButton close = new RtsIconButton(getContext(), "close", 32);
+		close.setContentDescription("关闭属性");
+		// The card is light, so the icon is drawn in ink rather than the toolbar's white.
+		close.setInk(RtsEditorTheme.INK_DIM, 0x14000000);
 		close.setOnClickListener(v -> this.host.onClose());
-
-		// Undo and redo stand before the close button: a key is easy to move by accident while the panel is open.
-		this.undoButton = pill("↶", false);
-		this.undoButton.setTag("history:undo");
-		this.undoButton.setPadding(px(10), px(4), px(10), px(4));
-		this.undoButton.setOnClickListener(v -> this.host.onUndo());
-		this.redoButton = pill("↷", false);
-		this.redoButton.setTag("history:redo");
-		this.redoButton.setPadding(px(10), px(4), px(10), px(4));
-		this.redoButton.setOnClickListener(v -> this.host.onRedo());
-		final LinearLayout.LayoutParams undoParams = new LinearLayout.LayoutParams(
-				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-		undoParams.rightMargin = px(2);
-		row.addView(this.undoButton, undoParams);
-		final LinearLayout.LayoutParams redoParams = new LinearLayout.LayoutParams(
-				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-		redoParams.rightMargin = px(6);
-		row.addView(this.redoButton, redoParams);
-
-		row.addView(close, closeParams);
-		setHistoryState(false, false);
+		row.addView(close);
+		this.closeButton = close;
 		return row;
 	}
 
-	/**
-	 * The strip that swaps the panel between what the key does, how it looks and what picture it wears. A desktop control
-	 * editor keeps those apart for the same reason: three short pages beat one page that hangs past the bottom edge.
-	 */
-	private HorizontalScrollView buildPageTabs() {
-		final HorizontalScrollView scroll = new HorizontalScrollView(getContext());
-		scroll.setHorizontalScrollBarEnabled(false);
-		this.pageTabs = new LinearLayout(getContext());
-		this.pageTabs.setOrientation(HORIZONTAL);
-		this.pageTabs.setPadding(0, px(2), 0, px(2));
-		final String[] ids = { "behavior", "look", "icon" };
-		final String[] names = { "行为", "外观", "图标" };
-		for (int i = 0; i < ids.length; i++) {
-			final String id = ids[i];
-			final TextView tab = pill(names[i], false);
-			tab.setTag("page:" + id);
-			tab.setPadding(px(14), px(5), px(14), px(5));
-			tab.setOnClickListener(v -> showPage(id));
-			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-			params.rightMargin = px(4);
-			this.pageTabs.addView(tab, params);
-		}
-		scroll.addView(this.pageTabs, new HorizontalScrollView.LayoutParams(
-				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-		return scroll;
-	}
+	// ----------------------------------------------------------------- binding
 
-	private void showPage(final String id) {
-		this.page = id;
-		if (this.behaviorPage != null) {
-			this.behaviorPage.setVisibility("behavior".equals(id) ? VISIBLE : GONE);
-		}
-		if (this.lookPage != null) {
-			this.lookPage.setVisibility("look".equals(id) ? VISIBLE : GONE);
-		}
-		if (this.iconPage != null) {
-			this.iconPage.setVisibility("icon".equals(id) ? VISIBLE : GONE);
-		}
-		if (this.pageTabs != null) {
-			for (int i = 0; i < this.pageTabs.getChildCount(); i++) {
-				final View child = this.pageTabs.getChildAt(i);
-				final Object tag = child.getTag();
-				if (tag instanceof String) {
-					stylePill((TextView) child, ((String) tag).equals("page:" + id));
-				}
-			}
-		}
-		// The panel is measured to its content, so the swap has to be followed by a fresh measure.
-		this.requestLayout();
-	}
+	private void buildBindingRows() {
+		rule(px(10));
 
-	/** Undo and redo read as available only when there is something to step back to. */
-	void setHistoryState(final boolean undo, final boolean redo) {
-		if (this.undoButton != null) {
-			this.undoButton.setAlpha(undo ? 1f : 0.35f);
-			this.undoButton.setEnabled(undo);
-		}
-		if (this.redoButton != null) {
-			this.redoButton.setAlpha(redo ? 1f : 0.35f);
-			this.redoButton.setEnabled(redo);
-		}
-	}
+		this.familyCombo = new RtsCombo(getContext(), "类型");
+		this.familyCombo.setOptions(FAMILY_NAMES, 0);
+		this.familyCombo.setListener((combo, index) -> chooseFamily(FAMILY_IDS[index]));
+		addRow(this.familyCombo);
 
-	// ---------------------------------------------------------------- controls
+		this.bindingCombo = new RtsCombo(getContext(), "绑定");
+		this.bindingCombo.setListener((combo, index) -> chooseBinding(index));
+		addRow(this.bindingCombo);
 
-	/** One row for the modifiers and the trigger, so the grid below keeps the vertical room. */
-	private View buildControls() {
-		final LinearLayout row = new LinearLayout(getContext());
-		row.setOrientation(HORIZONTAL);
-		row.setGravity(Gravity.CENTER_VERTICAL);
-		row.setPadding(0, px(6), 0, px(4));
-
+		// The modifiers ride on the binding, the way the reference editor stacks an extra binding under the first: a
+		// key can send Ctrl+1 without a second button being pressed first.
+		final LinearLayout modGroup = new LinearLayout(getContext());
+		modGroup.setOrientation(LinearLayout.VERTICAL);
+		modGroup.setPadding(0, px(6), 0, 0);
+		final TextView modLabel = new TextView(getContext());
+		modLabel.setText("同时按住");
+		modLabel.setTextColor(RtsEditorTheme.INK_DIM);
+		modLabel.setTextSize(11);
+		modGroup.addView(modLabel);
 		this.modRow = new LinearLayout(getContext());
-		this.modRow.setOrientation(HORIZONTAL);
-		this.modRow.setGravity(Gravity.CENTER_VERTICAL);
+		this.modRow.setOrientation(LinearLayout.HORIZONTAL);
+		this.modRow.setPadding(0, px(3), 0, 0);
 		final String[] mods = { RtsKeyBinding.SHIFT, RtsKeyBinding.CTRL, RtsKeyBinding.ALT };
 		final String[] names = { "Shift", "Ctrl", "Alt" };
 		for (int i = 0; i < mods.length; i++) {
@@ -331,88 +221,107 @@ final class RtsKeyEditor extends LinearLayout {
 			final TextView chip = pill(names[i], false);
 			chip.setTag("mod:" + mod);
 			chip.setOnClickListener(v -> toggleMod(mod));
-			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-			if (i > 0) {
-				params.leftMargin = px(4);
-			}
+			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, px(32), 1f);
+			params.rightMargin = px(4);
 			this.modRow.addView(chip, params);
 		}
-		row.addView(this.modRow);
+		modGroup.addView(this.modRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.WRAP_CONTENT));
+		this.column.addView(modGroup);
 
-		// A one pixel spacer: a plain wrap_content view would measure itself to the whole remaining height.
-		row.addView(new View(getContext()),
-				new LinearLayout.LayoutParams(0, px(1), 1f));
-
-		this.triggerRow = new LinearLayout(getContext());
-		this.triggerRow.setOrientation(HORIZONTAL);
-		this.triggerRow.setGravity(Gravity.CENTER_VERTICAL);
-		final RtsKeyBinding.Trigger[] triggers = { RtsKeyBinding.Trigger.TAP, RtsKeyBinding.Trigger.LATCH,
-				RtsKeyBinding.Trigger.LONG_PRESS };
-		final String[] triggerNames = { "点按", "长按", "延时" };
-		for (int i = 0; i < triggers.length; i++) {
-			final RtsKeyBinding.Trigger trigger = triggers[i];
-			final TextView chip = pill(triggerNames[i], false);
-			chip.setTag("trigger:" + trigger.id);
-			chip.setOnClickListener(v -> {
-				if (this.binding == null) {
-					return;
-				}
-				// A click or the left/right switch happens at once, so only 点按 means anything for it.
-				if ((trigger != RtsKeyBinding.Trigger.TAP) && RtsKeyBinding.isInstant(this.binding.action)) {
-					return;
-				}
-				this.binding.setTrigger(trigger);
-				refresh();
-				this.host.onKeyChanged();
-			});
-			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-			if (i > 0) {
-				params.leftMargin = px(4);
-			}
-			this.triggerRow.addView(chip, params);
-		}
-		row.addView(this.triggerRow);
-
-		// The hold time rides in the same row and only shows for a long press: a row of its own pushed the size, copy
-		// and delete controls below the bottom of the panel, where they could not be pressed.
-		this.holdStepper = new LinearLayout(getContext());
-		this.holdStepper.setOrientation(HORIZONTAL);
-		this.holdStepper.setGravity(Gravity.CENTER_VERTICAL);
-		final LinearLayout.LayoutParams stepperParams = new LinearLayout.LayoutParams(
+		final TextView labelCaption = new TextView(getContext());
+		labelCaption.setText("文字");
+		labelCaption.setTextColor(RtsEditorTheme.INK_DIM);
+		labelCaption.setTextSize(11);
+		final LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
 				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-		stepperParams.leftMargin = px(8);
-		row.addView(this.holdStepper, stepperParams);
+		labelParams.topMargin = px(8);
+		this.column.addView(labelCaption, labelParams);
 
-		final TextView less = pill("−", false);
-		less.setTag("hold:-");
-		less.setOnClickListener(v -> nudgeHold(-RtsKeyBinding.HOLD_STEP_MS));
-		this.holdStepper.addView(less);
+		this.labelField = new EditText(getContext());
+		this.labelField.setSingleLine(true);
+		this.labelField.setTextSize(13);
+		this.labelField.setTextColor(RtsEditorTheme.INK);
+		this.labelField.setHintTextColor(0xFF9AA5A9);
+		this.labelField.setHint("按键上显示的字");
+		this.labelField.setInputType(InputType.TYPE_CLASS_TEXT);
+		this.labelField.setPadding(px(10), 0, px(10), 0);
+		this.labelField.setBackground(field());
+		this.labelField.addTextChangedListener(new TextWatcher() {
+			@Override
+			public void beforeTextChanged(final CharSequence s, final int start, final int count, final int after) {
+			}
 
-		this.holdValue = pill("400", true);
-		this.holdValue.setTag("hold:value");
-		this.holdValue.setTextColor(ACCENT);
-		this.holdStepper.addView(this.holdValue);
+			@Override
+			public void onTextChanged(final CharSequence s, final int start, final int before, final int count) {
+			}
 
-		final TextView more = pill("+", false);
-		more.setTag("hold:+");
-		more.setOnClickListener(v -> nudgeHold(RtsKeyBinding.HOLD_STEP_MS));
-		this.holdStepper.addView(more);
-		return row;
+			@Override
+			public void afterTextChanged(final Editable s) {
+				if (RtsKeyEditor.this.loading || (RtsKeyEditor.this.binding == null)) {
+					return;
+				}
+				RtsKeyEditor.this.binding.label = s.toString();
+				refreshPreview();
+				RtsKeyEditor.this.host.onKeyChanged();
+			}
+		});
+		final LinearLayout.LayoutParams fieldParams = new LinearLayout.LayoutParams(
+				ViewGroup.LayoutParams.MATCH_PARENT, px(36));
+		fieldParams.topMargin = px(3);
+		this.column.addView(this.labelField, fieldParams);
 	}
 
-	private void nudgeHold(final int delta) {
-		if (this.binding == null) {
+	private void chooseFamily(final String family) {
+		if ((this.binding == null) || this.loading) {
 			return;
 		}
-		this.binding.holdMs = RtsKeyBinding.clampHoldMs(this.binding.holdMs + delta);
+		final String[] actions = actionsOf(family);
+		if (actions.length == 0) {
+			return;
+		}
+		this.binding.action = actions[0];
+		this.binding.label = labelsOf(family)[0];
+		if (FAMILY_MOD.equals(family)) {
+			// A key that is nothing but a modifier cannot also carry one, or it would press Shift twice.
+			this.binding.mods.clear();
+		}
 		refresh();
 		this.host.onKeyChanged();
 	}
 
+	private void chooseBinding(final int index) {
+		if ((this.binding == null) || this.loading) {
+			return;
+		}
+		final String family = familyOf(this.binding.action);
+		final String[] actions = actionsOf(family);
+		final String[] labels = labelsOf(family);
+		if ((index < 0) || (index >= actions.length)) {
+			return;
+		}
+		this.binding.action = actions[index];
+		// The label follows the new binding unless the player has written their own, which would be lost otherwise.
+		if (this.binding.label == null || this.binding.label.isEmpty()
+				|| isBindingLabel(this.binding.label, family)) {
+			this.binding.label = labels[index];
+		}
+		refresh();
+		this.host.onKeyChanged();
+	}
+
+	/** Whether the text is just the name of one of the family's bindings, rather than something the player typed. */
+	private static boolean isBindingLabel(final String text, final String family) {
+		for (final String label : labelsOf(family)) {
+			if (label.equals(text)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private void toggleMod(final String mod) {
-		if (this.binding == null) {
+		if ((this.binding == null) || this.loading) {
 			return;
 		}
 		if (this.binding.mods.contains(mod)) {
@@ -425,130 +334,388 @@ final class RtsKeyEditor extends LinearLayout {
 		this.host.onKeyChanged();
 	}
 
-	private HorizontalScrollView buildTabs() {
-		final HorizontalScrollView scroll = new HorizontalScrollView(getContext());
-		scroll.setHorizontalScrollBarEnabled(false);
-		this.tabRow = new LinearLayout(getContext());
-		this.tabRow.setOrientation(HORIZONTAL);
-		scroll.addView(this.tabRow, new HorizontalScrollView.LayoutParams(
-				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-		for (final String id : RtsKeyCatalog.groups()) {
-			final TextView tab = pill(RtsKeyCatalog.groupLabel(id), false);
-			tab.setTag("tab:" + id);
-			tab.setOnClickListener(v -> {
-				this.group = id;
-				refresh();
-			});
-			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-			params.rightMargin = px(4);
-			this.tabRow.addView(tab, params);
-		}
-		return scroll;
+	// -------------------------------------------------------------- appearance
+
+	private void buildAppearanceRows() {
+		rule(px(12));
+
+		this.shapeCombo = new RtsCombo(getContext(), "形状");
+		this.shapeCombo.setOptions(new String[] { "圆形", "圆角", "胶囊", "正方形" }, 1);
+		this.shapeCombo.setListener((combo, index) -> {
+			if ((this.binding == null) || this.loading) {
+				return;
+			}
+			this.binding.skin.shape = RtsKeySkin.Shape.values()[index];
+			refresh();
+			this.host.onKeyChanged();
+		});
+		addRow(this.shapeCombo);
+
+		this.radiusGroup = new LinearLayout(getContext());
+		this.radiusGroup.setOrientation(LinearLayout.VERTICAL);
+		final TextView radiusLabel = new TextView(getContext());
+		radiusLabel.setText("圆角大小");
+		radiusLabel.setTextColor(RtsEditorTheme.INK_DIM);
+		radiusLabel.setTextSize(11);
+		final LinearLayout.LayoutParams radiusLabelParams = new LinearLayout.LayoutParams(
+				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		radiusLabelParams.topMargin = px(8);
+		this.radiusGroup.addView(radiusLabel, radiusLabelParams);
+		this.radiusSlider = new RtsSlider(getContext(), 0, 50, "%");
+		this.radiusSlider.setListener((slider, value, fromUser) -> {
+			if ((this.binding == null) || this.loading) {
+				return;
+			}
+			this.binding.skin.radiusPercent = value;
+			this.binding.skin.shape = RtsKeySkin.Shape.ROUNDED;
+			refreshPreview();
+			this.host.onKeyChanged();
+		});
+		this.radiusGroup.addView(this.radiusSlider);
+		this.column.addView(this.radiusGroup);
+
+		final TextView sizeLabel = new TextView(getContext());
+		sizeLabel.setText("大小");
+		sizeLabel.setTextColor(RtsEditorTheme.INK_DIM);
+		sizeLabel.setTextSize(11);
+		final LinearLayout.LayoutParams sizeLabelParams = new LinearLayout.LayoutParams(
+				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		sizeLabelParams.topMargin = px(8);
+		this.column.addView(sizeLabel, sizeLabelParams);
+		this.sizeSlider = new RtsSlider(getContext(), 55, 220, "%");
+		this.sizeSlider.setStep(5);
+		this.sizeSlider.setListener((slider, value, fromUser) -> {
+			if ((this.binding == null) || this.loading) {
+				return;
+			}
+			this.binding.sizeDp = BASE_DP * value / 100f;
+			this.host.onKeyChanged();
+		});
+		this.column.addView(this.sizeSlider);
+
+		final TextView opacityLabel = new TextView(getContext());
+		opacityLabel.setText("不透明度");
+		opacityLabel.setTextColor(RtsEditorTheme.INK_DIM);
+		opacityLabel.setTextSize(11);
+		final LinearLayout.LayoutParams opacityLabelParams = new LinearLayout.LayoutParams(
+				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		opacityLabelParams.topMargin = px(8);
+		this.column.addView(opacityLabel, opacityLabelParams);
+		this.opacitySlider = new RtsSlider(getContext(), 20, 100, "%");
+		this.opacitySlider.setStep(5);
+		this.opacitySlider.setListener((slider, value, fromUser) -> {
+			if ((this.binding == null) || this.loading) {
+				return;
+			}
+			this.binding.skin.opacityPercent = value;
+			refreshPreview();
+			this.host.onKeyChanged();
+		});
+		this.column.addView(this.opacitySlider);
 	}
 
-	/** Size, copy and delete share the last row, so they never scroll away. */
-	private View buildFooter() {
+	// ------------------------------------------------------------------ colour
+
+	/** The last theme a button was made from, so "back to the theme" still works after a colour was overridden. */
+	private String lastThemeId = RtsKeySkin.THEME_DARK;
+	private String[] themeNames;
+
+	/**
+	 * The colours. A theme fills all five at once, and each can then be changed on its own, so a player who likes the
+	 * amber button but wants its label white does not have to give up the rest of the theme.
+	 */
+	private void buildColorRows() {
+		rule(px(12));
+
+		this.themeNames = new String[RtsKeySkin.THEMES.length + 1];
+		for (int i = 0; i < RtsKeySkin.THEMES.length; i++) {
+			this.themeNames[i] = RtsKeySkin.THEMES[i].label;
+		}
+		this.themeNames[RtsKeySkin.THEMES.length] = "自定义配色";
+		this.themeCombo = new RtsCombo(getContext(), "主题");
+		this.themeCombo.setOptions(this.themeNames, 0);
+		this.themeCombo.setListener((combo, index) -> {
+			if ((this.binding == null) || this.loading || (index >= RtsKeySkin.THEMES.length)) {
+				return;
+			}
+			this.binding.skin.applyTheme(RtsKeySkin.THEMES[index].id);
+			refresh();
+			this.host.onKeyChanged();
+		});
+		addRow(this.themeCombo);
+
+		this.backgroundField = colorField("底色", (field, color) -> {
+			if ((this.binding == null) || this.loading) {
+				return;
+			}
+			this.binding.skin.setBackground(color);
+			// Changing one colour leaves the theme, so the card has to say "custom" rather than keep the old name.
+			refresh();
+			this.host.onKeyChanged();
+		});
+		this.borderField = colorField("描边", (field, color) -> {
+			if ((this.binding == null) || this.loading) {
+				return;
+			}
+			this.binding.skin.setBorder(color);
+			// Changing one colour leaves the theme, so the card has to say "custom" rather than keep the old name.
+			refresh();
+			this.host.onKeyChanged();
+		});
+		this.textField = colorField("文字", (field, color) -> {
+			if ((this.binding == null) || this.loading) {
+				return;
+			}
+			this.binding.skin.setText(color);
+			// Changing one colour leaves the theme, so the card has to say "custom" rather than keep the old name.
+			refresh();
+			this.host.onKeyChanged();
+		});
+		this.pressedField = colorField("按下色", (field, color) -> {
+			if ((this.binding == null) || this.loading) {
+				return;
+			}
+			this.binding.skin.setPressed(color);
+			// Changing one colour leaves the theme, so the card has to say "custom" rather than keep the old name.
+			refresh();
+			this.host.onKeyChanged();
+		});
+		this.pressedTextField = colorField("按下文字", (field, color) -> {
+			if ((this.binding == null) || this.loading) {
+				return;
+			}
+			this.binding.skin.setPressedText(color);
+			refresh();
+			this.host.onKeyChanged();
+		});
+
+		addRow(pair(this.backgroundField, this.borderField));
+		addRow(pair(this.textField, this.pressedField));
+
+		final TextView restore = pill("回到主题配色", false);
+		restore.setOnClickListener(v -> {
+			if ((this.binding == null) || this.loading) {
+				return;
+			}
+			this.binding.skin.applyTheme(this.lastThemeId);
+			refresh();
+			this.host.onKeyChanged();
+		});
+		addRow(pair(this.pressedTextField, restore));
+	}
+
+	private RtsColorField colorField(final String label, final RtsColorField.Listener listener) {
+		final RtsColorField field = new RtsColorField(getContext(), label);
+		field.setListener(listener);
+		return field;
+	}
+
+	/** Two fields on one line, so five colours do not push the rest of the card off the screen. */
+	private LinearLayout pair(final View left, final View right) {
 		final LinearLayout row = new LinearLayout(getContext());
-		row.setOrientation(HORIZONTAL);
+		row.setOrientation(LinearLayout.HORIZONTAL);
 		row.setGravity(Gravity.CENTER_VERTICAL);
-		row.setPadding(0, px(4), 0, 0);
+		row.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		final LinearLayout.LayoutParams rightParams = new LinearLayout.LayoutParams(0,
+				ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+		rightParams.leftMargin = px(8);
+		row.addView(right, rightParams);
+		return row;
+	}
 
-		final TextView label = new TextView(getContext());
-		label.setText("大小");
-		label.setTextColor(TEXT_DIM);
-		label.setTextSize(10);
-		row.addView(label);
+	private static int themeIndex(final String id) {
+		for (int i = 0; i < RtsKeySkin.THEMES.length; i++) {
+			if (RtsKeySkin.THEMES[i].id.equals(id)) {
+				return i;
+			}
+		}
+		return 0;
+	}
 
-		final SeekBar bar = new SeekBar(getContext());
-		bar.setMax(60);
-		this.sizeBar = bar;
-		bar.setOnSeekBarChangeListener(new SimpleSeek() {
-			@Override
-			public void onProgressChanged(final SeekBar seekBar, final int progress, final boolean fromUser) {
-				if ((RtsKeyEditor.this.binding == null) || !fromUser) {
-					return;
-				}
-				RtsKeyEditor.this.binding.sizeDp = 36 + progress;
-				RtsKeyEditor.this.sizeValue.setText(Math.round(RtsKeyEditor.this.binding.sizeDp) + "dp");
-				RtsKeyEditor.this.host.onKeyChanged();
+	// -------------------------------------------------------------------- icon
+
+	private void buildIconRows() {
+		rule(px(12));
+
+		this.displayCombo = new RtsCombo(getContext(), "显示");
+		this.displayCombo.setOptions(new String[] { "文字", "图标", "两者" }, 0);
+		this.displayCombo.setListener((combo, index) -> {
+			if ((this.binding == null) || this.loading) {
+				return;
+			}
+			this.binding.textMode = RtsKeyBinding.TextMode.values()[index];
+			refresh();
+			this.host.onKeyChanged();
+		});
+		addRow(this.displayCombo);
+
+		final LinearLayout row = new LinearLayout(getContext());
+		row.setOrientation(LinearLayout.HORIZONTAL);
+		row.setPadding(0, px(8), 0, 0);
+		final TextView library = pill("图标库", true);
+		library.setOnClickListener(v -> {
+			if (this.binding != null) {
+				this.host.onPickIcon(this.binding);
 			}
 		});
-		row.addView(bar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		row.addView(library, new LinearLayout.LayoutParams(0, px(34), 1f));
+		final TextView album = pill("相册", false);
+		final LinearLayout.LayoutParams albumParams = new LinearLayout.LayoutParams(0, px(34), 1f);
+		albumParams.leftMargin = px(4);
+		album.setOnClickListener(v -> {
+			if (this.binding != null) {
+				this.host.onPickImage(this.binding);
+			}
+		});
+		row.addView(album, albumParams);
+		final TextView auto = pill("自动", false);
+		final LinearLayout.LayoutParams autoParams = new LinearLayout.LayoutParams(0, px(34), 1f);
+		autoParams.leftMargin = px(4);
+		auto.setOnClickListener(v -> {
+			if ((this.binding == null) || this.loading) {
+				return;
+			}
+			this.binding.icon = "";
+			refresh();
+			this.host.onKeyChanged();
+		});
+		row.addView(auto, autoParams);
+		this.column.addView(row);
 
-		this.sizeValue = new TextView(getContext());
-		this.sizeValue.setTextColor(TEXT);
-		this.sizeValue.setTextSize(10);
-		this.sizeValue.setMinWidth(px(48));
-		this.sizeValue.setGravity(Gravity.END);
-		row.addView(this.sizeValue);
+		this.iconNote = new TextView(getContext());
+		this.iconNote.setTextColor(RtsEditorTheme.INK_DIM);
+		this.iconNote.setTextSize(10);
+		this.iconNote.setPadding(0, px(5), 0, 0);
+		this.column.addView(this.iconNote);
+	}
 
+	// ---------------------------------------------------------------- behaviour
+
+	private void buildBehaviorRows() {
+		rule(px(12));
+
+		this.triggerCombo = new RtsCombo(getContext(), "触发");
+		this.triggerCombo.setOptions(new String[] { "点按就发", "点一下锁定", "按住一会儿" }, 0);
+		this.triggerCombo.setListener((combo, index) -> {
+			if ((this.binding == null) || this.loading) {
+				return;
+			}
+			this.binding.setTrigger(RtsKeyBinding.Trigger.values()[index]);
+			refresh();
+			this.host.onKeyChanged();
+			this.host.onResized();
+		});
+		addRow(this.triggerCombo);
+
+		this.holdGroup = new LinearLayout(getContext());
+		this.holdGroup.setOrientation(LinearLayout.VERTICAL);
+		final TextView holdLabel = new TextView(getContext());
+		holdLabel.setText("按住时长");
+		holdLabel.setTextColor(RtsEditorTheme.INK_DIM);
+		holdLabel.setTextSize(11);
+		final LinearLayout.LayoutParams holdLabelParams = new LinearLayout.LayoutParams(
+				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		holdLabelParams.topMargin = px(8);
+		this.holdGroup.addView(holdLabel, holdLabelParams);
+		this.holdSlider = new RtsSlider(getContext(), RtsKeyBinding.MIN_HOLD_MS, RtsKeyBinding.MAX_HOLD_MS, "ms");
+		this.holdSlider.setStep(RtsKeyBinding.HOLD_STEP_MS);
+		this.holdSlider.setListener((slider, value, fromUser) -> {
+			if ((this.binding == null) || this.loading) {
+				return;
+			}
+			this.binding.holdMs = RtsKeyBinding.clampHoldMs(value);
+			this.host.onKeyChanged();
+		});
+		this.holdGroup.addView(this.holdSlider);
+		this.column.addView(this.holdGroup);
+	}
+
+	private void buildFooter() {
+		rule(px(12));
+		final LinearLayout row = new LinearLayout(getContext());
+		row.setOrientation(LinearLayout.HORIZONTAL);
+		row.setPadding(0, px(2), 0, 0);
 		final TextView duplicate = pill("复制", false);
-		final LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(px(66), px(36));
-		copyParams.leftMargin = px(8);
 		duplicate.setOnClickListener(v -> {
 			if (this.binding != null) {
 				this.host.onDuplicate(this.binding);
 			}
 		});
-		row.addView(duplicate, copyParams);
-
+		row.addView(duplicate, new LinearLayout.LayoutParams(0, px(36), 1f));
 		final TextView delete = pill("删除", false);
-		delete.setTextColor(0xFFFF9E5E);
-		final LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(px(66), px(36));
-		deleteParams.leftMargin = px(4);
+		delete.setTextColor(RtsEditorTheme.DANGER);
+		final LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(0, px(36), 1f);
+		deleteParams.leftMargin = px(6);
 		delete.setOnClickListener(v -> {
 			if (this.binding != null) {
 				this.host.onDelete(this.binding);
 			}
 		});
 		row.addView(delete, deleteParams);
-		return row;
+		this.column.addView(row);
 	}
 
 	// ------------------------------------------------------------------- bind
 
-	/** Shows the panel for a button; the controls then follow its values. */
+	/** Shows the card for a button; the fields then follow its values. */
 	void bind(final RtsKeyBinding binding) {
-		setTranslationY(0);
-		setPanelScale(this.panelScale);
 		this.binding = binding;
-		this.group = groupFor(binding.action);
-		refresh();
+		this.loading = true;
+		try {
+			refresh();
+		}
+		finally {
+			this.loading = false;
+		}
 		setVisibility(VISIBLE);
-	}
-
-	/** Opens the group the current key belongs to, so the key that is being changed is already on screen. */
-	private static String groupFor(final String action) {
-		if (action == null) {
-			return RtsKeyCatalog.COMMON;
-		}
-		if (action.startsWith(RtsKeyBinding.GROUP_PREFIX)) {
-			return RtsKeyCatalog.GROUP;
-		}
-		if (action.startsWith(RtsKeyBinding.KEY_PREFIX)) {
-			final String name = action.substring(RtsKeyBinding.KEY_PREFIX.length());
-			for (final String group : RtsKeyCatalog.groups()) {
-				for (final RtsKeyCatalog.Entry entry : RtsKeyCatalog.of(group)) {
-					if (entry.action.equals(action)) {
-						return group;
-					}
-				}
-			}
-			if (RtsKeyCatalog.codeFor(name) != 0) {
-				return RtsKeyCatalog.LETTER;
-			}
-		}
-		if (RtsKeyBinding.MOUSE_LEFT.equals(action) || RtsKeyBinding.MOUSE_RIGHT.equals(action)
-				|| RtsKeyBinding.MOUSE_MIDDLE.equals(action) || RtsKeyBinding.TOGGLE_LR.equals(action)) {
-			return RtsKeyCatalog.MOUSE;
-		}
-		return RtsKeyCatalog.COMMON;
 	}
 
 	void unbind() {
 		this.binding = null;
+		closePopups();
 		setVisibility(GONE);
+	}
+
+	/**
+	 * A dropdown is its own window, so it does not disappear with the card. The game leaving the screen is the common
+	 * case: without this an open list stays behind on the launcher when the player comes back.
+	 */
+	void closePopups() {
+		this.familyCombo.closePopup();
+		this.bindingCombo.closePopup();
+		this.shapeCombo.closePopup();
+		this.displayCombo.closePopup();
+		this.triggerCombo.closePopup();
+		this.themeCombo.closePopup();
+		this.backgroundField.closePopup();
+		this.borderField.closePopup();
+		this.textField.closePopup();
+		this.pressedField.closePopup();
+		this.pressedTextField.closePopup();
+	}
+
+	@Override
+	protected void onWindowVisibilityChanged(final int visibility) {
+		super.onWindowVisibilityChanged(visibility);
+		if (visibility != VISIBLE) {
+			closePopups();
+		}
+	}
+
+	/** Follows a resize made by dragging a corner of the button, so the slider and the button always agree. */
+	void syncSize() {
+		if (this.binding == null) {
+			return;
+		}
+		final boolean wasLoading = this.loading;
+		this.loading = true;
+		try {
+			this.sizeSlider.setValueQuietly(Math.round(this.binding.sizeDp / BASE_DP * 100f));
+			refreshPreview();
+		}
+		finally {
+			this.loading = wasLoading;
+		}
 	}
 
 	boolean bound() {
@@ -563,591 +730,231 @@ final class RtsKeyEditor extends LinearLayout {
 		if (this.binding == null) {
 			return;
 		}
-		this.preview.setText(this.binding.displayLabel(false));
-		final StringBuilder caption = new StringBuilder(RtsKeyCatalog.describe(this.binding.action));
-		caption.append(" · ").append(triggerName(this.binding.trigger));
-		this.previewCaption.setText(caption.toString());
-		this.actionValue.setText(modifierText() + RtsKeyCatalog.describe(this.binding.action));
-
-		for (int i = 0; i < this.modRow.getChildCount(); i++) {
-			final View child = this.modRow.getChildAt(i);
-			final Object tag = child.getTag();
-			if ((tag instanceof String) && ((String) tag).startsWith("mod:")) {
-				stylePill((TextView) child, this.binding.mods.contains(((String) tag).substring(4)));
-			}
-		}
-
-		final boolean instant = RtsKeyBinding.isInstant(this.binding.action);
-		for (int i = 0; i < this.triggerRow.getChildCount(); i++) {
-			final TextView chip = (TextView) this.triggerRow.getChildAt(i);
-			final Object tag = chip.getTag();
-			if (tag instanceof String) {
-				final boolean on = ((String) tag).endsWith(this.binding.trigger.id);
+		final boolean wasLoading = this.loading;
+		this.loading = true;
+		try {
+			this.preview.setBinding(this.binding);
+			refreshPreview();
+			final String family = familyOf(this.binding.action);
+			this.familyCombo.setOptions(FAMILY_NAMES, indexOf(FAMILY_IDS, family));
+			this.bindingCombo.setOptions(labelsOf(family), indexOf(actionsOf(family), this.binding.action));
+			for (int i = 0; i < this.modRow.getChildCount(); i++) {
+				final TextView chip = (TextView) this.modRow.getChildAt(i);
+				final String tag = (String) chip.getTag();
+				final boolean on = this.binding.mods.contains(tag.substring(4));
 				stylePill(chip, on);
-				// A click or the left/right switch happens at once, so it has nothing to keep held.
-				final boolean usable = !instant || ((String) tag).endsWith(RtsKeyBinding.Trigger.TAP.id);
+				// A key that is itself a modifier cannot carry one, or it would press it twice.
+				final boolean usable = !FAMILY_MOD.equals(family);
 				chip.setEnabled(usable);
 				chip.setAlpha(usable ? 1f : 0.35f);
 			}
+			if (!this.labelField.getText().toString().equals(textOrEmpty(this.binding.label))) {
+				this.labelField.setText(textOrEmpty(this.binding.label));
+			}
+			final RtsKeySkin skin = this.binding.skin;
+			this.shapeCombo.setSelectedQuietly(skin.shape.ordinal());
+			this.radiusGroup.setVisibility(skin.shape == RtsKeySkin.Shape.ROUNDED ? VISIBLE : GONE);
+			this.radiusSlider.setValueQuietly(skin.radiusPercent);
+			this.sizeSlider.setValueQuietly(Math.round(this.binding.sizeDp / BASE_DP * 100f));
+			this.opacitySlider.setValueQuietly(skin.opacityPercent);
+			if (!skin.theme.isEmpty()) {
+				this.lastThemeId = skin.theme;
+			}
+			this.themeCombo.setOptions(this.themeNames,
+					skin.theme.isEmpty() ? RtsKeySkin.THEMES.length : themeIndex(skin.theme));
+			this.backgroundField.setColorQuietly(skin.background);
+			this.borderField.setColorQuietly(skin.border);
+			this.textField.setColorQuietly(skin.text);
+			this.pressedField.setColorQuietly(skin.pressed);
+			this.pressedTextField.setColorQuietly(skin.pressedText);
+			this.displayCombo.setSelectedQuietly(this.binding.textMode.ordinal());
+			this.iconNote.setText(iconNoteText());
+			this.triggerCombo.setSelectedQuietly(this.binding.trigger.ordinal());
+			final boolean waits = this.binding.trigger == RtsKeyBinding.Trigger.LONG_PRESS;
+			this.holdGroup.setVisibility(waits ? VISIBLE : GONE);
+			this.holdSlider.setValueQuietly(this.binding.holdMs);
+			String detail = RtsKeyCatalog.describe(this.binding.action);
+			if (isInstant(this.binding.action)) {
+				detail = detail + " · 按下就发，无法锁定";
+			}
+			this.caption.setText(detail);
 		}
-		final boolean longPress = this.binding.trigger == RtsKeyBinding.Trigger.LONG_PRESS;
-		this.holdStepper.setVisibility(longPress ? VISIBLE : GONE);
-		this.holdValue.setText(this.binding.holdMs + "ms");
-		final boolean locks = this.binding.trigger == RtsKeyBinding.Trigger.LATCH && !instant;
-		this.lockHint.setVisibility(locks ? VISIBLE : GONE);
-		this.lockHint.setText("长按：点一下锁定（常亮），再点一下取消");
-
-		for (int i = 0; i < this.tabRow.getChildCount(); i++) {
-			final TextView tab = (TextView) this.tabRow.getChildAt(i);
-			final Object tag = tab.getTag();
-			stylePill(tab, (tag instanceof String) && ((String) tag).equals("tab:" + this.group));
+		finally {
+			this.loading = wasLoading;
 		}
-		fillGrid();
-
-		this.sizeBar.setProgress(Math.round(this.binding.sizeDp) - 36);
-		this.sizeValue.setText(Math.round(this.binding.sizeDp) + "dp");
-		refreshAppearance();
+		this.host.onResized();
 	}
 
-	private String modifierText() {
-		if (this.binding.mods.isEmpty()) {
-			return "";
-		}
-		final StringBuilder text = new StringBuilder();
-		for (final String mod : this.binding.mods) {
-			if (RtsKeyBinding.SHIFT.equals(mod)) {
-				text.append("Shift+");
-			}
-			else if (RtsKeyBinding.CTRL.equals(mod)) {
-				text.append("Ctrl+");
-			}
-			else if (RtsKeyBinding.ALT.equals(mod)) {
-				text.append("Alt+");
-			}
-		}
-		return text.toString();
+	private static boolean isInstant(final String action) {
+		return RtsKeyBinding.isInstant(action);
 	}
 
-	private void fillGrid() {
-		this.grid.removeAllViews();
-		final List<RtsKeyCatalog.Entry> entries = RtsKeyCatalog.of(this.group);
-		for (int i = 0; i < entries.size(); i++) {
-			final RtsKeyCatalog.Entry entry = entries.get(i);
-			final TextView cell = new TextView(getContext());
-			cell.setText(entry.label);
-			cell.setGravity(Gravity.CENTER);
-			cell.setTextSize(11);
-			cell.setPadding(px(2), px(6), px(2), px(6));
-			final boolean chosen = entry.action.equals(this.binding.action);
-			cell.setTextColor(chosen ? 0xFF06181A : TEXT);
-			cell.setBackground(rounded(chosen ? ACCENT : 0xFF1E282C, chosen ? 0 : 0x33FFFFFF, 8, 1));
-			final GridLayout.LayoutParams params = new GridLayout.LayoutParams();
-			params.width = px(54);
-			params.height = px(34);
-			params.setMargins(px(2), px(2), px(2), px(2));
-			cell.setLayoutParams(params);
-			cell.setOnClickListener(v -> chooseEntry(entry));
-			this.grid.addView(cell);
-		}
+	private void refreshPreview() {
+		this.preview.invalidate();
+		this.closeButton.invalidate();
 	}
 
-	private void chooseEntry(final RtsKeyCatalog.Entry entry) {
-		if (this.binding == null) {
+	private String iconNoteText() {
+		final String icon = RtsIcons.iconOf(this.binding);
+		if (RtsIcons.isCustom(icon)) {
+			return "当前：我的图片";
+		}
+		if ((icon == null) || icon.isEmpty()) {
+			return "当前：无图标（这个按键只显示文字）";
+		}
+		return "当前：内置 · " + RtsIcons.labelOf(icon);
+	}
+
+	private static String textOrEmpty(final String text) {
+		return text == null ? "" : text;
+	}
+
+	// ------------------------------------------------------------- families
+
+	private static final java.util.Map<String, String[]> LABELS = new java.util.HashMap<>();
+	private static final java.util.Map<String, String[]> ACTIONS = new java.util.HashMap<>();
+
+	private static String[] labelsOf(final String family) {
+		fill(family);
+		return LABELS.get(family);
+	}
+
+	private static String[] actionsOf(final String family) {
+		fill(family);
+		return ACTIONS.get(family);
+	}
+
+	private static void fill(final String family) {
+		if (LABELS.containsKey(family)) {
 			return;
 		}
-		this.binding.action = entry.action;
-		this.binding.label = entry.label;
-		refresh();
-		this.host.onKeyChanged();
-	}
-
-	// --------------------------------------------------------------- appearance
-
-	/** The colours a key can be given in one tap; the panel is small, so a palette beats a colour wheel. */
-	private static final int[] PALETTE = { 0xC8121A1D, 0xE61B2529, 0xFF223034, 0xFF0E5A52, 0xFF2FD8CB, 0xFF7FE9DF,
-			0xD2201710, 0xFFFFB74D, 0xD21B1426, 0xFFB98CFF, 0xFF121F18, 0xFF73D68C, 0xFF3A1A1A, 0xFFE24B4A,
-			(int) 0xFFFFFFFFL, 0x00000000 };
-
-	private LinearLayout buildLook() {
-		final LinearLayout column = new LinearLayout(getContext());
-		column.setOrientation(VERTICAL);
-		column.setPadding(0, px(4), 0, px(2));
-
-		this.shapeRow = new LinearLayout(getContext());
-		this.shapeRow.setOrientation(HORIZONTAL);
-		this.shapeRow.setGravity(Gravity.CENTER_VERTICAL);
-		this.shapeRow.addView(tag("形状"));
-		final com.etheller.warsmash.input.touch.RtsKeySkin.Shape[] shapes = {
-				com.etheller.warsmash.input.touch.RtsKeySkin.Shape.CIRCLE,
-				com.etheller.warsmash.input.touch.RtsKeySkin.Shape.ROUNDED,
-				com.etheller.warsmash.input.touch.RtsKeySkin.Shape.CAPSULE,
-				com.etheller.warsmash.input.touch.RtsKeySkin.Shape.SQUARE };
-		final String[] shapeNames = { "圆", "圆角", "胶囊", "方" };
-		for (int i = 0; i < shapes.length; i++) {
-			final com.etheller.warsmash.input.touch.RtsKeySkin.Shape shape = shapes[i];
-			final TextView chip = pill(shapeNames[i], false);
-			chip.setTag("shape:" + shape.id);
-			chip.setOnClickListener(v -> {
-				if (this.binding == null) {
-					return;
-				}
-				this.binding.skin.shape = shape;
-				refresh();
-				this.host.onKeyChanged();
-			});
-			this.shapeRow.addView(chip, gap(i));
+		final List<String> labels = new ArrayList<>();
+		final List<String> actions = new ArrayList<>();
+		if (FAMILY_MOD.equals(family)) {
+			labels.add("Shift");
+			labels.add("Ctrl");
+			labels.add("Alt");
+			actions.add(RtsKeyBinding.SHIFT);
+			actions.add(RtsKeyBinding.CTRL);
+			actions.add(RtsKeyBinding.ALT);
 		}
-		column.addView(this.shapeRow, rowParams());
-
-		this.radiusRow = new LinearLayout(getContext());
-		this.radiusRow.setOrientation(HORIZONTAL);
-		this.radiusRow.setGravity(Gravity.CENTER_VERTICAL);
-		this.radiusRow.addView(tag("圆角"));
-		this.radiusBar = new SeekBar(getContext());
-		this.radiusBar.setMax(50);
-		this.radiusBar.setOnSeekBarChangeListener(new SimpleSeek() {
-			@Override
-			public void onProgressChanged(final SeekBar seekBar, final int progress, final boolean fromUser) {
-				if (fromUser && (RtsKeyEditor.this.binding != null)) {
-					RtsKeyEditor.this.binding.skin.radiusPercent = progress;
-					RtsKeyEditor.this.binding.skin.shape = com.etheller.warsmash.input.touch.RtsKeySkin.Shape.ROUNDED;
-					RtsKeyEditor.this.radiusValue.setText(progress + "%");
-					RtsKeyEditor.this.host.onKeyChanged();
-				}
-			}
-		});
-		this.radiusRow.addView(this.radiusBar, new LinearLayout.LayoutParams(0, px(30), 1f));
-		this.radiusValue = tag("32%");
-		this.radiusValue.setTextColor(ACCENT);
-		this.radiusRow.addView(this.radiusValue);
-		column.addView(this.radiusRow, rowParams());
-
-		this.themeRow = new LinearLayout(getContext());
-		this.themeRow.setOrientation(HORIZONTAL);
-		this.themeRow.setGravity(Gravity.CENTER_VERTICAL);
-		this.themeRow.addView(tag("主题"));
-		for (int i = 0; i < com.etheller.warsmash.input.touch.RtsKeySkin.THEMES.length; i++) {
-			final com.etheller.warsmash.input.touch.RtsKeySkin.Theme theme =
-					com.etheller.warsmash.input.touch.RtsKeySkin.THEMES[i];
-			final TextView chip = pill(theme.label, false);
-			chip.setTag("theme:" + theme.id);
-			chip.setOnClickListener(v -> {
-				if (this.binding == null) {
-					return;
-				}
-				this.binding.skin.applyTheme(theme.id);
-				refresh();
-				this.host.onKeyChanged();
-			});
-			this.themeRow.addView(chip, gap(i));
-		}
-		column.addView(this.themeRow, rowParams());
-
-		this.backgroundRow = paletteRow("底色", color -> {
-			if (this.binding == null) {
-				return;
-			}
-			this.binding.skin.setBackground(color);
-			this.binding.skin.setText(contrastOf(color));
-			this.binding.skin.setPressed(brighten(color, 0.55f));
-			this.binding.skin.setPressedText(contrastOf(brighten(color, 0.55f)));
-			refresh();
-			this.host.onKeyChanged();
-		});
-		column.addView(this.backgroundRow, rowParams());
-
-		this.pressedRow = paletteRow("按下", color -> {
-			if (this.binding == null) {
-				return;
-			}
-			this.binding.skin.setPressed(color);
-			this.binding.skin.setPressedText(contrastOf(color));
-			refresh();
-			this.host.onKeyChanged();
-		});
-		column.addView(this.pressedRow, rowParams());
-		return column;
-	}
-
-	/**
-	 * What the key wears: whether it shows text, a picture or both, and where the picture comes from. The library itself
-	 * opens over the panel, so importing a picture and picking one are the same visit.
-	 */
-	private LinearLayout buildIconPage() {
-		final LinearLayout column = new LinearLayout(getContext());
-		column.setOrientation(VERTICAL);
-		column.setPadding(0, px(4), 0, px(2));
-
-		this.displayRow = new LinearLayout(getContext());
-		this.displayRow.setOrientation(HORIZONTAL);
-		this.displayRow.setGravity(Gravity.CENTER_VERTICAL);
-		this.displayRow.addView(tag("显示"));
-		final RtsKeyBinding.TextMode[] modes = { RtsKeyBinding.TextMode.TEXT, RtsKeyBinding.TextMode.ICON,
-				RtsKeyBinding.TextMode.BOTH };
-		final String[] modeNames = { "文字", "图标", "两者" };
-		for (int i = 0; i < modes.length; i++) {
-			final RtsKeyBinding.TextMode mode = modes[i];
-			final TextView chip = pill(modeNames[i], false);
-			chip.setTag("display:" + mode.id);
-			chip.setOnClickListener(v -> {
-				if (this.binding == null) {
-					return;
-				}
-				this.binding.textMode = mode;
-				refresh();
-				this.host.onKeyChanged();
-			});
-			this.displayRow.addView(chip, gap(i));
-		}
-		this.displayRow.addView(new View(getContext()), new LinearLayout.LayoutParams(px(4), px(1), 1f));
-
-		this.iconValue = pill("图标库 ›", true);
-		this.iconValue.setTag("icon:pick");
-		this.iconValue.setPadding(px(12), px(5), px(12), px(5));
-		this.iconValue.setOnClickListener(v -> {
-			if ((this.binding != null) && (this.host != null)) {
-				this.host.onPickIcon(this.binding);
-			}
-		});
-		this.displayRow.addView(this.iconValue);
-		column.addView(this.displayRow, rowParams());
-
-		final LinearLayout second = new LinearLayout(getContext());
-		second.setOrientation(HORIZONTAL);
-		second.setGravity(Gravity.CENTER_VERTICAL);
-		second.setPadding(0, px(6), 0, 0);
-		final TextView auto = pill("自动图标", false);
-		auto.setTag("icon:auto");
-		auto.setOnClickListener(v -> {
-			if (this.binding == null) {
-				return;
-			}
-			this.binding.icon = "";
-			this.binding.textMode = RtsKeyBinding.TextMode.ICON;
-			refresh();
-			this.host.onKeyChanged();
-		});
-		second.addView(auto);
-		final TextView album = pill("从相册选", false);
-		album.setTag("icon:image");
-		album.setOnClickListener(v -> {
-			if ((this.binding != null) && (this.host != null)) {
-				this.host.onPickImage(this.binding);
-			}
-		});
-		second.addView(album, gap(0));
-		column.addView(second, rowParams());
-
-		final TextView hint = new TextView(getContext());
-		hint.setText("图标库里是内置图标和你导入的图片：点一张就换上，长按你自己的图片可以删除。");
-		hint.setTextColor(TEXT_DIM);
-		hint.setTextSize(10);
-		hint.setPadding(0, px(6), 0, 0);
-		column.addView(hint, rowParams());
-		return column;
-	}
-
-	private LinearLayout paletteRow(final String label, final IntSink sink) {
-		final LinearLayout row = new LinearLayout(getContext());
-		row.setOrientation(HORIZONTAL);
-		row.setGravity(Gravity.CENTER_VERTICAL);
-		row.addView(tag(label));
-		final HorizontalScrollView scroll = new HorizontalScrollView(getContext());
-		scroll.setHorizontalScrollBarEnabled(false);
-		final LinearLayout palette = new LinearLayout(getContext());
-		palette.setOrientation(HORIZONTAL);
-		palette.setTag("palette:" + label);
-		for (int i = 0; i < PALETTE.length; i++) {
-			final int color = PALETTE[i];
-			final View swatch = new View(getContext());
-			final GradientDrawable drawable = new GradientDrawable();
-			drawable.setColor(color);
-			drawable.setCornerRadius(px(5));
-			drawable.setStroke(px(1), 0x66FFFFFF);
-			swatch.setBackground(drawable);
-			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(px(26), px(20));
-			params.rightMargin = px(3);
-			swatch.setOnClickListener(v -> sink.accept(color));
-			palette.addView(swatch, params);
-		}
-		scroll.addView(palette, new HorizontalScrollView.LayoutParams(
-				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-		row.addView(scroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-		return row;
-	}
-
-	private interface IntSink {
-		void accept(int value);
-	}
-
-	private TextView tag(final String text) {
-		final TextView view = new TextView(getContext());
-		view.setText(text);
-		view.setTextColor(TEXT_DIM);
-		view.setTextSize(10);
-		view.setPadding(0, 0, px(6), 0);
-		view.setMinWidth(px(30));
-		return view;
-	}
-
-	private LinearLayout.LayoutParams gap(final int index) {
-		final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-		if (index > 0) {
-			params.leftMargin = px(4);
-		}
-		return params;
-	}
-
-	/** Black or white, whichever reads on the colour: a palette change never leaves the label invisible. */
-	static int contrastOf(final int color) {
-		final float luminance = (0.299f * ((color >> 16) & 0xFF)) + (0.587f * ((color >> 8) & 0xFF))
-				+ (0.114f * (color & 0xFF));
-		return (luminance > 150f) ? 0xFF06181A : 0xFFF2F7F7;
-	}
-
-	private static int brighten(final int color, final float amount) {
-		final int a = (color >>> 24) & 0xFF;
-		final int r = Math.min(255, (int) (((color >> 16) & 0xFF) + ((255 - ((color >> 16) & 0xFF)) * amount)));
-		final int g = Math.min(255, (int) (((color >> 8) & 0xFF) + ((255 - ((color >> 8) & 0xFF)) * amount)));
-		final int b = Math.min(255, (int) ((color & 0xFF) + ((255 - (color & 0xFF)) * amount)));
-		return (a << 24) | (r << 16) | (g << 8) | b;
-	}
-
-	private void refreshAppearance() {
-		if (this.binding == null) {
-			return;
-		}
-		final com.etheller.warsmash.input.touch.RtsKeySkin skin = this.binding.skin;
-		if (this.displayRow != null) {
-			for (int i = 0; i < this.displayRow.getChildCount(); i++) {
-				final View child = this.displayRow.getChildAt(i);
-				final Object tag = child.getTag();
-				if ((tag instanceof String) && ((String) tag).startsWith("display:")) {
-					stylePill((TextView) child, ((String) tag).endsWith(":" + this.binding.textMode.id));
-				}
-			}
-		}
-		for (int i = 0; i < this.shapeRow.getChildCount(); i++) {
-			final View child = this.shapeRow.getChildAt(i);
-			final Object tag = child.getTag();
-			if ((tag instanceof String) && ((String) tag).startsWith("shape:")) {
-				stylePill((TextView) child, ((String) tag).endsWith(":" + skin.shape.id));
-			}
-		}
-		for (int i = 0; i < this.themeRow.getChildCount(); i++) {
-			final View child = this.themeRow.getChildAt(i);
-			final Object tag = child.getTag();
-			if ((tag instanceof String) && ((String) tag).startsWith("theme:")) {
-				stylePill((TextView) child, ((String) tag).endsWith(":" + skin.theme));
-			}
-		}
-		this.radiusRow.setVisibility(skin.shape == com.etheller.warsmash.input.touch.RtsKeySkin.Shape.ROUNDED
-				? VISIBLE
-				: GONE);
-		this.radiusBar.setProgress(skin.radiusPercent);
-		this.radiusValue.setText(skin.radiusPercent + "%");
-		// The button opens the library, where both the built-in set and the player's own pictures live; the key itself
-		// already shows what is on it, so naming the picture here only ate the room the other chips need.
-		if (this.iconValue != null) {
-			this.iconValue.setText("图标库 ›");
-		}
-		for (int i = 0; i < this.lookPage.getChildCount(); i++) {
-			final View row = this.lookPage.getChildAt(i);
-			if (!(row instanceof LinearLayout)) {
-				continue;
-			}
-			for (int j = 0; j < ((LinearLayout) row).getChildCount(); j++) {
-				final View scroller = ((LinearLayout) row).getChildAt(j);
-				if (scroller instanceof HorizontalScrollView) {
-					final View content = ((HorizontalScrollView) scroller).getChildAt(0);
-					if (content != null) {
-						styleSwatches(content, skin);
+		else {
+			for (final String group : groupsOf(family)) {
+				for (final RtsKeyCatalog.Entry entry : RtsKeyCatalog.of(group)) {
+					if (FAMILY_KEY.equals(family) && !entry.isKey()) {
+						// A modifier of its own has its own family; mixing it in would make the list confusing.
+						continue;
 					}
+					labels.add(entry.label);
+					actions.add(entry.action);
 				}
 			}
 		}
+		LABELS.put(family, labels.toArray(new String[0]));
+		ACTIONS.put(family, actions.toArray(new String[0]));
 	}
 
-	private void styleSwatches(final View palette, final com.etheller.warsmash.input.touch.RtsKeySkin skin) {
-		final Object tag = palette.getTag();
-		final boolean pressed = (tag instanceof String) && ((String) tag).contains("按下");
-		if (!(palette instanceof LinearLayout)) {
-			return;
+	private static String[] groupsOf(final String family) {
+		if (FAMILY_MOUSE.equals(family)) {
+			return new String[] { RtsKeyCatalog.MOUSE };
 		}
-		final LinearLayout row = (LinearLayout) palette;
-		for (int i = 0; i < row.getChildCount(); i++) {
-			final View swatch = row.getChildAt(i);
-			final GradientDrawable drawable = new GradientDrawable();
-			final int color = PALETTE[i];
-			drawable.setColor(color);
-			drawable.setCornerRadius(px(5));
-			final boolean chosen = (color == (pressed ? skin.pressed : skin.background));
-			drawable.setStroke(px(chosen ? 2 : 1), chosen ? ACCENT : 0x66FFFFFF);
-			swatch.setBackground(drawable);
+		if (FAMILY_GROUP.equals(family)) {
+			return new String[] { RtsKeyCatalog.GROUP };
 		}
+		return new String[] { RtsKeyCatalog.COMMON, RtsKeyCatalog.LETTER, RtsKeyCatalog.DIGIT,
+				RtsKeyCatalog.FUNCTION, RtsKeyCatalog.DIRECTION, RtsKeyCatalog.SYMBOL, RtsKeyCatalog.NUMPAD };
 	}
 
-	private static String iconName(final String id) {
-		for (final RtsIcons.Icon icon : RtsIcons.ALL) {
-			if (icon.id.equals(id)) {
-				return icon.label;
+	private static String familyOf(final String action) {
+		if (action == null) {
+			return FAMILY_KEY;
+		}
+		if (RtsKeyBinding.isModifier(action)) {
+			return FAMILY_MOD;
+		}
+		if (action.startsWith(RtsKeyBinding.GROUP_PREFIX)) {
+			return FAMILY_GROUP;
+		}
+		if (RtsKeyBinding.isInstant(action)) {
+			return FAMILY_MOUSE;
+		}
+		return FAMILY_KEY;
+	}
+
+	private static int indexOf(final String[] values, final String value) {
+		for (int i = 0; i < values.length; i++) {
+			if (values[i].equals(value)) {
+				return i;
 			}
 		}
-		return "图标";
+		return 0;
 	}
 
 	// ------------------------------------------------------------------ chrome
 
-	private static String triggerName(final RtsKeyBinding.Trigger trigger) {
-		switch (trigger) {
-		case LATCH:
-			return "长按";
-		case LONG_PRESS:
-			return "延时";
-		default:
-			return "点按";
-		}
+	private void addRow(final View view) {
+		final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+				ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		params.topMargin = px(8);
+		this.column.addView(view, params);
+	}
+
+	/** A hairline between groups, so the form reads as three blocks rather than ten loose fields. */
+	private void rule(final int topMargin) {
+		final View line = new View(getContext());
+		line.setBackgroundColor(0x14000000);
+		final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+				ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, px(1)));
+		params.topMargin = topMargin;
+		this.column.addView(line, params);
 	}
 
 	private TextView pill(final String text, final boolean accent) {
 		final TextView view = new TextView(getContext());
 		view.setText(text);
-		view.setTextSize(11);
+		view.setTextSize(12);
 		view.setGravity(Gravity.CENTER);
 		view.setSingleLine(true);
-		view.setPadding(px(9), px(5), px(9), px(5));
-		view.setMinWidth(px(46));
-		stylePill(view, false);
-		if (accent) {
-			view.setTextColor(TEXT);
-		}
+		view.setPadding(px(10), px(4), px(10), px(4));
+		stylePill(view, accent);
 		return view;
 	}
 
 	private void stylePill(final TextView view, final boolean on) {
+		final GradientDrawable drawable = new GradientDrawable();
+		drawable.setCornerRadius(px(6));
 		if (on) {
-			view.setTextColor(0xFF06181A);
-			view.setBackground(rounded(ACCENT, 0, 8, 0));
+			drawable.setColor(RtsEditorTheme.ACCENT);
+			drawable.setStroke(Math.max(1, px(1)), RtsEditorTheme.ACCENT);
+			view.setTextColor(0xFFFFFFFF);
 			view.setTypeface(Typeface.DEFAULT_BOLD);
 		}
 		else {
-			view.setTextColor(TEXT);
-			view.setBackground(rounded(0xFF1B2529, 0x55FFFFFF, 8, 1));
+			drawable.setColor(0xFFF4F6F7);
+			drawable.setStroke(Math.max(1, px(1)), RtsEditorTheme.LINE);
+			view.setTextColor(RtsEditorTheme.INK);
 			view.setTypeface(Typeface.DEFAULT);
 		}
+		view.setBackground(drawable);
 	}
 
-	private GradientDrawable rounded(final int fill, final int stroke, final int radiusDp, final int strokeDp) {
+	private GradientDrawable card() {
 		final GradientDrawable drawable = new GradientDrawable();
-		drawable.setColor(fill);
-		drawable.setCornerRadius(px(radiusDp));
-		if (stroke != 0) {
-			drawable.setStroke(Math.max(1, px(Math.max(1, strokeDp))), stroke);
-		}
+		drawable.setColor(RtsEditorTheme.CARD);
+		drawable.setCornerRadius(px(12));
+		drawable.setStroke(Math.max(1, px(1)), 0x1A000000);
+		return drawable;
+	}
+
+	private GradientDrawable field() {
+		final GradientDrawable drawable = new GradientDrawable();
+		drawable.setColor(0xFFFFFFFF);
+		drawable.setCornerRadius(px(5));
+		drawable.setStroke(Math.max(1, px(1)), RtsEditorTheme.LINE);
 		return drawable;
 	}
 
 	private int px(final float dp) {
 		return Math.round(dp * this.density);
-	}
-
-	/** Lets the panel be pushed up or down by its grip, so a button under it can still be reached. */
-	private final class DragListener implements OnTouchListener {
-		private float startRaw;
-		private float startShift;
-
-		@Override
-		public boolean onTouch(final View view, final MotionEvent event) {
-			RtsKeyEditor.this.taps.onTouchEvent(event);
-			switch (event.getActionMasked()) {
-			case MotionEvent.ACTION_DOWN:
-				this.startRaw = event.getRawY();
-				this.startShift = getTranslationY();
-				return true;
-			case MotionEvent.ACTION_MOVE:
-				shiftTo(this.startShift + (event.getRawY() - this.startRaw));
-				return true;
-			default:
-				return true;
-			}
-		}
-	}
-
-	/**
-	 * A pinch on the panel itself makes it larger or smaller. The touch is taken here rather than from the buttons, so
-	 * a gesture that starts on a button still scales instead of pressing it.
-	 */
-	@Override
-	public boolean dispatchTouchEvent(final MotionEvent event) {
-		this.pinches.onTouchEvent(event);
-		if ((event.getPointerCount() > 1) || this.pinches.isInProgress()) {
-			if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) {
-				// Tell whatever was pressed that the gesture is no longer a tap.
-				final MotionEvent cancel = MotionEvent.obtain(event);
-				cancel.setAction(MotionEvent.ACTION_CANCEL);
-				super.dispatchTouchEvent(cancel);
-				cancel.recycle();
-			}
-			return true;
-		}
-		return super.dispatchTouchEvent(event);
-	}
-
-	private final class Pinch extends ScaleGestureDetector.SimpleOnScaleGestureListener {
-		@Override
-		public boolean onScale(final ScaleGestureDetector detector) {
-			setPanelScale(RtsKeyEditor.this.panelScale * detector.getScaleFactor());
-			return true;
-		}
-	}
-
-	/** Sets how large the panel is drawn, within what the screen can hold. */
-	void setPanelScale(final float wanted) {
-		final View parent = (View) getParent();
-		float largest = 1.6f;
-		float smallest = 0.7f;
-		if ((parent != null) && (getWidth() > 0) && (getHeight() > 0)) {
-			largest = Math.min(largest, Math.min(parent.getWidth() / (float) getWidth(),
-					parent.getHeight() / (float) getHeight()));
-			smallest = Math.min(smallest, largest);
-		}
-		this.panelScale = Math.max(smallest, Math.min(largest, wanted));
-		// Growing from the bottom edge keeps the panel against the edge the keys are placed above.
-		setPivotX(getWidth() / 2f);
-		setPivotY(getHeight());
-		setScaleX(this.panelScale);
-		setScaleY(this.panelScale);
-		shiftTo(getTranslationY());
-	}
-
-	/** Puts the panel back where it started, at its own size. */
-	void resetView() {
-		setTranslationY(0);
-		setPanelScale(1f);
-	}
-
-	/** Moves the panel by the given amount, keeping it inside its parent. */
-	private void shiftTo(final float shift) {
-		final View parent = (View) getParent();
-		if (parent == null) {
-			return;
-		}
-		// The panel is laid out against the bottom edge, so the room to go up is its own height and the room to go down
-		// is usually none; the two are measured from the laid out edges, not from the shift already applied.
-		final float up = -getTop();
-		final float down = parent.getHeight() - getBottom();
-		setTranslationY(Math.max(up, Math.min(down, shift)));
-	}
-
-	/** A seek bar listener without the boilerplate. */
-	private abstract static class SimpleSeek implements SeekBar.OnSeekBarChangeListener {
-		@Override
-		public void onStartTrackingTouch(final SeekBar seekBar) {
-		}
-
-		@Override
-		public void onStopTrackingTouch(final SeekBar seekBar) {
-		}
 	}
 }

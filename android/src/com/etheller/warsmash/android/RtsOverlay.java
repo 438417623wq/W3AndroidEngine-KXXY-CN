@@ -99,9 +99,9 @@ final class RtsOverlay extends FrameLayout {
 	private final FrameLayout panelHolder;
 	private final MaxHeightScrollView panelScroll;
 	private final LinearLayout panel;
+	private final RtsGridBackdrop grid;
 	private final FrameLayout keyLayer;
-	private final LinearLayout editBar;
-	private final TextView editHint;
+	private final RtsEditToolbar toolbar;
 	private final RtsKeyEditor editor;
 	private final List<RtsKeyView> keyViews = new ArrayList<>();
 	private final Set<Integer> heldKeys = new HashSet<>();
@@ -116,7 +116,6 @@ final class RtsOverlay extends FrameLayout {
 
 	private ControlScheme scheme = ControlScheme.TOUCH;
 	private TextView mouseChip;
-	private TextView planChip;
 	private TextView hintView;
 	private float ballX;
 	private float ballY;
@@ -150,6 +149,11 @@ final class RtsOverlay extends FrameLayout {
 		state.setFeedback(() -> post(this::haptic));
 
 		this.keyLayer = new FrameLayout(context);
+		// The grid goes under the keys rather than over them, so a key is arranged against the same dark surface every
+		// time instead of against whatever part of the map happens to be behind it.
+		this.grid = new RtsGridBackdrop(context);
+		this.grid.setVisibility(GONE);
+		addView(this.grid, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 		addView(this.keyLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
 		this.ball = new BallView(context);
@@ -175,15 +179,15 @@ final class RtsOverlay extends FrameLayout {
 		this.panelScroll.addView(this.panel,
 				new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-		this.editHint = new TextView(context);
-		this.editBar = buildEditBar();
-		addView(this.editBar, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-		this.editBar.setVisibility(GONE);
+		this.toolbar = new RtsEditToolbar(context, this.toolbarHost);
+		addView(this.toolbar, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+		this.toolbar.setVisibility(GONE);
+		this.toolbar.makeDraggable();
 
 		this.editor = new RtsKeyEditor(context, this.editorHost);
-		final LayoutParams editorParams = new LayoutParams(LayoutParams.MATCH_PARENT,
+		final LayoutParams editorParams = new LayoutParams(LayoutParams.WRAP_CONTENT,
 				LayoutParams.WRAP_CONTENT);
-		editorParams.gravity = Gravity.BOTTOM;
+		editorParams.gravity = Gravity.TOP | Gravity.START;
 		addView(this.editor, editorParams);
 		this.editor.setVisibility(GONE);
 
@@ -191,7 +195,7 @@ final class RtsOverlay extends FrameLayout {
 		syncKeys();
 	}
 
-	/** What the bottom editor asks the overlay to do while a button is being changed. */
+	/** What the property card asks the overlay to do while a button is being changed. */
 	private final RtsKeyEditor.Host editorHost = new RtsKeyEditor.Host() {
 		@Override
 		public void onKeyChanged() {
@@ -225,6 +229,43 @@ final class RtsOverlay extends FrameLayout {
 		}
 
 		@Override
+		public void onResized() {
+			positionEditor();
+		}
+	};
+
+	/** What the floating bar asks the overlay to do; it acts on the key that is selected, if there is one. */
+	private final RtsEditToolbar.Host toolbarHost = new RtsEditToolbar.Host() {
+		@Override
+		public void onAdd() {
+			addKey();
+		}
+
+		@Override
+		public void onRemove() {
+			if (RtsOverlay.this.selectedKey == null) {
+				return;
+			}
+			deleteKey(RtsOverlay.this.selectedKey.binding());
+		}
+
+		@Override
+		public void onSettings() {
+			if (RtsOverlay.this.selectedKey == null) {
+				return;
+			}
+			editKey(RtsOverlay.this.selectedKey);
+		}
+
+		@Override
+		public void onIcons() {
+			if (RtsOverlay.this.selectedKey == null) {
+				return;
+			}
+			showIconPicker(RtsOverlay.this.selectedKey.binding());
+		}
+
+		@Override
 		public void onUndo() {
 			undoLayout();
 		}
@@ -232,6 +273,17 @@ final class RtsOverlay extends FrameLayout {
 		@Override
 		public void onRedo() {
 			redoLayout();
+		}
+
+		@Override
+		public void onDone() {
+			leaveEditMode();
+			openPanel();
+		}
+
+		@Override
+		public void onPlan() {
+			showLayoutDialog();
 		}
 	};
 
@@ -269,7 +321,7 @@ final class RtsOverlay extends FrameLayout {
 		if (this.panelOpen) {
 			openPanelLayout();
 		}
-		positionEditBar();
+		positionToolbar();
 		positionEditor();
 	}
 
@@ -319,13 +371,14 @@ final class RtsOverlay extends FrameLayout {
 		this.panelHolder.setLayoutParams(params);
 	}
 
-	private void positionEditBar() {
-		final LayoutParams params = (LayoutParams) this.editBar.getLayoutParams();
-		params.gravity = Gravity.TOP;
-		params.topMargin = px(10);
-		params.leftMargin = px(10);
-		params.rightMargin = px(10);
-		this.editBar.setLayoutParams(params);
+	/** The bar sits centred at the top, where a thumb reaches without covering the keys along the sides. */
+	private void positionToolbar() {
+		final LayoutParams params = (LayoutParams) this.toolbar.getLayoutParams();
+		params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+		params.topMargin = px(8);
+		params.width = LayoutParams.WRAP_CONTENT;
+		params.height = LayoutParams.WRAP_CONTENT;
+		this.toolbar.setLayoutParams(params);
 	}
 
 	// ------------------------------------------------------------------- state
@@ -389,6 +442,8 @@ final class RtsOverlay extends FrameLayout {
 	private final java.util.ArrayDeque<String> redoHistory = new java.util.ArrayDeque<>();
 	/** The layout as it was last written, so a save that changed nothing adds no step. */
 	private String committed;
+	/** When the last step was recorded, so a dragged slider counts as one change rather than fifty. */
+	private long lastHistoryAt;
 
 	/**
 	 * Every write of the layer passes through the save, so that is where a step is recorded: whatever the change was —
@@ -398,10 +453,18 @@ final class RtsOverlay extends FrameLayout {
 		final String now = this.state.layout().toJson();
 		if (this.committed == null) {
 			this.committed = now;
+			this.lastHistoryAt = android.os.SystemClock.uptimeMillis();
 			syncHistoryButtons();
 			return;
 		}
 		if (now.equals(this.committed)) {
+			return;
+		}
+		final long at = android.os.SystemClock.uptimeMillis();
+		// A slider reports every step while a finger moves it. Those steps are one change to the player, so they share
+		// one entry instead of filling the forty slots with the same drag.
+		if ((at - this.lastHistoryAt) < 600) {
+			this.committed = now;
 			return;
 		}
 		this.undoHistory.push(this.committed);
@@ -410,6 +473,7 @@ final class RtsOverlay extends FrameLayout {
 		}
 		this.redoHistory.clear();
 		this.committed = now;
+		this.lastHistoryAt = at;
 		syncHistoryButtons();
 	}
 
@@ -461,7 +525,9 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	private void syncHistoryButtons() {
-		this.editor.setHistoryState(!this.undoHistory.isEmpty(), !this.redoHistory.isEmpty());
+		if (this.toolbar != null) {
+			this.toolbar.setHistory(!this.undoHistory.isEmpty(), !this.redoHistory.isEmpty());
+		}
 	}
 
 	/** A different layout starts with nothing to take back. */
@@ -743,6 +809,7 @@ final class RtsOverlay extends FrameLayout {
 			other.setChosen(other == view);
 		}
 		this.selectedKey = view;
+		this.toolbar.setSelection(view != null);
 	}
 
 	void editKey(final RtsKeyView view) {
@@ -757,6 +824,7 @@ final class RtsOverlay extends FrameLayout {
 			other.setChosen(false);
 		}
 		this.selectedKey = null;
+		this.toolbar.setSelection(false);
 		if (this.editor != null) {
 			this.editor.unbind();
 		}
@@ -808,13 +876,69 @@ final class RtsOverlay extends FrameLayout {
 		if (this.editor.getVisibility() != VISIBLE) {
 			return;
 		}
+		final int width = Math.min(px(300), Math.round(screenWidth() * 0.46f));
+		final int cap = Math.max(px(180), Math.round(screenHeight() * 0.84f));
+		this.editor.setMaxHeight(cap);
+		this.editor.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+				MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
+		final int height = Math.min(cap, Math.max(px(120), this.editor.getMeasuredHeight()));
+
+		// The card goes beside the key it edits, on whichever side has room: the default layer keeps its keys at the
+		// edges, so the side facing the middle of the screen is the empty one.
+		final RtsKeyView chosen = this.selectedKey;
+		final float keyX = (chosen == null) ? (screenWidth() / 2f) : (chosen.binding().x * screenWidth());
+		final float keyY = (chosen == null) ? (screenHeight() / 2f) : (chosen.binding().y * screenHeight());
+		final float half = (chosen == null) ? 0 : (chosen.sizePx(this.density) / 2f);
+		final int gap = px(12);
+		final int margin = px(8);
+		final int toolbarBottom = px(8) + Math.max(px(40), this.toolbar.getHeight()) + px(6);
+		final int top = Math.round(Math.max(toolbarBottom,
+				Math.min(screenHeight() - height - margin, keyY - (height / 2f))));
+
+		// Four places are considered: hard against either edge, and just beside the key on either side. The one that
+		// covers the fewest other keys wins, which keeps a card from hiding the very buttons being arranged.
+		final int[] candidates = { margin, Math.round(screenWidth() - width - margin),
+				Math.round(keyX + half + gap), Math.round(keyX - half - gap - width) };
+		int bestLeft = margin;
+		int bestScore = Integer.MAX_VALUE;
+		for (final int candidate : candidates) {
+			final int left = Math.round(Math.max(margin,
+					Math.min(screenWidth() - width - margin, candidate)));
+			final int covered = keysUnder(left, top, width, height);
+			final int distance = Math.round(Math.abs(left - (keyX - (width / 2f))) / px(60));
+			final int score = (covered * 100) + distance;
+			if (score < bestScore) {
+				bestScore = score;
+				bestLeft = left;
+			}
+		}
+
 		final LayoutParams params = (LayoutParams) this.editor.getLayoutParams();
-		params.width = LayoutParams.MATCH_PARENT;
-		// As tall as its rows need: a fixed height left the size, copy and delete controls below the bottom edge once
-		// the hold row joined them.
-		params.height = LayoutParams.WRAP_CONTENT;
-		params.gravity = Gravity.BOTTOM;
+		params.width = width;
+		params.height = height;
+		params.gravity = Gravity.TOP | Gravity.START;
+		params.leftMargin = bestLeft;
+		params.topMargin = top;
 		this.editor.setLayoutParams(params);
+	}
+
+	/** How many keys the card would sit on top of, counted by their own boxes rather than their centres. */
+	private int keysUnder(final int left, final int top, final int width, final int height) {
+		int count = 0;
+		for (final RtsKeyView view : this.keyViews) {
+			if (view == this.selectedKey) {
+				continue;
+			}
+			final float half = view.sizePx(this.density) / 2f;
+			final float cx = view.binding().x * screenWidth();
+			final float cy = view.binding().y * screenHeight();
+			final boolean overlaps = (cx + half > (left - px(6))) && ((cx - half) < (left + width + px(6)))
+					&& ((cy + half) > (top - px(6))) && ((cy - half) < (top + height + px(6)));
+			if (overlaps) {
+				count++;
+			}
+		}
+		return count;
 	}
 
 	private void addKey() {
@@ -840,17 +964,50 @@ final class RtsOverlay extends FrameLayout {
 		positionKey(view);
 	}
 
+	/**
+	 * Resizes a key by dragging one of its corners. The key stays centred where it is and grows both ways, which is what
+	 * a corner handle promises; the size is kept to whole dp so the same layout looks the same on another screen.
+	 */
+	void resizeKey(final RtsKeyView view, final float rawX, final float rawY) {
+		final float centerX = view.binding().x * screenWidth();
+		final float centerY = view.binding().y * screenHeight();
+		final float side = 2f * Math.max(Math.abs(rawX - centerX), Math.abs(rawY - centerY));
+		// The same range the card's size slider offers, and no bigger than the nearest edge allows: a button that hangs
+		// off the screen cannot be tapped, so growing into the edge stops rather than clips.
+		final float toEdge = Math.min(Math.min(centerX, screenWidth() - centerX),
+				Math.min(centerY, screenHeight() - centerY));
+		final int ceiling = (int) Math.min(MAX_SIZE_DP, (toEdge * 2f) / this.density);
+		final int wanted = Math.max(MIN_SIZE_DP, Math.min(ceiling, Math.round(side / this.density)));
+		if (wanted == Math.round(view.binding().sizeDp)) {
+			return;
+		}
+		view.binding().sizeDp = wanted;
+		positionKey(view);
+		if (this.editor.boundKey() == view.binding()) {
+			this.editor.syncSize();
+		}
+		positionEditor();
+	}
+
+	/** The card's size slider runs from 55% to 220% of a 46dp key, so a corner drag stops where the slider does. */
+	private static final int MIN_SIZE_DP = 25;
+	private static final int MAX_SIZE_DP = 101;
+
 	private void enterEditMode() {
 		this.editing = true;
 		this.selectedKey = null;
 		closePanel();
+		// The ball would sit on the grid and cover keys; the bar carries the way out, so it is hidden here.
+		this.ball.setVisibility(GONE);
+		this.grid.setVisibility(VISIBLE);
 		this.keyLayer.setVisibility(VISIBLE);
-		this.editBar.setVisibility(VISIBLE);
-		for (final RtsKeyView view : this.keyViews) {
-			view.setEditing(true);
-		}
-		this.editHint.setText("点按键改属性 · 拖动改位置");
-		refreshPlanChip();
+		this.toolbar.setVisibility(VISIBLE);
+		this.toolbar.setSelection(false);
+		this.toolbar.setPlanName(this.state.activeLayoutName());
+		this.toolbar.setHistory(!this.undoHistory.isEmpty(), !this.redoHistory.isEmpty());
+		this.keyViews.forEach(view -> view.setEditing(true));
+		positionToolbar();
+		refreshLocks();
 	}
 
 	private void leaveEditMode() {
@@ -858,7 +1015,9 @@ final class RtsOverlay extends FrameLayout {
 			return;
 		}
 		this.editing = false;
-		this.editBar.setVisibility(GONE);
+		this.toolbar.setVisibility(GONE);
+		this.grid.setVisibility(GONE);
+		this.ball.setVisibility(VISIBLE);
 		this.editor.unbind();
 		for (final RtsKeyView view : this.keyViews) {
 			view.setEditing(false);
@@ -869,42 +1028,9 @@ final class RtsOverlay extends FrameLayout {
 		}
 		saveLayout();
 		updateKeyLayerVisibility();
+		positionBall();
 	}
 
-	private LinearLayout buildEditBar() {
-		final LinearLayout bar = new LinearLayout(getContext());
-		bar.setOrientation(LinearLayout.HORIZONTAL);
-		bar.setGravity(Gravity.CENTER_VERTICAL);
-		bar.setPadding(px(12), px(8), px(8), px(8));
-		bar.setBackground(rounded(0xEE101619, 0x882FD8CB, 14, 1));
-
-		this.editHint.setText("点按键改属性 · 拖动改位置");
-		this.editHint.setTextColor(TEXT_DIM);
-		this.editHint.setTextSize(10);
-		bar.addView(this.editHint, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-		this.planChip = chip("方案", false);
-		this.planChip.setOnClickListener(v -> showLayoutDialog());
-		bar.addView(this.planChip);
-
-		final TextView add = chip("＋ 添加", false);
-		add.setOnClickListener(v -> addKey());
-		final LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(
-				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-		addParams.leftMargin = px(4);
-		bar.addView(add, addParams);
-
-		final TextView done = chip("完成", true);
-		done.setOnClickListener(v -> {
-			leaveEditMode();
-			openPanel();
-		});
-		final LinearLayout.LayoutParams doneParams = new LinearLayout.LayoutParams(
-				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-		doneParams.leftMargin = px(6);
-		bar.addView(done, doneParams);
-		return bar;
-	}
 
 	// -------------------------------------------------------------------- ball
 
@@ -1144,9 +1270,9 @@ final class RtsOverlay extends FrameLayout {
 				&& (y <= (ballTop + size + px(6)))) {
 			return true;
 		}
-		if (this.editBar.getVisibility() == VISIBLE) {
-			if ((x >= this.editBar.getLeft()) && (x <= this.editBar.getRight()) && (y >= this.editBar.getTop())
-					&& (y <= this.editBar.getBottom())) {
+		if (this.toolbar.getVisibility() == VISIBLE) {
+			if ((x >= this.toolbar.getLeft()) && (x <= this.toolbar.getRight()) && (y >= this.toolbar.getTop())
+					&& (y <= this.toolbar.getBottom())) {
 				return true;
 			}
 		}
@@ -1831,8 +1957,8 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	private void refreshPlanChip() {
-		if (this.planChip != null) {
-			this.planChip.setText("方案：" + this.state.activeLayoutName());
+		if (this.toolbar != null) {
+			this.toolbar.setPlanName(this.state.activeLayoutName());
 		}
 	}
 

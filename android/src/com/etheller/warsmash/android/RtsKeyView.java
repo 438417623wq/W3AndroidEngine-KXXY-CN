@@ -28,13 +28,14 @@ final class RtsKeyView extends View {
 	private static final int PRESSED = 0xF22FD8CB;
 	private static final int TEXT = 0xFFE8F1F2;
 	private static final int TEXT_PRESSED = 0xFF06181A;
-	private static final int EDIT_BORDER = 0xFFFFB74D;
-	private static final int SELECTED_BORDER = 0xFFFF7043;
+	private static final int EDIT_BORDER = 0x88FFFFFF;
+	/** The one key being edited, marked in the colour the property card uses for "this one". */
+	private static final int SELECTED_BORDER = 0xFF1E88E5;
 	private static final int MODIFIER_TINT = 0xFFB98CFF;
 
 	private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 	private final RectF rect = new RectF();
-	private final RtsKeyBinding binding;
+	private RtsKeyBinding binding;
 	private RtsOverlay overlay;
 	private boolean pressed;
 	private boolean latched;
@@ -44,6 +45,8 @@ final class RtsKeyView extends View {
 	private float downRawX;
 	private float downRawY;
 	private boolean dragging;
+	/** Set while a corner of the chosen key is being dragged to change its size. */
+	private boolean resizing;
 	private boolean moved;
 	private Runnable longPressTask;
 	private long longPressAt;
@@ -65,6 +68,13 @@ final class RtsKeyView extends View {
 
 	RtsKeyBinding binding() {
 		return this.binding;
+	}
+
+	/** Points the view at a button, so one view can stand in as a preview of whichever key is being edited. */
+	void setBinding(final RtsKeyBinding binding) {
+		this.binding = binding;
+		this.iconRef = null;
+		invalidate();
 	}
 
 	void setEditing(final boolean editing) {
@@ -150,17 +160,20 @@ final class RtsKeyView extends View {
 	@Override
 	protected void onDraw(final Canvas canvas) {
 		super.onDraw(canvas);
+		if (this.binding == null) {
+			return;
+		}
 		final float inset = 2f;
 		this.rect.set(inset, inset, getWidth() - inset, getHeight() - inset);
 		final com.etheller.warsmash.input.touch.RtsKeySkin skin = this.binding.skin;
 		final float radius = skin.radiusPx(this.rect.width(), this.rect.height());
-		final boolean lit = this.pressed || this.longArmed || this.latched
-				|| (this.editing && this.selected);
+		final float opacity = Math.max(0.05f, Math.min(1f, skin.opacityPercent / 100f));
+		final boolean lit = this.pressed || this.longArmed || this.latched;
 		final Path outline = new Path();
 		outline.addRoundRect(this.rect, radius, radius, Path.Direction.CW);
 
 		this.paint.setStyle(Paint.Style.FILL);
-		this.paint.setColor(lit ? skin.pressed : skin.background);
+		this.paint.setColor(withOpacity(lit ? skin.pressed : skin.background, opacity));
 		canvas.drawPath(outline, this.paint);
 
 		final String customIcon = RtsIcons.iconOf(this.binding);
@@ -173,13 +186,14 @@ final class RtsKeyView extends View {
 		this.paint.setStyle(Paint.Style.STROKE);
 		this.paint.setStrokeWidth(Math.max(2f, getWidth() * 0.035f));
 		if (this.editing) {
-			this.paint.setColor(this.selected ? SELECTED_BORDER : EDIT_BORDER);
+			// The card edits one key, so it is marked in the card's colour; the rest keep their own outline.
+			this.paint.setColor(this.selected ? SELECTED_BORDER : withOpacity(EDIT_BORDER, opacity));
 		}
 		else if (this.binding.hasModifiers() && skin.isDefault()) {
 			this.paint.setColor(MODIFIER_TINT);
 		}
 		else {
-			this.paint.setColor(skin.border);
+			this.paint.setColor(withOpacity(skin.border, opacity));
 		}
 		canvas.drawPath(outline, this.paint);
 
@@ -193,7 +207,7 @@ final class RtsKeyView extends View {
 			postInvalidateOnAnimation();
 		}
 
-		final int ink = lit ? skin.pressedText : inkFor(skin);
+		final int ink = withOpacity(lit ? skin.pressedText : inkFor(skin), opacity);
 		// A key with no picture of its own borrows the one its action suggests, and a key whose action suggests none
 		// (a letter, a function key) keeps its text however it was set to display.
 		final boolean drawsIcon = this.binding.textMode != com.etheller.warsmash.input.touch.RtsKeyBinding.TextMode.TEXT
@@ -254,11 +268,43 @@ final class RtsKeyView extends View {
 			canvas.drawCircle(getWidth() - (getWidth() * 0.22f), getWidth() * 0.22f, getWidth() * 0.055f,
 					this.paint);
 		}
+
+		if (this.editing && this.selected) {
+			// Four corners of the chosen key drag its size. They sit inside the button rather than outside it, so the
+			// touch still lands on this view and the layer needs no separate handle views to keep in step.
+			final float half = Math.max(3.5f, getWidth() * 0.045f);
+			final float left = this.rect.left + half;
+			final float top = this.rect.top + half;
+			final float right = this.rect.right - half;
+			final float bottom = this.rect.bottom - half;
+			this.paint.setStyle(Paint.Style.FILL);
+			this.paint.setColor(0xFFFFFFFF);
+			canvas.drawRect(left - half, top - half, left + half, top + half, this.paint);
+			canvas.drawRect(right - half, top - half, right + half, top + half, this.paint);
+			canvas.drawRect(left - half, bottom - half, left + half, bottom + half, this.paint);
+			canvas.drawRect(right - half, bottom - half, right + half, bottom + half, this.paint);
+			this.paint.setStyle(Paint.Style.STROKE);
+			this.paint.setStrokeWidth(Math.max(1.4f, getWidth() * 0.016f));
+			this.paint.setColor(SELECTED_BORDER);
+			canvas.drawRect(left - half, top - half, left + half, top + half, this.paint);
+			canvas.drawRect(right - half, top - half, right + half, top + half, this.paint);
+			canvas.drawRect(left - half, bottom - half, left + half, bottom + half, this.paint);
+			canvas.drawRect(right - half, bottom - half, right + half, bottom + half, this.paint);
+		}
 	}
 
 	/** Text that reads on the key's own colour, whichever theme it was given. */
 	private static int inkFor(final com.etheller.warsmash.input.touch.RtsKeySkin skin) {
 		return skin.text;
+	}
+
+	/** Scales a colour's own transparency by the key's opacity setting, so a faint key looks faint all over. */
+	private static int withOpacity(final int color, final float factor) {
+		if (factor >= 1f) {
+			return color;
+		}
+		final int alpha = Math.round(((color >>> 24) & 0xFF) * factor);
+		return (Math.max(0, Math.min(255, alpha)) << 24) | (color & 0x00FFFFFF);
 	}
 
 	private Bitmap bitmap(final String icon) {
@@ -267,6 +313,14 @@ final class RtsKeyView extends View {
 			this.iconBitmap = RtsIcons.custom(getContext(), icon);
 		}
 		return this.iconBitmap;
+	}
+
+	/** True inside the corner squares the chosen key draws; the reach is generous so a thumb can find them. */
+	private boolean onCornerHandle(final float x, final float y) {
+		final float reach = Math.max(getWidth() * 0.30f, getResources().getDisplayMetrics().density * 14f);
+		final float nearX = Math.min(Math.abs(x - (getWidth() - 2f)), Math.abs(x - 2f));
+		final float nearY = Math.min(Math.abs(y - (getHeight() - 2f)), Math.abs(y - 2f));
+		return (nearX <= reach) && (nearY <= reach);
 	}
 
 	@Override
@@ -282,6 +336,13 @@ final class RtsKeyView extends View {
 			this.downRawY = event.getRawY();
 			this.moved = false;
 			if (this.editing) {
+				// The corners of the chosen key resize it; anywhere else moves it, which keeps the two gestures apart
+				// without a separate handle view that would have to follow the key around.
+				if (this.selected && onCornerHandle(event.getX(), event.getY())) {
+					this.resizing = true;
+					invalidate();
+					return true;
+				}
 				this.dragging = true;
 				this.selected = true;
 				if (this.overlay != null) {
@@ -298,7 +359,12 @@ final class RtsKeyView extends View {
 			}
 			return true;
 		case MotionEvent.ACTION_MOVE:
-			if (this.editing && this.dragging) {
+			if (this.editing && this.resizing) {
+				if (this.overlay != null) {
+					this.overlay.resizeKey(this, event.getRawX(), event.getRawY());
+				}
+			}
+			else if (this.editing && this.dragging) {
 				if (Math.abs(event.getRawX() - this.downRawX) + Math.abs(event.getRawY() - this.downRawY) > 4) {
 					this.moved = true;
 				}
@@ -318,6 +384,14 @@ final class RtsKeyView extends View {
 			return true;
 		case MotionEvent.ACTION_UP:
 			if (this.editing) {
+				if (this.resizing) {
+					this.resizing = false;
+					invalidate();
+					if (this.overlay != null) {
+						this.overlay.saveLayout();
+					}
+					return true;
+				}
 				this.dragging = false;
 				if (!this.moved && (this.overlay != null)) {
 					this.overlay.editKey(this);
@@ -336,6 +410,7 @@ final class RtsKeyView extends View {
 			return true;
 		case MotionEvent.ACTION_CANCEL:
 			this.dragging = false;
+			this.resizing = false;
 			if (this.pressed) {
 				this.pressed = false;
 				invalidate();
