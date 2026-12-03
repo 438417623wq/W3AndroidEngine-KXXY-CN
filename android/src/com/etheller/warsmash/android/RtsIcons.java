@@ -61,6 +61,33 @@ final class RtsIcons {
 		return impliedBy(binding.action);
 	}
 
+	/**
+	 * The picture a key wears in one of its two states. Only a key that swaps mouse buttons has two; for every other
+	 * key this is the same answer as {@link #iconOf(RtsKeyBinding)}.
+	 *
+	 * <p>
+	 * The two states are independent: setting a picture on one leaves the other wearing the button it sends, because a
+	 * key that shows the left mouse button while sending the right one is a trap.
+	 * </p>
+	 */
+	static String iconOf(final RtsKeyBinding binding, final boolean rightMode) {
+		if ((binding == null) || !binding.swapsMouseButtons()) {
+			return iconOf(binding);
+		}
+		if (rightMode) {
+			final boolean rightSet = (binding.iconAlt != null) && !binding.iconAlt.isEmpty();
+			return rightSet ? binding.iconAlt : "mouseRight";
+		}
+		final boolean leftSet = (binding.icon != null) && !binding.icon.isEmpty();
+		return leftSet ? binding.icon : "mouseLeft";
+	}
+
+	/** Whether both states of a swap key still wear the pair the built-in set draws, rather than pictures of the player's. */
+	static boolean hasDefaultPair(final RtsKeyBinding binding) {
+		return (binding != null) && binding.swapsMouseButtons() && ((binding.icon == null) || binding.icon.isEmpty())
+				&& ((binding.iconAlt == null) || binding.iconAlt.isEmpty());
+	}
+
 	/** The icon an action suggests when the player has not picked one: a group key, a mouse button, a modifier. */
 	static String impliedBy(final String action) {
 		if (action == null) {
@@ -202,11 +229,9 @@ final class RtsIcons {
 	 * The left/right switch is one button doing two jobs, so it wears both pictures and lights the one in force. Only
 	 * the picture the action itself picked is doubled: a picture the player chose is theirs to keep as it is.
 	 */
-	static boolean isLeftRightSwitch(final RtsKeyBinding binding, final String icon) {
-		return (binding != null) && RtsKeyBinding.TOGGLE_LR.equals(binding.action) && "lr".equals(icon);
-	}
-
 	private static final java.util.Map<String, Bitmap> CACHE = new java.util.HashMap<>();
+	/** Scaled-down copies of the player's pictures, keyed by path, used by the library grid. */
+	private static final java.util.Map<String, Bitmap> THUMBS = new java.util.HashMap<>();
 
 	/** A picture of the player's own, decoded once; null when it is gone, which falls back to a built-in icon. */
 	static Bitmap custom(final Context context, final String icon) {
@@ -231,6 +256,40 @@ final class RtsIcons {
 	/** Forgets a decoded picture, after the player replaced or removed it. */
 	static void forget(final String path) {
 		CACHE.remove(path);
+		THUMBS.remove(path);
+	}
+
+	/**
+	 * A small copy of one of the player's pictures, for the library grid. The full picture can be a photo straight off
+	 * the camera, and decoding a dozen of those at full size to draw them at forty pixels is how a list starts to stutter.
+	 */
+	static Bitmap thumb(final Context context, final String icon) {
+		final File file = fileFor(context, icon);
+		if ((file == null) || !file.isFile()) {
+			return null;
+		}
+		final String path = file.getAbsolutePath();
+		Bitmap cached = THUMBS.get(path);
+		if ((cached == null) && !THUMBS.containsKey(path)) {
+			try {
+				final BitmapFactory.Options bounds = new BitmapFactory.Options();
+				bounds.inJustDecodeBounds = true;
+				BitmapFactory.decodeFile(path, bounds);
+				int sample = 1;
+				final int longest = Math.max(bounds.outWidth, bounds.outHeight);
+				while ((longest / (sample * 2)) >= 256) {
+					sample *= 2;
+				}
+				final BitmapFactory.Options options = new BitmapFactory.Options();
+				options.inSampleSize = sample;
+				cached = BitmapFactory.decodeFile(path, options);
+			}
+			catch (final RuntimeException e) {
+				cached = null;
+			}
+			THUMBS.put(path, cached);
+		}
+		return cached;
 	}
 
 	/**

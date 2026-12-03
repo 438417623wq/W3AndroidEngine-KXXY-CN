@@ -589,8 +589,8 @@ public class AndroidLauncher extends AndroidApplication {
 		if ((requestCode == RtsOverlay.REQUEST_IMPORT_FILE) || (requestCode == RtsOverlay.REQUEST_PICK_IMAGE)) {
 			// The overlay asked for a file or a picture; it takes the answer itself, so the game ignores it.
 			if (this.rtsOverlay != null) {
-				this.rtsOverlay.onActivityResultFromHost(requestCode,
-						(resultCode == RESULT_OK) && (data != null) ? data.getData() : null);
+				// The whole answer, not just one uri: the gallery can return several pictures at once.
+				this.rtsOverlay.onActivityResultFromHost(requestCode, (resultCode == RESULT_OK) ? data : null);
 			}
 		}
 	}

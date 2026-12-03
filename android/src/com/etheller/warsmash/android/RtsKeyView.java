@@ -176,8 +176,10 @@ final class RtsKeyView extends View {
 		this.paint.setColor(withOpacity(lit ? skin.pressed : skin.background, opacity));
 		canvas.drawPath(outline, this.paint);
 
-		final String customIcon = RtsIcons.iconOf(this.binding);
-		if (this.binding.showsIcon() && RtsIcons.isCustom(customIcon)) {
+		// A swap key wears a different picture in each state, so the picture is asked for with the state in hand.
+		final String customIcon = RtsIcons.iconOf(this.binding, this.rightMode);
+		if ((this.binding.textMode != com.etheller.warsmash.input.touch.RtsKeyBinding.TextMode.TEXT)
+				&& RtsIcons.isCustom(customIcon)) {
 			// The player's own picture fills the button, so the fill above is only the backdrop while it loads.
 			RtsIcons.drawCustom(canvas, this.paint, this.bitmap(customIcon), this.rect,
 					skin.shape == com.etheller.warsmash.input.touch.RtsKeySkin.Shape.CIRCLE);
@@ -220,12 +222,13 @@ final class RtsKeyView extends View {
 			if (RtsIcons.isCustom(customIcon)) {
 				// Already drawn as the fill above.
 			}
-			else if (RtsIcons.isLeftRightSwitch(this.binding, customIcon)) {
+			else if (RtsIcons.hasDefaultPair(this.binding)) {
 				// One button does two jobs. With the label under it the mode is already spelled out, so only the button
-				// in force is drawn; without a label both are, so the player can see that a tap will switch them.
+				// in force is drawn; without a label both are, so the player can see that a tap will switch them. Once the
+				// player picks pictures of their own there is nothing to compare, and the single picture above is used.
 				final int quiet = (ink & 0x00FFFFFF) | 0x59000000;
 				if (withText) {
-					RtsIcons.draw(canvas, this.paint, this.rightMode ? "mouseRight" : "mouseLeft", getWidth() / 2f,
+					RtsIcons.draw(canvas, this.paint, RtsIcons.iconOf(this.binding, this.rightMode), getWidth() / 2f,
 							iconY, iconSide * 0.78f, ink);
 				}
 				else {

@@ -42,6 +42,32 @@ public final class DebugKeyEditorActivity extends Activity {
 		root.addView(this.keyLayer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 				ViewGroup.LayoutParams.MATCH_PARENT));
 
+		// Same rule as the game's overlay: tapping empty canvas puts the card away, and a second tap lets the key go.
+		this.keyLayer.setOnTouchListener(new android.view.View.OnTouchListener() {
+			private float downX;
+			private float downY;
+
+			@Override
+			public boolean onTouch(final android.view.View touched, final android.view.MotionEvent event) {
+				switch (event.getActionMasked()) {
+				case android.view.MotionEvent.ACTION_DOWN:
+					this.downX = event.getRawX();
+					this.downY = event.getRawY();
+					return true;
+				case android.view.MotionEvent.ACTION_UP:
+					final float dx = event.getRawX() - this.downX;
+					final float dy = event.getRawY() - this.downY;
+					if ((dx * dx) + (dy * dy) < (dp(10) * dp(10))) {
+						DebugKeyEditorActivity.this.onBlankTap();
+					}
+					return true;
+				default:
+					return true;
+				}
+			}
+		});
+
+
 		this.toolbar = new RtsEditToolbar(this, new RtsEditToolbar.Host() {
 			@Override
 			public void onAdd() {
@@ -59,14 +85,33 @@ public final class DebugKeyEditorActivity extends Activity {
 
 			@Override
 			public void onSettings() {
-				DebugKeyEditorActivity.this.editor.bind(DebugKeyEditorActivity.this.chosen);
+				if (DebugKeyEditorActivity.this.editor.getVisibility() == android.view.View.VISIBLE) {
+					DebugKeyEditorActivity.this.editor.unbind();
+				}
+				else if (DebugKeyEditorActivity.this.chosen != null) {
+					DebugKeyEditorActivity.this.editor.bind(DebugKeyEditorActivity.this.chosen);
+					DebugKeyEditorActivity.this.placeEditor();
+				}
+				DebugKeyEditorActivity.this.syncToolbar();
 			}
 
 			@Override
 			public void onIcons() {
-				if (DebugKeyEditorActivity.this.chosen != null) {
-					DebugKeyEditorActivity.this.showIcons(DebugKeyEditorActivity.this.chosen);
+				if (DebugKeyEditorActivity.this.chosen == null) {
+					return;
 				}
+				if (DebugKeyEditorActivity.this.editor.getVisibility() != android.view.View.VISIBLE) {
+					DebugKeyEditorActivity.this.editor.bind(DebugKeyEditorActivity.this.chosen);
+					DebugKeyEditorActivity.this.editor.showIconPage();
+				}
+				else if (DebugKeyEditorActivity.this.editor.showsIcons()) {
+					// The same switch as the game's toolbar: a second press puts the card away.
+					DebugKeyEditorActivity.this.editor.unbind();
+				}
+				else {
+					DebugKeyEditorActivity.this.editor.showIconPage();
+				}
+				DebugKeyEditorActivity.this.syncToolbar();
 			}
 
 			@Override
@@ -123,13 +168,13 @@ public final class DebugKeyEditorActivity extends Activity {
 			}
 
 			@Override
-			public void onPickIcon(final RtsKeyBinding key) {
-				DebugKeyEditorActivity.this.showIcons(key);
+			public void onPickImage(final RtsKeyBinding key, final int slot) {
+				Toast.makeText(DebugKeyEditorActivity.this, "相册只在游戏里的覆盖层可用", Toast.LENGTH_SHORT).show();
 			}
 
 			@Override
-			public void onPickImage(final RtsKeyBinding key) {
-				Toast.makeText(DebugKeyEditorActivity.this, "相册只在游戏里的覆盖层可用", Toast.LENGTH_SHORT).show();
+			public void onIconDeleted(final String icon) {
+				Toast.makeText(DebugKeyEditorActivity.this, "图标库在游戏里的覆盖层里管理", Toast.LENGTH_SHORT).show();
 			}
 
 			@Override
@@ -310,7 +355,33 @@ public final class DebugKeyEditorActivity extends Activity {
 	}
 
 	/** Puts the card beside the selected key, on the side that has room, exactly as the overlay does. */
+	/** First tap puts the card away, a second one lets go of the key entirely. */
+	private void onBlankTap() {
+		if (this.editor.getVisibility() == android.view.View.VISIBLE) {
+			this.editor.unbind();
+		}
+		else {
+			this.chosen = null;
+			this.chosenView = null;
+			for (int i = 0; i < this.keyLayer.getChildCount(); i++) {
+				final android.view.View child = this.keyLayer.getChildAt(i);
+				if (child instanceof RtsKeyView) {
+					((RtsKeyView) child).setChosen(false);
+				}
+			}
+			this.toolbar.setSelection(false);
+		}
+		syncToolbar();
+	}
+
+	/** Lights the two bar buttons that own the card, exactly as the overlay does. */
+	private void syncToolbar() {
+		final boolean card = this.editor.getVisibility() == android.view.View.VISIBLE;
+		this.toolbar.setPanelOpen(card, card && this.editor.showsIcons());
+	}
+
 	private void placeEditor() {
+		syncToolbar();
 		if ((this.chosen == null) || (this.editor.getVisibility() != android.view.View.VISIBLE)) {
 			return;
 		}
@@ -372,49 +443,4 @@ public final class DebugKeyEditorActivity extends Activity {
 	}
 
 	/** The same picker the overlay shows, laid over the preview so the icons can be looked at without a match. */
-	private void showIcons(final RtsKeyBinding key) {
-		closePicker();
-		final RtsIconPicker picker = new RtsIconPicker(this, RtsIcons.iconOf(key), new RtsIconPicker.Sink() {
-			@Override
-			public void onPicked(final String icon) {
-				key.icon = icon;
-				key.textMode = RtsKeyBinding.TextMode.ICON;
-				DebugKeyEditorActivity.this.closePicker();
-				DebugKeyEditorActivity.this.select(key);
-			}
-
-			@Override
-			public void onClosed() {
-				DebugKeyEditorActivity.this.closePicker();
-			}
-
-			@Override
-			public void onImport() {
-				Toast.makeText(DebugKeyEditorActivity.this, "相册只在游戏里的覆盖层可用", Toast.LENGTH_SHORT).show();
-			}
-
-			@Override
-			public void onDeleted(final String icon) {
-				if (RtsIcons.delete(DebugKeyEditorActivity.this, icon)) {
-					DebugKeyEditorActivity.this.closePicker();
-					DebugKeyEditorActivity.this.showIcons(key);
-				}
-			}
-		});
-		this.iconPicker = picker;
-		final FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(dp(360),
-				ViewGroup.LayoutParams.WRAP_CONTENT);
-		params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-		params.bottomMargin = dp(16);
-		this.root.addView(picker, params);
-	}
-
-	private void closePicker() {
-		if (this.iconPicker != null) {
-			this.root.removeView(this.iconPicker);
-			this.iconPicker = null;
-		}
-	}
-
-	private RtsIconPicker iconPicker;
 }

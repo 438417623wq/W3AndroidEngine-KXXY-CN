@@ -93,6 +93,11 @@ public final class RtsKeyBinding {
 	 * let the catalogue pick one from the action.
 	 */
 	public String icon = "";
+	/**
+	 * The second picture, worn while a key that swaps between the two mouse buttons is in its right-hand state. It is
+	 * only read for {@link #TOGGLE_LR}; empty means the built-in right button, which is also what an older layout gets.
+	 */
+	public String iconAlt = "";
 	public TextMode textMode = TextMode.TEXT;
 	/** Outline and colours of this button; a layout carries its own look so it reads the same on another device. */
 	public RtsKeySkin skin = new RtsKeySkin();
@@ -283,6 +288,7 @@ public final class RtsKeyBinding {
 		final RtsKeyBinding copy = new RtsKeyBinding(this.id, this.label, this.action, this.mods, this.trigger,
 				this.holdMs, this.x, this.y, this.sizeDp);
 		copy.icon = this.icon;
+		copy.iconAlt = this.iconAlt;
 		copy.textMode = this.textMode;
 		copy.skin = this.skin.copy();
 		return copy;
@@ -291,6 +297,11 @@ public final class RtsKeyBinding {
 	/** Whether the button draws an icon at all, which depends on the mode and on an icon being known. */
 	public boolean showsIcon() {
 		return (this.textMode != TextMode.TEXT) && !this.icon.isEmpty();
+	}
+
+	/** Whether this key swaps between the two mouse buttons, which is the one action that carries two pictures. */
+	public boolean swapsMouseButtons() {
+		return TOGGLE_LR.equals(this.action);
 	}
 
 	/** Whether the button draws its text at all. */

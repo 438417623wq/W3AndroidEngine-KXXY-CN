@@ -89,8 +89,12 @@ final class RtsOverlay extends FrameLayout {
 	private final RtsOverlaySettings settings;
 	private final RtsHaptics haptics;
 	/** The picture picker while it is open, and the key waiting for a picture from the gallery. */
-	private RtsIconPicker iconPicker;
 	private RtsKeyBinding pendingIconKey;
+	/** Which of the key's two pictures the gallery answer belongs to. */
+	private int pendingIconSlot;
+	/** Where the last touch on empty canvas started, so a drag across the grid is not read as a tap. */
+	private float blankDownX;
+	private float blankDownY;
 	private final RtsOverlayState state = RtsOverlayState.get();
 	private final Listener listener;
 	private final float density;
@@ -218,14 +222,15 @@ final class RtsOverlay extends FrameLayout {
 		}
 
 		@Override
-		public void onPickIcon(final RtsKeyBinding key) {
-			showIconPicker(key);
+		public void onPickImage(final RtsKeyBinding key, final int slot) {
+			pendingIconKey = key;
+			pendingIconSlot = slot;
+			pickImage();
 		}
 
 		@Override
-		public void onPickImage(final RtsKeyBinding key) {
-			pendingIconKey = key;
-			pickImage();
+		public void onIconDeleted(final String icon) {
+			deleteIcon(icon);
 		}
 
 		@Override
@@ -251,10 +256,14 @@ final class RtsOverlay extends FrameLayout {
 
 		@Override
 		public void onSettings() {
-			if (RtsOverlay.this.selectedKey == null) {
-				return;
+			// A switch rather than "open again": the button has to be able to put the card away, or the screen is left
+			// with a card the player can only dismiss by finding the small cross.
+			if (RtsOverlay.this.editor.getVisibility() == VISIBLE) {
+				hideEditor();
 			}
-			editKey(RtsOverlay.this.selectedKey);
+			else {
+				showEditor();
+			}
 		}
 
 		@Override
@@ -262,7 +271,17 @@ final class RtsOverlay extends FrameLayout {
 			if (RtsOverlay.this.selectedKey == null) {
 				return;
 			}
-			showIconPicker(RtsOverlay.this.selectedKey.binding());
+			if (RtsOverlay.this.editor.getVisibility() != VISIBLE) {
+				showEditor();
+				RtsOverlay.this.editor.showIconPage();
+			}
+			else if (RtsOverlay.this.editor.showsIcons()) {
+				hideEditor();
+			}
+			else {
+				showEditor();
+				RtsOverlay.this.editor.showIconPage();
+			}
 		}
 
 		@Override
@@ -818,6 +837,75 @@ final class RtsOverlay extends FrameLayout {
 		positionEditor();
 	}
 
+	/**
+	 * Brings the card back for the key that is still chosen. The card and the choice are separate on purpose: putting
+	 * the card away is a way to see the layout, not a way to stop working on a key, and the toolbar's switch relies on
+	 * the choice surviving it.
+	 */
+	void showEditor() {
+		if (this.selectedKey == null) {
+			return;
+		}
+		if (this.editor.getVisibility() != VISIBLE) {
+			this.editor.bind(this.selectedKey.binding());
+		}
+		positionEditor();
+	}
+
+	/** Puts the card away and leaves the key chosen, so the same switch can bring it back. */
+	void hideEditor() {
+		if (this.editor.getVisibility() != VISIBLE) {
+			return;
+		}
+		this.editor.unbind();
+		syncToolbarState();
+	}
+
+	/**
+	 * A tap on empty canvas is the other way out of the card, and the one everybody reaches for first. The card and the
+	 * toolbar keep their own touches, so what arrives here is genuinely empty space; a press that travels is a drag
+	 * across the grid and does nothing.
+	 */
+	@Override
+	public boolean onTouchEvent(final MotionEvent event) {
+		if (!this.editing) {
+			return super.onTouchEvent(event);
+		}
+		switch (event.getActionMasked()) {
+		case MotionEvent.ACTION_DOWN:
+			this.blankDownX = event.getRawX();
+			this.blankDownY = event.getRawY();
+			return true;
+		case MotionEvent.ACTION_UP:
+			final float dx = event.getRawX() - this.blankDownX;
+			final float dy = event.getRawY() - this.blankDownY;
+			if ((dx * dx) + (dy * dy) < (px(10) * px(10))) {
+				onBlankTap();
+			}
+			return true;
+		default:
+			return true;
+		}
+	}
+
+	/** First tap puts the card away, a second one lets go of the key entirely. */
+	private void onBlankTap() {
+		if (this.editor.getVisibility() == VISIBLE) {
+			hideEditor();
+		}
+		else if (this.selectedKey != null) {
+			deselectKey();
+		}
+	}
+
+	/** Redraws the button that wears this binding, after something other than the card changed it. */
+	private void syncKeyView(final RtsKeyBinding binding) {
+		final RtsKeyView view = viewOf(binding);
+		if (view != null) {
+			view.invalidate();
+		}
+	}
+
 	/** Puts the editor away without leaving layout mode, so another key can be picked. */
 	void deselectKey() {
 		for (final RtsKeyView other : this.keyViews) {
@@ -827,6 +915,7 @@ final class RtsOverlay extends FrameLayout {
 		this.toolbar.setSelection(false);
 		if (this.editor != null) {
 			this.editor.unbind();
+			this.toolbar.setPanelOpen(false, false);
 		}
 	}
 
@@ -872,7 +961,14 @@ final class RtsOverlay extends FrameLayout {
 		return null;
 	}
 
+	/** Keeps the bar's two lit buttons in step with the card, wherever the card changed. */
+	private void syncToolbarState() {
+		final boolean card = this.editor.getVisibility() == VISIBLE;
+		this.toolbar.setPanelOpen(card, card && this.editor.showsIcons());
+	}
+
 	private void positionEditor() {
+		syncToolbarState();
 		if (this.editor.getVisibility() != VISIBLE) {
 			return;
 		}
@@ -1758,8 +1854,9 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	/** Called when the player returns from the file picker or the gallery. */
-	void onActivityResultFromHost(final int requestCode, final Uri uri) {
+	void onActivityResultFromHost(final int requestCode, final Intent data) {
 		if (requestCode == REQUEST_IMPORT_FILE) {
+			final Uri uri = (data == null) ? null : data.getData();
 			if (uri == null) {
 				return;
 			}
@@ -1772,20 +1869,71 @@ final class RtsOverlay extends FrameLayout {
 			return;
 		}
 		if (requestCode == REQUEST_PICK_IMAGE) {
-			if (uri == null) {
-				return;
-			}
-			storeImage(uri);
+			importImages(imagesOf(data));
 		}
 	}
 
-	/** Copies the picture into the app's own folder, so the layout keeps working after the gallery changes. */
-	private void storeImage(final Uri uri) {
+	/** Every picture the gallery answered with, whether one was picked or several. */
+	private static java.util.List<Uri> imagesOf(final Intent data) {
+		final java.util.List<Uri> uris = new java.util.ArrayList<>();
+		if (data == null) {
+			return uris;
+		}
+		final android.content.ClipData clip = data.getClipData();
+		if (clip != null) {
+			for (int i = 0; i < clip.getItemCount(); i++) {
+				final Uri uri = clip.getItemAt(i).getUri();
+				if (uri != null) {
+					uris.add(uri);
+				}
+			}
+		}
+		else if (data.getData() != null) {
+			uris.add(data.getData());
+		}
+		return uris;
+	}
+
+	/**
+	 * Copies the pictures into the app's own folder and puts the first one on the key. The rest only join the library:
+	 * a key has one picture per state, so a handful chosen at once is a handful saved for the next keys.
+	 */
+	private void importImages(final java.util.List<Uri> uris) {
 		final RtsKeyBinding key = this.pendingIconKey;
+		final int slot = this.pendingIconSlot;
 		this.pendingIconKey = null;
-		if (key == null) {
+		if (uris.isEmpty()) {
 			return;
 		}
+		String assigned = null;
+		for (int i = 0; i < uris.size(); i++) {
+			final String icon = storeImage(uris.get(i));
+			if ((i == 0) && (icon != null)) {
+				assigned = icon;
+			}
+		}
+		if (assigned == null) {
+			return;
+		}
+		if (key != null) {
+			if ((slot == 1) && key.swapsMouseButtons()) {
+				key.iconAlt = assigned;
+			}
+			else {
+				key.icon = assigned;
+			}
+			key.textMode = RtsKeyBinding.TextMode.ICON;
+			if (this.editor.boundKey() == key) {
+				// The page was open when the gallery was, so it is still open when the player comes back.
+				this.editor.refreshIcons();
+			}
+			applyEditorChange();
+		}
+		hint(uris.size() > 1 ? ("已导入 " + uris.size() + " 张，第一张已换上") : "已换上自定义图片");
+	}
+
+	/** Copies one picture into the app's own folder, so the layout keeps working after the gallery changes. */
+	private String storeImage(final Uri uri) {
 		final String name = "img-" + System.nanoTime() + ".png";
 		final java.io.File target = new java.io.File(RtsIcons.folder(getContext()), name);
 		try (java.io.InputStream in = getContext().getContentResolver().openInputStream(uri);
@@ -1801,27 +1949,18 @@ final class RtsOverlay extends FrameLayout {
 		}
 		catch (final java.io.IOException | RuntimeException e) {
 			hint("图片没有保存：" + e.getMessage());
-			return;
+			return null;
 		}
-		key.icon = "file:" + name;
-		key.textMode = RtsKeyBinding.TextMode.ICON;
 		RtsIcons.forget(target.getAbsolutePath());
-		this.editor.bind(key);
-		applyEditorChange();
-		if (this.iconPicker != null) {
-			// The library was open when the gallery was: rebuild it so the new picture is among the player's own.
-			showIconPicker(key);
-			hint("已加入图标库并换上");
-		}
-		else {
-			hint("已换上自定义图片");
-		}
+		return "file:" + name;
 	}
 
 	private void pickImage() {
 		final Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
 		pick.addCategory(Intent.CATEGORY_OPENABLE);
 		pick.setType("image/*");
+		// Several at once, so a player filling a dozen keys does not visit the gallery a dozen times.
+		pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
 		if (!(getContext() instanceof Activity)) {
 			hint("这个界面不能打开相册");
 			return;
@@ -1836,63 +1975,32 @@ final class RtsOverlay extends FrameLayout {
 
 	// -------------------------------------------------------------- icons
 
-	/** Shows the library over the editor; picking one changes the key at once. */
-	void showIconPicker(final RtsKeyBinding key) {
-		closeIconPicker();
-		final RtsIconPicker picker = new RtsIconPicker(getContext(), RtsIcons.iconOf(key), new RtsIconPicker.Sink() {
-			@Override
-			public void onPicked(final String icon) {
-				key.icon = icon;
-				key.textMode = RtsKeyBinding.TextMode.ICON;
-				closeIconPicker();
-				if (RtsOverlay.this.editor != null) {
-					RtsOverlay.this.editor.bind(key);
-				}
-				applyEditorChange();
-			}
-
-			@Override
-			public void onClosed() {
-				closeIconPicker();
-			}
-
-			@Override
-			public void onImport() {
-				// The picture is added to the library and put on this key; the library is rebuilt afterwards, so the
-				// new picture is there to pick again for the next key without a second trip to the gallery.
-				RtsOverlay.this.pendingIconKey = key;
-				pickImage();
-			}
-
-			@Override
-			public void onDeleted(final String icon) {
-				if (!RtsIcons.delete(getContext(), icon)) {
-					hint("这个图标已经不在了");
-					return;
-				}
-				if (icon.equals(key.icon)) {
-					key.icon = "";
-					if (RtsOverlay.this.editor != null) {
-						RtsOverlay.this.editor.bind(key);
-					}
-					applyEditorChange();
-				}
-				showIconPicker(key);
-			}
-		});
-		this.iconPicker = picker;
-		final LayoutParams params = new LayoutParams(Math.min(px(360), Math.round(screenWidth() - px(24))),
-				LayoutParams.WRAP_CONTENT);
-		params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-		params.bottomMargin = px(28);
-		addView(picker, params);
-	}
-
-	private void closeIconPicker() {
-		if (this.iconPicker != null) {
-			removeView(this.iconPicker);
-			this.iconPicker = null;
+	/** Removes one of the player's pictures and takes it off every key that wore it. */
+	private void deleteIcon(final String icon) {
+		if (!RtsIcons.delete(getContext(), icon)) {
+			hint("这个图标已经不在了");
+			return;
 		}
+		for (final RtsKeyBinding key : this.state.layout().keys()) {
+			boolean touched = false;
+			if (icon.equals(key.icon)) {
+				key.icon = "";
+				touched = true;
+			}
+			if (icon.equals(key.iconAlt)) {
+				key.iconAlt = "";
+				touched = true;
+			}
+			if (touched) {
+				syncKeyView(key);
+			}
+		}
+		if (this.editor.bound()) {
+			this.editor.refreshIcons();
+		}
+		// Saved directly: the card may be put away, in which case nothing is bound and the usual path would skip it.
+		saveLayout();
+		hint("图标已删除");
 	}
 
 	/** Called by the editor after it opens or closes its appearance rows, so the panel is measured again. */

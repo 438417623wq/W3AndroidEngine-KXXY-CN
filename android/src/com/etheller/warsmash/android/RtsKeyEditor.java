@@ -49,11 +49,11 @@ final class RtsKeyEditor extends ScrollView {
 		/** The player put the card away without leaving layout mode. */
 		void onClose();
 
-		/** The player wants a picture on this key, picked from the library. */
-		void onPickIcon(RtsKeyBinding key);
+		/** The player wants a picture of their own on this key; the slot is 0 for the left state, 1 for the right. */
+		void onPickImage(RtsKeyBinding key, int slot);
 
-		/** The player wants a picture of their own on this key. */
-		void onPickImage(RtsKeyBinding key);
+		/** A picture of the player's own was removed from the library. */
+		void onIconDeleted(String icon);
 
 		/** The card may have changed height, so it has to be measured and placed again. */
 		void onResized();
@@ -73,6 +73,14 @@ final class RtsKeyEditor extends ScrollView {
 	private final Host host;
 	private final float density;
 	private final LinearLayout column;
+	/** The property rows, hidden while the icon page is showing. */
+	private final LinearLayout body;
+	/** The pictures, as a page of the card rather than a sheet over the screen. */
+	private final RtsIconPicker iconPage;
+	private TextView tabPropertiesText;
+	private TextView tabIconsText;
+	private View tabPropertiesBar;
+	private View tabIconsBar;
 	private final RtsKeyView preview;
 	private final TextView caption;
 	private RtsKeyBinding binding;
@@ -101,6 +109,31 @@ final class RtsKeyEditor extends ScrollView {
 	private RtsSlider holdSlider;
 	private RtsIconButton closeButton;
 
+	/** What the picture page asks for; a pick only changes the key, everything else is the host's to do. */
+	private final RtsIconPicker.Sink iconSink = new RtsIconPicker.Sink() {
+		@Override
+		public void onPicked(final int slot, final String icon) {
+			setIcon(slot, icon);
+		}
+
+		@Override
+		public void onImport(final int slot) {
+			if (RtsKeyEditor.this.binding != null) {
+				RtsKeyEditor.this.host.onPickImage(RtsKeyEditor.this.binding, slot);
+			}
+		}
+
+		@Override
+		public void onDeleted(final String icon) {
+			RtsKeyEditor.this.host.onIconDeleted(icon);
+		}
+
+		@Override
+		public void onAuto(final int slot) {
+			setIcon(slot, "");
+		}
+	};
+
 	/** The tallest the card may grow before it scrolls, in pixels; the overlay sets it from the screen height. */
 	private int maxHeightPx;
 
@@ -120,9 +153,18 @@ final class RtsKeyEditor extends ScrollView {
 		addView(this.column, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 				ViewGroup.LayoutParams.WRAP_CONTENT));
 
+		// The preview is a real key, so a shape or colour change is seen on the thing it applies to.
 		this.preview = new RtsKeyView(context, null);
 		this.caption = new TextView(context);
 		this.column.addView(buildHeader());
+		this.column.addView(buildTabs());
+
+		// The property rows live in a group of their own so the icon page can take their place without the header and
+		// the tabs moving, which would otherwise make the card jump every time the page changes.
+		this.body = new LinearLayout(context);
+		this.body.setOrientation(LinearLayout.VERTICAL);
+		this.column.addView(this.body, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.WRAP_CONTENT));
 
 		buildBindingRows();
 		buildAppearanceRows();
@@ -130,6 +172,11 @@ final class RtsKeyEditor extends ScrollView {
 		buildIconRows();
 		buildBehaviorRows();
 		buildFooter();
+
+		this.iconPage = new RtsIconPicker(context, this.iconSink);
+		this.iconPage.setVisibility(GONE);
+		this.column.addView(this.iconPage, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.WRAP_CONTENT));
 
 		setVisibility(GONE);
 	}
@@ -227,7 +274,7 @@ final class RtsKeyEditor extends ScrollView {
 		}
 		modGroup.addView(this.modRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 				ViewGroup.LayoutParams.WRAP_CONTENT));
-		this.column.addView(modGroup);
+		this.body.addView(modGroup);
 
 		final TextView labelCaption = new TextView(getContext());
 		labelCaption.setText("文字");
@@ -236,7 +283,7 @@ final class RtsKeyEditor extends ScrollView {
 		final LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
 				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		labelParams.topMargin = px(8);
-		this.column.addView(labelCaption, labelParams);
+		this.body.addView(labelCaption, labelParams);
 
 		this.labelField = new EditText(getContext());
 		this.labelField.setSingleLine(true);
@@ -269,7 +316,7 @@ final class RtsKeyEditor extends ScrollView {
 		final LinearLayout.LayoutParams fieldParams = new LinearLayout.LayoutParams(
 				ViewGroup.LayoutParams.MATCH_PARENT, px(36));
 		fieldParams.topMargin = px(3);
-		this.column.addView(this.labelField, fieldParams);
+		this.body.addView(this.labelField, fieldParams);
 	}
 
 	private void chooseFamily(final String family) {
@@ -372,7 +419,7 @@ final class RtsKeyEditor extends ScrollView {
 			this.host.onKeyChanged();
 		});
 		this.radiusGroup.addView(this.radiusSlider);
-		this.column.addView(this.radiusGroup);
+		this.body.addView(this.radiusGroup);
 
 		final TextView sizeLabel = new TextView(getContext());
 		sizeLabel.setText("大小");
@@ -381,7 +428,7 @@ final class RtsKeyEditor extends ScrollView {
 		final LinearLayout.LayoutParams sizeLabelParams = new LinearLayout.LayoutParams(
 				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		sizeLabelParams.topMargin = px(8);
-		this.column.addView(sizeLabel, sizeLabelParams);
+		this.body.addView(sizeLabel, sizeLabelParams);
 		this.sizeSlider = new RtsSlider(getContext(), 55, 220, "%");
 		this.sizeSlider.setStep(5);
 		this.sizeSlider.setListener((slider, value, fromUser) -> {
@@ -391,7 +438,7 @@ final class RtsKeyEditor extends ScrollView {
 			this.binding.sizeDp = BASE_DP * value / 100f;
 			this.host.onKeyChanged();
 		});
-		this.column.addView(this.sizeSlider);
+		this.body.addView(this.sizeSlider);
 
 		final TextView opacityLabel = new TextView(getContext());
 		opacityLabel.setText("不透明度");
@@ -400,7 +447,7 @@ final class RtsKeyEditor extends ScrollView {
 		final LinearLayout.LayoutParams opacityLabelParams = new LinearLayout.LayoutParams(
 				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		opacityLabelParams.topMargin = px(8);
-		this.column.addView(opacityLabel, opacityLabelParams);
+		this.body.addView(opacityLabel, opacityLabelParams);
 		this.opacitySlider = new RtsSlider(getContext(), 20, 100, "%");
 		this.opacitySlider.setStep(5);
 		this.opacitySlider.setListener((slider, value, fromUser) -> {
@@ -411,7 +458,7 @@ final class RtsKeyEditor extends ScrollView {
 			refreshPreview();
 			this.host.onKeyChanged();
 		});
-		this.column.addView(this.opacitySlider);
+		this.body.addView(this.opacitySlider);
 	}
 
 	// ------------------------------------------------------------------ colour
@@ -553,40 +600,29 @@ final class RtsKeyEditor extends ScrollView {
 		row.setOrientation(LinearLayout.HORIZONTAL);
 		row.setPadding(0, px(8), 0, 0);
 		final TextView library = pill("图标库", true);
-		library.setOnClickListener(v -> {
-			if (this.binding != null) {
-				this.host.onPickIcon(this.binding);
-			}
-		});
+		library.setOnClickListener(v -> showIconPage());
 		row.addView(library, new LinearLayout.LayoutParams(0, px(34), 1f));
 		final TextView album = pill("相册", false);
 		final LinearLayout.LayoutParams albumParams = new LinearLayout.LayoutParams(0, px(34), 1f);
 		albumParams.leftMargin = px(4);
 		album.setOnClickListener(v -> {
 			if (this.binding != null) {
-				this.host.onPickImage(this.binding);
+				this.host.onPickImage(this.binding, 0);
 			}
 		});
 		row.addView(album, albumParams);
 		final TextView auto = pill("自动", false);
 		final LinearLayout.LayoutParams autoParams = new LinearLayout.LayoutParams(0, px(34), 1f);
 		autoParams.leftMargin = px(4);
-		auto.setOnClickListener(v -> {
-			if ((this.binding == null) || this.loading) {
-				return;
-			}
-			this.binding.icon = "";
-			refresh();
-			this.host.onKeyChanged();
-		});
+		auto.setOnClickListener(v -> setIcon(0, ""));
 		row.addView(auto, autoParams);
-		this.column.addView(row);
+		this.body.addView(row);
 
 		this.iconNote = new TextView(getContext());
 		this.iconNote.setTextColor(RtsEditorTheme.INK_DIM);
 		this.iconNote.setTextSize(10);
 		this.iconNote.setPadding(0, px(5), 0, 0);
-		this.column.addView(this.iconNote);
+		this.body.addView(this.iconNote);
 	}
 
 	// ---------------------------------------------------------------- behaviour
@@ -627,7 +663,7 @@ final class RtsKeyEditor extends ScrollView {
 			this.host.onKeyChanged();
 		});
 		this.holdGroup.addView(this.holdSlider);
-		this.column.addView(this.holdGroup);
+		this.body.addView(this.holdGroup);
 	}
 
 	private void buildFooter() {
@@ -652,7 +688,133 @@ final class RtsKeyEditor extends ScrollView {
 			}
 		});
 		row.addView(delete, deleteParams);
-		this.column.addView(row);
+		this.body.addView(row);
+	}
+
+	// ------------------------------------------------------------------ pages
+
+	/**
+	 * Two pages, because the card does two jobs: it describes a key, and it picks the picture on it. Tabs rather than
+	 * one long list keep the pictures from pushing the properties off the card, and the properties from making a player
+	 * scroll past twelve rows to reach the pictures.
+	 */
+	private View buildTabs() {
+		final LinearLayout row = new LinearLayout(getContext());
+		row.setOrientation(LinearLayout.HORIZONTAL);
+		row.setPadding(0, px(8), 0, 0);
+
+		row.addView(tabView("属性", false), new LinearLayout.LayoutParams(0,
+				ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		final LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(0,
+				ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+		iconParams.leftMargin = px(4);
+		row.addView(tabView("图标", true), iconParams);
+		syncTabs(false);
+		return row;
+	}
+
+	private LinearLayout tabView(final String label, final boolean icons) {
+		final LinearLayout tab = new LinearLayout(getContext());
+		tab.setOrientation(LinearLayout.VERTICAL);
+		tab.setGravity(Gravity.CENTER_HORIZONTAL);
+		final TextView text = new TextView(getContext());
+		text.setText(label);
+		text.setTextSize(12);
+		text.setGravity(Gravity.CENTER);
+		tab.addView(text, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(26)));
+		final View bar = new View(getContext());
+		bar.setBackgroundColor(RtsEditorTheme.ACCENT);
+		tab.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(2)));
+		tab.setOnClickListener(v -> {
+			if (icons) {
+				showIconPage();
+			}
+			else {
+				showProperties();
+			}
+		});
+		if (icons) {
+			this.tabIconsText = text;
+			this.tabIconsBar = bar;
+		}
+		else {
+			this.tabPropertiesText = text;
+			this.tabPropertiesBar = bar;
+		}
+		return tab;
+	}
+
+	private void syncTabs(final boolean iconPageOpen) {
+		if (this.tabPropertiesText == null) {
+			return;
+		}
+		this.tabPropertiesText.setTextColor(iconPageOpen ? RtsEditorTheme.INK_DIM : RtsEditorTheme.INK);
+		this.tabIconsText.setTextColor(iconPageOpen ? RtsEditorTheme.INK : RtsEditorTheme.INK_DIM);
+		this.tabPropertiesBar.setVisibility(iconPageOpen ? INVISIBLE : VISIBLE);
+		this.tabIconsBar.setVisibility(iconPageOpen ? VISIBLE : INVISIBLE);
+	}
+
+	void showProperties() {
+		if ((this.body == null) || (this.iconPage == null)) {
+			return;
+		}
+		this.body.setVisibility(VISIBLE);
+		this.iconPage.setVisibility(GONE);
+		syncTabs(false);
+		scrollTo(0, 0);
+		this.host.onResized();
+	}
+
+	/**
+	 * Turns the card to the pictures. The card already stands beside the key, so nothing moves but its contents; this is
+	 * what the toolbar's picture button does, and it brings the card back first if the player had put it away.
+	 */
+	void showIconPage() {
+		if ((this.binding == null) || (this.iconPage == null)) {
+			return;
+		}
+		this.iconPage.bind(this.binding);
+		this.body.setVisibility(GONE);
+		this.iconPage.setVisibility(VISIBLE);
+		syncTabs(true);
+		scrollTo(0, 0);
+		this.host.onResized();
+	}
+
+	boolean showsIcons() {
+		return (this.iconPage != null) && (this.iconPage.getVisibility() == VISIBLE);
+	}
+
+	/** Writes a picture into one of the key's states; an empty one puts the action's own picture back. */
+	private void setIcon(final int slot, final String icon) {
+		if (this.binding == null) {
+			return;
+		}
+		if ((slot == 1) && this.binding.swapsMouseButtons()) {
+			this.binding.iconAlt = icon;
+		}
+		else {
+			this.binding.icon = icon;
+		}
+		if (!icon.isEmpty()) {
+			// Picking a picture is a request to see it; the display switch can still put the name back.
+			this.binding.textMode = RtsKeyBinding.TextMode.ICON;
+		}
+		this.preview.invalidate();
+		this.host.onKeyChanged();
+		// The grid is rebuilt after the touch that chose the picture has finished, since it removes that very cell.
+		post(() -> {
+			if (this.binding != null) {
+				refresh();
+			}
+		});
+	}
+
+	/** Fills the picture page again, after the gallery added one or the library lost one. */
+	void refreshIcons() {
+		if ((this.binding != null) && (this.iconPage != null)) {
+			this.iconPage.bind(this.binding);
+		}
 	}
 
 	// ------------------------------------------------------------------- bind
@@ -660,6 +822,7 @@ final class RtsKeyEditor extends ScrollView {
 	/** Shows the card for a button; the fields then follow its values. */
 	void bind(final RtsKeyBinding binding) {
 		this.binding = binding;
+		setVisibility(VISIBLE);
 		this.loading = true;
 		try {
 			refresh();
@@ -667,12 +830,17 @@ final class RtsKeyEditor extends ScrollView {
 		finally {
 			this.loading = false;
 		}
-		setVisibility(VISIBLE);
+		// A newly chosen key is described before it is decorated: the pictures are where a player ends up, not where
+		// they start.
+		showProperties();
 	}
 
 	void unbind() {
 		this.binding = null;
 		closePopups();
+		this.body.setVisibility(VISIBLE);
+		this.iconPage.setVisibility(GONE);
+		syncTabs(false);
 		setVisibility(GONE);
 	}
 
@@ -769,6 +937,9 @@ final class RtsKeyEditor extends ScrollView {
 			this.pressedTextField.setColorQuietly(skin.pressedText);
 			this.displayCombo.setSelectedQuietly(this.binding.textMode.ordinal());
 			this.iconNote.setText(iconNoteText());
+			if (showsIcons()) {
+				this.iconPage.bind(this.binding);
+			}
 			this.triggerCombo.setSelectedQuietly(this.binding.trigger.ordinal());
 			final boolean waits = this.binding.trigger == RtsKeyBinding.Trigger.LONG_PRESS;
 			this.holdGroup.setVisibility(waits ? VISIBLE : GONE);
@@ -795,14 +966,24 @@ final class RtsKeyEditor extends ScrollView {
 	}
 
 	private String iconNoteText() {
-		final String icon = RtsIcons.iconOf(this.binding);
+		if (this.binding == null) {
+			return "";
+		}
+		if (this.binding.swapsMouseButtons()) {
+			return "左 " + describeIcon(RtsIcons.iconOf(this.binding, false)) + " · 右 "
+					+ describeIcon(RtsIcons.iconOf(this.binding, true));
+		}
+		return "当前：" + describeIcon(RtsIcons.iconOf(this.binding));
+	}
+
+	private static String describeIcon(final String icon) {
 		if (RtsIcons.isCustom(icon)) {
-			return "当前：我的图片";
+			return "我的图片";
 		}
 		if ((icon == null) || icon.isEmpty()) {
-			return "当前：无图标（这个按键只显示文字）";
+			return "无";
 		}
-		return "当前：内置 · " + RtsIcons.labelOf(icon);
+		return RtsIcons.labelOf(icon);
 	}
 
 	private static String textOrEmpty(final String text) {
@@ -896,7 +1077,7 @@ final class RtsKeyEditor extends ScrollView {
 		final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
 				ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		params.topMargin = px(8);
-		this.column.addView(view, params);
+		this.body.addView(view, params);
 	}
 
 	/** A hairline between groups, so the form reads as three blocks rather than ten loose fields. */
@@ -906,7 +1087,7 @@ final class RtsKeyEditor extends ScrollView {
 		final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
 				ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, px(1)));
 		params.topMargin = topMargin;
-		this.column.addView(line, params);
+		this.body.addView(line, params);
 	}
 
 	private TextView pill(final String text, final boolean accent) {

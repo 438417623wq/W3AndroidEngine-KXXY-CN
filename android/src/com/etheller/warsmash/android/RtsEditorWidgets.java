@@ -134,13 +134,15 @@ final class RtsIconButton extends View {
 		final float radius = size * 0.28f;
 		if (isPressed() || this.on) {
 			final GradientDrawable background = new GradientDrawable();
-			background.setColor(isPressed() ? this.pressedFill : 0x1F000000);
+			// A lit switch is drawn in the accent colour rather than a faint black wash, which is invisible on the dark
+			// bar and reads as "nothing happened" when the player presses it.
+			background.setColor(isPressed() ? this.pressedFill : (this.on ? 0x3D1E88E5 : 0x1F000000));
 			background.setCornerRadius(radius);
 			background.setBounds(0, 0, getWidth(), getHeight());
 			background.draw(canvas);
 		}
 		final boolean usable = isEnabled();
-		final int color = usable ? this.ink : withAlpha(this.ink, 0x66);
+		final int color = !usable ? withAlpha(this.ink, 0x66) : (this.on ? 0xFF64B5F6 : this.ink);
 		final float side = size - (this.inset * 2);
 		RtsIcons.glyph(canvas, this.paint, this.glyph, getWidth() / 2f, getHeight() / 2f, side, color);
 	}

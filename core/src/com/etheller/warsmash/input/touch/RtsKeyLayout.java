@@ -158,6 +158,9 @@ public final class RtsKeyLayout {
 			if (!key.icon.isEmpty()) {
 				item.addChild("icon", new JsonValue(key.icon));
 			}
+			if (!key.iconAlt.isEmpty()) {
+				item.addChild("iconAlt", new JsonValue(key.iconAlt));
+			}
 			if (key.textMode != RtsKeyBinding.TextMode.TEXT) {
 				item.addChild("textMode", new JsonValue(key.textMode.id));
 			}
@@ -209,6 +212,7 @@ public final class RtsKeyLayout {
 						item.getFloat("x", 0.9f), item.getFloat("y", 0.5f), item.getFloat("size", 46));
 				clamp(key);
 				key.icon = item.getString("icon", "");
+				key.iconAlt = item.getString("iconAlt", "");
 				key.textMode = RtsKeyBinding.TextMode.parse(item.getString("textMode", null),
 						RtsKeyBinding.TextMode.TEXT);
 				if ((version < 3) && key.icon.isEmpty()) {

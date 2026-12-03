@@ -126,6 +126,18 @@ final class RtsEditToolbar extends LinearLayout {
 	}
 
 	/**
+	 * Lights the two buttons that own the property card, so the bar says whether the card is up without the player
+	 * having to look past it.
+	 *
+	 * @param card  whether the card is showing
+	 * @param icons whether it is showing its picture page rather than its properties
+	 */
+	void setPanelOpen(final boolean card, final boolean icons) {
+		this.settings.setOn(card && !icons);
+		this.icons.setOn(card && icons);
+	}
+
+	/**
 	 * Lets the bar be dragged by its handle. It starts centred at the top and only shifts from there, so turning the
 	 * screen keeps it in the same place relative to the centre, and a drag can never push it off either edge.
 	 */
