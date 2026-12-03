@@ -9,10 +9,13 @@ import java.util.Map;
 import java.util.Set;
 
 import android.animation.ValueAnimator;
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
+import android.net.Uri;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -74,6 +77,9 @@ final class RtsOverlay extends FrameLayout {
 	private static final int WARN = 0xFFFF9E5E;
 	private static final float BALL_DP = 52;
 	private static final long COLLAPSE_DELAY_MS = 3000;
+	/** Answers from the activity: a layout file to import, and a picture for a key. */
+	static final int REQUEST_IMPORT_FILE = 0x5254;
+	static final int REQUEST_PICK_IMAGE = 0x5255;
 	/** The game looks at held keys once a frame, so a tap keeps its key down at least this long. */
 	private static final int TAP_PRESS_MS = 90;
 	/** A direction key is held longer, so one tap moves the camera far enough to be seen. */
@@ -81,6 +87,10 @@ final class RtsOverlay extends FrameLayout {
 
 	private final TouchInputRouter router;
 	private final RtsOverlaySettings settings;
+	private final RtsHaptics haptics;
+	/** The picture picker while it is open, and the key waiting for a picture from the gallery. */
+	private RtsIconPicker iconPicker;
+	private RtsKeyBinding pendingIconKey;
 	private final RtsOverlayState state = RtsOverlayState.get();
 	private final Listener listener;
 	private final float density;
@@ -128,6 +138,7 @@ final class RtsOverlay extends FrameLayout {
 		super(context);
 		this.router = router;
 		this.settings = settings;
+		this.haptics = new RtsHaptics(context);
 		this.listener = listener;
 		this.density = context.getResources().getDisplayMetrics().density;
 		setClipChildren(false);
@@ -201,6 +212,17 @@ final class RtsOverlay extends FrameLayout {
 		public void onClose() {
 			deselectKey();
 		}
+
+		@Override
+		public void onPickIcon(final RtsKeyBinding key) {
+			showIconPicker(key);
+		}
+
+		@Override
+		public void onPickImage(final RtsKeyBinding key) {
+			pendingIconKey = key;
+			pickImage();
+		}
 	};
 
 	@Override
@@ -226,7 +248,7 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	private void haptic() {
-		performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+		this.haptics.tap(this.state.hapticLevel());
 	}
 
 	@Override
@@ -378,13 +400,22 @@ final class RtsOverlay extends FrameLayout {
 		case LONG_PRESS:
 			// The key goes out only once the ring closes, so a finger passing over the button sends nothing.
 			view.armLongPress(binding.holdMs, () -> tap(binding));
+			this.haptics.tap(this.state.hapticLevel());
 			break;
 		case LATCH:
 			// A locking button acts on the press alone: lifting the finger must not let the key go.
+			final boolean locked = !this.latchedKeys.contains(binding);
 			toggleLatch(binding);
+			if (locked) {
+				this.haptics.latchOn(this.state.hapticLevel());
+			}
+			else {
+				this.haptics.latchOff(this.state.hapticLevel());
+			}
 			break;
 		default:
 			tap(binding);
+			this.haptics.tap(this.state.hapticLevel());
 			break;
 		}
 	}
@@ -1192,11 +1223,62 @@ final class RtsOverlay extends FrameLayout {
 					this.state.setBoxHoldMs(Math.round(value));
 					scheduleSave();
 				}));
-		this.panel.addView(sliderRow("视野缩放", RtsOverlayState.MIN_ZOOM, RtsOverlayState.MAX_ZOOM, this.state.zoom(),
-				"%.2f×", value -> {
-					this.state.setZoom(value);
+		this.panel.addView(sliderRow("视野缩放", RtsOverlayState.MIN_VIEW_ZOOM, RtsOverlayState.MAX_VIEW_ZOOM,
+				this.state.viewZoom(), "%.2f×", value -> {
+					this.state.setViewZoom(value);
 					scheduleSave();
 				}));
+		final TextView zoomNote = new TextView(getContext());
+		zoomNote.setText("数值越大镜头拉得越远，看到的地图越多；1.00× 是地图原本的视野");
+		zoomNote.setTextColor(TEXT_DIM);
+		zoomNote.setTextSize(10);
+		this.panel.addView(zoomNote);
+
+		this.panel.addView(space(12));
+		this.panel.addView(section("画面"));
+		this.panel.addView(choicesRow("画面比例", RtsOverlayState.ASPECT_NAMES, this.state.aspect(), choice -> {
+			this.state.setAspect(choice);
+			scheduleSave();
+			rebuildPanel();
+		}));
+		this.panel.addView(choicesRow("渲染分辨率", new String[] { "100%", "85%", "75%", "60%", "50%" }, renderScaleChoice(),
+				choice -> {
+					this.state.setRenderScalePercent(RtsOverlayState.RENDER_SCALES[choice]);
+					scheduleSave();
+					rebuildPanel();
+				}));
+
+		this.panel.addView(space(12));
+		this.panel.addView(section("震动"));
+		this.panel.addView(choicesRow("按键震动", new String[] { "关", "轻", "中", "强" }, this.state.hapticLevel(),
+				choice -> {
+					this.state.setHapticLevel(choice);
+					this.haptics.tap(choice);
+					scheduleSave();
+					rebuildPanel();
+				}));
+
+		this.panel.addView(space(12));
+		this.panel.addView(section("方案导入导出"));
+		final LinearLayout exportRow = new LinearLayout(getContext());
+		exportRow.setOrientation(LinearLayout.HORIZONTAL);
+		exportRow.setPadding(0, px(6), 0, px(4));
+		exportRow.addView(chip("导出当前", false), weight(1f));
+		exportRow.addView(chip("导出全部", false), weight(1f));
+		exportRow.addView(chip("导入", true), weight(1f));
+		final TextView exportOne = (TextView) exportRow.getChildAt(0);
+		final TextView exportAll = (TextView) exportRow.getChildAt(1);
+		final TextView importOne = (TextView) exportRow.getChildAt(2);
+		exportOne.setOnClickListener(v -> exportLayouts(false));
+		exportAll.setOnClickListener(v -> exportLayouts(true));
+		importOne.setOnClickListener(v -> showImportDialog());
+		this.panel.addView(exportRow);
+		final TextView transferNote = new TextView(getContext());
+		transferNote.setText("导出的文件在 Download/Warsmash/rts，也会复制到剪贴板");
+		transferNote.setTextColor(TEXT_DIM);
+		transferNote.setTextSize(10);
+		this.panel.addView(transferNote);
+
 		this.panel.addView(buttonRow("恢复默认", false, v -> resetTuning()));
 
 		this.panel.addView(space(6));
@@ -1297,7 +1379,7 @@ final class RtsOverlay extends FrameLayout {
 	private void resetTuning() {
 		this.state.setPanSpeed(1f);
 		this.state.setBoxHoldMs(260);
-		this.state.setZoom(1f);
+		this.state.setViewZoom(1f);
 		scheduleSave();
 		buildPanel();
 		openPanelLayout();
@@ -1320,6 +1402,243 @@ final class RtsOverlay extends FrameLayout {
 		row.addView(value);
 		row.setOnClickListener(v -> showLayoutDialog());
 		return row;
+	}
+
+	private LinearLayout.LayoutParams weight(final float value) {
+		final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
+				ViewGroup.LayoutParams.WRAP_CONTENT, value);
+		params.rightMargin = px(3);
+		return params;
+	}
+
+	private int renderScaleChoice() {
+		for (int i = 0; i < RtsOverlayState.RENDER_SCALES.length; i++) {
+			if (RtsOverlayState.RENDER_SCALES[i] == this.state.renderScalePercent()) {
+				return i;
+			}
+		}
+		return 0;
+	}
+
+	/** A label and a row of choices that takes effect as soon as one is tapped; the panel is rebuilt to show it. */
+	private LinearLayout choicesRow(final String label, final String[] names, final int selected,
+			final IntSink sink) {
+		final LinearLayout row = new LinearLayout(getContext());
+		row.setOrientation(LinearLayout.HORIZONTAL);
+		row.setGravity(Gravity.CENTER_VERTICAL);
+		row.setPadding(0, px(6), 0, px(6));
+		final TextView name = new TextView(getContext());
+		name.setText(label);
+		name.setTextColor(TEXT);
+		name.setTextSize(13);
+		row.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+				ViewGroup.LayoutParams.WRAP_CONTENT));
+		// The choices scroll sideways rather than shrinking: five small chips and a label do not fit a narrow panel.
+		final android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(getContext());
+		scroll.setHorizontalScrollBarEnabled(false);
+		final LinearLayout chips = new LinearLayout(getContext());
+		chips.setOrientation(LinearLayout.HORIZONTAL);
+		for (int i = 0; i < names.length; i++) {
+			final int choice = i;
+			final TextView chip = chip(names[i], i == selected);
+			chip.setTextSize(11);
+			chip.setPadding(px(8), px(5), px(8), px(5));
+			chip.setOnClickListener(v -> sink.accept(choice));
+			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			params.leftMargin = px(3);
+			chips.addView(chip, params);
+		}
+		scroll.addView(chips, new android.widget.HorizontalScrollView.LayoutParams(
+				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+		row.addView(scroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		return row;
+	}
+
+	private interface IntSink {
+		void accept(int choice);
+	}
+
+	private void rebuildPanel() {
+		buildPanel();
+		if (this.panelOpen) {
+			openPanelLayout();
+		}
+	}
+
+	// ----------------------------------------------------------- transfer
+
+	/** Writes the layout in force, or every layout, to Download/Warsmash/rts and offers to send it. */
+	private void exportLayouts(final boolean all) {
+		final String json = this.state.book().toJson(all);
+		final String name = all ? "全部方案" : this.state.activeLayoutName();
+		final String fileName = RtsLayoutTransfer.fileName(name, all ? "all" : "one");
+		try {
+			final RtsLayoutTransfer.Export export = RtsLayoutTransfer.write(getContext(), json, fileName);
+			RtsLayoutTransfer.copyToClipboard(getContext(), json);
+			RtsLayoutTransfer.share(getContext(), export);
+			hint("已导出 " + export.location);
+		}
+		catch (final java.io.IOException e) {
+			hint("导出失败：" + e.getMessage());
+		}
+	}
+
+	/** Asks where the file is: the picker, the clipboard, or nothing. */
+	private void showImportDialog() {
+		RtsDialog.create(getContext()).title("导入按键方案").message("方案会作为新的一套加入，不会覆盖已有的。")
+				.action("从文件选择", true, this::pickImportFile)
+				.action("从剪贴板粘贴", false,
+						() -> importText(RtsLayoutTransfer.fromClipboard(getContext()), "剪贴板"))
+				.action("取消", false, null)
+				.show();
+	}
+
+	private void pickImportFile() {
+		final Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+		pick.addCategory(Intent.CATEGORY_OPENABLE);
+		pick.setType("*/*");
+		pick.putExtra(Intent.EXTRA_MIME_TYPES, RtsLayoutTransfer.MIME_FILTER);
+		if (!(getContext() instanceof Activity)) {
+			hint("这个界面不能打开文件选择器");
+			return;
+		}
+		try {
+			((Activity) getContext()).startActivityForResult(pick, RtsOverlay.REQUEST_IMPORT_FILE);
+		}
+		catch (final RuntimeException e) {
+			hint("没有可用的文件选择器");
+		}
+	}
+
+	/** Adds every layout in the text, keeping the ones already here. */
+	void importText(final String text, final String source) {
+		if ((text == null) || text.trim().isEmpty()) {
+			hint("没有可导入的内容（" + source + "）");
+			return;
+		}
+		final int added = this.state.book().importText(text);
+		if (added <= 0) {
+			hint("这段内容里没有可用的方案（" + source + "）");
+			return;
+		}
+		this.settings.saveBook(this.state.book());
+		syncKeys();
+		refreshPlanChip();
+		rebuildPanel();
+		hint("已导入 " + added + " 个方案（" + source + "）");
+	}
+
+	/** Called when the player returns from the file picker or the gallery. */
+	void onActivityResultFromHost(final int requestCode, final Uri uri) {
+		if (requestCode == REQUEST_IMPORT_FILE) {
+			if (uri == null) {
+				return;
+			}
+			try {
+				importText(RtsLayoutTransfer.read(getContext(), uri), "文件");
+			}
+			catch (final java.io.IOException e) {
+				hint("读取失败：" + e.getMessage());
+			}
+			return;
+		}
+		if (requestCode == REQUEST_PICK_IMAGE) {
+			if (uri == null) {
+				return;
+			}
+			storeImage(uri);
+		}
+	}
+
+	/** Copies the picture into the app's own folder, so the layout keeps working after the gallery changes. */
+	private void storeImage(final Uri uri) {
+		final RtsKeyBinding key = this.pendingIconKey;
+		this.pendingIconKey = null;
+		if (key == null) {
+			return;
+		}
+		final String name = "img-" + System.nanoTime() + ".png";
+		final java.io.File target = new java.io.File(RtsIcons.folder(getContext()), name);
+		try (java.io.InputStream in = getContext().getContentResolver().openInputStream(uri);
+				java.io.OutputStream out = new java.io.FileOutputStream(target)) {
+			if (in == null) {
+				throw new java.io.IOException("打不开这张图片");
+			}
+			final byte[] buffer = new byte[8192];
+			int read;
+			while ((read = in.read(buffer)) > 0) {
+				out.write(buffer, 0, read);
+			}
+		}
+		catch (final java.io.IOException | RuntimeException e) {
+			hint("图片没有保存：" + e.getMessage());
+			return;
+		}
+		key.icon = "file:" + name;
+		key.textMode = RtsKeyBinding.TextMode.ICON;
+		RtsIcons.forget(target.getAbsolutePath());
+		this.editor.bind(key);
+		applyEditorChange();
+		hint("已换上自定义图片");
+	}
+
+	private void pickImage() {
+		final Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+		pick.addCategory(Intent.CATEGORY_OPENABLE);
+		pick.setType("image/*");
+		if (!(getContext() instanceof Activity)) {
+			hint("这个界面不能打开相册");
+			return;
+		}
+		try {
+			((Activity) getContext()).startActivityForResult(pick, RtsOverlay.REQUEST_PICK_IMAGE);
+		}
+		catch (final RuntimeException e) {
+			hint("没有可用的相册");
+		}
+	}
+
+	// -------------------------------------------------------------- icons
+
+	/** Shows the built-in pictures over the editor; picking one changes the key at once. */
+	void showIconPicker(final RtsKeyBinding key) {
+		closeIconPicker();
+		final RtsIconPicker picker = new RtsIconPicker(getContext(), RtsIcons.iconOf(key), new RtsIconPicker.Sink() {
+			@Override
+			public void onPicked(final String icon) {
+				key.icon = icon;
+				key.textMode = RtsKeyBinding.TextMode.ICON;
+				closeIconPicker();
+				if (RtsOverlay.this.editor != null) {
+					RtsOverlay.this.editor.bind(key);
+				}
+				applyEditorChange();
+			}
+
+			@Override
+			public void onClosed() {
+				closeIconPicker();
+			}
+		});
+		this.iconPicker = picker;
+		final LayoutParams params = new LayoutParams(Math.min(px(360), Math.round(screenWidth() - px(24))),
+				LayoutParams.WRAP_CONTENT);
+		params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+		params.bottomMargin = px(28);
+		addView(picker, params);
+	}
+
+	private void closeIconPicker() {
+		if (this.iconPicker != null) {
+			removeView(this.iconPicker);
+			this.iconPicker = null;
+		}
+	}
+
+	/** Called by the editor after it opens or closes its appearance rows, so the panel is measured again. */
+	void editorGrew() {
+		positionEditor();
 	}
 
 	// ------------------------------------------------------------ layout schemes

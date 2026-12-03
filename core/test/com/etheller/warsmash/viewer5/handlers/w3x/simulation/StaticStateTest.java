@@ -289,6 +289,8 @@ class StaticStateTest {
 			// The key table of the on screen key layer, filled once from constants and only ever read afterwards; it
 			// belongs to the player's controls, not to a game.
 			"core.input.touch.RtsKeyCatalog#ENTRIES", "core.input.touch.RtsKeyCatalog#BY_ACTION",
+			"core.input.touch.RtsKeySkin#THEMES", "core.input.touch.RtsOverlayState#ASPECTS",
+			"core.input.touch.RtsOverlayState#ASPECT_NAMES", "core.input.touch.RtsOverlayState#RENDER_SCALES",
 			"core.input.touch.RtsKeyCatalog#CODES", "core.input.touch.RtsKeyCatalog#GROUP_LABELS",
 			"core.input.touch.RtsKeyCatalog#KEY_LABELS",
 			// The classic portraits' wire names, read from the skin's fixed item list once.

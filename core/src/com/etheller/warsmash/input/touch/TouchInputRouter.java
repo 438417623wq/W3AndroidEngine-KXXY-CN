@@ -35,7 +35,6 @@ public final class TouchInputRouter {
 	private volatile TouchStyle style;
 	private volatile PenButton penButton;
 	private volatile boolean resetRequested;
-	private int appliedZoomSteps;
 
 	/**
 	 * @param clock the time base of the events, for example Android uptime
@@ -194,29 +193,6 @@ public final class TouchInputRouter {
 		this.doubleTap.update(now);
 		this.adapter.update();
 		this.penMouse.update(now);
-		applyZoom();
-	}
-
-	/**
-	 * The zoom slider moves the camera in whole presets, once per change, so zooming by hand keeps working. It waits
-	 * until a game screen owns input: before that the wheel would only reach a menu, and the request would be lost.
-	 */
-	private void applyZoom() {
-		final RtsOverlayState state = RtsOverlayState.get();
-		if (!state.zoomDirty()) {
-			return;
-		}
-		final InputProcessor processor = Gdx.input.getInputProcessor();
-		if (!(processor instanceof TouchTarget)) {
-			return;
-		}
-		final int target = state.zoomSteps();
-		final int delta = target - this.appliedZoomSteps;
-		this.appliedZoomSteps = target;
-		state.clearZoomDirty();
-		if (delta != 0) {
-			processor.scrolled(0, -delta);
-		}
 	}
 
 	/**

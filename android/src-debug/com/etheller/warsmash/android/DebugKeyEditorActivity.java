@@ -26,6 +26,8 @@ public final class DebugKeyEditorActivity extends Activity {
 	private LinearLayout keyStrip;
 	private TextView planChip;
 	private TextView hintView;
+	/** The whole page, so the icon picker can be laid over it the way the overlay does. */
+	private FrameLayout root;
 
 	/** The dialogs run against a book of their own, so a preview never touches the schemes of a real game. */
 	private final RtsLayoutDialogs.Host layoutHost = new RtsLayoutDialogs.Host() {
@@ -57,6 +59,7 @@ public final class DebugKeyEditorActivity extends Activity {
 	protected void onCreate(final Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
 		final FrameLayout root = new FrameLayout(this);
+		this.root = root;
 		root.setBackgroundColor(0xFF0B1214);
 
 		final TextView title = new TextView(this);
@@ -105,6 +108,16 @@ public final class DebugKeyEditorActivity extends Activity {
 			@Override
 			public void onDuplicate(final RtsKeyBinding key) {
 				Toast.makeText(DebugKeyEditorActivity.this, "复制 " + key.label, Toast.LENGTH_SHORT).show();
+			}
+
+			@Override
+			public void onPickIcon(final RtsKeyBinding key) {
+				DebugKeyEditorActivity.this.showIcons(key);
+			}
+
+			@Override
+			public void onPickImage(final RtsKeyBinding key) {
+				Toast.makeText(DebugKeyEditorActivity.this, "相册只在游戏里的覆盖层可用", Toast.LENGTH_SHORT).show();
 			}
 
 			@Override
@@ -173,5 +186,28 @@ public final class DebugKeyEditorActivity extends Activity {
 
 	private int dp(final float value) {
 		return Math.round(value * getResources().getDisplayMetrics().density);
+	}
+
+	/** The same picker the overlay shows, laid over the preview so the icons can be looked at without a match. */
+	private void showIcons(final RtsKeyBinding key) {
+		final RtsIconPicker picker = new RtsIconPicker(this, RtsIcons.iconOf(key), new RtsIconPicker.Sink() {
+			@Override
+			public void onPicked(final String icon) {
+				key.icon = icon;
+				key.textMode = RtsKeyBinding.TextMode.ICON;
+				DebugKeyEditorActivity.this.root.removeAllViews();
+				DebugKeyEditorActivity.this.recreate();
+			}
+
+			@Override
+			public void onClosed() {
+				DebugKeyEditorActivity.this.recreate();
+			}
+		});
+		final FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(dp(360),
+				ViewGroup.LayoutParams.WRAP_CONTENT);
+		params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+		params.bottomMargin = dp(24);
+		this.root.addView(picker, params);
 	}
 }

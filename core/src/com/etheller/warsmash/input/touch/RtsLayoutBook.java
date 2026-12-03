@@ -188,11 +188,18 @@ public final class RtsLayoutBook {
 	}
 
 	public String toJson() {
+		return toJson(true);
+	}
+
+	/**
+	 * @param all false to write only the layout in force, for handing one scheme to another player
+	 */
+	public String toJson(final boolean all) {
 		final JsonValue root = new JsonValue(JsonValue.ValueType.object);
 		root.addChild("version", new JsonValue(VERSION));
 		root.addChild("active", new JsonValue(this.activeId));
 		final JsonValue array = new JsonValue(JsonValue.ValueType.array);
-		for (final Slot slot : this.slots) {
+		for (final Slot slot : (all ? this.slots : java.util.Collections.singletonList(active()))) {
 			final JsonValue item = new JsonValue(JsonValue.ValueType.object);
 			item.addChild("id", new JsonValue(slot.id));
 			item.addChild("name", new JsonValue(slot.name));
@@ -203,6 +210,57 @@ public final class RtsLayoutBook {
 		}
 		root.addChild("layouts", array);
 		return root.toJson(JsonWriter.OutputType.json);
+	}
+
+	/**
+	 * Adds every layout in the text to this book, renaming one whose name is taken so nothing is overwritten.
+	 *
+	 * @return how many layouts were added; 0 when the text holds no layout this build understands
+	 */
+	public int importText(final String text) {
+		final RtsLayoutBook parsed = read(text);
+		if (parsed != null) {
+			int added = 0;
+			for (final Slot slot : parsed.slots) {
+				if (this.slots.size() >= MAX_LAYOUTS) {
+					break;
+				}
+				create(uniqueName(slot.name), slot.layout);
+				added++;
+			}
+			return added;
+		}
+		// A file that holds one layout on its own, which is what a build before the layout book exported.
+		final RtsKeyLayout single = RtsKeyLayout.read(text);
+		if ((single == null) || single.isEmpty() || (this.slots.size() >= MAX_LAYOUTS)) {
+			return 0;
+		}
+		create(uniqueName("导入的布局"), single);
+		return 1;
+	}
+
+	/** A name no other layout uses, by adding a number in brackets, so an import never hides an existing scheme. */
+	private String uniqueName(final String wanted) {
+		String name = (wanted == null || wanted.trim().isEmpty()) ? "导入的布局" : wanted.trim();
+		if (byName(name) == null) {
+			return name;
+		}
+		for (int i = 2; i < 100; i++) {
+			final String candidate = name + " (" + i + ")";
+			if (byName(candidate) == null) {
+				return candidate;
+			}
+		}
+		return name + " (" + System.nanoTime() + ")";
+	}
+
+	private Slot byName(final String name) {
+		for (final Slot slot : this.slots) {
+			if (slot.name.equals(name)) {
+				return slot;
+			}
+		}
+		return null;
 	}
 
 	/** @return the saved book, or the fallback when the text is missing or unreadable */

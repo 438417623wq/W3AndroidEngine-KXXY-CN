@@ -3,7 +3,9 @@ package com.etheller.warsmash.android;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Bitmap;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.os.SystemClock;
 import android.view.MotionEvent;
@@ -47,6 +49,8 @@ final class RtsKeyView extends View {
 	private long longPressAt;
 	private int longPressMs;
 	private boolean longArmed;
+	private String iconRef;
+	private Bitmap iconBitmap;
 
 	RtsKeyView(final Context context, final RtsKeyBinding binding) {
 		super(context);
@@ -148,25 +152,36 @@ final class RtsKeyView extends View {
 		super.onDraw(canvas);
 		final float inset = 2f;
 		this.rect.set(inset, inset, getWidth() - inset, getHeight() - inset);
-		final float radius = Math.min(getWidth(), getHeight()) * 0.32f;
+		final com.etheller.warsmash.input.touch.RtsKeySkin skin = this.binding.skin;
+		final float radius = skin.radiusPx(this.rect.width(), this.rect.height());
 		final boolean lit = this.pressed || this.longArmed || this.latched
 				|| (this.editing && this.selected);
+		final Path outline = new Path();
+		outline.addRoundRect(this.rect, radius, radius, Path.Direction.CW);
+
 		this.paint.setStyle(Paint.Style.FILL);
-		this.paint.setColor(lit ? PRESSED : BACKGROUND);
-		canvas.drawRoundRect(this.rect, radius, radius, this.paint);
+		this.paint.setColor(lit ? skin.pressed : skin.background);
+		canvas.drawPath(outline, this.paint);
+
+		final String customIcon = RtsIcons.iconOf(this.binding);
+		if (this.binding.showsIcon() && RtsIcons.isCustom(customIcon)) {
+			// The player's own picture fills the button, so the fill above is only the backdrop while it loads.
+			RtsIcons.drawCustom(canvas, this.paint, this.bitmap(customIcon), this.rect,
+					skin.shape == com.etheller.warsmash.input.touch.RtsKeySkin.Shape.CIRCLE);
+		}
 
 		this.paint.setStyle(Paint.Style.STROKE);
 		this.paint.setStrokeWidth(Math.max(2f, getWidth() * 0.035f));
 		if (this.editing) {
 			this.paint.setColor(this.selected ? SELECTED_BORDER : EDIT_BORDER);
 		}
-		else if (this.binding.hasModifiers()) {
+		else if (this.binding.hasModifiers() && skin.isDefault()) {
 			this.paint.setColor(MODIFIER_TINT);
 		}
 		else {
-			this.paint.setColor(BORDER);
+			this.paint.setColor(skin.border);
 		}
-		canvas.drawRoundRect(this.rect, radius, radius, this.paint);
+		canvas.drawPath(outline, this.paint);
 
 		if (this.longArmed) {
 			final float progress = Math.min(1f,
@@ -178,39 +193,71 @@ final class RtsKeyView extends View {
 			postInvalidateOnAnimation();
 		}
 
+		final int ink = lit ? skin.pressedText : inkFor(skin);
+		final boolean drawsIcon = this.binding.showsIcon();
+		final boolean drawsText = this.binding.showsText();
+		if (drawsIcon) {
+			final boolean withText = drawsText;
+			final float iconSide = getWidth() * (withText ? 0.42f : 0.56f);
+			final float iconY = getHeight() * (withText ? 0.38f : 0.5f);
+			if (RtsIcons.isCustom(customIcon)) {
+				// Already drawn as the fill above.
+			}
+			else {
+				RtsIcons.draw(canvas, this.paint, customIcon, getWidth() / 2f, iconY, iconSide, ink);
+			}
+		}
+		if (drawsText) {
+			this.paint.setStyle(Paint.Style.FILL);
+			this.paint.setTextAlign(Paint.Align.CENTER);
+			final String label = text();
+			float textSize = getWidth() * (drawsIcon ? 0.24f : 0.36f);
+			if (label.length() >= 3) {
+				textSize = getWidth() * (drawsIcon ? 0.19f : 0.27f);
+			}
+			else if (label.length() == 2) {
+				textSize = getWidth() * (drawsIcon ? 0.22f : 0.32f);
+			}
+			this.paint.setTextSize(textSize);
+			this.paint.setColor(ink);
+			this.paint.setFakeBoldText(true);
+			final float baseline = drawsIcon ? getHeight() * 0.84f
+					: (getHeight() / 2f) - ((this.paint.descent() + this.paint.ascent()) / 2f);
+			canvas.drawText(label, getWidth() / 2f, baseline, this.paint);
+			this.paint.setFakeBoldText(false);
+		}
+
 		if (this.latched && !this.editing) {
 			// A dot marks a key that stays down, so it is not mistaken for a finger resting on it.
 			this.paint.setStyle(Paint.Style.FILL);
-			this.paint.setColor(0xFF06181A);
-			canvas.drawCircle(getWidth() - (getWidth() * 0.22f), getWidth() * 0.22f, getWidth() * 0.06f,
+			this.paint.setColor(ink);
+			canvas.drawCircle(getWidth() - (getWidth() * 0.22f), getWidth() * 0.22f, getWidth() * 0.055f,
 					this.paint);
 		}
+	}
 
-		this.paint.setStyle(Paint.Style.FILL);
-		this.paint.setTextAlign(Paint.Align.CENTER);
-		final String label = text();
-		float textSize = getWidth() * 0.36f;
-		if (label.length() >= 3) {
-			textSize = getWidth() * 0.27f;
+	/** Text that reads on the key's own colour, whichever theme it was given. */
+	private static int inkFor(final com.etheller.warsmash.input.touch.RtsKeySkin skin) {
+		return skin.text;
+	}
+
+	private Bitmap bitmap(final String icon) {
+		if (this.iconRef == null || !this.iconRef.equals(icon)) {
+			this.iconRef = icon;
+			this.iconBitmap = RtsIcons.custom(getContext(), icon);
 		}
-		else if (label.length() == 2) {
-			textSize = getWidth() * 0.32f;
-		}
-		this.paint.setTextSize(textSize);
-		final boolean toggle = RtsKeyBinding.TOGGLE_LR.equals(this.binding.action);
-		this.paint.setColor(lit ? TEXT_PRESSED
-				: (toggle ? (this.rightMode ? 0xFFFF9E5E : 0xFF2FD8CB)
-						: (this.binding.hasModifiers() ? 0xFFEADAFF : TEXT)));
-		this.paint.setFakeBoldText(true);
-		final float baseline = (getHeight() / 2f) - ((this.paint.descent() + this.paint.ascent()) / 2f);
-		canvas.drawText(label, getWidth() / 2f, baseline, this.paint);
-		this.paint.setFakeBoldText(false);
+		return this.iconBitmap;
 	}
 
 	@Override
 	public boolean onTouchEvent(final MotionEvent event) {
 		switch (event.getActionMasked()) {
 		case MotionEvent.ACTION_DOWN:
+			if (!this.binding.skin.contains(event.getX(), event.getY(), getWidth(), getHeight())) {
+				// The corner of a round button is not part of it: the touch is swallowed rather than passed on, so a
+				// thumb resting on the edge of a key never becomes a click on the map behind it.
+				return true;
+			}
 			this.downRawX = event.getRawX();
 			this.downRawY = event.getRawY();
 			this.moved = false;
@@ -225,7 +272,6 @@ final class RtsKeyView extends View {
 			else {
 				this.pressed = true;
 				invalidate();
-				performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
 				if (this.overlay != null) {
 					this.overlay.pressKey(this);
 				}

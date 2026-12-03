@@ -10,10 +10,19 @@ public final class RtsOverlayState {
 	public static final float MAX_PAN_SPEED = 2f;
 	public static final long MIN_BOX_HOLD_MS = 120;
 	public static final long MAX_BOX_HOLD_MS = 500;
-	public static final float MIN_ZOOM = 0.5f;
-	public static final float MAX_ZOOM = 2f;
-	/** Zoom steps one whole turn of the slider spans; the camera moves in whole presets. */
-	private static final float ZOOM_STEPS_PER_UNIT = 4f;
+	/** The camera's eye moves this far from the map's own distance: below 1 it is pulled back to show more. */
+	public static final float MIN_VIEW_ZOOM = 0.6f;
+	public static final float MAX_VIEW_ZOOM = 3f;
+	/** How many steps of the vibration motor a press may ask for; 0 turns the vibration off. */
+	public static final int MAX_HAPTIC_LEVEL = 3;
+	/**
+	 * The widths over heights the world may be drawn at: 0 keeps the screen's own shape and fills it, the rest leave
+	 * black bars so a phone shows the same framing as a desktop. Index into this with {@link #aspect()}.
+	 */
+	public static final float[] ASPECTS = { 0f, 16f / 9f, 16f / 10f, 4f / 3f };
+	public static final String[] ASPECT_NAMES = { "铺满", "16:9", "16:10", "4:3" };
+	/** The render scales offered for the world, in percent; 100 draws at the screen's own resolution. */
+	public static final int[] RENDER_SCALES = { 100, 85, 75, 60, 50 };
 
 	private static final RtsOverlayState INSTANCE = new RtsOverlayState();
 
@@ -23,14 +32,16 @@ public final class RtsOverlayState {
 
 	private volatile float panSpeed = 1f;
 	private volatile long boxHoldMs = 260;
-	private volatile float zoom = 1f;
+	private volatile float viewZoom = 1f;
+	private volatile int aspect;
+	private volatile int renderScalePercent = 100;
+	private volatile int hapticLevel = 2;
 	private volatile boolean rightButton;
 	private volatile boolean groupBarVisible = true;
 	private volatile boolean shiftVisible = true;
 	private volatile boolean keyLayerVisible = true;
 	private volatile RtsLayoutBook book = RtsLayoutBook.fresh();
 	private volatile Runnable feedback;
-	private volatile boolean zoomDirty;
 
 	private RtsOverlayState() {
 	}
@@ -51,32 +62,53 @@ public final class RtsOverlayState {
 		this.boxHoldMs = Math.max(MIN_BOX_HOLD_MS, Math.min(MAX_BOX_HOLD_MS, boxHoldMs));
 	}
 
-	public float zoom() {
-		return this.zoom;
+	/**
+	 * @return how far the camera's eye sits from where the map put it; 1 is the map's own view, below it the eye is
+	 *         pulled back so more of the map is on screen, above it the eye moves in
+	 */
+	public float viewZoom() {
+		return this.viewZoom;
 	}
 
-	/** @param zoom 1 is the camera as the map made it; above it moves nearer, below it farther */
-	public void setZoom(final float zoom) {
-		final float next = clamp(zoom, MIN_ZOOM, MAX_ZOOM);
-		if (Math.abs(next - this.zoom) > 0.001f) {
-			this.zoom = next;
-			this.zoomDirty = true;
-		}
+	public void setViewZoom(final float viewZoom) {
+		this.viewZoom = clamp(viewZoom, MIN_VIEW_ZOOM, MAX_VIEW_ZOOM);
 	}
 
-	/** How many camera presets away from the map's own view the slider asks for. */
-	public int zoomSteps() {
-		return Math.round((this.zoom - 1f) * ZOOM_STEPS_PER_UNIT);
+	/** Multiplies the eye distance by this, used by a pinch: the camera follows while the fingers move. */
+	public void zoomBy(final float factor) {
+		setViewZoom(this.viewZoom * factor);
 	}
 
-	/** Whether the slider moved since the engine last applied it. */
-	public boolean zoomDirty() {
-		return this.zoomDirty;
+	/** Index into {@link #ASPECTS}: 0 fills the screen, the rest ask for black bars around a fixed shape. */
+	public int aspect() {
+		return this.aspect;
 	}
 
-	/** Cleared once the camera has been moved, so zooming by hand afterwards keeps its effect. */
-	public void clearZoomDirty() {
-		this.zoomDirty = false;
+	public void setAspect(final int aspect) {
+		this.aspect = Math.max(0, Math.min(ASPECTS.length - 1, aspect));
+	}
+
+	/** The width over height the world should be drawn at, or 0 to fill the screen. */
+	public float aspectRatio() {
+		return ASPECTS[this.aspect];
+	}
+
+	/** The percentage of the screen's pixels the world is drawn at; the interface always stays at full size. */
+	public int renderScalePercent() {
+		return this.renderScalePercent;
+	}
+
+	public void setRenderScalePercent(final int percent) {
+		this.renderScalePercent = Math.max(50, Math.min(100, percent));
+	}
+
+	/** 0 turns the press vibration off, 1 to 3 make it stronger. */
+	public int hapticLevel() {
+		return this.hapticLevel;
+	}
+
+	public void setHapticLevel(final int level) {
+		this.hapticLevel = Math.max(0, Math.min(MAX_HAPTIC_LEVEL, level));
 	}
 
 	public boolean rightButton() {

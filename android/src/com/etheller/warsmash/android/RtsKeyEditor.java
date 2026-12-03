@@ -20,6 +20,7 @@ import android.widget.TextView;
 
 import com.etheller.warsmash.input.touch.RtsKeyBinding;
 import com.etheller.warsmash.input.touch.RtsKeyCatalog;
+import com.etheller.warsmash.input.touch.RtsKeySkin;
 
 import java.util.List;
 
@@ -43,6 +44,12 @@ final class RtsKeyEditor extends LinearLayout {
 
 		/** The player put the panel away without leaving layout mode. */
 		void onClose();
+
+		/** The player wants one of the built-in pictures on this key. */
+		void onPickIcon(RtsKeyBinding key);
+
+		/** The player wants a picture of their own on this key. */
+		void onPickImage(RtsKeyBinding key);
 	}
 
 	private static final int CARD = 0xFF141C1F;
@@ -67,6 +74,17 @@ final class RtsKeyEditor extends LinearLayout {
 	private SeekBar sizeBar;
 	private TextView actionValue;
 	private TextView lockHint;
+	private LinearLayout appearance;
+	private LinearLayout shapeRow;
+	private LinearLayout radiusRow;
+	private SeekBar radiusBar;
+	private TextView radiusValue;
+	private LinearLayout displayRow;
+	private LinearLayout themeRow;
+	private LinearLayout backgroundRow;
+	private LinearLayout pressedRow;
+	private TextView iconValue;
+	private boolean appearanceOpen;
 
 	private String group = RtsKeyCatalog.COMMON;
 	/** How large the panel is drawn, set by a pinch so the keys can be placed on a small screen. */
@@ -116,6 +134,10 @@ final class RtsKeyEditor extends LinearLayout {
 				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 		addView(gridScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 				ViewGroup.LayoutParams.WRAP_CONTENT));
+
+		this.appearance = buildAppearance();
+		this.appearance.setVisibility(GONE);
+		addView(this.appearance, rowParams());
 
 		addView(buildFooter(), rowParams());
 
@@ -181,6 +203,20 @@ final class RtsKeyEditor extends LinearLayout {
 				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		closeParams.leftMargin = px(10);
 		close.setOnClickListener(v -> this.host.onClose());
+		final TextView look = pill("外观", false);
+		look.setTag("toggleAppearance");
+		look.setOnClickListener(v -> {
+			this.appearanceOpen = !this.appearanceOpen;
+			if (this.appearance != null) {
+				this.appearance.setVisibility(this.appearanceOpen ? VISIBLE : GONE);
+			}
+			refresh();
+		});
+		final LinearLayout.LayoutParams lookParams = new LinearLayout.LayoutParams(
+				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		lookParams.rightMargin = px(6);
+		row.addView(look, lookParams);
+
 		row.addView(close, closeParams);
 		return row;
 	}
@@ -479,6 +515,7 @@ final class RtsKeyEditor extends LinearLayout {
 
 		this.sizeBar.setProgress(Math.round(this.binding.sizeDp) - 36);
 		this.sizeValue.setText(Math.round(this.binding.sizeDp) + "dp");
+		refreshAppearance();
 	}
 
 	private String modifierText() {
@@ -531,6 +568,313 @@ final class RtsKeyEditor extends LinearLayout {
 		this.binding.label = entry.label;
 		refresh();
 		this.host.onKeyChanged();
+	}
+
+	// --------------------------------------------------------------- appearance
+
+	/** The colours a key can be given in one tap; the panel is small, so a palette beats a colour wheel. */
+	private static final int[] PALETTE = { 0xC8121A1D, 0xE61B2529, 0xFF223034, 0xFF0E5A52, 0xFF2FD8CB, 0xFF7FE9DF,
+			0xD2201710, 0xFFFFB74D, 0xD21B1426, 0xFFB98CFF, 0xFF121F18, 0xFF73D68C, 0xFF3A1A1A, 0xFFE24B4A,
+			(int) 0xFFFFFFFFL, 0x00000000 };
+
+	private LinearLayout buildAppearance() {
+		final LinearLayout column = new LinearLayout(getContext());
+		column.setOrientation(VERTICAL);
+		column.setPadding(0, px(4), 0, px(2));
+
+		this.displayRow = new LinearLayout(getContext());
+		this.displayRow.setOrientation(HORIZONTAL);
+		this.displayRow.setGravity(Gravity.CENTER_VERTICAL);
+		this.displayRow.addView(tag("显示"));
+		final RtsKeyBinding.TextMode[] modes = { RtsKeyBinding.TextMode.TEXT, RtsKeyBinding.TextMode.ICON,
+				RtsKeyBinding.TextMode.BOTH };
+		final String[] modeNames = { "文字", "图标", "两者" };
+		for (int i = 0; i < modes.length; i++) {
+			final RtsKeyBinding.TextMode mode = modes[i];
+			final TextView chip = pill(modeNames[i], false);
+			chip.setTag("display:" + mode.id);
+			chip.setOnClickListener(v -> {
+				if (this.binding == null) {
+					return;
+				}
+				this.binding.textMode = mode;
+				refresh();
+				this.host.onKeyChanged();
+			});
+			this.displayRow.addView(chip, gap(i));
+		}
+		this.displayRow.addView(new View(getContext()), new LinearLayout.LayoutParams(px(4), px(1), 1f));
+
+		this.iconValue = pill("图标", false);
+		this.iconValue.setTag("icon:pick");
+		this.iconValue.setOnClickListener(v -> {
+			if ((this.binding != null) && (this.host != null)) {
+				this.host.onPickIcon(this.binding);
+			}
+		});
+		this.displayRow.addView(this.iconValue);
+		final TextView auto = pill("自动", false);
+		auto.setTag("icon:auto");
+		auto.setOnClickListener(v -> {
+			if (this.binding == null) {
+				return;
+			}
+			this.binding.icon = "";
+			this.binding.textMode = RtsKeyBinding.TextMode.ICON;
+			refresh();
+			this.host.onKeyChanged();
+		});
+		this.displayRow.addView(auto, gap(0));
+		final TextView album = pill("相册", false);
+		album.setTag("icon:image");
+		album.setOnClickListener(v -> {
+			if ((this.binding != null) && (this.host != null)) {
+				this.host.onPickImage(this.binding);
+			}
+		});
+		this.displayRow.addView(album, gap(0));
+		column.addView(this.displayRow, rowParams());
+
+		this.shapeRow = new LinearLayout(getContext());
+		this.shapeRow.setOrientation(HORIZONTAL);
+		this.shapeRow.setGravity(Gravity.CENTER_VERTICAL);
+		this.shapeRow.addView(tag("形状"));
+		final com.etheller.warsmash.input.touch.RtsKeySkin.Shape[] shapes = {
+				com.etheller.warsmash.input.touch.RtsKeySkin.Shape.CIRCLE,
+				com.etheller.warsmash.input.touch.RtsKeySkin.Shape.ROUNDED,
+				com.etheller.warsmash.input.touch.RtsKeySkin.Shape.CAPSULE,
+				com.etheller.warsmash.input.touch.RtsKeySkin.Shape.SQUARE };
+		final String[] shapeNames = { "圆", "圆角", "胶囊", "方" };
+		for (int i = 0; i < shapes.length; i++) {
+			final com.etheller.warsmash.input.touch.RtsKeySkin.Shape shape = shapes[i];
+			final TextView chip = pill(shapeNames[i], false);
+			chip.setTag("shape:" + shape.id);
+			chip.setOnClickListener(v -> {
+				if (this.binding == null) {
+					return;
+				}
+				this.binding.skin.shape = shape;
+				refresh();
+				this.host.onKeyChanged();
+			});
+			this.shapeRow.addView(chip, gap(i));
+		}
+		column.addView(this.shapeRow, rowParams());
+
+		this.radiusRow = new LinearLayout(getContext());
+		this.radiusRow.setOrientation(HORIZONTAL);
+		this.radiusRow.setGravity(Gravity.CENTER_VERTICAL);
+		this.radiusRow.addView(tag("圆角"));
+		this.radiusBar = new SeekBar(getContext());
+		this.radiusBar.setMax(50);
+		this.radiusBar.setOnSeekBarChangeListener(new SimpleSeek() {
+			@Override
+			public void onProgressChanged(final SeekBar seekBar, final int progress, final boolean fromUser) {
+				if (fromUser && (RtsKeyEditor.this.binding != null)) {
+					RtsKeyEditor.this.binding.skin.radiusPercent = progress;
+					RtsKeyEditor.this.binding.skin.shape = com.etheller.warsmash.input.touch.RtsKeySkin.Shape.ROUNDED;
+					RtsKeyEditor.this.radiusValue.setText(progress + "%");
+					RtsKeyEditor.this.host.onKeyChanged();
+				}
+			}
+		});
+		this.radiusRow.addView(this.radiusBar, new LinearLayout.LayoutParams(0, px(30), 1f));
+		this.radiusValue = tag("32%");
+		this.radiusValue.setTextColor(ACCENT);
+		this.radiusRow.addView(this.radiusValue);
+		column.addView(this.radiusRow, rowParams());
+
+		this.themeRow = new LinearLayout(getContext());
+		this.themeRow.setOrientation(HORIZONTAL);
+		this.themeRow.setGravity(Gravity.CENTER_VERTICAL);
+		this.themeRow.addView(tag("主题"));
+		for (int i = 0; i < com.etheller.warsmash.input.touch.RtsKeySkin.THEMES.length; i++) {
+			final com.etheller.warsmash.input.touch.RtsKeySkin.Theme theme =
+					com.etheller.warsmash.input.touch.RtsKeySkin.THEMES[i];
+			final TextView chip = pill(theme.label, false);
+			chip.setTag("theme:" + theme.id);
+			chip.setOnClickListener(v -> {
+				if (this.binding == null) {
+					return;
+				}
+				this.binding.skin.applyTheme(theme.id);
+				refresh();
+				this.host.onKeyChanged();
+			});
+			this.themeRow.addView(chip, gap(i));
+		}
+		column.addView(this.themeRow, rowParams());
+
+		this.backgroundRow = paletteRow("底色", color -> {
+			if (this.binding == null) {
+				return;
+			}
+			this.binding.skin.setBackground(color);
+			this.binding.skin.setText(contrastOf(color));
+			this.binding.skin.setPressed(brighten(color, 0.55f));
+			this.binding.skin.setPressedText(contrastOf(brighten(color, 0.55f)));
+			refresh();
+			this.host.onKeyChanged();
+		});
+		column.addView(this.backgroundRow, rowParams());
+
+		this.pressedRow = paletteRow("按下", color -> {
+			if (this.binding == null) {
+				return;
+			}
+			this.binding.skin.setPressed(color);
+			this.binding.skin.setPressedText(contrastOf(color));
+			refresh();
+			this.host.onKeyChanged();
+		});
+		column.addView(this.pressedRow, rowParams());
+		return column;
+	}
+
+	private LinearLayout paletteRow(final String label, final IntSink sink) {
+		final LinearLayout row = new LinearLayout(getContext());
+		row.setOrientation(HORIZONTAL);
+		row.setGravity(Gravity.CENTER_VERTICAL);
+		row.addView(tag(label));
+		final HorizontalScrollView scroll = new HorizontalScrollView(getContext());
+		scroll.setHorizontalScrollBarEnabled(false);
+		final LinearLayout palette = new LinearLayout(getContext());
+		palette.setOrientation(HORIZONTAL);
+		palette.setTag("palette:" + label);
+		for (int i = 0; i < PALETTE.length; i++) {
+			final int color = PALETTE[i];
+			final View swatch = new View(getContext());
+			final GradientDrawable drawable = new GradientDrawable();
+			drawable.setColor(color);
+			drawable.setCornerRadius(px(5));
+			drawable.setStroke(px(1), 0x66FFFFFF);
+			swatch.setBackground(drawable);
+			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(px(26), px(20));
+			params.rightMargin = px(3);
+			swatch.setOnClickListener(v -> sink.accept(color));
+			palette.addView(swatch, params);
+		}
+		scroll.addView(palette, new HorizontalScrollView.LayoutParams(
+				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+		row.addView(scroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		return row;
+	}
+
+	private interface IntSink {
+		void accept(int value);
+	}
+
+	private TextView tag(final String text) {
+		final TextView view = new TextView(getContext());
+		view.setText(text);
+		view.setTextColor(TEXT_DIM);
+		view.setTextSize(10);
+		view.setPadding(0, 0, px(6), 0);
+		view.setMinWidth(px(30));
+		return view;
+	}
+
+	private LinearLayout.LayoutParams gap(final int index) {
+		final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		if (index > 0) {
+			params.leftMargin = px(4);
+		}
+		return params;
+	}
+
+	/** Black or white, whichever reads on the colour: a palette change never leaves the label invisible. */
+	static int contrastOf(final int color) {
+		final float luminance = (0.299f * ((color >> 16) & 0xFF)) + (0.587f * ((color >> 8) & 0xFF))
+				+ (0.114f * (color & 0xFF));
+		return (luminance > 150f) ? 0xFF06181A : 0xFFF2F7F7;
+	}
+
+	private static int brighten(final int color, final float amount) {
+		final int a = (color >>> 24) & 0xFF;
+		final int r = Math.min(255, (int) (((color >> 16) & 0xFF) + ((255 - ((color >> 16) & 0xFF)) * amount)));
+		final int g = Math.min(255, (int) (((color >> 8) & 0xFF) + ((255 - ((color >> 8) & 0xFF)) * amount)));
+		final int b = Math.min(255, (int) ((color & 0xFF) + ((255 - (color & 0xFF)) * amount)));
+		return (a << 24) | (r << 16) | (g << 8) | b;
+	}
+
+	private void refreshAppearance() {
+		if ((this.binding == null) || (this.displayRow == null)) {
+			return;
+		}
+		final com.etheller.warsmash.input.touch.RtsKeySkin skin = this.binding.skin;
+		for (int i = 0; i < this.displayRow.getChildCount(); i++) {
+			final View child = this.displayRow.getChildAt(i);
+			final Object tag = child.getTag();
+			if ((tag instanceof String) && ((String) tag).startsWith("display:")) {
+				stylePill((TextView) child,
+						((String) tag).endsWith(":" + this.binding.textMode.id));
+			}
+		}
+		for (int i = 0; i < this.shapeRow.getChildCount(); i++) {
+			final View child = this.shapeRow.getChildAt(i);
+			final Object tag = child.getTag();
+			if ((tag instanceof String) && ((String) tag).startsWith("shape:")) {
+				stylePill((TextView) child, ((String) tag).endsWith(":" + skin.shape.id));
+			}
+		}
+		for (int i = 0; i < this.themeRow.getChildCount(); i++) {
+			final View child = this.themeRow.getChildAt(i);
+			final Object tag = child.getTag();
+			if ((tag instanceof String) && ((String) tag).startsWith("theme:")) {
+				stylePill((TextView) child, ((String) tag).endsWith(":" + skin.theme));
+			}
+		}
+		this.radiusRow.setVisibility(skin.shape == com.etheller.warsmash.input.touch.RtsKeySkin.Shape.ROUNDED
+				? VISIBLE
+				: GONE);
+		this.radiusBar.setProgress(skin.radiusPercent);
+		this.radiusValue.setText(skin.radiusPercent + "%");
+		final String icon = RtsIcons.iconOf(this.binding);
+		this.iconValue.setText("图标：" + (RtsIcons.isCustom(icon) ? "自定义" : iconName(icon)));
+		for (int i = 0; i < this.appearance.getChildCount(); i++) {
+			final View row = this.appearance.getChildAt(i);
+			if (!(row instanceof LinearLayout)) {
+				continue;
+			}
+			for (int j = 0; j < ((LinearLayout) row).getChildCount(); j++) {
+				final View scroller = ((LinearLayout) row).getChildAt(j);
+				if (scroller instanceof HorizontalScrollView) {
+					final View content = ((HorizontalScrollView) scroller).getChildAt(0);
+					if (content != null) {
+						styleSwatches(content, skin);
+					}
+				}
+			}
+		}
+	}
+
+	private void styleSwatches(final View palette, final com.etheller.warsmash.input.touch.RtsKeySkin skin) {
+		final Object tag = palette.getTag();
+		final boolean pressed = (tag instanceof String) && ((String) tag).contains("按下");
+		if (!(palette instanceof LinearLayout)) {
+			return;
+		}
+		final LinearLayout row = (LinearLayout) palette;
+		for (int i = 0; i < row.getChildCount(); i++) {
+			final View swatch = row.getChildAt(i);
+			final GradientDrawable drawable = new GradientDrawable();
+			final int color = PALETTE[i];
+			drawable.setColor(color);
+			drawable.setCornerRadius(px(5));
+			final boolean chosen = (color == (pressed ? skin.pressed : skin.background));
+			drawable.setStroke(px(chosen ? 2 : 1), chosen ? ACCENT : 0x66FFFFFF);
+			swatch.setBackground(drawable);
+		}
+	}
+
+	private static String iconName(final String id) {
+		for (final RtsIcons.Icon icon : RtsIcons.ALL) {
+			if (icon.id.equals(id)) {
+				return icon.label;
+			}
+		}
+		return "图标";
 	}
 
 	// ------------------------------------------------------------------ chrome

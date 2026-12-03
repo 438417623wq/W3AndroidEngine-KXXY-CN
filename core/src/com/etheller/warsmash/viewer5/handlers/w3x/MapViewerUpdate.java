@@ -134,15 +134,19 @@ final class MapViewerUpdate {
 	 */
 	private static float beginScaledWorld(final War3MapViewer viewer, final boolean allowed) {
 		float scale = 1f;
-		if (allowed && (viewer.renderScale < 1f)) {
+		// The overlay's own render scale only ever lowers what the graphics options asked for, so a player who set the
+		// game to draw at half size for speed does not get it raised again from inside a match.
+		final float wanted = Math.min(viewer.renderScale,
+				com.etheller.warsmash.input.touch.RtsOverlayState.get().renderScalePercent() / 100f);
+		if (allowed && (wanted < 1f)) {
 			final Rectangle rect = viewer.worldScene.camera.rect;
 			final int width = Math.max(Gdx.graphics.getBackBufferWidth(), (int) Math.ceil(rect.x + rect.width));
 			final int height = Math.max(Gdx.graphics.getBackBufferHeight(), (int) Math.ceil(rect.y + rect.height));
-			if (viewer.renderScaler.begin(width, height, viewer.renderScale)) {
-				scale = viewer.renderScale;
+			if (viewer.renderScaler.begin(width, height, wanted)) {
+				scale = wanted;
 			}
 		}
-		else if (viewer.renderScale >= 1f) {
+		else if (wanted >= 1f) {
 			viewer.renderScaler.dispose();
 		}
 		viewer.worldScene.setRenderScale(scale);

@@ -20,7 +20,10 @@ final class RtsOverlaySettings {
 	private static final String KEY_BALL_Y = "ballY";
 	private static final String KEY_PAN = "panSpeed";
 	private static final String KEY_BOX = "boxHoldMs";
-	private static final String KEY_ZOOM = "zoom";
+	private static final String KEY_VIEW_ZOOM = "viewZoom";
+	private static final String KEY_ASPECT = "aspect";
+	private static final String KEY_RENDER_SCALE = "renderScale";
+	private static final String KEY_HAPTIC = "haptic";
 	private static final String KEY_GROUP_BAR = "groupBarVisible";
 	private static final String KEY_SHIFT = "shiftVisible";
 	private static final String KEY_LAYER = "keyLayerVisible";
@@ -67,7 +70,10 @@ final class RtsOverlaySettings {
 	void loadInto(final RtsOverlayState state) {
 		state.setPanSpeed(this.prefs.getFloat(KEY_PAN, state.panSpeed()));
 		state.setBoxHoldMs(this.prefs.getLong(KEY_BOX, state.boxHoldMs()));
-		state.setZoom(this.prefs.getFloat(KEY_ZOOM, state.zoom()));
+		state.setViewZoom(this.prefs.getFloat(KEY_VIEW_ZOOM, state.viewZoom()));
+		state.setAspect(this.prefs.getInt(KEY_ASPECT, state.aspect()));
+		state.setRenderScalePercent(this.prefs.getInt(KEY_RENDER_SCALE, state.renderScalePercent()));
+		state.setHapticLevel(this.prefs.getInt(KEY_HAPTIC, state.hapticLevel()));
 		state.setGroupBarVisible(this.prefs.getBoolean(KEY_GROUP_BAR, true));
 		state.setShiftVisible(this.prefs.getBoolean(KEY_SHIFT, true));
 		state.setKeyLayerVisible(this.prefs.getBoolean(KEY_LAYER, true));
@@ -86,7 +92,9 @@ final class RtsOverlaySettings {
 
 	void saveFrom(final RtsOverlayState state) {
 		this.prefs.edit().putFloat(KEY_PAN, state.panSpeed()).putLong(KEY_BOX, state.boxHoldMs())
-				.putFloat(KEY_ZOOM, state.zoom()).putBoolean(KEY_GROUP_BAR, state.groupBarVisible())
+				.putFloat(KEY_VIEW_ZOOM, state.viewZoom()).putInt(KEY_ASPECT, state.aspect())
+				.putInt(KEY_RENDER_SCALE, state.renderScalePercent()).putInt(KEY_HAPTIC, state.hapticLevel())
+				.putBoolean(KEY_GROUP_BAR, state.groupBarVisible())
 				.putBoolean(KEY_SHIFT, state.shiftVisible()).putBoolean(KEY_LAYER, state.keyLayerVisible())
 				.putString(KEY_BOOK, state.book().toJson()).apply();
 	}

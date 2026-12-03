@@ -146,6 +146,15 @@ public final class RtsKeyLayout {
 			item.addChild("hold", new JsonValue(key.hold));
 			item.addChild("trigger", new JsonValue(key.trigger.id));
 			item.addChild("holdMs", new JsonValue(key.holdMs));
+			if (!key.icon.isEmpty()) {
+				item.addChild("icon", new JsonValue(key.icon));
+			}
+			if (key.textMode != RtsKeyBinding.TextMode.TEXT) {
+				item.addChild("textMode", new JsonValue(key.textMode.id));
+			}
+			if (!key.skin.isDefault()) {
+				key.skin.write(item);
+			}
 			if (!key.mods.isEmpty()) {
 				final JsonValue mods = new JsonValue(JsonValue.ValueType.array);
 				for (final String mod : key.mods) {
@@ -189,6 +198,10 @@ public final class RtsKeyLayout {
 						readMods(item), trigger, item.getInt("holdMs", RtsKeyBinding.DEFAULT_HOLD_MS),
 						item.getFloat("x", 0.9f), item.getFloat("y", 0.5f), item.getFloat("size", 46));
 				clamp(key);
+				key.icon = item.getString("icon", "");
+				key.textMode = RtsKeyBinding.TextMode.parse(item.getString("textMode", null),
+						RtsKeyBinding.TextMode.TEXT);
+				key.skin = RtsKeySkin.read(item, key.skin);
 				layout.add(key);
 			}
 			return layout;

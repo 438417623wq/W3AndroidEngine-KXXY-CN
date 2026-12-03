@@ -118,6 +118,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.MeleeUIAbility
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.command.ClickableActionFrame;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.command.ClickableFrame;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.command.CommandCardCommandListener;
+import com.etheller.warsmash.input.touch.RtsOverlayState;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.command.CommandErrorListener;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.command.QueueIconListener;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.dialog.CScriptDialog;
@@ -487,7 +488,14 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	private boolean worldFrameFullScreen;
 	private Rectangle scriptWorldRect;
 	private int worldFrameWidth;
+	/** The picture shape the world was last laid out for, so a change from the panel takes effect at once. */
+	private int appliedAspect = -1;
+	private int lastResizeWidth;
+	private int lastResizeHeight;
 	private int worldFrameHeight;
+	/** The black parts left around the world when the player asked for a fixed picture shape; none when it fills. */
+	private final Rectangle[] worldBars = { new Rectangle(), new Rectangle() };
+	private int worldBarCount;
 
 	boolean swallowNextTypedChar;
 
@@ -1231,6 +1239,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 
 	@Override
 	public void render(final SpriteBatch batch, final GlyphLayout glyphLayout) {
+		applyAspectIfChanged();
 		// The dialogs are drawn by renderModal, over the minimap and the interface's 3D models drawn after this.
 		for (int i = 0; i < this.modalFrames.length; i++) {
 			this.modalFramesShown[i] = this.modalFrames[i].isVisible();
@@ -1493,6 +1502,9 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 
 	@Override
 	public void resize(final int width, final int height) {
+		this.lastResizeWidth = width;
+		this.lastResizeHeight = height;
+		this.appliedAspect = RtsOverlayState.get().aspect();
 		this.cameraManager.resize(setupWorldFrameViewport(width, height));
 		this.infoPanel.positionPortrait();
 		this.groups.anchorHeroBar();
@@ -1624,8 +1636,10 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		this.worldFrameWidth = width;
 		this.worldFrameHeight = height;
 		if (this.scriptWorldRect != null) {
+			// A script that sets its own world rectangle knows what it wants, so no bar is put around it.
 			this.tempRect.set(this.scriptWorldRect);
 			this.cameraManager.setProjectionHeightScale(1);
+			this.worldBarCount = 0;
 			return this.tempRect;
 		}
 		this.tempRect.x = 0;
@@ -1634,6 +1648,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 			this.tempRect.y = 0;
 			this.tempRect.height = height;
 			this.cameraManager.setProjectionHeightScale(1);
+			applyWorldAspect(width, height);
 			return this.tempRect;
 		}
 		// The classic world is projected into the strip between the top bar (0.015 of the 0.6 high UI) and the console
@@ -1648,7 +1663,72 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		this.tempRect.y = height - (int) viewportHeight;
 		this.tempRect.height = (int) viewportHeight;
 		this.cameraManager.setProjectionHeightScale(viewportHeight / stripHeight);
+		applyWorldAspect(width, height);
 		return this.tempRect;
+	}
+
+	/**
+	 * Shrinks the world to the picture shape the player chose and notes the bars that stay black, so a phone can show
+	 * the same framing as a desktop. Only the world moves: the interface keeps the whole screen, because its layout is
+	 * built from proportions of the screen and would be cut otherwise.
+	 */
+	private void applyWorldAspect(final int width, final int height) {
+		this.worldBarCount = 0;
+		final float ratio = RtsOverlayState.get().aspectRatio();
+		if ((ratio <= 0) || (this.tempRect.width <= 0) || (this.tempRect.height <= 0)) {
+			return;
+		}
+		final float current = this.tempRect.width / this.tempRect.height;
+		float worldWidth = this.tempRect.width;
+		float worldHeight = this.tempRect.height;
+		if (current > ratio) {
+			worldWidth = worldHeight * ratio;
+		}
+		else if (current < ratio) {
+			worldHeight = worldWidth / ratio;
+		}
+		else {
+			return;
+		}
+		final float left = this.tempRect.x + ((this.tempRect.width - worldWidth) / 2f);
+		final float bottom = this.tempRect.y + ((this.tempRect.height - worldHeight) / 2f);
+		if (current > ratio) {
+			this.worldBars[0].set(0, 0, left, height);
+			this.worldBars[1].set(left + worldWidth, 0, Math.max(0, width - (left + worldWidth)), height);
+			this.worldBarCount = 2;
+		}
+		else {
+			this.worldBars[0].set(0, 0, width, bottom);
+			this.worldBars[1].set(0, bottom + worldHeight, width, Math.max(0, height - (bottom + worldHeight)));
+			this.worldBarCount = 2;
+		}
+		this.tempRect.set(left, bottom, worldWidth, worldHeight);
+	}
+
+	/**
+	 * Re-lays the world out when the player picks another picture shape while a game runs, so the choice needs no
+	 * restart and no resize of the window.
+	 */
+	private void applyAspectIfChanged() {
+		if (this.appliedAspect == RtsOverlayState.get().aspect()) {
+			return;
+		}
+		this.appliedAspect = RtsOverlayState.get().aspect();
+		if ((this.lastResizeWidth > 0) && (this.lastResizeHeight > 0)) {
+			this.cameraManager.resize(setupWorldFrameViewport(this.lastResizeWidth, this.lastResizeHeight));
+		}
+	}
+
+	/**
+	 * @param out filled with the black bars around the world, if any
+	 * @return how many of the two entries were filled
+	 */
+	public int worldBars(final Rectangle[] out) {
+		final int count = this.worldBarCount;
+		for (int i = 0; (i < count) && (i < out.length); i++) {
+			out[i].set(this.worldBars[i]);
+		}
+		return Math.min(count, out.length);
 	}
 
 	public void positionPortrait() {

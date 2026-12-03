@@ -105,6 +105,8 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 	private Texture solidGreenTexture;
 
 	private ShapeRenderer shapeRenderer;
+	/** The black bars left around the world when a fixed picture shape is chosen; two is the most there can be. */
+	private final Rectangle[] worldBars = { new Rectangle(), new Rectangle() };
 
 
 	private Scene uiScene;
@@ -689,14 +691,38 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		PerfStats.renderEnd();
 	}
 
-	private void renderLibGDXContent(final int layer) {
+	/**
+	 * Paints the parts of the screen the world does not cover when the player asked for a fixed picture shape, so a
+	 * wide phone shows the framing of a 16:9 or a 4:3 screen instead of stretching the map over every pixel. The
+	 * interface is drawn afterwards on top, so the bars sit behind it and only the world is boxed in.
+	 */
+	private void fillWorldBars() {
+		final int count = this.meleeUI.worldBars(this.worldBars);
+		if (count <= 0) {
+			return;
+		}
+		Gdx.gl30.glDisable(GL30.GL_SCISSOR_TEST);
+		this.shapeRenderer.setProjectionMatrix(this.uiCamera.combined);
+		this.shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
+		this.shapeRenderer.setColor(0, 0, 0, 1);
+		for (int i = 0; i < count; i++) {
+			final Rectangle bar = this.worldBars[i];
+			if ((bar.width > 0) && (bar.height > 0)) {
+				this.shapeRenderer.rect(bar.x, bar.y, bar.width, bar.height);
+			}
+		}
+		this.shapeRenderer.end();
+		Gdx.gl30.glEnable(GL30.GL_SCISSOR_TEST);
+	}
 
+	private void renderLibGDXContent(final int layer) {
 		Gdx.gl30.glClear(GL30.GL_DEPTH_BUFFER_BIT);
 		WarsmashGdxGame.leaveViewerState(this.viewer.webGL);
 
 		Gdx.gl30.glActiveTexture(GL30.GL_TEXTURE0);
 
 		this.uiViewport.apply();
+		fillWorldBars();
 		this.batch.setColor(1, 1, 1, 1);
 		this.batch.setProjectionMatrix(this.uiCamera.combined);
 		final int drawsBefore = this.batch.totalRenderCalls;

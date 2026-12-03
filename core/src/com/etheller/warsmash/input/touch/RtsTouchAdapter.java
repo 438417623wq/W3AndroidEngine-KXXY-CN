@@ -27,6 +27,8 @@ public final class RtsTouchAdapter implements GestureListener {
 	private static final int SHIFT_SLOT = 10;
 	/** A drag from an item slot picks the item up, so a tap there may drift further before it becomes one. */
 	private static final float INVENTORY_DRAG_SLOPS = 2.5f;
+	/** How much one step of a pinch changes the eye distance. */
+	private static final float ZOOM_STEP = 1.08f;
 	private volatile boolean longPressOrders = true;
 	private boolean aiming;
 	/** A drag that means nothing: from the control group bar, or from a slot without an item. */
@@ -433,9 +435,10 @@ public final class RtsTouchAdapter implements GestureListener {
 
 	@Override
 	public void zoomStep(final int direction) {
-		final InputProcessor processor = processor();
-		if (processor != null) {
-			processor.scrolled(0, -direction);
+		// A pinch moves the eye itself rather than stepping through the map's camera presets: two fingers that spread
+		// apart pull the view in, two that close pull it back and show more of the map.
+		if (direction != 0) {
+			RtsOverlayState.get().zoomBy(direction > 0 ? 1f / ZOOM_STEP : ZOOM_STEP);
 			log("zoom " + direction);
 		}
 	}

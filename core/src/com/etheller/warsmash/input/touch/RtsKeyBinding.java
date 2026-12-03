@@ -63,9 +63,39 @@ public final class RtsKeyBinding {
 		}
 	}
 
+	/** What a button shows: its text, an icon, or both. */
+	public enum TextMode {
+		TEXT("text"), ICON("icon"), BOTH("both");
+
+		public final String id;
+
+		TextMode(final String id) {
+			this.id = id;
+		}
+
+		public static TextMode parse(final String id, final TextMode fallback) {
+			if (id != null) {
+				for (final TextMode mode : values()) {
+					if (mode.id.equalsIgnoreCase(id)) {
+						return mode;
+					}
+				}
+			}
+			return fallback;
+		}
+	}
+
 	public String id;
 	public String label;
 	public String action;
+	/**
+	 * The icon drawn on the button: an id of the built-in set, "file:name" for a picture the player picked, or empty to
+	 * let the catalogue pick one from the action.
+	 */
+	public String icon = "";
+	public TextMode textMode = TextMode.TEXT;
+	/** Outline and colours of this button; a layout carries its own look so it reads the same on another device. */
+	public RtsKeySkin skin = new RtsKeySkin();
 	/** Modifiers sent before the action; any mix of {@link #SHIFT}, {@link #CTRL} and {@link #ALT}. */
 	public final List<String> mods = new ArrayList<>();
 	public Trigger trigger = Trigger.TAP;
@@ -252,6 +282,19 @@ public final class RtsKeyBinding {
 	RtsKeyBinding copy() {
 		final RtsKeyBinding copy = new RtsKeyBinding(this.id, this.label, this.action, this.mods, this.trigger,
 				this.holdMs, this.x, this.y, this.sizeDp);
+		copy.icon = this.icon;
+		copy.textMode = this.textMode;
+		copy.skin = this.skin.copy();
 		return copy;
+	}
+
+	/** Whether the button draws an icon at all, which depends on the mode and on an icon being known. */
+	public boolean showsIcon() {
+		return (this.textMode != TextMode.TEXT) && !this.icon.isEmpty();
+	}
+
+	/** Whether the button draws its text at all. */
+	public boolean showsText() {
+		return this.textMode != TextMode.ICON;
 	}
 }
