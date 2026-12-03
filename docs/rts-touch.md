@@ -31,7 +31,18 @@ Everything below is in `core/src/com/etheller/warsmash/input/touch/` (shared log
   key layer replaces both. Hiding them also removes their invisible touch areas.
 - **Key layer** — show or hide the layer, pick the layout, open the editor.
 - **Tuning, live while you drag** — pan speed `0.50×–2.00×`, hold time before a drag becomes a box selection
-  `120–500 ms`, camera zoom `0.50×–2.00×`. `Reset` returns all three to defaults, `Reset` never touches your layouts.
+  `120–500 ms`, and view zoom `0.60×–3.00×`. The zoom pulls the eye back along its own line of sight, so the map's own
+  distance is untouched and scripts still read the camera field they always read; a two-finger pinch writes the same
+  value.
+- **Picture** — `Fill`, `16:9`, `16:10` or `4:3`. Only the world viewport is narrowed and the leftover is painted
+  black; the interface keeps the whole screen, because its layout comes from proportions of the screen. A change
+  mid-game re-lays the view without a restart. `Render resolution` `100% / 85% / 75% / 60% / 50%` only ever lowers what
+  the graphics options already chose.
+- **Vibration** — off, light, medium, strong. A tap buzzes briefly, a latch buzzes on press and again, shorter, on
+  release; a phone without a motor ignores it.
+- **Layout files** — export the current layout or all of them into `Download/Warsmash/rts`, share them, or copy them to
+  the clipboard; importing reads a picked file or the clipboard, takes either a whole book or a single layout, and never
+  overwrites an existing name.
 
 ## Gestures
 
@@ -82,14 +93,25 @@ rotation. Layouts are saved as JSON in the app's preferences; a layout written b
 (the old `hold` trigger simply becomes a latch).
 
 The default layout is twelve keys: `L/R`, `Shift`, `Ctrl`, `Q`, `W`, `E`, `Esc`, `Tab`, `1`, `Ctrl+1`, `Shift+1`, `A`.
+Each key carries its own look and picture, so a layout reads the same on another phone. A layout written before keys
+had pictures is read with them on; a letter key keeps its text either way, because no picture says "Q" better than "Q".
 
 ## Editor
 
 `Edit key layout` turns the layer into a workbench:
 
 - drag a key to move it, use the handles to resize it;
-- tap a key to open its panel: the action picker (nine scrollable groups, two rows), modifiers, trigger, size,
-  duplicate, delete;
+- tap a key to open its panel, which is split into three pages the way a desktop control editor splits a button:
+  **behaviour** (action picker with nine scrollable groups in two rows, modifiers, trigger, hold time), **look**
+  (shape, corner radius, five themes, colours for the resting and pressed states) and **picture** (text, icon or both,
+  and the icon library);
+- the icon library opens over the panel: thirty-six built-in pictures drawn as paths, plus the player's own imported
+  ones on top. `Import picture` takes one from the gallery and puts it straight on the key; a long press on your own
+  picture offers to delete it, and every key that wore it falls back to the picture its action suggests;
+- the left/right switch wears the mouse button in force when its label is shown, and both buttons — the one in force
+  lit, the other dimmed — when only the picture is shown;
+- `↶` and `↷` take a change back or put it in place again, forty steps deep, and `Reset` on a key returns it to its
+  defaults;
 - add a key from the toolbar, delete with the bin, and `Done` to leave — leaving releases every latch;
 - the panel can be dragged by its grip and pinched to scale between 0.7× and 1.6×, so it never covers the keys you
   are positioning.

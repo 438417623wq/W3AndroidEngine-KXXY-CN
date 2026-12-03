@@ -169,6 +169,14 @@ public class Camera {
 		this.dirty = true;
 	}
 
+	/**
+	 * The part of the window this camera draws into, in window pixels. It is the whole window unless a fixed picture
+	 * shape narrowed it, which is why anything sized in window pixels has to ask rather than assume.
+	 */
+	public Rectangle getViewport() {
+		return this.rect;
+	}
+
 	public float getFov() {
 		return this.fov;
 	}
@@ -295,7 +303,9 @@ public class Camera {
 		vectorHeap.set(v);
 		vectorHeap.prj(this.viewProjectionMatrix);
 
-		out.x = Math.round(((vectorHeap.x + 1) / 2) * viewport.width);
+		// The viewport is not always the whole window: a fixed picture shape leaves a bar on either side, and every
+		// caller of this (health bars, floating text, the minimap's view rectangle) draws in window pixels.
+		out.x = viewport.x + Math.round(((vectorHeap.x + 1) / 2) * viewport.width);
 		out.y = ((Gdx.graphics.getHeight() - viewport.y - viewport.height) + (viewport.height))
 				- Math.round(((vectorHeap.y + 1) / 2) * viewport.height);
 

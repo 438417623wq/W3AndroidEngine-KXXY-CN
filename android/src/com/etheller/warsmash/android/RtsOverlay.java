@@ -223,6 +223,16 @@ final class RtsOverlay extends FrameLayout {
 			pendingIconKey = key;
 			pickImage();
 		}
+
+		@Override
+		public void onUndo() {
+			undoLayout();
+		}
+
+		@Override
+		public void onRedo() {
+			redoLayout();
+		}
 	};
 
 	@Override
@@ -367,7 +377,99 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	void saveLayout() {
+		recordHistory();
 		this.settings.saveLayout(this.state.layout());
+	}
+
+	// ------------------------------------------------------------ undo history
+
+	/** How many changes can be taken back; deep enough for an arranging session, shallow enough to stay small. */
+	private static final int HISTORY_LIMIT = 40;
+	private final java.util.ArrayDeque<String> undoHistory = new java.util.ArrayDeque<>();
+	private final java.util.ArrayDeque<String> redoHistory = new java.util.ArrayDeque<>();
+	/** The layout as it was last written, so a save that changed nothing adds no step. */
+	private String committed;
+
+	/**
+	 * Every write of the layer passes through the save, so that is where a step is recorded: whatever the change was —
+	 * a drag, a colour, a deletion — it can be taken back without every control having to report it.
+	 */
+	private void recordHistory() {
+		final String now = this.state.layout().toJson();
+		if (this.committed == null) {
+			this.committed = now;
+			syncHistoryButtons();
+			return;
+		}
+		if (now.equals(this.committed)) {
+			return;
+		}
+		this.undoHistory.push(this.committed);
+		while (this.undoHistory.size() > HISTORY_LIMIT) {
+			this.undoHistory.removeLast();
+		}
+		this.redoHistory.clear();
+		this.committed = now;
+		syncHistoryButtons();
+	}
+
+	private void undoLayout() {
+		stepHistory(this.undoHistory, this.redoHistory);
+	}
+
+	private void redoLayout() {
+		stepHistory(this.redoHistory, this.undoHistory);
+	}
+
+	private void stepHistory(final java.util.ArrayDeque<String> from, final java.util.ArrayDeque<String> to) {
+		if (from.isEmpty()) {
+			return;
+		}
+		final String target = from.pop();
+		to.push(this.state.layout().toJson());
+		restoreLayout(target);
+		// The restore is the state that was in place, so it must not be recorded as a new step of its own.
+		this.committed = target;
+		syncHistoryButtons();
+	}
+
+	/** Puts a saved layer back in place of the live one, keeping the selected key when it still exists. */
+	private void restoreLayout(final String json) {
+		final RtsKeyLayout parsed = RtsKeyLayout.read(json);
+		if (parsed == null) {
+			return;
+		}
+		final String selectedId = (this.selectedKey == null) ? null : this.selectedKey.binding().id;
+		this.state.layout().editableKeys().clear();
+		this.state.layout().editableKeys().addAll(parsed.editableKeys());
+		syncKeys();
+		this.settings.saveLayout(this.state.layout());
+		final RtsKeyBinding again = (selectedId == null) ? null : this.state.layout().byId(selectedId);
+		if (again != null) {
+			// The restored layer holds fresh copies, so the panel has to follow the object that is in it now.
+			this.editor.bind(again);
+			for (final RtsKeyView view : this.keyViews) {
+				if (view.binding() == again) {
+					this.selectedKey = view;
+					view.setChosen(true);
+				}
+			}
+		}
+		else {
+			deselectKey();
+		}
+	}
+
+	private void syncHistoryButtons() {
+		this.editor.setHistoryState(!this.undoHistory.isEmpty(), !this.redoHistory.isEmpty());
+	}
+
+	/** A different layout starts with nothing to take back. */
+	private void forgetHistory() {
+		this.undoHistory.clear();
+		this.redoHistory.clear();
+		this.committed = this.state.layout().toJson();
+		syncHistoryButtons();
 	}
 
 	private void saveNow() {
@@ -1580,7 +1682,14 @@ final class RtsOverlay extends FrameLayout {
 		RtsIcons.forget(target.getAbsolutePath());
 		this.editor.bind(key);
 		applyEditorChange();
-		hint("已换上自定义图片");
+		if (this.iconPicker != null) {
+			// The library was open when the gallery was: rebuild it so the new picture is among the player's own.
+			showIconPicker(key);
+			hint("已加入图标库并换上");
+		}
+		else {
+			hint("已换上自定义图片");
+		}
 	}
 
 	private void pickImage() {
@@ -1601,7 +1710,7 @@ final class RtsOverlay extends FrameLayout {
 
 	// -------------------------------------------------------------- icons
 
-	/** Shows the built-in pictures over the editor; picking one changes the key at once. */
+	/** Shows the library over the editor; picking one changes the key at once. */
 	void showIconPicker(final RtsKeyBinding key) {
 		closeIconPicker();
 		final RtsIconPicker picker = new RtsIconPicker(getContext(), RtsIcons.iconOf(key), new RtsIconPicker.Sink() {
@@ -1619,6 +1728,30 @@ final class RtsOverlay extends FrameLayout {
 			@Override
 			public void onClosed() {
 				closeIconPicker();
+			}
+
+			@Override
+			public void onImport() {
+				// The picture is added to the library and put on this key; the library is rebuilt afterwards, so the
+				// new picture is there to pick again for the next key without a second trip to the gallery.
+				RtsOverlay.this.pendingIconKey = key;
+				pickImage();
+			}
+
+			@Override
+			public void onDeleted(final String icon) {
+				if (!RtsIcons.delete(getContext(), icon)) {
+					hint("这个图标已经不在了");
+					return;
+				}
+				if (icon.equals(key.icon)) {
+					key.icon = "";
+					if (RtsOverlay.this.editor != null) {
+						RtsOverlay.this.editor.bind(key);
+					}
+					applyEditorChange();
+				}
+				showIconPicker(key);
 			}
 		});
 		this.iconPicker = picker;
@@ -1687,6 +1820,7 @@ final class RtsOverlay extends FrameLayout {
 			return;
 		}
 		syncKeys();
+		forgetHistory();
 		this.settings.saveBook(this.state.book());
 		refreshPlanChip();
 		buildPanel();

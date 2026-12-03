@@ -124,6 +124,16 @@ public final class DebugKeyEditorActivity extends Activity {
 			public void onClose() {
 				DebugKeyEditorActivity.this.editor.unbind();
 			}
+
+			@Override
+			public void onUndo() {
+				Toast.makeText(DebugKeyEditorActivity.this, "撤销在游戏里的编辑面板里可用", Toast.LENGTH_SHORT).show();
+			}
+
+			@Override
+			public void onRedo() {
+				Toast.makeText(DebugKeyEditorActivity.this, "重做在游戏里的编辑面板里可用", Toast.LENGTH_SHORT).show();
+			}
 		});
 		final FrameLayout.LayoutParams editorParams = new FrameLayout.LayoutParams(
 				ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -202,6 +212,19 @@ public final class DebugKeyEditorActivity extends Activity {
 			@Override
 			public void onClosed() {
 				DebugKeyEditorActivity.this.recreate();
+			}
+
+			@Override
+			public void onImport() {
+				// The gallery is reached through the game's own overlay, which owns the activity result.
+				Toast.makeText(DebugKeyEditorActivity.this, "相册只在游戏里的覆盖层可用", Toast.LENGTH_SHORT).show();
+			}
+
+			@Override
+			public void onDeleted(final String icon) {
+				if (RtsIcons.delete(DebugKeyEditorActivity.this, icon)) {
+					DebugKeyEditorActivity.this.recreate();
+				}
 			}
 		});
 		final FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(dp(360),

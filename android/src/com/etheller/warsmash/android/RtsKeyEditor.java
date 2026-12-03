@@ -50,6 +50,12 @@ final class RtsKeyEditor extends LinearLayout {
 
 		/** The player wants a picture of their own on this key. */
 		void onPickImage(RtsKeyBinding key);
+
+		/** The player wants the last change to the layer taken back. */
+		void onUndo();
+
+		/** The player wants the change that was taken back put in place again. */
+		void onRedo();
 	}
 
 	private static final int CARD = 0xFF141C1F;
@@ -74,7 +80,13 @@ final class RtsKeyEditor extends LinearLayout {
 	private SeekBar sizeBar;
 	private TextView actionValue;
 	private TextView lockHint;
-	private LinearLayout appearance;
+	private LinearLayout pageTabs;
+	private LinearLayout behaviorPage;
+	private LinearLayout lookPage;
+	private LinearLayout iconPage;
+	private TextView undoButton;
+	private TextView redoButton;
+	private String page = "behavior";
 	private LinearLayout shapeRow;
 	private LinearLayout radiusRow;
 	private SeekBar radiusBar;
@@ -84,7 +96,6 @@ final class RtsKeyEditor extends LinearLayout {
 	private LinearLayout backgroundRow;
 	private LinearLayout pressedRow;
 	private TextView iconValue;
-	private boolean appearanceOpen;
 
 	private String group = RtsKeyCatalog.COMMON;
 	/** How large the panel is drawn, set by a pinch so the keys can be placed on a small screen. */
@@ -111,16 +122,22 @@ final class RtsKeyEditor extends LinearLayout {
 		// Every row is as wide as the panel: a row added without params would measure to its children and run past the
 		// right edge, which cut the close and delete buttons in half.
 		addView(buildHeader(), rowParams());
-		addView(buildControls(), rowParams());
+		addView(buildPageTabs(), rowParams());
+
+		// One page at a time, the way a desktop control editor groups a button's properties: what it does, how it
+		// looks, and what picture it wears. Stacking every row made a panel taller than the phone.
+		this.behaviorPage = new LinearLayout(context);
+		this.behaviorPage.setOrientation(VERTICAL);
+		this.behaviorPage.addView(buildControls(), rowParams());
+
 		this.lockHint = new TextView(context);
 		this.lockHint.setTextColor(TEXT_DIM);
 		this.lockHint.setTextSize(10);
 		this.lockHint.setPadding(0, px(2), 0, px(2));
 		this.lockHint.setVisibility(GONE);
-		addView(this.lockHint, rowParams());
+		this.behaviorPage.addView(this.lockHint, rowParams());
 
-		final HorizontalScrollView tabs = buildTabs();
-		addView(tabs, rowParams());
+		this.behaviorPage.addView(buildTabs(), rowParams());
 
 		// Two rows that scroll sideways: the whole keyboard stays one fixed height above the slider.
 		final HorizontalScrollView gridScroll = new HorizontalScrollView(context);
@@ -132,15 +149,19 @@ final class RtsKeyEditor extends LinearLayout {
 		this.grid.setOrientation(GridLayout.VERTICAL);
 		gridScroll.addView(this.grid, new HorizontalScrollView.LayoutParams(
 				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-		addView(gridScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+		this.behaviorPage.addView(gridScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 				ViewGroup.LayoutParams.WRAP_CONTENT));
+		addView(this.behaviorPage, rowParams());
 
-		this.appearance = buildAppearance();
-		this.appearance.setVisibility(GONE);
-		addView(this.appearance, rowParams());
+		this.lookPage = buildLook();
+		addView(this.lookPage, rowParams());
+
+		this.iconPage = buildIconPage();
+		addView(this.iconPage, rowParams());
 
 		addView(buildFooter(), rowParams());
 
+		showPage("behavior");
 		setVisibility(GONE);
 	}
 
@@ -203,22 +224,92 @@ final class RtsKeyEditor extends LinearLayout {
 				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		closeParams.leftMargin = px(10);
 		close.setOnClickListener(v -> this.host.onClose());
-		final TextView look = pill("外观", false);
-		look.setTag("toggleAppearance");
-		look.setOnClickListener(v -> {
-			this.appearanceOpen = !this.appearanceOpen;
-			if (this.appearance != null) {
-				this.appearance.setVisibility(this.appearanceOpen ? VISIBLE : GONE);
-			}
-			refresh();
-		});
-		final LinearLayout.LayoutParams lookParams = new LinearLayout.LayoutParams(
+
+		// Undo and redo stand before the close button: a key is easy to move by accident while the panel is open.
+		this.undoButton = pill("↶", false);
+		this.undoButton.setTag("history:undo");
+		this.undoButton.setPadding(px(10), px(4), px(10), px(4));
+		this.undoButton.setOnClickListener(v -> this.host.onUndo());
+		this.redoButton = pill("↷", false);
+		this.redoButton.setTag("history:redo");
+		this.redoButton.setPadding(px(10), px(4), px(10), px(4));
+		this.redoButton.setOnClickListener(v -> this.host.onRedo());
+		final LinearLayout.LayoutParams undoParams = new LinearLayout.LayoutParams(
 				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-		lookParams.rightMargin = px(6);
-		row.addView(look, lookParams);
+		undoParams.rightMargin = px(2);
+		row.addView(this.undoButton, undoParams);
+		final LinearLayout.LayoutParams redoParams = new LinearLayout.LayoutParams(
+				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		redoParams.rightMargin = px(6);
+		row.addView(this.redoButton, redoParams);
 
 		row.addView(close, closeParams);
+		setHistoryState(false, false);
 		return row;
+	}
+
+	/**
+	 * The strip that swaps the panel between what the key does, how it looks and what picture it wears. A desktop control
+	 * editor keeps those apart for the same reason: three short pages beat one page that hangs past the bottom edge.
+	 */
+	private HorizontalScrollView buildPageTabs() {
+		final HorizontalScrollView scroll = new HorizontalScrollView(getContext());
+		scroll.setHorizontalScrollBarEnabled(false);
+		this.pageTabs = new LinearLayout(getContext());
+		this.pageTabs.setOrientation(HORIZONTAL);
+		this.pageTabs.setPadding(0, px(2), 0, px(2));
+		final String[] ids = { "behavior", "look", "icon" };
+		final String[] names = { "行为", "外观", "图标" };
+		for (int i = 0; i < ids.length; i++) {
+			final String id = ids[i];
+			final TextView tab = pill(names[i], false);
+			tab.setTag("page:" + id);
+			tab.setPadding(px(14), px(5), px(14), px(5));
+			tab.setOnClickListener(v -> showPage(id));
+			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			params.rightMargin = px(4);
+			this.pageTabs.addView(tab, params);
+		}
+		scroll.addView(this.pageTabs, new HorizontalScrollView.LayoutParams(
+				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+		return scroll;
+	}
+
+	private void showPage(final String id) {
+		this.page = id;
+		if (this.behaviorPage != null) {
+			this.behaviorPage.setVisibility("behavior".equals(id) ? VISIBLE : GONE);
+		}
+		if (this.lookPage != null) {
+			this.lookPage.setVisibility("look".equals(id) ? VISIBLE : GONE);
+		}
+		if (this.iconPage != null) {
+			this.iconPage.setVisibility("icon".equals(id) ? VISIBLE : GONE);
+		}
+		if (this.pageTabs != null) {
+			for (int i = 0; i < this.pageTabs.getChildCount(); i++) {
+				final View child = this.pageTabs.getChildAt(i);
+				final Object tag = child.getTag();
+				if (tag instanceof String) {
+					stylePill((TextView) child, ((String) tag).equals("page:" + id));
+				}
+			}
+		}
+		// The panel is measured to its content, so the swap has to be followed by a fresh measure.
+		this.requestLayout();
+	}
+
+	/** Undo and redo read as available only when there is something to step back to. */
+	void setHistoryState(final boolean undo, final boolean redo) {
+		if (this.undoButton != null) {
+			this.undoButton.setAlpha(undo ? 1f : 0.35f);
+			this.undoButton.setEnabled(undo);
+		}
+		if (this.redoButton != null) {
+			this.redoButton.setAlpha(redo ? 1f : 0.35f);
+			this.redoButton.setEnabled(redo);
+		}
 	}
 
 	// ---------------------------------------------------------------- controls
@@ -577,63 +668,10 @@ final class RtsKeyEditor extends LinearLayout {
 			0xD2201710, 0xFFFFB74D, 0xD21B1426, 0xFFB98CFF, 0xFF121F18, 0xFF73D68C, 0xFF3A1A1A, 0xFFE24B4A,
 			(int) 0xFFFFFFFFL, 0x00000000 };
 
-	private LinearLayout buildAppearance() {
+	private LinearLayout buildLook() {
 		final LinearLayout column = new LinearLayout(getContext());
 		column.setOrientation(VERTICAL);
 		column.setPadding(0, px(4), 0, px(2));
-
-		this.displayRow = new LinearLayout(getContext());
-		this.displayRow.setOrientation(HORIZONTAL);
-		this.displayRow.setGravity(Gravity.CENTER_VERTICAL);
-		this.displayRow.addView(tag("显示"));
-		final RtsKeyBinding.TextMode[] modes = { RtsKeyBinding.TextMode.TEXT, RtsKeyBinding.TextMode.ICON,
-				RtsKeyBinding.TextMode.BOTH };
-		final String[] modeNames = { "文字", "图标", "两者" };
-		for (int i = 0; i < modes.length; i++) {
-			final RtsKeyBinding.TextMode mode = modes[i];
-			final TextView chip = pill(modeNames[i], false);
-			chip.setTag("display:" + mode.id);
-			chip.setOnClickListener(v -> {
-				if (this.binding == null) {
-					return;
-				}
-				this.binding.textMode = mode;
-				refresh();
-				this.host.onKeyChanged();
-			});
-			this.displayRow.addView(chip, gap(i));
-		}
-		this.displayRow.addView(new View(getContext()), new LinearLayout.LayoutParams(px(4), px(1), 1f));
-
-		this.iconValue = pill("图标", false);
-		this.iconValue.setTag("icon:pick");
-		this.iconValue.setOnClickListener(v -> {
-			if ((this.binding != null) && (this.host != null)) {
-				this.host.onPickIcon(this.binding);
-			}
-		});
-		this.displayRow.addView(this.iconValue);
-		final TextView auto = pill("自动", false);
-		auto.setTag("icon:auto");
-		auto.setOnClickListener(v -> {
-			if (this.binding == null) {
-				return;
-			}
-			this.binding.icon = "";
-			this.binding.textMode = RtsKeyBinding.TextMode.ICON;
-			refresh();
-			this.host.onKeyChanged();
-		});
-		this.displayRow.addView(auto, gap(0));
-		final TextView album = pill("相册", false);
-		album.setTag("icon:image");
-		album.setOnClickListener(v -> {
-			if ((this.binding != null) && (this.host != null)) {
-				this.host.onPickImage(this.binding);
-			}
-		});
-		this.displayRow.addView(album, gap(0));
-		column.addView(this.displayRow, rowParams());
 
 		this.shapeRow = new LinearLayout(getContext());
 		this.shapeRow.setOrientation(HORIZONTAL);
@@ -731,6 +769,84 @@ final class RtsKeyEditor extends LinearLayout {
 		return column;
 	}
 
+	/**
+	 * What the key wears: whether it shows text, a picture or both, and where the picture comes from. The library itself
+	 * opens over the panel, so importing a picture and picking one are the same visit.
+	 */
+	private LinearLayout buildIconPage() {
+		final LinearLayout column = new LinearLayout(getContext());
+		column.setOrientation(VERTICAL);
+		column.setPadding(0, px(4), 0, px(2));
+
+		this.displayRow = new LinearLayout(getContext());
+		this.displayRow.setOrientation(HORIZONTAL);
+		this.displayRow.setGravity(Gravity.CENTER_VERTICAL);
+		this.displayRow.addView(tag("显示"));
+		final RtsKeyBinding.TextMode[] modes = { RtsKeyBinding.TextMode.TEXT, RtsKeyBinding.TextMode.ICON,
+				RtsKeyBinding.TextMode.BOTH };
+		final String[] modeNames = { "文字", "图标", "两者" };
+		for (int i = 0; i < modes.length; i++) {
+			final RtsKeyBinding.TextMode mode = modes[i];
+			final TextView chip = pill(modeNames[i], false);
+			chip.setTag("display:" + mode.id);
+			chip.setOnClickListener(v -> {
+				if (this.binding == null) {
+					return;
+				}
+				this.binding.textMode = mode;
+				refresh();
+				this.host.onKeyChanged();
+			});
+			this.displayRow.addView(chip, gap(i));
+		}
+		this.displayRow.addView(new View(getContext()), new LinearLayout.LayoutParams(px(4), px(1), 1f));
+
+		this.iconValue = pill("图标库 ›", true);
+		this.iconValue.setTag("icon:pick");
+		this.iconValue.setPadding(px(12), px(5), px(12), px(5));
+		this.iconValue.setOnClickListener(v -> {
+			if ((this.binding != null) && (this.host != null)) {
+				this.host.onPickIcon(this.binding);
+			}
+		});
+		this.displayRow.addView(this.iconValue);
+		column.addView(this.displayRow, rowParams());
+
+		final LinearLayout second = new LinearLayout(getContext());
+		second.setOrientation(HORIZONTAL);
+		second.setGravity(Gravity.CENTER_VERTICAL);
+		second.setPadding(0, px(6), 0, 0);
+		final TextView auto = pill("自动图标", false);
+		auto.setTag("icon:auto");
+		auto.setOnClickListener(v -> {
+			if (this.binding == null) {
+				return;
+			}
+			this.binding.icon = "";
+			this.binding.textMode = RtsKeyBinding.TextMode.ICON;
+			refresh();
+			this.host.onKeyChanged();
+		});
+		second.addView(auto);
+		final TextView album = pill("从相册选", false);
+		album.setTag("icon:image");
+		album.setOnClickListener(v -> {
+			if ((this.binding != null) && (this.host != null)) {
+				this.host.onPickImage(this.binding);
+			}
+		});
+		second.addView(album, gap(0));
+		column.addView(second, rowParams());
+
+		final TextView hint = new TextView(getContext());
+		hint.setText("图标库里是内置图标和你导入的图片：点一张就换上，长按你自己的图片可以删除。");
+		hint.setTextColor(TEXT_DIM);
+		hint.setTextSize(10);
+		hint.setPadding(0, px(6), 0, 0);
+		column.addView(hint, rowParams());
+		return column;
+	}
+
 	private LinearLayout paletteRow(final String label, final IntSink sink) {
 		final LinearLayout row = new LinearLayout(getContext());
 		row.setOrientation(HORIZONTAL);
@@ -799,16 +915,17 @@ final class RtsKeyEditor extends LinearLayout {
 	}
 
 	private void refreshAppearance() {
-		if ((this.binding == null) || (this.displayRow == null)) {
+		if (this.binding == null) {
 			return;
 		}
 		final com.etheller.warsmash.input.touch.RtsKeySkin skin = this.binding.skin;
-		for (int i = 0; i < this.displayRow.getChildCount(); i++) {
-			final View child = this.displayRow.getChildAt(i);
-			final Object tag = child.getTag();
-			if ((tag instanceof String) && ((String) tag).startsWith("display:")) {
-				stylePill((TextView) child,
-						((String) tag).endsWith(":" + this.binding.textMode.id));
+		if (this.displayRow != null) {
+			for (int i = 0; i < this.displayRow.getChildCount(); i++) {
+				final View child = this.displayRow.getChildAt(i);
+				final Object tag = child.getTag();
+				if ((tag instanceof String) && ((String) tag).startsWith("display:")) {
+					stylePill((TextView) child, ((String) tag).endsWith(":" + this.binding.textMode.id));
+				}
 			}
 		}
 		for (int i = 0; i < this.shapeRow.getChildCount(); i++) {
@@ -830,10 +947,13 @@ final class RtsKeyEditor extends LinearLayout {
 				: GONE);
 		this.radiusBar.setProgress(skin.radiusPercent);
 		this.radiusValue.setText(skin.radiusPercent + "%");
-		final String icon = RtsIcons.iconOf(this.binding);
-		this.iconValue.setText("图标：" + (RtsIcons.isCustom(icon) ? "自定义" : iconName(icon)));
-		for (int i = 0; i < this.appearance.getChildCount(); i++) {
-			final View row = this.appearance.getChildAt(i);
+		// The button opens the library, where both the built-in set and the player's own pictures live; the key itself
+		// already shows what is on it, so naming the picture here only ate the room the other chips need.
+		if (this.iconValue != null) {
+			this.iconValue.setText("图标库 ›");
+		}
+		for (int i = 0; i < this.lookPage.getChildCount(); i++) {
+			final View row = this.lookPage.getChildAt(i);
 			if (!(row instanceof LinearLayout)) {
 				continue;
 			}

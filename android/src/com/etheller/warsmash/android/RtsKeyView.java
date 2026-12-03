@@ -194,14 +194,34 @@ final class RtsKeyView extends View {
 		}
 
 		final int ink = lit ? skin.pressedText : inkFor(skin);
-		final boolean drawsIcon = this.binding.showsIcon();
-		final boolean drawsText = this.binding.showsText();
+		// A key with no picture of its own borrows the one its action suggests, and a key whose action suggests none
+		// (a letter, a function key) keeps its text however it was set to display.
+		final boolean drawsIcon = this.binding.textMode != com.etheller.warsmash.input.touch.RtsKeyBinding.TextMode.TEXT
+				&& !customIcon.isEmpty();
+		final boolean drawsText = this.binding.showsText() || !drawsIcon;
 		if (drawsIcon) {
 			final boolean withText = drawsText;
 			final float iconSide = getWidth() * (withText ? 0.42f : 0.56f);
 			final float iconY = getHeight() * (withText ? 0.38f : 0.5f);
 			if (RtsIcons.isCustom(customIcon)) {
 				// Already drawn as the fill above.
+			}
+			else if (RtsIcons.isLeftRightSwitch(this.binding, customIcon)) {
+				// One button does two jobs. With the label under it the mode is already spelled out, so only the button
+				// in force is drawn; without a label both are, so the player can see that a tap will switch them.
+				final int quiet = (ink & 0x00FFFFFF) | 0x59000000;
+				if (withText) {
+					RtsIcons.draw(canvas, this.paint, this.rightMode ? "mouseRight" : "mouseLeft", getWidth() / 2f,
+							iconY, iconSide * 0.78f, ink);
+				}
+				else {
+					final float side = iconSide * 0.62f;
+					final float shift = iconSide * 0.32f;
+					RtsIcons.draw(canvas, this.paint, "mouseLeft", (getWidth() / 2f) - shift, iconY, side,
+							this.rightMode ? quiet : ink);
+					RtsIcons.draw(canvas, this.paint, "mouseRight", (getWidth() / 2f) + shift, iconY, side,
+							this.rightMode ? ink : quiet);
+				}
 			}
 			else {
 				RtsIcons.draw(canvas, this.paint, customIcon, getWidth() / 2f, iconY, iconSide, ink);

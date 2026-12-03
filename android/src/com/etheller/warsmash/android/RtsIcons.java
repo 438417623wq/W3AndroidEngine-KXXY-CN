@@ -120,7 +120,9 @@ final class RtsIcons {
 				return "right";
 			}
 		}
-		return "question";
+		// A letter or a function key has no picture that would say more than the letter itself, so it keeps its text.
+		// A question mark on top of every "Q" would be noise, and the key would read worse than before icons existed.
+		return "";
 	}
 
 	static boolean isCustom(final String icon) {
@@ -146,6 +148,62 @@ final class RtsIcons {
 			return null;
 		}
 		return new File(folder(context), name);
+	}
+
+	/** Everything the player has imported, newest first, as the ids a layout stores. */
+	static List<String> customIds(final Context context) {
+		final File[] files = folder(context).listFiles();
+		final List<File> images = new ArrayList<>();
+		if (files != null) {
+			for (final File file : files) {
+				if (file.isFile() && isImage(file.getName())) {
+					images.add(file);
+				}
+			}
+		}
+		images.sort((left, right) -> Long.compare(right.lastModified(), left.lastModified()));
+		final List<String> ids = new ArrayList<>(images.size());
+		for (final File file : images) {
+			ids.add(PREFIX + file.getName());
+		}
+		return ids;
+	}
+
+	private static boolean isImage(final String name) {
+		final String lower = name.toLowerCase(java.util.Locale.ROOT);
+		return lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp")
+				|| lower.endsWith(".bmp");
+	}
+
+	/** Removes one of the player's own pictures; every key that wore it falls back to the icon its action suggests. */
+	static boolean delete(final Context context, final String icon) {
+		final File file = fileFor(context, icon);
+		if (file == null) {
+			return false;
+		}
+		forget(file.getAbsolutePath());
+		return file.delete();
+	}
+
+	/** How a stored id reads under its picture in the library: the built-in name, or "我的图片" for an imported one. */
+	static String labelOf(final String icon) {
+		if (isCustom(icon)) {
+			return "我的图片";
+		}
+		for (final Icon entry : ALL) {
+			if (entry.id.equals(icon)) {
+				return entry.label;
+			}
+		}
+		return "图标";
+	}
+
+	/**
+	 * The left/right switch is one button doing two jobs, so it wears both pictures and lights the one in force. Only
+	 * the picture the action itself picked is doubled: a picture the player chose is theirs to keep as it is.
+	 */
+	static boolean isLeftRightSwitch(final RtsKeyBinding binding, final String icon) {
+		return (binding != null) && RtsKeyBinding.TOGGLE_LR.equals(binding.action) && "lr".equals(icon);
 	}
 
 	private static final java.util.Map<String, Bitmap> CACHE = new java.util.HashMap<>();
@@ -516,17 +574,18 @@ final class RtsIcons {
 	}
 
 	private static void mouse(final Canvas canvas, final Paint paint, final boolean left, final boolean right) {
-		final RectF body = new RectF(7, 3, 17, 21);
+		// Wide enough to read at the size a small key gives it: a narrow body turned into an unreadable pill.
+		final RectF body = new RectF(5, 3, 19, 21);
 		final Path outline = new Path();
-		outline.addRoundRect(body, 4.5f, 4.5f, Path.Direction.CW);
+		outline.addRoundRect(body, 5f, 5f, Path.Direction.CW);
 		canvas.drawPath(outline, paint);
 		if (left || right) {
 			final Path fill = new Path();
 			if (left) {
-				fill.addRect(7, 3, 12, 10, Path.Direction.CW);
+				fill.addRect(5, 3, 12, 11, Path.Direction.CW);
 			}
 			else {
-				fill.addRect(12, 3, 17, 10, Path.Direction.CW);
+				fill.addRect(12, 3, 19, 11, Path.Direction.CW);
 			}
 			final Paint.Style style = paint.getStyle();
 			paint.setStyle(Paint.Style.FILL);
@@ -538,7 +597,7 @@ final class RtsIcons {
 		}
 		else {
 			final Path middle = new Path();
-			middle.addRect(11, 6, 13, 11, Path.Direction.CW);
+			middle.addRect(11, 6, 13, 12, Path.Direction.CW);
 			final Paint.Style style = paint.getStyle();
 			paint.setStyle(Paint.Style.FILL);
 			canvas.drawPath(middle, paint);

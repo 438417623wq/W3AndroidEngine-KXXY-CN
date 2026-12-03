@@ -493,7 +493,7 @@ final class MeleeUITooltips {
 		final boolean heroBar = (unit instanceof RenderUnit) && isHero(((RenderUnit) unit).getSimulationUnit())
 				&& !older;
 		simpleStatusBarFrame.setWidth(heroBar ? heroBarWidth() : older ? olderHeroBarWidth()
-				: (unit.getSelectionScale() * widthPerSelectionScale * Gdx.graphics.getWidth()) / 2560);
+				: (unit.getSelectionScale() * widthPerSelectionScale * frameWidth()) / 2560);
 		simpleStatusBarFrame.setHeight(BAR_HEIGHT);
 		// The bars stand on the top of the model with a small gap, the mana bar under the health bar; a hero's gold
 		// frame reaches a pad further down.
@@ -564,7 +564,16 @@ final class MeleeUITooltips {
 
 	/** The plain hero bar is as wide as a Footman's bar, which is its selection circle scaled once, not by the hero's. */
 	private float olderHeroBarWidth() {
-		return (this.ui.war3MapViewer.getSelectionCircleScaleFactor() * 1.5f * Gdx.graphics.getWidth()) / 2560;
+		return (this.ui.war3MapViewer.getSelectionCircleScaleFactor() * 1.5f * frameWidth()) / 2560;
+	}
+
+	/**
+	 * How wide the world is drawn, in window pixels. A fixed picture shape narrows it, and a bar sized from the whole
+	 * window would then hang over a unit that looks smaller than its bar.
+	 */
+	private float frameWidth() {
+		final Rectangle viewport = this.ui.war3MapViewer.worldScene.camera.getViewport();
+		return ((viewport == null) || (viewport.width <= 0)) ? Gdx.graphics.getWidth() : viewport.width;
 	}
 
 	/** Every hero's bar is the same size: its whole frame, level box included, is a fixed share of the screen height. */

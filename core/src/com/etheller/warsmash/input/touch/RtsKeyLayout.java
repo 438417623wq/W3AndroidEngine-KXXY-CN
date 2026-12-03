@@ -18,7 +18,11 @@ import com.badlogic.gdx.utils.JsonWriter;
  * </p>
  */
 public final class RtsKeyLayout {
-	private static final int VERSION = 2;
+	/**
+	 * Bumped when a saved layout needs a nudge to look right in the new build: version 3 gave the default layer its
+	 * pictures, so a layer saved before that is read with pictures on rather than left bare.
+	 */
+	private static final int VERSION = 3;
 	/** Buttons keep this far from the screen edge, so one can always be grabbed again. */
 	private static final float EDGE_MARGIN = 0.02f;
 
@@ -58,7 +62,12 @@ public final class RtsKeyLayout {
 	private static RtsKeyBinding key(final String id, final String label, final String action,
 			final List<String> mods, final RtsKeyBinding.Trigger trigger, final float sizeDp, final float x,
 			final float y) {
-		return new RtsKeyBinding(id, label, action, mods, trigger, RtsKeyBinding.DEFAULT_HOLD_MS, x, y, sizeDp);
+		final RtsKeyBinding binding = new RtsKeyBinding(id, label, action, mods, trigger,
+				RtsKeyBinding.DEFAULT_HOLD_MS, x, y, sizeDp);
+		// The default layer shows its pictures: a new player should not have to find the icon setting to see one, and
+		// a key whose action suggests no picture still falls back to its own text.
+		binding.textMode = RtsKeyBinding.TextMode.BOTH;
+		return binding;
 	}
 
 	private static List<String> singleton(final String value) {
@@ -189,6 +198,7 @@ public final class RtsKeyLayout {
 				return null;
 			}
 			final RtsKeyLayout layout = new RtsKeyLayout();
+			final int version = root.getInt("version", 1);
 			for (JsonValue item = array.child; item != null; item = item.next) {
 				final boolean oldHold = item.getBoolean("hold", false);
 				final RtsKeyBinding.Trigger trigger = RtsKeyBinding.Trigger.parse(item.getString("trigger", null),
@@ -201,6 +211,11 @@ public final class RtsKeyLayout {
 				key.icon = item.getString("icon", "");
 				key.textMode = RtsKeyBinding.TextMode.parse(item.getString("textMode", null),
 						RtsKeyBinding.TextMode.TEXT);
+				if ((version < 3) && key.icon.isEmpty()) {
+					// A layer saved before keys had pictures shows them now; the player can still set a key back to
+					// text alone, and from this version on that choice is what gets saved.
+					key.textMode = RtsKeyBinding.TextMode.BOTH;
+				}
 				key.skin = RtsKeySkin.read(item, key.skin);
 				layout.add(key);
 			}
