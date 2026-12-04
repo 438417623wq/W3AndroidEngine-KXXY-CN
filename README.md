@@ -205,8 +205,9 @@ reach of a thumb without a keyboard.
   on-screen `Ctrl+1` binds a control group exactly like the keyboard does, and a held `Alt` shows health bars.
 - **Gestures** — one finger pans, hold then drag box-selects, a tap clicks, two taps on the same spot right-click,
   two fingers zoom. Building placement takes a single tap and keeps the ghost when the spot is illegal.
-- **Editor** — add, move, resize, copy and delete keys in place; the panel can be dragged and pinched so it never
-  covers what you are placing.
+- **Editor** — add, move, resize, copy and delete keys in place. Each key opens a small card with its own properties
+  and its pictures: shape, size, colours, the word on it, and a compact icon library that holds thirty-six built-in
+  pictures plus your own imported ones. A left/right switch key wears two pictures, one for each state.
 
 The scheme is chosen in **Options**, or inside a game from the floating ball, and switching does not need a restart.
 Details, the full trigger table and the input plumbing are in [`docs/rts-touch.md`](docs/rts-touch.md).

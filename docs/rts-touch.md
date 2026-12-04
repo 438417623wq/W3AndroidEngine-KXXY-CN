@@ -15,7 +15,7 @@ Everything below is in `core/src/com/etheller/warsmash/input/touch/` (shared log
 
 | Part | What it does |
 |---|---|
-| Floating ball | Opens the control centre. Drag it anywhere; it snaps to the nearest edge on release, slides half off the edge when idle for three seconds, and shows a small amber dot while any key is still held down. |
+| Floating ball | Opens the control centre. Drag it anywhere; it snaps to the nearest edge on release, and after three idle seconds it slides most of the way off the edge, the mark fading as two grip bars take its place. The mark says which scheme is running — crossed swords for RTS, a finger for touch, a mouse for the native scheme; an RTS ball also carries the mouse button a tap sends as a corner badge, and a small amber tag with a lock counts the keys still held down. Its ring turns amber while the panel or the editor is open, and the ball shrinks under a press and grows while it is dragged, so it says what it is doing without a word. |
 | Key layer | Up to 16 keys drawn over the game, each one a real key press into the engine. Drag them where your thumbs rest; the layout is per scheme and is saved with the device. |
 | Control centre | Scheme switch, mouse click side, held-key list, native widget toggles, key layer switches, and the tuning sliders. |
 | Key editor | Add, move, resize, copy and delete keys, and choose what each one sends. |
@@ -81,7 +81,7 @@ those triggers out for them.
 A held key is a state the game keeps, so it must never be possible to forget one:
 
 - the key stays lit in the accent colour while it is held;
-- a small amber dot on the floating ball means "something is still held";
+- a small amber tag on the floating ball counts the keys still held;
 - the control centre lists every held key by name with `Release all`;
 - changing scheme, leaving the game, opening the key editor and pausing the app all release everything.
 
@@ -101,20 +101,31 @@ had pictures is read with them on; a letter key keeps its text either way, becau
 `Edit key layout` turns the layer into a workbench:
 
 - drag a key to move it, use the handles to resize it;
-- tap a key to open its panel, which is split into three pages the way a desktop control editor splits a button:
-  **behaviour** (action picker with nine scrollable groups in two rows, modifiers, trigger, hold time), **look**
-  (shape, corner radius, five themes, colours for the resting and pressed states) and **picture** (text, icon or both,
-  and the icon library);
-- the icon library opens over the panel: thirty-six built-in pictures drawn as paths, plus the player's own imported
-  ones on top. `Import picture` takes one from the gallery and puts it straight on the key; a long press on your own
-  picture offers to delete it, and every key that wore it falls back to the picture its action suggests;
-- the left/right switch wears the mouse button in force when its label is shown, and both buttons — the one in force
-  lit, the other dimmed — when only the picture is shown;
+- tap a key to open its card — a small floating panel with two tabs, **properties** and **icons** — which places itself
+  clear of the key it belongs to instead of covering it:
+  - **properties** — what the key sends (type, action, and the modifier it presses with it), the word on it, its shape
+    (circle, rounded, capsule, square), corner radius, size and opacity, five built-in themes plus a custom set of
+    resting, border, label, pressed and pressed-label colours, whether it shows text, a picture or both, its trigger
+    (`tap`, `latch for a moment`, `hold for a while` with its hold time), `Copy` and `Delete`;
+  - **icons** — the icon library, inside the same card rather than in a window over the map;
+- the icon library is a compact six-column grid: the player's own pictures first, each with a `×` that deletes it —
+  every key that wore it falls back to the picture its action suggests — then thirty-six built-in pictures drawn as
+  paths. Tap a picture and the key wears it at once, and the card stays up, so a row of keys can be given pictures one
+  after another. `Gallery` takes one or more pictures at a time and puts the first on the key, the rest joining the
+  library; `Auto` puts back the picture the action suggests. There is no search box and no category row: the whole set
+  is one short grid, quicker to look through than to narrow down;
+- the left/right switch has **two** pictures, one for the left state and one for the right, chosen separately. The key
+  wears the picture of the state it is in, and when only the pictures are shown it draws both — the one in force full,
+  the other dimmed. Setting one leaves the other alone, and a state that was never given a picture keeps showing the
+  mouse button that state sends;
 - `↶` and `↷` take a change back or put it in place again, forty steps deep, and `Reset` on a key returns it to its
   defaults;
 - add a key from the toolbar, delete with the bin, and `Done` to leave — leaving releases every latch;
-- the panel can be dragged by its grip and pinched to scale between 0.7× and 1.6×, so it never covers the keys you
-  are positioning.
+- the toolbar's gear opens the properties card for the selected key and folds it again on a second tap; the picture
+  button does the same for the icons tab, and both buttons light while their page is up, so the bar says what is on
+  screen. A tap on empty space folds the card away but keeps the key selected — the second tap on empty space is what
+  lets go of it. A card of forty controls that shut on the first stray tap would cost more than it saves;
+- the toolbar drags by its grip and stays inside the screen, so it can be moved off the key you are placing.
 
 ## Under the hood
 
