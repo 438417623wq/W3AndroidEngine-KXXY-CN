@@ -34,10 +34,13 @@ class MeleeUIInputKeyTest {
 
 	@Test
 	void aKeyWithoutNameIsNoLetter() {
-		// Android's own codes of the Control keys (113, 114) have no name in libGDX; the key press must not fail on that.
-		assertEquals(' ', MeleeUIInput.keyLetter(113));
-		assertEquals(' ', MeleeUIInput.keyLetter(114));
-		assertEquals(' ', MeleeUIInput.keyLetter(Input.Keys.CONTROL_LEFT));
+		// Android's own codes of the Control keys (113, 114) have no name in libGDX; the key press must not fail on that,
+		// and it must not read as a space either, or a Control press would answer a button whose hotkey is space.
+		assertEquals(0, MeleeUIInput.keyLetter(113));
+		assertEquals(0, MeleeUIInput.keyLetter(114));
+		assertEquals(0, MeleeUIInput.keyLetter(Input.Keys.CONTROL_LEFT));
+		// Space is the one key with a long name that still stands for a hotkey, and only space does.
+		assertEquals(' ', MeleeUIInput.keyLetter(Input.Keys.SPACE));
 		assertEquals('W', MeleeUIInput.keyLetter(Input.Keys.W));
 	}
 }
