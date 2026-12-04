@@ -476,6 +476,41 @@ final class RtsIcons {
 			path.lineTo(14, 14);
 			canvas.drawPath(path, paint);
 			break;
+		case "swords":
+			// Two blades crossing, each ending in a cross-guard: the mark of the RTS scheme on the floating ball.
+			path.moveTo(5, 5);
+			path.lineTo(19, 19);
+			path.moveTo(19, 5);
+			path.lineTo(5, 19);
+			canvas.drawPath(path, paint);
+			path.reset();
+			path.moveTo(14.5f, 20);
+			path.lineTo(20, 14.5f);
+			path.moveTo(4, 14.5f);
+			path.lineTo(9.5f, 20);
+			canvas.drawPath(path, paint);
+			break;
+		case "tap":
+			// A fingertip with the ripple it makes, for the touch scheme.
+			path.addRoundRect(new RectF(9.5f, 9, 14.5f, 21), 2.5f, 2.5f, Path.Direction.CW);
+			path.addCircle(12, 8.5f, 2.5f, Path.Direction.CW);
+			canvas.drawPath(path, paint);
+			path.reset();
+			path.addArc(new RectF(4.5f, 2.5f, 19.5f, 17.5f), 200, 50);
+			path.addArc(new RectF(4.5f, 2.5f, 19.5f, 17.5f), 290, 50);
+			canvas.drawPath(path, paint);
+			break;
+		case "mouse":
+			mouse(canvas, paint, false, false);
+			break;
+		case "lock":
+			// The body is closed so it stays solid at the size of a badge; the shackle is an open arc above it.
+			path.addRoundRect(new RectF(6, 11, 18, 20), 2, 2, Path.Direction.CW);
+			canvas.drawPath(path, paint);
+			path.reset();
+			path.addArc(new RectF(8.5f, 4, 15.5f, 14), 180, 180);
+			canvas.drawPath(path, paint);
+			break;
 		default:
 			drawWord(canvas, paint, word(name), paint.getColor());
 			break;

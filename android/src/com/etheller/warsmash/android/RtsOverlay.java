@@ -14,7 +14,9 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
+import android.graphics.RectF;
 import android.net.Uri;
 import android.graphics.Paint;
 import android.graphics.Typeface;
@@ -23,6 +25,9 @@ import android.util.SparseBooleanArray;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.Interpolator;
+import android.view.animation.OvershootInterpolator;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -77,6 +82,11 @@ final class RtsOverlay extends FrameLayout {
 	private static final int WARN = 0xFFFF9E5E;
 	private static final float BALL_DP = 52;
 	private static final long COLLAPSE_DELAY_MS = 3000;
+	/** How much of the ball stays on the screen once it has tucked itself against the edge, as a share of its width. */
+	private static final float BALL_TUCKED_VISIBLE = 0.54f;
+	/** Room left around the ball for its shadow, which is drawn inside the view rather than cast by the window. */
+	private static final float BALL_MARGIN_DP = 6f;
+	private static final long BALL_MOVE_MS = 160;
 	/** Answers from the activity: a layout file to import, and a picture for a key. */
 	static final int REQUEST_IMPORT_FILE = 0x5254;
 	static final int REQUEST_PICK_IMAGE = 0x5255;
@@ -132,6 +142,12 @@ final class RtsOverlay extends FrameLayout {
 	private float ballDownRawY;
 	private float ballStartX;
 	private float ballStartY;
+	/** How far the ball is tucked against the edge: 0 standing out, 1 tucked. It travels between the two. */
+	private float ballTuck;
+	private ValueAnimator ballTuckAnimator;
+	/** The ring's colour as drawn, which moves towards the colour of the state rather than snapping to it. */
+	private int ballRing = ACCENT;
+	private ValueAnimator ballRingAnimator;
 	private RtsKeyView selectedKey;
 	private LinearLayout lockBox;
 	private TextView lockNames;
@@ -149,6 +165,7 @@ final class RtsOverlay extends FrameLayout {
 		this.ballX = settings.ballX(0.93f);
 		this.ballY = settings.ballY(0.40f);
 		this.collapsed = settings.collapsed();
+		this.ballTuck = this.collapsed ? 1f : 0f;
 		// The gesture runs on the render thread; the shake must be asked for on the view's own thread.
 		state.setFeedback(() -> post(this::haptic));
 
@@ -165,7 +182,8 @@ final class RtsOverlay extends FrameLayout {
 			handleBallTouch(event);
 			return true;
 		});
-		addView(this.ball, new LayoutParams(px(BALL_DP), px(BALL_DP)));
+		final int ballSide = px(BALL_DP + (BALL_MARGIN_DP * 2));
+		addView(this.ball, new LayoutParams(ballSide, ballSide));
 
 		this.panelHolder = new FrameLayout(context);
 		this.panelHolder.setVisibility(GONE);
@@ -344,16 +362,26 @@ final class RtsOverlay extends FrameLayout {
 		positionEditor();
 	}
 
+	/** The middle of the ball across the screen, standing out or tucked, whichever it is closer to at the moment. */
+	private float ballCenterX() {
+		final float size = px(BALL_DP);
+		final float out = this.ballX * screenWidth();
+		// Tucked, the ball is at the edge itself rather than a little way in: it is a tab on the edge of the screen.
+		final float tucked = (this.ballX < 0.5f) ? (size * (0.5f - BALL_TUCKED_VISIBLE))
+				: (screenWidth() - (size * (0.5f - BALL_TUCKED_VISIBLE)));
+		return out + ((tucked - out) * this.ballTuck);
+	}
+
 	private void positionBall() {
-		final int size = px(BALL_DP);
-		final float collapsedShift = this.collapsed ? (this.ballX < 0.5f ? -size * 0.42f : size * 0.42f) : 0;
+		final float side = px(BALL_DP + (BALL_MARGIN_DP * 2));
 		final LayoutParams params = (LayoutParams) this.ball.getLayoutParams();
-		params.leftMargin = Math.round((this.ballX * screenWidth()) - (size / 2f) + collapsedShift);
-		params.topMargin = Math.round((this.ballY * screenHeight()) - (size / 2f));
-		params.width = size;
-		params.height = size;
+		params.leftMargin = Math.round(ballCenterX() - (side / 2f));
+		params.topMargin = Math.round((this.ballY * screenHeight()) - (side / 2f));
+		params.width = Math.round(side);
+		params.height = Math.round(side);
 		this.ball.setLayoutParams(params);
-		this.ball.setAlpha(this.collapsed ? 0.45f : 1f);
+		// Tucked, the ball is still a thing to grab, so it is only quietened, not faded away.
+		this.ball.setAlpha(1f - (0.15f * this.ballTuck));
 		this.ball.invalidate();
 	}
 
@@ -404,6 +432,7 @@ final class RtsOverlay extends FrameLayout {
 
 	void applyScheme(final ControlScheme scheme) {
 		this.scheme = scheme;
+		syncBallRing();
 		this.ball.invalidate();
 		if (scheme != ControlScheme.RTS) {
 			leaveEditMode();
@@ -1093,6 +1122,7 @@ final class RtsOverlay extends FrameLayout {
 		this.editing = true;
 		this.selectedKey = null;
 		closePanel();
+		syncBallRing();
 		// The ball would sit on the grid and cover keys; the bar carries the way out, so it is hidden here.
 		this.ball.setVisibility(GONE);
 		this.grid.setVisibility(VISIBLE);
@@ -1114,6 +1144,7 @@ final class RtsOverlay extends FrameLayout {
 		this.toolbar.setVisibility(GONE);
 		this.grid.setVisibility(GONE);
 		this.ball.setVisibility(VISIBLE);
+		syncBallRing();
 		this.editor.unbind();
 		for (final RtsKeyView view : this.keyViews) {
 			view.setEditing(false);
@@ -1130,45 +1161,149 @@ final class RtsOverlay extends FrameLayout {
 
 	// -------------------------------------------------------------------- ball
 
+	/**
+	 * The ball, drawn by hand rather than from a platform theme because it has to read over any part of any map: a
+	 * dark disc that holds its own against snow and ash alike, a ring that says what state the overlay is in, and a
+	 * mark that says which scheme is running without asking the player to remember a letter.
+	 */
 	private final class BallView extends View {
 		private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final BlurMaskFilter blur;
+		private final RectF oval = new RectF();
 
 		BallView(final Context context) {
 			super(context);
 			setClickable(true);
+			// A blurred shadow only comes out of a software canvas.
+			setLayerType(LAYER_TYPE_SOFTWARE, null);
+			this.blur = new BlurMaskFilter(px(4.5f), BlurMaskFilter.Blur.NORMAL);
 		}
 
 		@Override
 		protected void onDraw(final Canvas canvas) {
 			final float cx = getWidth() / 2f;
 			final float cy = getHeight() / 2f;
-			final float radius = Math.min(cx, cy) - 2;
+			final float radius = (px(BALL_DP) / 2f) - px(1.5f);
+			final boolean held = isPressed();
+			// Badges go on the side of the ball that faces into the screen, where they are not cut off by the edge.
+			final float inward = RtsOverlay.this.ballX < 0.5f ? 1f : -1f;
+
+			this.shadow.setMaskFilter(this.blur);
+			this.shadow.setColor(held ? 0x99000000 : 0x5C000000);
+			canvas.drawCircle(cx, cy + (radius * 0.12f), radius * 0.95f, this.shadow);
+			this.shadow.setMaskFilter(null);
+
 			this.paint.setStyle(Paint.Style.FILL);
-			this.paint.setColor(0xE610191C);
+			this.paint.setColor(0xF21D2629);
 			canvas.drawCircle(cx, cy, radius, this.paint);
+
 			this.paint.setStyle(Paint.Style.STROKE);
-			this.paint.setStrokeWidth(radius * 0.09f);
-			this.paint.setColor(RtsOverlay.this.panelOpen || RtsOverlay.this.editing ? WARN : ACCENT);
-			canvas.drawCircle(cx, cy, radius - (radius * 0.06f), this.paint);
-			this.paint.setStyle(Paint.Style.FILL);
-			this.paint.setTextAlign(Paint.Align.CENTER);
-			this.paint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-			this.paint.setTextSize(radius * 0.62f);
-			this.paint.setColor(TEXT);
-			final String letter = RtsOverlay.this.scheme == ControlScheme.RTS ? "R"
-					: RtsOverlay.this.scheme == ControlScheme.TOUCH ? "T" : "M";
-			canvas.drawText(letter, cx, cy - ((this.paint.descent() + this.paint.ascent()) / 2f), this.paint);
+			this.paint.setStrokeCap(Paint.Cap.ROUND);
+			// A thin light along the top edge, so the disc reads as raised rather than as a flat dot of colour.
+			this.paint.setStrokeWidth(Math.max(1f, px(1)));
+			this.paint.setColor(0x3DFFFFFF);
+			final float light = radius - px(0.7f);
+			this.oval.set(cx - light, cy - light, cx + light, cy + light);
+			canvas.drawArc(this.oval, 200, 140, false, this.paint);
+
+			final float stroke = radius * (held ? 0.17f : 0.085f);
+			this.paint.setStrokeWidth(stroke);
+			this.paint.setColor(RtsOverlay.this.ballRing);
+			canvas.drawCircle(cx, cy, radius - (stroke / 2f) - px(0.75f), this.paint);
+
+			// The mark and the bars cross over as the ball tucks. The alpha travels in the colour rather than on the
+			// paint, because the icon drawing sets the colour itself and would put the alpha straight back.
+			final float tuck = RtsOverlay.this.ballTuck;
+			RtsIcons.glyph(canvas, this.paint, markName(), cx, cy, radius * 1.05f, withAlpha(TEXT, 1f - tuck));
+			if (tuck > 0f) {
+				// Tucked, the mark is mostly off the edge: two short bars stand in its place and say "pull me".
+				final float grip = cx + (inward * radius * 0.42f);
+				this.paint.setStrokeWidth(Math.max(2f, px(2)));
+				this.paint.setColor(withAlpha(TEXT, tuck));
+				for (int i = -1; i <= 1; i += 2) {
+					final float x = grip + (i * radius * 0.17f);
+					canvas.drawLine(x, cy - (radius * 0.42f), x, cy + (radius * 0.42f), this.paint);
+				}
+			}
+
 			if (RtsOverlay.this.scheme == ControlScheme.RTS) {
-				this.paint.setColor(RtsOverlay.this.state.rightButton() ? WARN : ACCENT);
-				canvas.drawCircle(getWidth() - (radius * 0.3f), radius * 0.34f, radius * 0.14f, this.paint);
+				// Which mouse button a tap sends: the mouse is drawn with that button filled in, so the badge says
+				// what it means without a colour having to be learned.
+				final boolean right = RtsOverlay.this.state.rightButton();
+				final float bx = cx + (inward * radius * 0.72f);
+				final float by = cy - (radius * 0.72f);
+				final float br = radius * 0.28f;
+				final int color = right ? WARN : ACCENT;
+				this.paint.setStyle(Paint.Style.FILL);
+				this.paint.setColor(0xFF10191C);
+				canvas.drawCircle(bx, by, br, this.paint);
+				this.paint.setStyle(Paint.Style.STROKE);
+				this.paint.setStrokeWidth(Math.max(1f, px(1)));
+				this.paint.setColor(color);
+				canvas.drawCircle(bx, by, br - (this.paint.getStrokeWidth() / 2f), this.paint);
+				RtsIcons.draw(canvas, this.paint, right ? "mouseRight" : "mouseLeft", bx, by, br * 1.3f, color);
 			}
-			if (!RtsOverlay.this.latchedKeys.isEmpty()) {
+
+			final int heldKeys = RtsOverlay.this.latchedKeys.size();
+			if (heldKeys > 0) {
 				// A key is still held: say so even with the panel closed, so a locked Shift is never a mystery.
+				final float height = radius * 0.5f;
+				final String count = String.valueOf(heldKeys);
+				final float width = (height * 1.3f) + ((heldKeys > 1) ? (count.length() * height * 0.6f) : 0f);
+				final float anchor = cx + (inward * radius * 0.98f);
+				final float left = (inward > 0) ? (anchor - width) : anchor;
+				final float top = cy + (radius * 0.44f);
+				this.oval.set(left, top, left + width, top + height);
+				this.paint.setStyle(Paint.Style.FILL);
 				this.paint.setColor(WARN);
-				canvas.drawCircle(radius * 0.34f, getHeight() - (radius * 0.3f), radius * 0.16f, this.paint);
+				canvas.drawRoundRect(this.oval, height / 2f, height / 2f, this.paint);
+				RtsIcons.glyph(canvas, this.paint, "lock", left + (height * 0.62f), top + (height / 2f), height * 0.62f,
+						0xFF10191C);
+				if (heldKeys > 1) {
+					this.paint.setStyle(Paint.Style.FILL);
+					this.paint.setTextAlign(Paint.Align.CENTER);
+					this.paint.setTypeface(Typeface.DEFAULT_BOLD);
+					this.paint.setTextSize(height * 0.62f);
+					this.paint.setColor(0xFF10191C);
+					final float textX = left + (height * 1.3f) + ((width - (height * 1.3f)) / 2f);
+					canvas.drawText(count, textX, top + (height / 2f) - ((this.paint.descent() + this.paint.ascent()) / 2f),
+							this.paint);
+					this.paint.setTypeface(Typeface.DEFAULT);
+				}
 			}
-			this.paint.setTypeface(Typeface.DEFAULT);
 		}
+
+		/** The mark in the middle, which names the scheme running. */
+		private String markName() {
+			switch (RtsOverlay.this.scheme) {
+			case RTS:
+				return "swords";
+			case TOUCH:
+				return "tap";
+			default:
+				return "mouse";
+			}
+		}
+	}
+
+	/** Moves the ring to the colour of the state the overlay is in, over a moment rather than between two frames. */
+	private void syncBallRing() {
+		final int target = (this.panelOpen || this.editing) ? WARN : ACCENT;
+		if (target == this.ballRing) {
+			return;
+		}
+		if (this.ballRingAnimator != null) {
+			this.ballRingAnimator.cancel();
+		}
+		final ValueAnimator animator = ValueAnimator.ofArgb(this.ballRing, target);
+		animator.setDuration(BALL_MOVE_MS);
+		animator.addUpdateListener(animation -> {
+			this.ballRing = (int) animation.getAnimatedValue();
+			this.ball.invalidate();
+		});
+		this.ballRingAnimator = animator;
+		animator.start();
 	}
 
 	private void handleBallTouch(final MotionEvent event) {
@@ -1181,6 +1316,8 @@ final class RtsOverlay extends FrameLayout {
 			this.ballMoved = false;
 			this.draggingBall = false;
 			removeCallbacks(this.collapseRunnable);
+			// The ball answers the finger before anything has been decided about the gesture.
+			scaleBall(0.92f, 70, new DecelerateInterpolator());
 			break;
 		case MotionEvent.ACTION_MOVE: {
 			final float dx = event.getRawX() - this.ballDownRawX;
@@ -1192,12 +1329,15 @@ final class RtsOverlay extends FrameLayout {
 				closePanel();
 				if (this.collapsed) {
 					// A half hidden ball would jump when grabbed; bring it out first and start the drag from there.
-					expand();
+					setTucked(false, true);
 					this.ballStartX = this.ballX;
 					this.ballStartY = this.ballY;
 					this.ballDownRawX = event.getRawX();
 					this.ballDownRawY = event.getRawY();
 				}
+				// Carried, the ball stands a little larger than it rests, and its ring thickens with it.
+				scaleBall(1.08f, 140, new OvershootInterpolator(1.4f));
+				this.ball.invalidate();
 			}
 			if (this.draggingBall) {
 				this.ballX = clamp01(((this.ballStartX * screenWidth()) + dx) / screenWidth());
@@ -1208,6 +1348,8 @@ final class RtsOverlay extends FrameLayout {
 		}
 		case MotionEvent.ACTION_UP:
 			this.ball.setPressed(false);
+			scaleBall(1f, 180, new OvershootInterpolator(1.2f));
+			this.ball.invalidate();
 			if (this.draggingBall) {
 				snapBall();
 			}
@@ -1225,14 +1367,25 @@ final class RtsOverlay extends FrameLayout {
 		case MotionEvent.ACTION_CANCEL:
 			this.draggingBall = false;
 			this.ball.setPressed(false);
+			scaleBall(1f, 180, new OvershootInterpolator(1.2f));
+			this.ball.invalidate();
 			break;
 		default:
 			break;
 		}
 	}
 
+	private void scaleBall(final float to, final long ms, final Interpolator curve) {
+		this.ball.animate().scaleX(to).scaleY(to).setDuration(ms).setInterpolator(curve).start();
+	}
+
 	private static float clamp01(final float value) {
 		return Math.max(0, Math.min(1, value));
+	}
+
+	/** The same colour at another opacity, on a scale from clear to solid. */
+	private static int withAlpha(final int color, final float alpha) {
+		return (color & 0x00FFFFFF) | (Math.round(Math.max(0f, Math.min(1f, alpha)) * 255) << 24);
 	}
 
 	private void snapBall() {
@@ -1259,15 +1412,40 @@ final class RtsOverlay extends FrameLayout {
 		if (this.panelOpen || this.editing || this.draggingBall) {
 			return;
 		}
-		this.collapsed = true;
-		this.settings.setCollapsed(true);
-		positionBall();
+		setTucked(true, false);
 	}
 
 	private void expand() {
-		this.collapsed = false;
-		this.settings.setCollapsed(false);
-		positionBall();
+		setTucked(false, false);
+	}
+
+	/**
+	 * Tucks the ball against the edge or brings it out.
+	 *
+	 * @param atOnce to land there in this frame, which is what a grab needs: a ball still sliding out from under the
+	 *            finger would start the drag from the wrong place
+	 */
+	private void setTucked(final boolean tucked, final boolean atOnce) {
+		this.collapsed = tucked;
+		this.settings.setCollapsed(tucked);
+		if (this.ballTuckAnimator != null) {
+			this.ballTuckAnimator.cancel();
+			this.ballTuckAnimator = null;
+		}
+		final float target = tucked ? 1f : 0f;
+		if (atOnce || (target == this.ballTuck)) {
+			this.ballTuck = target;
+			positionBall();
+			return;
+		}
+		final ValueAnimator animator = ValueAnimator.ofFloat(this.ballTuck, target);
+		animator.setDuration(BALL_MOVE_MS);
+		animator.addUpdateListener(animation -> {
+			this.ballTuck = (float) animation.getAnimatedValue();
+			positionBall();
+		});
+		this.ballTuckAnimator = animator;
+		animator.start();
 	}
 
 	private void openPanel() {
@@ -1280,7 +1458,7 @@ final class RtsOverlay extends FrameLayout {
 		this.panelHolder.setAlpha(0f);
 		openPanelLayout();
 		this.panelHolder.animate().alpha(1f).setDuration(140).start();
-		this.ball.invalidate();
+		syncBallRing();
 		removeCallbacks(this.collapseRunnable);
 	}
 
@@ -1290,7 +1468,7 @@ final class RtsOverlay extends FrameLayout {
 		}
 		this.panelOpen = false;
 		this.panelHolder.setVisibility(GONE);
-		this.ball.invalidate();
+		syncBallRing();
 		scheduleCollapse();
 	}
 
@@ -1358,9 +1536,8 @@ final class RtsOverlay extends FrameLayout {
 			// While the layout is being arranged the game takes no touches at all, so dragging a key never orders a unit.
 			return true;
 		}
-		final int size = px(BALL_DP);
-		final float collapsedShift = this.collapsed ? (this.ballX < 0.5f ? -size * 0.42f : size * 0.42f) : 0;
-		final float ballLeft = (this.ballX * screenWidth()) - (size / 2f) + collapsedShift;
+		final float size = px(BALL_DP + (BALL_MARGIN_DP * 2));
+		final float ballLeft = ballCenterX() - (size / 2f);
 		final float ballTop = (this.ballY * screenHeight()) - (size / 2f);
 		if ((x >= (ballLeft - px(6))) && (x <= (ballLeft + size + px(6))) && (y >= (ballTop - px(6)))
 				&& (y <= (ballTop + size + px(6)))) {
