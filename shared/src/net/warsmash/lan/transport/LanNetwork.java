@@ -7,8 +7,13 @@ import java.util.List;
 public interface LanNetwork {
 	boolean isNetworkAvailable();
 
-	/** Own site-local addresses, for display and for telling other participants where to reach this one. */
+	/** Own LAN or VPN addresses, for display and for telling other participants where to reach this one. */
 	List<InetAddress> localAddresses();
+
+	/** Changes when network routes or addresses change, so discovery can reopen its socket. */
+	default long revision() {
+		return 0;
+	}
 
 	/** Destinations for discovery datagrams (limited broadcast plus the broadcast address of every interface). */
 	List<InetAddress> broadcastAddresses();

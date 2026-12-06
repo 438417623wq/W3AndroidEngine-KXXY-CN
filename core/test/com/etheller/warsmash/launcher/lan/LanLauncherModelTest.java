@@ -53,11 +53,12 @@ class LanLauncherModelTest {
 	private volatile MapIssue mapIssueAnswer = MapIssue.NONE;
 	private volatile boolean askedAboutNoMap;
 	private LanLauncherModel model;
+	private boolean networkAvailable = true;
 
 	private final LanNetwork network = new DefaultLanNetwork() {
 		@Override
 		public boolean isNetworkAvailable() {
-			return true;
+			return LanLauncherModelTest.this.networkAvailable;
 		}
 	};
 
@@ -255,6 +256,30 @@ class LanLauncherModelTest {
 
 	private LanMessages.LobbyState lastGuestLobby() {
 		return this.guestLobbies.isEmpty() ? null : this.guestLobbies.get(this.guestLobbies.size() - 1);
+	}
+
+	@Test
+	void searchingStartsWhenTheVpnBecomesAvailableWhileThePageIsOpen() throws Exception {
+		this.networkAvailable = false;
+		this.model = new LanLauncherModel(this.env);
+		this.model.pageShown();
+		final java.lang.reflect.Field browser = LanLauncherModel.class.getDeclaredField("browser");
+		browser.setAccessible(true);
+		assertNull(browser.get(this.model));
+		this.networkAvailable = true;
+		until("search resumes after the VPN connects", () -> {
+			this.model.update(0.01f);
+			try {
+				return browser.get(this.model) != null;
+			}
+			catch (final IllegalAccessException e) {
+				throw new AssertionError(e);
+			}
+		});
+		this.model.pageHidden();
+		assertNull(browser.get(this.model));
+		this.model.update(4);
+		assertNull(browser.get(this.model));
 	}
 
 	@Test

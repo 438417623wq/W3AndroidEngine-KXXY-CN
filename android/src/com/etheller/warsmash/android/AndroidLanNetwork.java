@@ -4,8 +4,12 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 import android.content.Context;
 import android.net.ConnectivityManager;
@@ -13,6 +17,7 @@ import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.PowerManager;
@@ -29,9 +34,11 @@ import net.warsmash.lan.transport.LanLog;
  */
 public final class AndroidLanNetwork extends DefaultLanNetwork {
 	private static final String TAG = "WarsmashLan";
-	private static final String[] MOBILE_DATA = { "rmnet", "ccmni", "pdp", "tun", "dummy", "v4-", "ipsec" };
+	private static final String[] MOBILE_DATA = { "rmnet", "ccmni", "pdp", "dummy", "v4-" };
 
 	private final Context context;
+	private final AtomicLong networkRevision = new AtomicLong();
+	private ConnectivityManager.NetworkCallback networkCallback;
 	private WifiManager.MulticastLock multicastLock;
 	private WifiManager.WifiLock wifiLock;
 	private PowerManager.WakeLock cpuLock;
@@ -52,7 +59,11 @@ public final class AndroidLanNetwork extends DefaultLanNetwork {
 
 	@Override
 	protected boolean acceptInterface(final NetworkInterface ni) {
-		final String name = ni.getName().toLowerCase(Locale.ROOT);
+		return acceptsInterfaceName(ni.getName());
+	}
+
+	static boolean acceptsInterfaceName(final String interfaceName) {
+		final String name = interfaceName.toLowerCase(Locale.ROOT);
 		for (final String prefix : MOBILE_DATA) {
 			if (name.startsWith(prefix)) {
 				return false;
@@ -62,11 +73,36 @@ public final class AndroidLanNetwork extends DefaultLanNetwork {
 	}
 
 	@Override
+	protected boolean acceptLocalAddress(final InetAddress address) {
+		return acceptsAddress(address);
+	}
+
+	static boolean acceptsAddress(final InetAddress address) {
+		// Astral uses 100.100.100.x by default, which Java does not consider site-local.
+		if (!(address instanceof Inet4Address)) {
+			return false;
+		}
+		final byte[] bytes = address.getAddress();
+		final int second = bytes[1] & 0xFF;
+		return address.isSiteLocalAddress() || ((bytes[0] & 0xFF) == 100 && second >= 64 && second <= 127);
+	}
+
+	@Override
+	public long revision() {
+		return this.networkRevision.get();
+	}
+
+	@Override
 	public List<InetAddress> localAddresses() {
-		final List<InetAddress> result = super.localAddresses();
+		final List<InetAddress> result = new ArrayList<InetAddress>();
 		for (final LinkAddress link : linkAddresses()) {
-			if (link.getAddress().isSiteLocalAddress() && !result.contains(link.getAddress())) {
+			if (acceptLocalAddress(link.getAddress()) && !result.contains(link.getAddress())) {
 				result.add(link.getAddress());
+			}
+		}
+		for (final InetAddress address : super.localAddresses()) {
+			if (!result.contains(address)) {
+				result.add(address);
 			}
 		}
 		return result;
@@ -84,10 +120,11 @@ public final class AndroidLanNetwork extends DefaultLanNetwork {
 		return result;
 	}
 
-	/** The IPv4 addresses of the Wi-Fi and Ethernet networks the system routes through. */
+	/** VPN addresses come first in the host's address display. */
 	@SuppressWarnings("deprecation")
 	private List<LinkAddress> linkAddresses() {
 		final List<LinkAddress> result = new ArrayList<LinkAddress>();
+		final List<LinkAddress> physical = new ArrayList<LinkAddress>();
 		try {
 			final ConnectivityManager manager = this.context.getSystemService(ConnectivityManager.class);
 			for (final Network network : manager.getAllNetworks()) {
@@ -95,12 +132,18 @@ public final class AndroidLanNetwork extends DefaultLanNetwork {
 				final LinkProperties properties = manager.getLinkProperties(network);
 				if ((capabilities == null) || (properties == null)
 						|| !(capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-								|| capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) {
+								|| capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+								|| capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN))) {
 					continue;
 				}
 				for (final LinkAddress link : properties.getLinkAddresses()) {
 					if (link.getAddress() instanceof Inet4Address) {
-						result.add(link);
+						if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+							result.add(link);
+						}
+						else {
+							physical.add(link);
+						}
 					}
 				}
 			}
@@ -108,12 +151,74 @@ public final class AndroidLanNetwork extends DefaultLanNetwork {
 		catch (final RuntimeException e) {
 			Log.w(TAG, "Cannot read the networks", e);
 		}
+		result.addAll(physical);
 		return result;
+	}
+
+	private void monitorNetworks() {
+		if (this.networkCallback != null) {
+			return;
+		}
+		final ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
+			private final Map<Network, boolean[]> transports = new HashMap<>();
+
+			@Override
+			public void onAvailable(final Network network) {
+				networkRevision.incrementAndGet();
+			}
+
+			@Override
+			public void onLost(final Network network) {
+				this.transports.remove(network);
+				networkRevision.incrementAndGet();
+			}
+
+			@Override
+			public void onLinkPropertiesChanged(final Network network, final LinkProperties properties) {
+				networkRevision.incrementAndGet();
+			}
+
+			@Override
+			public void onCapabilitiesChanged(final Network network, final NetworkCapabilities capabilities) {
+				final boolean[] updated = { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+						capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+						capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+						capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) };
+				final boolean[] previous = this.transports.put(network, updated);
+				if (!Arrays.equals(previous, updated)) {
+					networkRevision.incrementAndGet();
+				}
+			}
+		};
+		try {
+			// Include VPNs and networks without internet validation, such as a local hotspot.
+			this.context.getSystemService(ConnectivityManager.class)
+					.registerNetworkCallback(new NetworkRequest.Builder().clearCapabilities().build(), callback);
+			this.networkCallback = callback;
+			this.networkRevision.incrementAndGet();
+		}
+		catch (final RuntimeException e) {
+			Log.w(TAG, "Cannot monitor network changes", e);
+		}
+	}
+
+	private void stopMonitoringNetworks() {
+		if (this.discoveryHolds != 0 || this.sessionHolds != 0 || this.networkCallback == null) {
+			return;
+		}
+		try {
+			this.context.getSystemService(ConnectivityManager.class).unregisterNetworkCallback(this.networkCallback);
+		}
+		catch (final RuntimeException e) {
+			Log.w(TAG, "Cannot stop monitoring network changes", e);
+		}
+		this.networkCallback = null;
 	}
 
 	@Override
 	public synchronized void acquireDiscoveryLock() {
 		if (this.discoveryHolds++ == 0) {
+			monitorNetworks();
 			try {
 				final WifiManager wifi = this.context.getSystemService(WifiManager.class);
 				this.multicastLock = wifi.createMulticastLock("warsmash:lan-search");
@@ -128,11 +233,12 @@ public final class AndroidLanNetwork extends DefaultLanNetwork {
 
 	@Override
 	public synchronized void releaseDiscoveryLock() {
-		if ((this.discoveryHolds > 0) && (--this.discoveryHolds == 0) && (this.multicastLock != null)) {
-			if (this.multicastLock.isHeld()) {
+		if ((this.discoveryHolds > 0) && (--this.discoveryHolds == 0)) {
+			if (this.multicastLock != null && this.multicastLock.isHeld()) {
 				this.multicastLock.release();
 			}
 			this.multicastLock = null;
+			stopMonitoringNetworks();
 		}
 	}
 
@@ -142,6 +248,7 @@ public final class AndroidLanNetwork extends DefaultLanNetwork {
 		if (this.sessionHolds++ > 0) {
 			return;
 		}
+		monitorNetworks();
 		try {
 			// Low latency counts only while the app is on the screen; the lock is the best the system offers there.
 			final int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
@@ -179,6 +286,7 @@ public final class AndroidLanNetwork extends DefaultLanNetwork {
 		}
 		this.wifiLock = null;
 		this.cpuLock = null;
+		stopMonitoringNetworks();
 		LanSessionService.stop(this.context);
 	}
 }

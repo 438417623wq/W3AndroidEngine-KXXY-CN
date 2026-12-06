@@ -16,6 +16,11 @@ public class DefaultLanNetwork implements LanNetwork {
 		return true;
 	}
 
+	/** Platforms may also accept overlay addresses outside the private IPv4 ranges. */
+	protected boolean acceptLocalAddress(final InetAddress address) {
+		return address instanceof Inet4Address && address.isSiteLocalAddress();
+	}
+
 	/**
 	 * Listing the adapters costs a few hundred milliseconds on a PC with many virtual ones, and every lobby change asks
 	 * for the broadcast addresses on the network thread, so the answer is kept: fresh for {@link #FRESH_MS}, then the
@@ -29,6 +34,11 @@ public class DefaultLanNetwork implements LanNetwork {
 		final List<InetAddress> local = new ArrayList<InetAddress>();
 		final List<InetAddress> broadcast = new ArrayList<InetAddress>();
 		final long taken = System.nanoTime();
+		final long revision;
+
+		Snapshot(final long revision) {
+			this.revision = revision;
+		}
 	}
 
 	private Snapshot snapshot;
@@ -39,7 +49,8 @@ public class DefaultLanNetwork implements LanNetwork {
 		synchronized (this) {
 			current = this.snapshot;
 		}
-		final long ageMs = current == null ? Long.MAX_VALUE : (System.nanoTime() - current.taken) / 1000000;
+		final long ageMs = current == null || current.revision != revision() ? Long.MAX_VALUE
+				: (System.nanoTime() - current.taken) / 1000000;
 		if (ageMs < FRESH_MS) {
 			return current;
 		}
@@ -83,7 +94,7 @@ public class DefaultLanNetwork implements LanNetwork {
 	}
 
 	private Snapshot take() {
-		final Snapshot result = new Snapshot();
+		final Snapshot result = new Snapshot(revision());
 		try {
 			result.broadcast.add(InetAddress.getByAddress(new byte[] { -1, -1, -1, -1 }));
 			final Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
@@ -93,7 +104,7 @@ public class DefaultLanNetwork implements LanNetwork {
 						continue;
 					}
 					for (final InetAddress a : Collections.list(ni.getInetAddresses())) {
-						if (a instanceof Inet4Address && a.isSiteLocalAddress()) {
+						if (acceptLocalAddress(a)) {
 							result.local.add(a);
 						}
 					}

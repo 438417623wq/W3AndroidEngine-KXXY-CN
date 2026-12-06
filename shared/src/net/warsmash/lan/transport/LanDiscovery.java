@@ -59,6 +59,7 @@ public final class LanDiscovery implements LanLoop.Handler {
 	private LanLoop.Timer announceTimer;
 	private LanLoop.Timer expiryTimer;
 	private boolean lockHeld;
+	private long networkRevision;
 
 	public LanDiscovery(final LanLoop loop, final LanNetwork network, final int bindPort, final int targetPort) {
 		this.loop = loop;
@@ -99,6 +100,24 @@ public final class LanDiscovery implements LanLoop.Handler {
 		}
 		this.network.acquireDiscoveryLock();
 		this.lockHeld = true;
+		try {
+			openChannel();
+		}
+		catch (final IOException | RuntimeException e) {
+			releaseLock();
+			throw e;
+		}
+		this.loop.addShutdownHook(new Runnable() {
+			@Override
+			public void run() {
+				closeOnLoop();
+			}
+		});
+		scheduleExpiry();
+	}
+
+	private void openChannel() throws IOException {
+		final long revision = this.network.revision();
 		final DatagramChannel ch = DatagramChannel.open();
 		try {
 			ch.setOption(StandardSocketOptions.SO_REUSEADDR, Boolean.TRUE);
@@ -107,19 +126,30 @@ public final class LanDiscovery implements LanLoop.Handler {
 			ch.configureBlocking(false);
 			this.key = ch.register(this.loop.selector(), SelectionKey.OP_READ, this);
 		}
-		catch (final IOException e) {
+		catch (final IOException | RuntimeException e) {
 			ch.close();
-			releaseLock();
 			throw e;
 		}
 		this.channel = ch;
-		this.loop.addShutdownHook(new Runnable() {
-			@Override
-			public void run() {
-				closeOnLoop();
+		this.networkRevision = revision;
+	}
+
+	/** Android sockets can retain the old network's routing mark after Wi-Fi or the VPN reconnects. */
+	private boolean refreshNetwork() {
+		if (!this.lockHeld) {
+			return false;
+		}
+		if (this.channel == null || !this.channel.isOpen() || this.networkRevision != this.network.revision()) {
+			closeChannel();
+			try {
+				openChannel();
 			}
-		});
-		scheduleExpiry();
+			catch (final IOException | RuntimeException e) {
+				LanLog.warn("cannot reopen discovery after network change", e);
+				return false;
+			}
+		}
+		return true;
 	}
 
 	public int boundPort() {
@@ -148,7 +178,7 @@ public final class LanDiscovery implements LanLoop.Handler {
 		this.loop.run(new Runnable() {
 			@Override
 			public void run() {
-				if (LanDiscovery.this.channel == null) {
+				if (!refreshNetwork()) {
 					return;
 				}
 				try {
@@ -200,7 +230,7 @@ public final class LanDiscovery implements LanLoop.Handler {
 
 	private void announceTick() {
 		this.announceTimer = null;
-		if (this.announced == null || this.channel == null) {
+		if (this.announced == null || !this.lockHeld) {
 			return;
 		}
 		broadcastAnnouncement(this.announced);
@@ -247,8 +277,15 @@ public final class LanDiscovery implements LanLoop.Handler {
 			this.expiryTimer.cancel();
 			this.expiryTimer = null;
 		}
+		closeChannel();
+		releaseLock();
+		this.games.clear();
+	}
+
+	private void closeChannel() {
 		if (this.key != null) {
 			this.key.cancel();
+			this.key = null;
 		}
 		if (this.channel != null) {
 			try {
@@ -259,12 +296,10 @@ public final class LanDiscovery implements LanLoop.Handler {
 			}
 			this.channel = null;
 		}
-		releaseLock();
-		this.games.clear();
 	}
 
 	private void broadcast(final LanCodec.Datagram d) {
-		if (this.channel == null) {
+		if (!refreshNetwork()) {
 			return;
 		}
 		final byte[] data;

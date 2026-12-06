@@ -23,6 +23,9 @@ android {
             java.srcDirs = ["src-debug"]
             manifest.srcFile("src-debug/AndroidManifest.xml")
         }
+        test {
+            java.srcDirs = ["test"]
+        }
     }
 
     defaultConfig {
@@ -94,6 +97,7 @@ configurations {
 }
 
 dependencies {
+    testImplementation "junit:junit:4.13.2"
     implementation project(":core")
     implementation project(":lua")
     implementation "com.badlogicgames.gdx:gdx-backend-android:$gdxVersion"

@@ -4,8 +4,8 @@
     <string name="lan_channel_name">LAN game</string>
     <string name="lan_notification_title">LAN game in progress</string>
     <string name="lan_notification_text">Tap to return</string>
-    <string name="lan_no_wifi">No Wi-Fi</string>
-    <string name="lan_no_wifi_help">Connect to the same Wi-Fi network (or hotspot) as the other players.</string>
+    <string name="lan_no_wifi">No LAN or VPN connection</string>
+    <string name="lan_no_wifi_help">Connect to the same Wi-Fi, hotspot, or VPN network as the other players. Connect the VPN first when using mobile data.</string>
     <string name="lan_searching">Searching the local network…</string>
     <string name="lan_no_games_hint">No games found. Is the other device on the same Wi-Fi network?</string>
     <string name="lan_sync_warning">This map may not work correctly in LAN games yet.</string>

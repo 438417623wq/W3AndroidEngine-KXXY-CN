@@ -200,6 +200,8 @@ public final class LanLauncherModel {
 	private final java.util.Set<String> mapChecking = new java.util.HashSet<>();
 	private Mode mode = Mode.JOIN;
 	private LanBrowser browser;
+	private boolean pageShown;
+	private long lastBrowseAttempt;
 	private String browseError;
 	private List<GameRow> games = Collections.emptyList();
 	private long lastRefresh;
@@ -396,6 +398,7 @@ public final class LanLauncherModel {
 			return;
 		}
 		setMode(Mode.JOIN);
+		this.pageShown = true;
 		this.ipError = null;
 		startBrowsing();
 	}
@@ -410,6 +413,7 @@ public final class LanLauncherModel {
 
 	/** Another page of the launcher is shown (or the launcher closes): the search stops, a lobby stays. */
 	public void pageHidden() {
+		this.pageShown = false;
 		this.attention.setPageShown(false);
 		if (!inSession()) {
 			stopBrowsing();
@@ -418,6 +422,7 @@ public final class LanLauncherModel {
 
 	/** The LAN page is shown: the flash on the rail's button ends. */
 	public void pageShown() {
+		this.pageShown = true;
 		this.attention.setPageShown(true);
 		if (!inSession() && ((this.mode == Mode.LOBBY) || (this.mode == Mode.COUNTDOWN))) {
 			setMode(Mode.JOIN);
@@ -431,6 +436,7 @@ public final class LanLauncherModel {
 		if (this.browser != null) {
 			return;
 		}
+		this.lastBrowseAttempt = System.currentTimeMillis();
 		if (!networkAvailable()) {
 			this.games = Collections.emptyList();
 			return;
@@ -484,6 +490,10 @@ public final class LanLauncherModel {
 	/** Once per frame: the clock of the flash, the countdown, the list of games. */
 	public void update(final float deltaTime) {
 		this.attention.update(deltaTime);
+		if (this.pageShown && this.mode == Mode.JOIN && !inSession() && this.browser == null
+				&& System.currentTimeMillis() - this.lastBrowseAttempt >= PROBE_MS) {
+			startBrowsing();
+		}
 		if (this.mode == Mode.COUNTDOWN) {
 			this.countdownLeft = Math.max(0, this.countdownLeft - deltaTime);
 			final int shown = (int) Math.ceil(this.countdownLeft);

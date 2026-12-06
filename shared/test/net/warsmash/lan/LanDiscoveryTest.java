@@ -2,11 +2,14 @@ package net.warsmash.lan;
 
 import static net.warsmash.lan.LanTestSupport.waitFor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
+import java.nio.channels.DatagramChannel;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -40,6 +43,12 @@ class LanDiscoveryTest {
 	private static final class LoopbackNetwork extends DefaultLanNetwork {
 		int acquired;
 		int released;
+		volatile long revision;
+
+		@Override
+		public long revision() {
+			return this.revision;
+		}
 
 		@Override
 		public List<InetAddress> broadcastAddresses() {
@@ -217,6 +226,73 @@ class LanDiscoveryTest {
 		}
 		Thread.sleep(50);
 		assertTrue(d.games().isEmpty());
+	}
+
+	@Test
+	void discoveryReopensOnBothPeersAfterTheNetworkChanges() throws Exception {
+		final int hostUdp = freeUdpPort();
+		final int searchUdp = freeUdpPort();
+		this.env.startHost();
+		final LanLoop searchLoop = this.env.newLoop("network-change");
+		final LoopbackNetwork hostNet = new LoopbackNetwork();
+		final LoopbackNetwork searchNet = new LoopbackNetwork();
+		final LanDiscovery hostDisc = new LanDiscovery(this.env.hostLoop, hostNet, hostUdp, searchUdp);
+		final LanDiscovery searchDisc = new LanDiscovery(searchLoop, searchNet, searchUdp, hostUdp);
+		final Listener listener = new Listener();
+		searchDisc.setListener(listener);
+		hostDisc.open();
+		searchDisc.open();
+		this.env.host.setDiscovery(hostDisc);
+		waitFor("initial announcement", () -> !listener.found.isEmpty());
+		final java.lang.reflect.Field channel = LanDiscovery.class.getDeclaredField("channel");
+		channel.setAccessible(true);
+		final DatagramChannel oldHost = this.env.hostLoop.call(() -> (DatagramChannel) channel.get(hostDisc));
+		final DatagramChannel oldSearch = searchLoop.call(() -> (DatagramChannel) channel.get(searchDisc));
+		final int before = listener.found.size();
+		hostNet.revision++;
+		searchNet.revision++;
+		searchDisc.searchAt(InetAddress.getByName("127.0.0.1"));
+		waitFor("discovery after switching networks", () -> !oldHost.isOpen() && !oldSearch.isOpen()
+				&& listener.found.size() > before);
+		assertEquals(hostUdp, hostDisc.boundPort());
+		assertEquals(searchUdp, searchDisc.boundPort());
+		assertEquals(1, hostNet.acquired);
+		assertEquals(1, searchNet.acquired);
+		assertEquals(0, hostNet.released);
+		assertEquals(0, searchNet.released);
+		hostDisc.close();
+		searchDisc.close();
+		waitFor("network locks released once", () -> hostNet.released == 1 && searchNet.released == 1);
+	}
+
+	@Test
+	void announcementsRecoverWhenTheDiscoverySocketNeedsReopening() throws Exception {
+		final int hostUdp = freeUdpPort();
+		final int searchUdp = freeUdpPort();
+		this.env.startHost();
+		final LanLoop searchLoop = this.env.newLoop("reopen-announcements");
+		final LanDiscovery hostDisc = new LanDiscovery(this.env.hostLoop, new LoopbackNetwork(), hostUdp, searchUdp);
+		final LanDiscovery searchDisc = new LanDiscovery(searchLoop, new LoopbackNetwork(), searchUdp, hostUdp);
+		final Listener listener = new Listener();
+		searchDisc.setListener(listener);
+		hostDisc.open();
+		searchDisc.open();
+		this.env.host.setDiscovery(hostDisc);
+		waitFor("first announcement", () -> !listener.found.isEmpty());
+		final java.lang.reflect.Field channel = LanDiscovery.class.getDeclaredField("channel");
+		channel.setAccessible(true);
+		final DatagramChannel old = this.env.hostLoop.call(() -> {
+			final DatagramChannel socket = (DatagramChannel) channel.get(hostDisc);
+			socket.close();
+			channel.set(hostDisc, null);
+			return socket;
+		});
+		final int before = listener.found.size();
+		waitFor("announcements resume without another open call", () -> listener.found.size() > before);
+		final DatagramChannel reopened = this.env.hostLoop.call(() -> (DatagramChannel) channel.get(hostDisc));
+		assertFalse(old.isOpen());
+		assertNotSame(old, reopened);
+		assertTrue(reopened.isOpen());
 	}
 
 	@Test

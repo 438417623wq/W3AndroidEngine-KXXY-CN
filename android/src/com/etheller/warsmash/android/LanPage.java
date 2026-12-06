@@ -40,6 +40,9 @@ final class LanPage extends LauncherViews {
 	private List<GameCatalog.MapEntry> maps;
 	private GameCatalog.MapDetails mapDetails;
 	private int shownVersion = -1;
+	private boolean shownNetwork;
+	private long lastNetworkCheck;
+	private final List<LauncherKit.GlueButton> networkTabs = new ArrayList<>();
 	private LinearLayout gameRows;
 	private FrameLayout summary;
 	private LauncherKit.GlueButton joinButton;
@@ -101,6 +104,24 @@ final class LanPage extends LauncherViews {
 			this.activity.lobbyPage.showLobby();
 			return;
 		}
+		final long now = System.currentTimeMillis();
+		if (!model.inSession() && now - this.lastNetworkCheck >= 1000) {
+			this.lastNetworkCheck = now;
+			final boolean available = model.networkAvailable();
+			if (available != this.shownNetwork) {
+				if (model.mode() == LanLauncherModel.Mode.JOIN) {
+					showJoin();
+					return;
+				}
+				this.shownNetwork = available;
+				for (final LauncherKit.GlueButton tab : this.networkTabs) {
+					tab.setEnabled(available);
+				}
+				if (model.mode() == LanLauncherModel.Mode.CREATE && this.createButton != null) {
+					this.createButton.setEnabled(available && !this.creating && this.mapDetails != null);
+				}
+			}
+		}
 		if ((this.shownVersion != model.version()) && (model.mode() == LanLauncherModel.Mode.JOIN)
 				&& (this.gameRows != null)) {
 			fillGames();
@@ -121,6 +142,8 @@ final class LanPage extends LauncherViews {
 		final float w = t ? 380 : 214;
 		final float gap = t ? 16 : 8;
 		final boolean net = this.activity.lan().networkAvailable();
+		this.shownNetwork = net;
+		this.networkTabs.clear();
 		final String[] labels = { LauncherText.get("lan_join_game"), LauncherText.get("lan_create_game"), LanText.joinByIp() };
 		for (int i = 0; i < 3; i++) {
 			final int tab = i;
@@ -137,6 +160,7 @@ final class LanPage extends LauncherViews {
 			});
 			button.setSelected((i < 2) && (i == (create ? 1 : 0)));
 			button.setEnabled(net);
+			this.networkTabs.add(button);
 			place(content, button, i * (w + gap), 0, w, 96);
 		}
 	}

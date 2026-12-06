@@ -20,6 +20,7 @@ class BroadcastAddressTest {
 		assertEquals("192.168.1.255", broadcast("192.168.1.20", 24));
 		assertEquals("192.168.43.255", broadcast("192.168.43.1", 24));
 		assertEquals("10.255.255.255", broadcast("10.1.2.3", 8));
+		assertEquals("100.100.100.255", broadcast("100.100.100.1", 24));
 		assertEquals("192.168.3.255", broadcast("192.168.2.7", 23));
 		assertEquals("172.20.0.7", broadcast("172.20.0.6", 31));
 	}

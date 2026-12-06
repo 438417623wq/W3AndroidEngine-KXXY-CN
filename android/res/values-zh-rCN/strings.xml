@@ -4,8 +4,8 @@
     <string name="lan_channel_name">局域网游戏</string>
     <string name="lan_notification_title">局域网游戏进行中</string>
     <string name="lan_notification_text">点按返回</string>
-    <string name="lan_no_wifi">无 Wi-Fi</string>
-    <string name="lan_no_wifi_help">请连接到与其他玩家相同的 Wi-Fi 网络（或热点）。</string>
+    <string name="lan_no_wifi">未连接局域网或 VPN</string>
+    <string name="lan_no_wifi_help">请与其他玩家连接同一 Wi-Fi、热点或 VPN 网络。使用移动数据时，请先连接 VPN。</string>
     <string name="lan_searching">正在搜索本地网络…</string>
     <string name="lan_no_games_hint">未找到游戏。另一台设备是否在同一 Wi-Fi 网络中？</string>
     <string name="lan_sync_warning">此地图在局域网游戏中可能暂时无法正常运行。</string>
