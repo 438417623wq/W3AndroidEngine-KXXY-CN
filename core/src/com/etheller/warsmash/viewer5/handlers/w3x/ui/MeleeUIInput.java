@@ -344,6 +344,9 @@ final class MeleeUIInput {
 		if (!this.ui.userControlEnabled) {
 			return false;
 		}
+		if ((this.ui.moba != null) && this.ui.moba.keyDown(keycode)) {
+			return true;
+		}
 		if (keycode == Input.Keys.TAB) {
 			if (this.ui.selectedUnits.size() > 1) {
 				if (isShiftDown()) {
@@ -535,6 +538,9 @@ final class MeleeUIInput {
 	public boolean keyUp(final int keycode) {
 		if (!this.ui.userControlEnabled) {
 			return false;
+		}
+		if ((this.ui.moba != null) && this.ui.moba.keyUp(keycode)) {
+			return true;
 		}
 		return this.ui.cameraManager.keyUp(keycode);
 	}
@@ -911,6 +917,11 @@ final class MeleeUIInput {
 												this.ui.activeCommandUnit.getSimulationUnit().getPlayerIndex(),
 												CommandStringErrorKeys.MUST_TARGET_A_UNIT_WITH_THIS_ACTION);
 									}
+									if (this.ui.isMobileLayout()) {
+										// The touch controls have no Cancel button: a tap that finds no target drops
+										// the skill, so the skill buttons are free again at once.
+										this.ui.commands.cancelActiveCommand();
+									}
 								}
 							}
 						}
@@ -1208,16 +1219,23 @@ final class MeleeUIInput {
 
 	private static List<RenderUnit> sortedUnits(final List<RenderWidget> selectedUnits) {
 		final List<RenderUnit> units = new ArrayList<>();
-		Collections.sort(selectedUnits, new Comparator<RenderWidget>() {
+		// Shift-clicking an item or destructable can leave non-units alongside the selected units.
+		// Filter before sorting, since only units have the priority and level used by this comparator.
+		for (final RenderWidget widget : selectedUnits) {
+			if (widget instanceof RenderUnit) {
+				units.add((RenderUnit) widget);
+			}
+		}
+		Collections.sort(units, new Comparator<RenderUnit>() {
 			@Override
-			public int compare(final RenderWidget widget1, final RenderWidget widget2) {
-				final CUnitType unitType1 = ((RenderUnit) widget2).getSimulationUnit().getUnitType();
-				final CUnitType unitType2 = ((RenderUnit) widget1).getSimulationUnit().getUnitType();
-				final int prioSort = unitType1.getPriority() - unitType2.getPriority();
+			public int compare(final RenderUnit widget1, final RenderUnit widget2) {
+				final CUnitType unitType1 = widget2.getSimulationUnit().getUnitType();
+				final CUnitType unitType2 = widget1.getSimulationUnit().getUnitType();
+				final int prioSort = Integer.compare(unitType1.getPriority(), unitType2.getPriority());
 				if (prioSort == 0) {
-					final int levelSort = unitType1.getLevel() - unitType2.getLevel();
+					final int levelSort = Integer.compare(unitType1.getLevel(), unitType2.getLevel());
 					if (levelSort == 0) {
-						return unitType1.getTypeId().getValue() - unitType2.getTypeId().getValue();
+						return Integer.compare(unitType1.getTypeId().getValue(), unitType2.getTypeId().getValue());
 					}
 					else {
 						return levelSort;
@@ -1228,11 +1246,6 @@ final class MeleeUIInput {
 				}
 			}
 		});
-		for (final RenderWidget widget : selectedUnits) {
-			if (widget instanceof RenderUnit) {
-				units.add((RenderUnit) widget);
-			}
-		}
 		return units;
 	}
 

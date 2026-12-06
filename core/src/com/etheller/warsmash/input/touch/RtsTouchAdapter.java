@@ -24,6 +24,7 @@ public final class RtsTouchAdapter implements GestureListener {
 	private static final String LOG_TAG = "WarsmashTouch";
 	private final TouchSettings settings;
 	private final boolean debugLog;
+	private final java.util.function.Supplier<InputProcessor> processors;
 	private static final int SHIFT_SLOT = 10;
 	/** A drag from an item slot picks the item up, so a tap there may drift further before it becomes one. */
 	private static final float INVENTORY_DRAG_SLOPS = 2.5f;
@@ -47,8 +48,14 @@ public final class RtsTouchAdapter implements GestureListener {
 	private final float[] ghostScreen = new float[2];
 
 	public RtsTouchAdapter(final TouchSettings settings, final boolean debugLog) {
+		this(settings, debugLog, () -> Gdx.input.getInputProcessor());
+	}
+
+	RtsTouchAdapter(final TouchSettings settings, final boolean debugLog,
+			final java.util.function.Supplier<InputProcessor> processors) {
 		this.settings = settings;
 		this.debugLog = debugLog;
+		this.processors = processors;
 	}
 
 	private void putGhost(final TouchTarget target, final float x, final float y) {
@@ -92,11 +99,11 @@ public final class RtsTouchAdapter implements GestureListener {
 		this.longPressOrders = longPressOrders;
 	}
 
-	private static InputProcessor processor() {
-		return Gdx.input.getInputProcessor();
+	private InputProcessor processor() {
+		return this.processors.get();
 	}
 
-	private static TouchTarget target() {
+	private TouchTarget target() {
 		final InputProcessor processor = processor();
 		return processor instanceof TouchTarget ? (TouchTarget) processor : null;
 	}
@@ -471,6 +478,12 @@ public final class RtsTouchAdapter implements GestureListener {
 			target.cancelPointerDrag();
 		}
 		log("cancel");
+	}
+
+	/** A building ghost must not keep moving the cursor after this mode has closed. */
+	void deactivate() {
+		cancel();
+		this.ghostPlaced = false;
 	}
 
 	private void log(final String message) {

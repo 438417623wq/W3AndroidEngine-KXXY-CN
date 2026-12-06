@@ -6,7 +6,7 @@
 
 <p align="center">
   <img alt="Platform: Windows and Android" src="https://img.shields.io/badge/platform-Windows%20%7C%20Android%208.0%2B-3DDC84?logo=android&logoColor=white">
-  <img alt="Version 0.5.133-rts" src="https://img.shields.io/badge/version-0.5.133--rts-blue">
+  <img alt="Version 0.5.138-rts" src="https://img.shields.io/badge/version-0.5.138--rts-blue">
   <img alt="Licence: AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-orange">
   <img alt="Engine: Warsmash" src="https://img.shields.io/badge/engine-Warsmash-8a2be2">
   <img alt="Languages: Java 17, JASS2, GLSL" src="https://img.shields.io/badge/code-Java%2017%20%7C%20JASS2%20%7C%20GLSL-lightgrey">
@@ -20,6 +20,16 @@
 > No game data is distributed here and none may be requested here.
 >
 > This project is not affiliated with or endorsed by Blizzard Entertainment.
+
+## 中文发布说明（2026-12-07）
+
+已接入独立启用的 MOBA 操作模式，修复 MOBA → RTS → MOBA 切换后的文字乱码，并完成资源清理、音频、寻路缓存、旧 Android 联机兼容和发布校验等审查修复。
+
+- [下载签名 APK 与校验文件](https://github.com/438417623wq/W3AndroidEngine-KXXY-CN/releases/tag/v0.5.138-moba-audit-fix-20261207)
+- [完整更新、安装及验证说明](docs/releases/20261207-moba-audit-fix.md)
+- [MOBA 操作与上游维护方法](docs/moba-controls.md) · [修复验收记录](docs/code-audit-fixes-20261207.md)
+
+包内版本仍为 0.5.138-rts（5138）。自动化检查通过；本轮未完成 Android 真机验收，没有实测帧率提升数据。操控代码采用上游固定基线加本地适配补丁维护。
 
 ## Contents
 
@@ -97,7 +107,7 @@ Legend: **Working** — used in the regular test runs or played on real devices 
 | Game | Save and load, also from the main menu | Working | |
 | Game | Cinematics: campaign intro, opening and ending movies | Working | Windows x64 and Android |
 | Graphics | Classic, HD and Reforged graphics sets | Working | Custom games use the chosen set; campaigns follow the campaign version; model-shaped shadows in HD |
-| Controls | Full touch control; S Pen | Working | Three control schemes: native mouse and keyboard, native touch, and the RTS overlay |
+| Controls | Full touch control; S Pen | Working | Four control schemes: native mouse and keyboard, native touch, the RTS overlay, and Moba (see [Moba controls](docs/moba-controls.md)) |
 | Controls | RTS overlay: key layer, control groups, modifiers, box selection | Working | Drawn over the game, editable in place; see [RTS touch overlay](#rts-touch-overlay). Labels are Chinese |
 | Rules | Unit behaviour, combat, spells, abilities and timings | In progress | Measured against the original and calibrated step by step |
 | Simulation | Determinism and replays | In progress | |
@@ -274,7 +284,7 @@ docs/rts-touch.md       the RTS overlay, its triggers, gestures and input plumbi
 
 ## Status and roadmap
 
-Current version: **v0.5.133-rts**
+Current version: **v0.5.138-rts**
 
 - **Custom games:** work end-to-end.
 - **Campaigns:** Reign of Chaos and The Frozen Throne can be completed to the end. Tweaking required.

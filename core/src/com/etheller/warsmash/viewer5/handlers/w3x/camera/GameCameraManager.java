@@ -152,6 +152,23 @@ public final class GameCameraManager extends CameraManager {
 	}
 
 	/**
+	 * Re-syncs a unit-followed camera right before rendering using this frame's updated RenderUnit coordinates so
+	 * fast-moving units never jitter against the camera or projected health bars by one frame.
+	 */
+	public void syncTargetControllerToFrame() {
+		if ((this.targetControllerUnit == null) || (this.cinematicCamera != null)) {
+			return;
+		}
+		this.renderState.save(this);
+		this.target.x = this.targetControllerUnit.getX() + this.targetControllerXOffset;
+		this.target.y = this.targetControllerUnit.getY() + this.targetControllerYOffset;
+		clampTargetToBounds();
+		updateView();
+		placeCamera(this.noisyEye, this.noisyTarget);
+		this.renderState.restore(this);
+	}
+
+	/**
 	 * Moves the camera with the game: once per game step, by the step's time, whatever the frame rate. What a script
 	 * reads from the camera natives is then the same on every machine and in a replay.
 	 */
@@ -981,6 +998,15 @@ public final class GameCameraManager extends CameraManager {
 	}
 
 	/**
+	 * Moves where the camera looks relative to the unit it follows, smoothly from frame to frame (the mobile
+	 * controls lean it toward an aimed skill); the following itself is unchanged.
+	 */
+	public void setTargetControllerOffset(final float xoffset, final float yoffset) {
+		this.targetControllerXOffset = xoffset;
+		this.targetControllerYOffset = yoffset;
+	}
+
+	/**
 	 * SetCameraOrientController: the picture is taken from the unit (null ends it). The game camera, which the camera
 	 * natives report, does not follow.
 	 */
@@ -1355,7 +1381,7 @@ public final class GameCameraManager extends CameraManager {
 		setTarget(destination.x, destination.y);
 	}
 
-	private Vector2 clampToBounds(final Vector2 point) {
+	public Vector2 clampToBounds(final Vector2 point) {
 		if (this.cameraBounds != null) {
 			point.x = Math.max(this.cameraBounds.x, Math.min(point.x, this.cameraBounds.x + this.cameraBounds.width));
 			point.y = Math.max(this.cameraBounds.y, Math.min(point.y, this.cameraBounds.y + this.cameraBounds.height));

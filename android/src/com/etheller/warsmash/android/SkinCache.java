@@ -710,7 +710,8 @@ final class SkinCache {
 			return loaded != null ? loaded : Typeface.SERIF;
 		}
 
-		private Typeface withGlobalFallback(final File main, final Typeface plain) {
+		@android.annotation.TargetApi(29)
+	private Typeface withGlobalFallback(final File main, final Typeface plain) {
 			final File global = this.cache.file(FONT_GLOBAL);
 			if (!global.isFile()) {
 				return plain;

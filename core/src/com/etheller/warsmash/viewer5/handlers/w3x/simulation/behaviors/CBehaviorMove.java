@@ -473,7 +473,7 @@ public class CBehaviorMove implements CBehavior {
 			this.followSearch = true;
 		}
 		else if ((this.followUnit != null) && (this.path.size() > 1) && (this.target.distance(this.followUnit.getX(),
-				this.followUnit.getY()) > (0.1 * this.target.distance(this.unit.getX(), this.unit.getY())))) {
+				this.followUnit.getY()) > Math.max(32f, 0.1 * this.target.distance(this.unit.getX(), this.unit.getY())))) {
 			this.target.x = this.followUnit.getX();
 			this.target.y = this.followUnit.getY();
 			if (this.pathfindingActive) {
@@ -766,6 +766,10 @@ public class CBehaviorMove implements CBehavior {
 						this.searchCycles++;
 						standWhileBlocked();
 						return this;
+					}
+					else {
+						// Already waiting on a queued path search (walkWhileSearching): stop advancing this tick.
+						break;
 					}
 				}
 				if (this.unit.isScriptAnimationHeld()) {

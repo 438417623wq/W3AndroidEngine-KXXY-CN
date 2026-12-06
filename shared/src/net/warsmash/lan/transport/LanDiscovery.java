@@ -52,7 +52,7 @@ public final class LanDiscovery implements LanLoop.Handler {
 	static final int MAX_GAMES = 64;
 
 	private final Map<Long, Found> games = new HashMap<Long, Found>();
-	private DatagramChannel channel;
+	private volatile DatagramChannel channel;
 	private SelectionKey key;
 	private Listener listener;
 	private GameInfo announced;
@@ -153,7 +153,26 @@ public final class LanDiscovery implements LanLoop.Handler {
 	}
 
 	public int boundPort() {
-		return this.channel == null ? -1 : ((InetSocketAddress) this.channel.socket().getLocalSocketAddress()).getPort();
+		// A query before the loop starts must not queue work and wait for an unopened socket.
+		if (this.channel == null) {
+			return -1;
+		}
+		try {
+			return this.loop.call(() -> {
+				final DatagramChannel current = this.channel;
+				if ((current == null) || !current.isOpen()) {
+					return -1;
+				}
+				final java.net.SocketAddress address = current.getLocalAddress();
+				return address instanceof InetSocketAddress ? ((InetSocketAddress) address).getPort() : -1;
+			});
+		}
+		catch (final Exception e) {
+			if (e instanceof InterruptedException) {
+				Thread.currentThread().interrupt();
+			}
+			return -1;
+		}
 	}
 
 	private void releaseLock() {

@@ -1,6 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.inventory;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import com.etheller.warsmash.util.WarsmashConstants;
@@ -135,7 +136,10 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		}
 		else if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
 			final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
-			final List<CAbility> itemsHeldAbilitiesForSlot = this.itemsHeldAbilities[slot];
+			final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
+			if (itemsHeldAbilitiesForSlot.isEmpty()) {
+				return false;
+			}
 			if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 				final CAbility cAbility = itemsHeldAbilitiesForSlot.get(0);
 				int forwardedOrderId = orderId;
@@ -278,12 +282,18 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		return this.itemsHeld[slotIndex];
 	}
 
+	/** A group item order can name a hero's slot that a selected unit's smaller inventory does not have. */
+	private List<CAbility> getAbilitiesInSlot(final int slot) {
+		return ((slot >= 0) && (slot < this.itemsHeldAbilities.length))
+				? this.itemsHeldAbilities[slot] : Collections.emptyList();
+	}
+
 	/** The spell book carried in the slot an item-use order names, or null if the order is not for one. */
 	public CAbilityItemSpellBook getSpellBookForOrder(final CSimulation game, final int orderId) {
 		if ((orderId < OrderIds.itemUseFirst(nineSlots(game))) || (orderId > OrderIds.itemUseLast(nineSlots(game)))) {
 			return null;
 		}
-		for (final CAbility ability : this.itemsHeldAbilities[orderId - OrderIds.itemUseFirst(nineSlots(game))]) {
+		for (final CAbility ability : getAbilitiesInSlot(orderId - OrderIds.itemUseFirst(nineSlots(game)))) {
 			if (ability instanceof CAbilityItemSpellBook) {
 				return (CAbilityItemSpellBook) ability;
 			}
@@ -321,7 +331,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 			final boolean autoOrder, final CWidget target) {
 		if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
 			final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
-			final List<CAbility> itemsHeldAbilitiesForSlot = this.itemsHeldAbilities[slot];
+			final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 			if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 				final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
 				int forwardedOrderId = orderId;
@@ -332,6 +342,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 				useItemCharge(game, caster, slot, ability, behavior);
 				return behavior;
 			}
+			return caster.pollNextOrderBehavior(game);
 		}
 		final CItem targetItem = target.visit(AbilityTargetVisitor.ITEM);
 		if (targetItem != null) {
@@ -355,7 +366,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 			final boolean autoOrder, final AbilityPointTarget point) {
 		if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
 			final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
-			final List<CAbility> itemsHeldAbilitiesForSlot = this.itemsHeldAbilities[slot];
+			final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 			if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 				final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
 				int forwardedOrderId = orderId;
@@ -375,7 +386,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 			final boolean autoOrder) {
 		if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
 			final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
-			final List<CAbility> itemsHeldAbilitiesForSlot = this.itemsHeldAbilities[slot];
+			final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 			if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 				final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
 				int forwardedOrderId = orderId;
@@ -450,7 +461,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 			else {
 				if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
 					final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
-					final List<CAbility> itemsHeldAbilitiesForSlot = this.itemsHeldAbilities[slot];
+					final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 					if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 						final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
 						int forwardedOrderId = orderId;
@@ -505,7 +516,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		if (orderId != OrderIds.dropitem) {
 			if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
 				final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
-				final List<CAbility> itemsHeldAbilitiesForSlot = this.itemsHeldAbilities[slot];
+				final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 				if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 					final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
 					int forwardedOrderId = orderId;
@@ -532,7 +543,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 			final int orderId, final boolean autoOrder, final AbilityTargetCheckReceiver<Void> receiver) {
 		if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
 			final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
-			final List<CAbility> itemsHeldAbilitiesForSlot = this.itemsHeldAbilities[slot];
+			final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 			if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 				final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
 				int forwardedOrderId = orderId;
@@ -560,11 +571,11 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
 			if (this.canUseItems) {
 				final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
-				if (this.itemsHeldAbilities[slot].size() < 1) {
+				if (getAbilitiesInSlot(slot).isEmpty()) {
 					receiver.notAnActiveAbility();
 				}
 				else {
-					final List<CAbility> itemsHeldAbilitiesForSlot = this.itemsHeldAbilities[slot];
+					final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 					if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 						final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
 						int forwardedOrderId = orderId;

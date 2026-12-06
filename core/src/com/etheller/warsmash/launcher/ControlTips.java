@@ -27,6 +27,9 @@ public final class ControlTips {
 	 * @param strings the launcher text of a string name
 	 */
 	public static String tip(final ControlScheme scheme, final TouchStyle style, final Function<String, String> strings) {
+		if (scheme == ControlScheme.MOBA) {
+			return strings.apply("options_moba_note");
+		}
 		final boolean mouse = scheme == ControlScheme.MOUSE_KEYBOARD;
 		final String note = scheme == ControlScheme.RTS ? "options_rts_note"
 				: mouse ? "options_mouse_note" : "options_touch_note";

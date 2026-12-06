@@ -340,6 +340,7 @@ final class CrashLogs {
 	}
 
 	/** Android 10 on: through the media store, which needs no permission for the app's own files. */
+	@android.annotation.TargetApi(29)
 	private static String publishToDownloads(final Context context, final File report) throws IOException {
 		final String name = report.getName();
 		final ContentResolver resolver = context.getContentResolver();

@@ -165,6 +165,34 @@ final class FrameNatives implements FrameEventSink {
 		viewer.scriptUiState.setFrameFlush(natives::flushLayout);
 	}
 
+	// IDs are never recycled: delayed network events must not target newer frames.
+	private void unregisterFrameTree(final UIFrame frame) {
+		if (frame instanceof AbstractUIFrame) {
+			for (final UIFrame child : new ArrayList<>(((AbstractUIFrame) frame).getChildFrames())) {
+				unregisterFrameTree(child);
+			}
+		}
+		final Integer id = this.frameIds.remove(frame);
+		if (id != null) {
+			this.frames.set(id - 1, null);
+			final List<Registration> removed = this.registrations.remove(id);
+			if (removed != null) {
+				for (final Registration event : removed) event.trigger.removeEvent(event);
+			}
+		}
+		this.scriptFrames.remove(frame);
+		this.tooltips.entrySet().removeIf(entry -> entry.getKey() == frame || entry.getValue() == frame);
+		this.textSizeLimits.remove(frame);
+		this.ranges.remove(frame);
+		this.layoutDirty.remove(frame);
+		this.hiddenByScript.remove(frame);
+		if (this.lastClicked == frame) this.lastClicked = null;
+		if (this.worldFrame == frame) {
+			this.worldFrame = null;
+			this.viewer.scriptUiState.setWorldFrame(null);
+		}
+	}
+
 	private void add(final String name, final JassFunction function) {
 		this.program.getJassNativeManager().createNative(name, function);
 	}
@@ -366,20 +394,7 @@ final class FrameNatives implements FrameEventSink {
 		add("BlzDestroyFrame", (arguments, globalScope, triggerScope) -> {
 			final UIFrame frame = object(arguments, 0);
 			if ((frame != null) && (frame != gameUI())) {
-				frame.setVisible(false);
-				gameUI().releaseSprites(frame);
-				final UIFrame parent = frame.getParent();
-				if (parent instanceof AbstractUIFrame) {
-					((AbstractUIFrame) parent).remove(frame);
-				}
-				else {
-					gameUI().remove(frame);
-				}
-				this.scriptFrames.remove(frame);
-				final Integer id = this.frameIds.get(frame);
-				if (id != null) {
-					this.registrations.remove(id);
-				}
+				gameUI().destroyFrame(frame, this::unregisterFrameTree);
 			}
 			return null;
 		});
@@ -440,6 +455,9 @@ final class FrameNatives implements FrameEventSink {
 			final UIFrame relative = ownerOrRoot(arguments, 2);
 			final FramePoint relativePoint = framePoint(arguments, 3);
 			if ((frame != null) && (point != null) && (relativePoint != null)) {
+				if (frame instanceof AbstractRenderableFrame) {
+					((AbstractRenderableFrame) frame).clearFillParentPoints();
+				}
 				frame.addSetPoint(new SetPoint(point, relative, relativePoint, frameX(real(arguments, 4)),
 						frameY(real(arguments, 5))));
 					anchorsDecideSize(frame);
@@ -451,6 +469,9 @@ final class FrameNatives implements FrameEventSink {
 			final UIFrame frame = object(arguments, 0);
 			final FramePoint point = framePoint(arguments, 1);
 			if ((frame != null) && (point != null)) {
+				if (frame instanceof AbstractRenderableFrame) {
+					((AbstractRenderableFrame) frame).clearFillParentPoints();
+				}
 				// Kept as a point of the screen's corner, so that laying the frame out again keeps it there.
 				frame.addSetPoint(new SetPoint(point, gameUI(), FramePoint.BOTTOMLEFT,
 						frameX(real(arguments, 2)) - gameUI().getFramePointX(FramePoint.LEFT),

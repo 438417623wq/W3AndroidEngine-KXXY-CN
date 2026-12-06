@@ -137,4 +137,14 @@ final class PenMouse {
 	boolean isDown() {
 		return this.down;
 	}
+
+	void deactivate(final InputProcessor processor) {
+		if (this.down && (processor != null)) {
+			handle(new PointerEvent(this.pointerId, PointerEvent.Tool.STYLUS, PointerEvent.Action.CANCEL,
+					this.downX, this.downY, 0, 0, 0, 0, 0), processor);
+		}
+		this.down = false;
+		this.held = false;
+		this.panPending = false;
+	}
 }

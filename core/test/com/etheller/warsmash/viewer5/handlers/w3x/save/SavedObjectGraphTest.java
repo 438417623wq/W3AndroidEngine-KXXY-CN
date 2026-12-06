@@ -29,6 +29,11 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
+import com.etheller.warsmash.testing.TestObjects;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimer;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimerJass;
+
 class SavedObjectGraphTest {
 
 	enum Kind {
@@ -417,6 +422,26 @@ class SavedObjectGraphTest {
 		try (DataInputStream bodies = new DataInputStream(new ByteArrayInputStream(saved[1]))) {
 			return new SavedObjectGraph.Reader(new Rules(), saved[0], bodies).readRoot();
 		}
+	}
+
+	@Test
+	void timerFromSaveWithoutQueueFlagCanStillBePaused() throws IOException {
+		final CTimerJass timer = new CTimerJass(27);
+		final CSimulation simulation = TestObjects.allocate(CSimulation.class);
+		TestObjects.set(simulation, "addedTimers", new ArrayList<>());
+		TestObjects.set(simulation, "timerFiringExactTime", Double.NaN);
+		timer.setTimeoutTime(10);
+		timer.start(simulation);
+		// Same-length field rename models a save from before the membership field existed.
+		final byte[][] saved = savedAs(timer, "inActiveQueue", "oldQueueFlagX");
+		SavedObjectGraph.checkClassesMatch(saved[0]);
+		final CTimerJass loaded = (CTimerJass) readSaved(saved);
+		final LinkedList<CTimer> active = new LinkedList<>();
+		active.add(loaded);
+		TestObjects.set(simulation, "activeTimers", active);
+		assertTrue(loaded.isInActiveQueue());
+		loaded.pause(simulation);
+		assertTrue(active.isEmpty(), "A paused timer from an old save must leave the active queue");
 	}
 
 	@Test

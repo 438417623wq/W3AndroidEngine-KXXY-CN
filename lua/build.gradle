@@ -33,11 +33,12 @@ def findCompiler = {
     if (configured) candidates << configured.toString()
     candidates += hostOs.isMacOsX() ? ["cc", "clang"] : ["gcc", "cc", "clang"]
     if (hostOs.isWindows()) {
-        candidates += ["C:/msys64/ucrt64/bin/gcc.exe", "C:/msys64/mingw64/bin/gcc.exe"]
+        candidates += ["C:/msys64/ucrt64/bin/gcc.exe", "C:/msys64/mingw64/bin/gcc.exe", "zig"]
     }
     candidates.find { candidate ->
         try {
-            def process = new ProcessBuilder([candidate, "--version"]).redirectErrorStream(true).start()
+            def zig = new File(candidate).name.toLowerCase() in ["zig", "zig.exe"]
+            def process = new ProcessBuilder([candidate, zig ? "version" : "--version"]).redirectErrorStream(true).start()
             process.inputStream.getText("UTF-8")
             return process.waitFor() == 0
         } catch (Exception e) {
@@ -49,7 +50,9 @@ def findCompiler = {
 tasks.register("buildNativeDesktop") {
     inputs.files(nativeSources)
     inputs.files(fileTree("native") { include "lua-5.3.6/*.h", "libm/*.h" })
-    outputs.dir(nativeOutDir)
+    // An empty directory from a missing compiler must not count as a built Lua library.
+    inputs.property("compiler", providers.gradleProperty("warsmash.cc").orElse(providers.environmentVariable("CC")).getOrElse(""))
+    outputs.file(nativeLibrary)
     doLast {
         def compiler = findCompiler()
         def outDir = nativeOutDir.get().asFile
@@ -60,7 +63,8 @@ tasks.register("buildNativeDesktop") {
         }
         def javaHome = System.getProperty("java.home")
         def jniPlatform = hostOs.isWindows() ? "win32" : hostOs.isMacOsX() ? "darwin" : "linux"
-        def command = [compiler, "-shared", "-std=gnu99", "-O2", "-ffp-contract=off", "-fno-fast-math", "-fvisibility=hidden",
+        def compilerCommand = new File(compiler).name.toLowerCase() in ["zig", "zig.exe"] ? [compiler, "cc"] : [compiler]
+        def command = compilerCommand + ["-shared", "-std=gnu99", "-O2", "-ffp-contract=off", "-fno-fast-math", "-fvisibility=hidden",
                 "-Inative/lua-5.3.6", "-I${javaHome}/include", "-I${javaHome}/include/${jniPlatform}",
                 "-o", new File(outDir, libraryFileName).absolutePath]
         if (hostOs.isMacOsX()) {

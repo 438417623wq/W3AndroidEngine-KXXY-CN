@@ -64,6 +64,14 @@ public final class DoubleTapMapper implements GestureListener {
 		}
 	}
 
+	/** Drops delayed clicks when their mode or screen closes, without replaying them on the next one. */
+	void discardPending() {
+		this.pendingTap = false;
+		this.secondPress = false;
+		this.groundTapRecent = false;
+		this.groundSecondPress = false;
+	}
+
 	/** Called once a frame, after the frame's gestures. */
 	public void update(final long nowMillis) {
 		if (this.pendingTap && !this.secondPress && ((nowMillis - this.pendingUpTime) >= this.settings.doubleTapMs)) {

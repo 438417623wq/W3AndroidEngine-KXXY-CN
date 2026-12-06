@@ -26,41 +26,60 @@ if (localPropertiesFile.exists()) {
 def officialCertSha256 = (findProperty("warsmash.officialCertSha256") ?: localProperties.getProperty("warsmash.officialCertSha256") ?: "").toString().trim()
 // Desktop builds are official only when the build is told so; Android decides by its signing certificate.
 def officialFlag = "true".equalsIgnoreCase((findProperty("warsmash.official") ?: localProperties.getProperty("warsmash.official") ?: "false").toString().trim())
+// Use an absolute executable: Java on Windows may not resolve a shell's Git command.
+def explicitGit = findProperty("warsmash.git") ?: System.getenv("WARSMASH_GIT")
+def gitCandidates = (System.getenv("PATH") ?: "").split(java.util.regex.Pattern.quote(File.pathSeparator))
+        .collect { new File(it.replace('"', ''), org.gradle.internal.os.OperatingSystem.current().isWindows() ? "git.exe" : "git") }
+def gitExecutable = explicitGit ? explicitGit.toString() : (gitCandidates.find { it.isFile() }?.absolutePath ?: "git")
 def gitOutput = { List<String> args ->
     try {
-        def process = new ProcessBuilder(["git", "-C", rootProject.projectDir.absolutePath] + args).redirectErrorStream(true).start()
-        def text = process.inputStream.getText("UTF-8").trim()
-        return process.waitFor() == 0 ? text : null
+        def builder = new ProcessBuilder(([gitExecutable, "-C", rootProject.projectDir.absolutePath] + args).collect { it.toString() })
+        // Gradle on Windows can drop empty environment values. Empty credential helpers are intentional resets.
+        def env = builder.environment()
+        int configCount = (env.get("GIT_CONFIG_COUNT") ?: "0").toInteger()
+        for (int i = 0; i < configCount; i++) {
+            if (!env.containsKey("GIT_CONFIG_VALUE_" + i) &&
+                    (env.get("GIT_CONFIG_KEY_" + i) ?: "").endsWith(".helper")) {
+                env.put("GIT_CONFIG_VALUE_" + i, "")
+            }
+        }
+        def process = builder.start()
+        def stdout = new StringBuffer()
+        def stderr = new StringBuffer()
+        process.waitForProcessOutput(stdout, stderr)
+        if (process.exitValue() != 0) {
+            logger.warn("Source identity: Git failed (exit {}): {}", process.exitValue(), stderr.toString().trim())
+            return null
+        }
+        return stdout.toString().trim()
     } catch (Exception e) {
+        logger.warn("Source identity: cannot run Git at {}: {}", gitExecutable, e.toString())
         return null
     }
 }
-// Two builds of one commit with different uncommitted changes must not take each other for the same build: the hash
-// of the changes (tracked and untracked files) tells them apart.
+// Only distributable inputs participate. Logs, tests, reports and downloaded map data are not game code.
+def identityPatterns = ["*.gradle", "gradle.properties", "gradle/**", "gradlew*",
+        "core/src/**", "shared/src/**", "jassparser/src/**", "fdfparser/src/**", "lua/src/**", "lua/native/**",
+        "android/src/**", "android/src-debug/**", "android/res/**", "android/assets/**", "android/jni/**",
+        "android/*.xml", "android/*.txt", "android/*.pro", "android/*.gradle", "android/*.cpp",
+        "core/assets/abilityBehaviors/**", "core/assets/abilityBehaviors_compatibility/**", "resources/**",
+        "desktop/src/**", "server/src/**", "*/antlr-src/**", "*/build.gradle", "jars/**", "*/libs/*.jar", "libs/**"]
+def identityFiles = { rootProject.fileTree(rootProject.projectDir) { include identityPatterns }.files.sort { a, b ->
+    rootProject.relativePath(a) <=> rootProject.relativePath(b)
+} }
 def treeHash = {
-    try {
-        def digest = java.security.MessageDigest.getInstance("SHA-256")
-        def diff = new ProcessBuilder(["git", "-C", rootProject.projectDir.absolutePath, "diff", "HEAD", "--binary"])
-                .redirectError(ProcessBuilder.Redirect.DISCARD).start()
-        diff.inputStream.eachByte(1 << 16) { buffer, length -> digest.update(buffer, 0, length) }
-        if (diff.waitFor() != 0) {
-            return null
+    def digest = java.security.MessageDigest.getInstance("SHA-256")
+    identityFiles().each { source ->
+        digest.update(rootProject.relativePath(source).replace(File.separatorChar, '/' as char).getBytes("UTF-8"))
+        digest.update((byte) 0)
+        digest.update(java.nio.ByteBuffer.allocate(8).putLong(source.length()).array())
+        source.withInputStream { input ->
+            byte[] buffer = new byte[65536]
+            int count
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count)
         }
-        def untracked = gitOutput(["ls-files", "--others", "--exclude-standard", "-z"])
-        if (untracked == null) {
-            return null
-        }
-        untracked.split("\u0000").findAll { !it.isEmpty() }.sort().each { name ->
-            digest.update(name.getBytes("UTF-8"))
-            def file = new File(rootProject.projectDir, name)
-            if (file.isFile()) {
-                digest.update(file.bytes)
-            }
-        }
-        return digest.digest().encodeHex().toString().substring(0, 12)
-    } catch (Exception e) {
-        return null
     }
+    return digest.digest().encodeHex().toString().substring(0, 16)
 }
 def engineVersionDir = layout.buildDirectory.dir("generated/engineVersion")
 def engineVersionResource = tasks.register("engineVersionResource") {
@@ -69,9 +88,9 @@ def engineVersionResource = tasks.register("engineVersionResource") {
     outputs.dir(engineVersionDir)
     doLast {
         def commit = gitOutput(["rev-parse", "--short=7", "HEAD"]) ?: "unknown"
-        def status = gitOutput(["status", "--porcelain"])
+        def status = gitOutput(["status", "--porcelain", "--"] + identityPatterns)
         def dirty = (status == null) || !status.isEmpty()
-        def tree = dirty ? (treeHash() ?: "") : ""
+        def tree = treeHash()
         def file = engineVersionDir.get().file("com/etheller/warsmash/build.properties").asFile
         file.parentFile.mkdirs()
         def content = ["versionName=${engineVersion}", "versionCode=${engineVersionCode}", "commit=${commit}",
@@ -82,6 +101,19 @@ def engineVersionResource = tasks.register("engineVersionResource") {
     }
 }
 sourceSets.main.resources.srcDir(files(engineVersionDir).builtBy(engineVersionResource))
+
+tasks.register("validateReleaseIdentity") {
+    dependsOn engineVersionResource
+    doLast {
+        def properties = new Properties()
+        engineVersionDir.get().file("com/etheller/warsmash/build.properties").asFile.withInputStream { properties.load(it) }
+        if (!(properties.getProperty("commit") ==~ /[0-9a-f]{7,40}/) ||
+                !(properties.getProperty("tree") ==~ /[0-9a-f]{16}/)) {
+            throw new GradleException("Release requires a valid source identity. Set -Pwarsmash.git to an available Git executable.")
+        }
+    }
+}
+
 
 dependencies {
     testImplementation platform("org.junit:junit-bom:6.1.3")

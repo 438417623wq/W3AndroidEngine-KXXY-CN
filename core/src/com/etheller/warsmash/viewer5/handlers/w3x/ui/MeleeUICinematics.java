@@ -523,6 +523,11 @@ final class MeleeUICinematics {
 	 * EnableUserUI(false) hides the game interface during a fade without entering cinematic mode, so the letterbox
 	 * follows ShowInterface alone. Outside a fade the interface stays as it is.
 	 */
+	/** Shows or hides the interface again, after the mobile controls took the console's place or gave it back. */
+	void refreshInterfaceVisibility() {
+		applyInterfaceVisibility();
+	}
+
 	private void applyInterfaceVisibility() {
 		if (isInterfaceFading()) {
 			updateInterfaceVisibility(this.ui.userUIEnabled);
@@ -539,19 +544,23 @@ final class MeleeUICinematics {
 	}
 
 	void updateInterfaceVisibility(final boolean show) {
-		this.ui.consoleUI.setVisible(show);
-		this.ui.resourceBar.setVisible(show);
-		this.ui.timeIndicator.setVisible(show);
-		this.ui.meleeUIMinimap.setVisible(show);
-		this.ui.minimapButtonBar.setVisible(show);
-		this.ui.smashSimpleInfoPanel.setVisible(show);
-		this.ui.smashCommandButtons.setVisible(show && (this.ui.replayPanel == null));
+		// The mobile controls stand in for the console while the hero is selected.
+		final boolean console = show && !this.ui.mobileConsoleHidden;
+		this.ui.consoleUI.setVisible(console);
+		// The mobile controls draw their own gold and clock; the minimap moves to where their layout puts it.
+		this.ui.resourceBar.setVisible(console);
+		this.ui.timeIndicator.setVisible(console);
+		this.ui.meleeUIMinimap.setVisible(console || (show && this.ui.mobileConsoleHidden
+				&& (this.ui.mobile != null) && this.ui.mobile.showsMinimap()));
+		this.ui.minimapButtonBar.setVisible(console);
+		this.ui.smashSimpleInfoPanel.setVisible(console);
+		this.ui.smashCommandButtons.setVisible(console && (this.ui.replayPanel == null));
 		if (this.ui.replayPanel != null) {
 			this.ui.replayPanel.setVisible(show);
 		}
-		this.ui.upperButtonBar.setVisible(show);
+		this.ui.upperButtonBar.setVisible(show && !this.ui.mobileConsoleHidden);
 		if (this.ui.heroBar != null) {
-			this.ui.heroBar.setVisible(show);
+			this.ui.heroBar.setVisible(show && !this.ui.mobileConsoleHidden);
 		}
 		this.ui.cinematicPanel.setVisible(!show);
 
@@ -609,7 +618,7 @@ final class MeleeUICinematics {
 		final float voiceLeft = Math.max(0, state.sceneVoiceover - state.sceneElapsed);
 		// Outside cinematic mode a scene that has run out leaves nothing on the screen; inside it the text stays
 		// until the script ends the scene.
-		if (color != null && (this.ui.cinematicPanel.isVisible() || (left > 0))) {
+		if (this.ui.cinematicPanel.isVisible() || (left > 0)) {
 			setCinematicScene(state.sceneUnitId, color, state.sceneSpeaker, state.sceneText, left, voiceLeft);
 			this.scene = new Scene(state.sceneUnitId, color, state.sceneSpeaker, state.sceneText,
 					state.sceneDuration, state.sceneVoiceover);
@@ -619,14 +628,16 @@ final class MeleeUICinematics {
 
 	public void setCinematicScene(final int portraitUnitId, final CPlayerColor color, final String speakerTitle,
 			final String text, final float sceneDuration, final float voiceoverDuration) {
-		this.scene = new Scene(portraitUnitId, color, speakerTitle, text, sceneDuration, voiceoverDuration);
+		// Subtitle-only model cinematics pass no player color.
+		final CPlayerColor sceneColor = color == null ? CPlayerColor.NEUTRAL_GRAY : color;
+		this.scene = new Scene(portraitUnitId, sceneColor, speakerTitle, text, sceneDuration, voiceoverDuration);
 		final RenderUnitType unitTypeData = this.ui.war3MapViewer.getUnitTypeData(new War3ID(portraitUnitId));
 		if (this.ui.cinematicPanel.isVisible()) {
 			applyPortraitOption();
 			this.ui.rootFrame.setText(this.cinematicSpeakerText, speakerTitle);
 			this.ui.rootFrame.setText(this.cinematicDialogueText, areSubtitlesShown() ? text : "");
 			this.ui.cinematicPortrait.setCinematicTalkingHead(unitTypeData == null ? null
-					: unitTypeData.getPortraitModel(), color.getHandleId(),
+					: unitTypeData.getPortraitModel(), sceneColor.getHandleId(),
 					unitTypeData == null ? SequenceUtils.EMPTY : unitTypeData.getRequiredAnimationNames(),
 					sceneDuration);
 			this.ui.cinematicPortrait.talk(null, voiceoverDuration);
@@ -634,7 +645,7 @@ final class MeleeUICinematics {
 		}
 		else {
 			if (unitTypeData != null) {
-				this.ui.portrait.setCinematicTalkingHead(unitTypeData.getPortraitModel(), color.getHandleId(),
+				this.ui.portrait.setCinematicTalkingHead(unitTypeData.getPortraitModel(), sceneColor.getHandleId(),
 						unitTypeData.getRequiredAnimationNames(), sceneDuration, null, voiceoverDuration);
 				this.ui.lipSync().sceneStarted(() -> this.ui.portrait.modelInstance);
 			}

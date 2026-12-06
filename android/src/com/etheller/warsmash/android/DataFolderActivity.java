@@ -942,14 +942,14 @@ public class DataFolderActivity extends Activity {
 			try (DataPackage dataPackage = source.open()) {
 				job.summary = !dataPackage.language.isEmpty()
 						? app.getString(R.string.data_folder_import_language, name,
-								GameLanguage.displayName(dataPackage.language), dataPackage.fileCount(),
+								GameLanguage.displayName(dataPackage.language), Integer.toString(dataPackage.fileCount()),
 								Formatter.formatShortFileSize(app, dataPackage.totalBytes))
 						: dataPackage.graphicsSet != null
 						? app.getString(R.string.data_folder_import_set, name, dataPackage.setName(),
-								dataPackage.fileCount(), Formatter.formatShortFileSize(app, dataPackage.totalBytes))
+								Integer.toString(dataPackage.fileCount()), Formatter.formatShortFileSize(app, dataPackage.totalBytes))
 						: app.getString(R.string.data_folder_import_package, name,
 								dataPackage.gameVersion.isEmpty() ? "?" : dataPackage.gameVersion,
-								dataPackage.fileCount(), Formatter.formatShortFileSize(app, dataPackage.totalBytes));
+								Integer.toString(dataPackage.fileCount()), Formatter.formatShortFileSize(app, dataPackage.totalBytes));
 				final File target = dataPackage.addsToClassic() && (current != null) ? current : appTarget;
 				job.target = target;
 				job.update(0, dataPackage.totalBytes, 0, dataPackage.fileCount());

@@ -694,6 +694,8 @@ public class AndroidLauncher extends AndroidApplication {
 
 	/** Back before Android 13, which the game screen catches itself; while a map loads it is ignored too. */
 	@Override
+	// API 33+ uses BackCallbacks; older systems use this override.
+	@android.annotation.SuppressLint("GestureBackNavigation")
 	public void onBackPressed() {
 		final WarsmashGdxMultiScreenGame current = this.game;
 		if ((current == null) || current.isLoadingMap()) {

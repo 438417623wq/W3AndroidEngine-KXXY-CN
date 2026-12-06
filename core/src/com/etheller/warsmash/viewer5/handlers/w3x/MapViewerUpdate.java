@@ -218,6 +218,7 @@ final class MapViewerUpdate {
 
 	static void render(final War3MapViewer viewer) {
 		if (viewer.anyReady) {
+			viewer.runBeforeRenderHook();
 			final Scene worldScene = viewer.worldScene;
 
 			PerfStats.mark();

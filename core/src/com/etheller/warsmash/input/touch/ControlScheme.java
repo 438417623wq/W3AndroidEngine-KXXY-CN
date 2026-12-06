@@ -3,10 +3,10 @@ package com.etheller.warsmash.input.touch;
 /**
  * How the player drives the game: with a mouse and keyboard, by the original touch gestures, or with the RTS touch
  * scheme where one finger sweeps the camera and a held finger draws the selection box. The choice decides what
- * fingers and the pen mean on every platform; a real mouse and keyboard keep working the same under all three.
+ * fingers and the pen mean on every platform; a real mouse and keyboard keep working the same under every scheme.
  */
 public enum ControlScheme {
-	MOUSE_KEYBOARD("Mouse"), TOUCH("Touch"), RTS("RTS");
+	MOUSE_KEYBOARD("Mouse"), TOUCH("Touch"), RTS("RTS"), MOBA("Moba");
 
 	public final String iniValue;
 

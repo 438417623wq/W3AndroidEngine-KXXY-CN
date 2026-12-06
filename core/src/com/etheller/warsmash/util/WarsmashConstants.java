@@ -104,6 +104,12 @@ public class WarsmashConstants {
 			final boolean campaignGame, final int gameVersion) {
 		final String name = mapFileName == null ? "" : mapFileName.toLowerCase(Locale.ROOT).replace('\\', '/');
 		if ((gameDataVersion >= 0) && campaignGame) {
+			// The 3.0 campaigns explicitly select DE data (2), whose actors include version-2
+			// unit types. GameVersion still selects the RoC/TFT interface (0/1); clamping DE
+			// to TFT silently makes CreateUnit return null inside their opening cinematics.
+			if ((gameDataVersion == 2) && (gameVersion >= 1)) {
+				return 2;
+			}
 			return (int) Math.min(gameDataVersion, gameVersion);
 		}
 		final boolean reignOfChaosCampaign = campaignGame && (name.endsWith(".w3m") || name.contains("/roc/"));

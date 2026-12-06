@@ -1,6 +1,7 @@
 package com.etheller.warsmash.parsers.fdf.frames;
 
 import java.util.EnumMap;
+import java.util.EnumSet;
 
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
@@ -36,6 +37,7 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 	private float renderAlpha = 1f;
 	protected final Rectangle renderBounds = new Rectangle(0, 0, 0, 0); // in libgdx rendering space
 	private final EnumMap<FramePoint, FramePointAssignment> framePointToAssignment = new EnumMap<>(FramePoint.class);
+	private final EnumSet<FramePoint> fillParentPoints = EnumSet.noneOf(FramePoint.class);
 	protected float assignedHeight;
 	protected float assignedWidth;
 
@@ -49,12 +51,14 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 		for (final FramePoint framePoint : FramePoint.values()) {
 			if (!this.framePointToAssignment.containsKey(framePoint)) {
 				this.framePointToAssignment.put(framePoint, new SetPoint(framePoint, this.parent, framePoint, 0, 0));
+				this.fillParentPoints.add(framePoint);
 			}
 		}
 	}
 
 	@Override
 	public void setSetAllPoints(final boolean setAllPoints, final float inset) {
+		this.fillParentPoints.addAll(EnumSet.allOf(FramePoint.class));
 		this.framePointToAssignment.put(FramePoint.TOPLEFT,
 				new SetPoint(FramePoint.TOPLEFT, this.parent, FramePoint.TOPLEFT, inset, -inset));
 		this.framePointToAssignment.put(FramePoint.LEFT,
@@ -107,7 +111,16 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 		return null;
 	}
 
+	/** A script positions a template explicitly; its inherited fill-parent points no longer constrain it. */
+	public void clearFillParentPoints() {
+		for (final FramePoint point : this.fillParentPoints) {
+			this.framePointToAssignment.remove(point);
+		}
+		this.fillParentPoints.clear();
+	}
+
 	public void clearFramePointAssignments() {
+		this.fillParentPoints.clear();
 		this.framePointToAssignment.clear();
 	}
 
@@ -277,12 +290,14 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 
 	@Override
 	public void addAnchor(final AnchorDefinition anchorDefinition) {
+		this.fillParentPoints.remove(anchorDefinition.getMyPoint());
 		this.framePointToAssignment.put(anchorDefinition.getMyPoint(), new SetPoint(anchorDefinition.getMyPoint(),
 				this.parent, anchorDefinition.getMyPoint(), anchorDefinition.getX(), anchorDefinition.getY()));
 	}
 
 	@Override
 	public void addSetPoint(final SetPoint setPointDefinition) {
+		this.fillParentPoints.remove(setPointDefinition.getMyPoint());
 		this.framePointToAssignment.put(setPointDefinition.getMyPoint(), setPointDefinition);
 	}
 

@@ -156,6 +156,58 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	final MeleeUIInfoPanel infoPanel = new MeleeUIInfoPanel(this);
 	final MeleeUITooltips tooltips = new MeleeUITooltips(this);
 	final MeleeUIInput input = new MeleeUIInput(this);
+	// Created only while MOBA owns this screen, and discarded when it closes.
+	MeleeUIMoba moba;
+	MeleeUIMobile mobile;
+	private final MobaControlAdapter mobaAdapter = new MobaControlAdapter(this);
+
+	@Override
+	public void controlSchemeChanged(final com.etheller.warsmash.input.touch.ControlScheme scheme) {
+		this.mobaAdapter.changeScheme(scheme);
+	}
+
+	void resetMobileLayout() {
+		this.mobileLayout = false;
+		this.mobileConsoleHidden = false;
+		this.cinematics.refreshInterfaceVisibility();
+	}
+
+	private boolean mobileControlsActive() {
+		return (this.mobile != null) && this.mobile.isActive();
+	}
+	/** The mobile controls' layout (world on the whole screen) and whether they hide the console now. */
+	/** The pointer id the mouse uses for the mobile controls; touches have their own, 0 and up. */
+	static final int MOUSE_POINTER = -1;
+
+	boolean isMobileLayout() {
+		return this.mobileLayout;
+	}
+	private boolean mobileLayout;
+	boolean mobileConsoleHidden;
+	/** Where the console had the minimap before the mobile controls moved it; null while it is there. */
+	private com.badlogic.gdx.math.Rectangle consoleMinimapArea;
+
+	/** Puts the minimap at a screen rectangle (pixels, y up), as the mobile controls lay it out. */
+	void placeMinimapOnScreen(final float x, final float yUp, final float width, final float height) {
+		if (this.consoleMinimapArea == null) {
+			this.consoleMinimapArea = this.meleeUIMinimap.getDisplayArea();
+		}
+		final int screenHeight = Gdx.graphics.getHeight();
+		final com.badlogic.gdx.math.Vector2 low = this.uiViewport
+				.unproject(new com.badlogic.gdx.math.Vector2(x, screenHeight - yUp));
+		final com.badlogic.gdx.math.Vector2 high = this.uiViewport
+				.unproject(new com.badlogic.gdx.math.Vector2(x + width, screenHeight - (yUp + height)));
+		this.meleeUIMinimap.setDisplayArea(new com.badlogic.gdx.math.Rectangle(Math.min(low.x, high.x),
+				Math.min(low.y, high.y), Math.abs(high.x - low.x), Math.abs(high.y - low.y)));
+	}
+
+	/** Gives the console its minimap back where it was. */
+	void restoreMinimapArea() {
+		if (this.consoleMinimapArea != null) {
+			this.meleeUIMinimap.setDisplayArea(this.consoleMinimapArea);
+			this.consoleMinimapArea = null;
+		}
+	}
 	final MeleeUIControlGroups groups = new MeleeUIControlGroups(this);
 	final MeleeUIMenus menus = new MeleeUIMenus(this);
 	final MeleeUIMessages messages = new MeleeUIMessages(this);
@@ -873,6 +925,17 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 
 	@Override
 	public void update(final float deltaTime) {
+		if (this.mobile != null) {
+			this.mobile.update();
+			this.moba.update();
+		}
+		final boolean mobileLayout = (this.mobile != null) && GameOptions.get().isMobileControls();
+		final boolean hideConsole = (this.mobile != null) && this.mobile.hidesConsole();
+		if ((mobileLayout != this.mobileLayout) || (hideConsole != this.mobileConsoleHidden)) {
+			this.mobileLayout = mobileLayout;
+			this.mobileConsoleHidden = hideConsole;
+			this.cinematics.refreshInterfaceVisibility();
+		}
 		this.input.flushScriptSelection();
 		this.input.dropGoneWidgetSelection();
 		this.war3MapViewer.scriptUiState.flushFrames();
@@ -945,8 +1008,9 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		final boolean scoreScreenShown = (this.scoreScreen != null) && this.scoreScreen.isVisible();
 		if (!this.allowDrag) {
 			// While a building's placement ghost follows the cursor, what it passes over gets no bar or hover text.
-			if ((this.mouseOverUnit != null) && !scoreScreenShown && isSelectionOn(PRE_SELECT_OFF)
-					&& (this.cursorModelInstance == null) && this.input.isUnitSelectable(this.mouseOverUnit)) {
+			if ((this.mouseOverUnit != null) && !scoreScreenShown && !mobileControlsActive()
+					&& isSelectionOn(PRE_SELECT_OFF) && (this.cursorModelInstance == null)
+					&& this.input.isUnitSelectable(this.mouseOverUnit)) {
 				this.mouseOverBarsShown = true;
 				final SimpleStatusBarFrame simpleStatusBarFrame;
 				if (this.mouseOverUnit instanceof RenderUnit) {
@@ -1006,7 +1070,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 			this.dragSelectPreviewUnits = this.dragSelectPreviewUnitsUpcoming;
 			this.dragSelectPreviewUnitsUpcoming = temp;
 		}
-		if (this.consoleUI.isVisible() && !scoreScreenShown) {
+		if (this.consoleUI.isVisible() && !scoreScreenShown && !mobileControlsActive()) {
 			// Alt shows every bar, or hides them when the option shows them always; the heroes' stay either way.
 			this.tooltips.showStatusBars(GameOptions.get().isAlwaysShowStatusBars() != MeleeUIInput.isAltDown());
 		}
@@ -1183,6 +1247,20 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	private static final float DIALOG_BUTTON_DIM = 0.53f;
 	private final Rectangle dialogDimPortrait = new Rectangle();
 
+	boolean isModalOpen() {
+		if (isScriptDialogShown() || ((this.scoreScreen != null) && this.scoreScreen.isVisible())) {
+			return true;
+		}
+		if (this.modalFrames != null) {
+			for (final UIFrame frame : this.modalFrames) {
+				if (frame.isVisible()) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	boolean isScriptDialogShown() {
 		for (final CScriptDialog dialog : this.scriptDialogs) {
 			if (dialog.isVisible()) {
@@ -1274,6 +1352,9 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		}
 		if (this.scoreScreen.isVisible()) {
 			return;
+		}
+		if (this.mobile != null) {
+			this.mobile.renderWorldBars(batch);
 		}
 		this.timeIndicator.setSequence(this.war3MapViewer.simulation.isFalseTimeOfDay() ? 1 : 0);
 		this.timeIndicator.setFrameByRatio(this.war3MapViewer.simulation.getGameTimeOfDay()
@@ -1369,6 +1450,11 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		}
 		if (fadingBatch != null) {
 			fadingBatch.setAlphaScale(1f);
+		}
+		if (this.mobile != null) {
+			this.mobile.render(batch);
+			// The mobile shop covers the minimap.
+			this.mobile.renderOverlay(batch);
 		}
 		if (WarsmashConstants.SHOW_FPS) {
 			final BitmapFont font14 = this.rootFrame.getFont14();
@@ -1525,7 +1611,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	 * area above the console.
 	 */
 	void updateWorldFrameViewport() {
-		final boolean fullScreen = this.reforgedCinematics && this.cinematicPanel.isVisible();
+		final boolean fullScreen = (this.reforgedCinematics && this.cinematicPanel.isVisible()) || this.mobileLayout;
 		final Rectangle scriptRect = scriptWorldRectangle();
 		final boolean scriptChanged = (scriptRect == null) ? (this.scriptWorldRect != null)
 				: !scriptRect.equals(this.scriptWorldRect);
@@ -1929,14 +2015,44 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 
 	@Override
 	public boolean touchDown(final int screenX, final int screenY, final float worldScreenY, final int button) {
+		if ((this.mobile != null) && (button == Input.Buttons.LEFT)
+				&& this.mobile.pointerDown(MOUSE_POINTER, screenX, screenY)) {
+			return true;
+		}
 		this.input.sendMouseEvent(JassGameEventsWar3.EVENT_PLAYER_MOUSE_DOWN, screenX, screenY, worldScreenY, button);
 		return this.input.touchDown(screenX, screenY, worldScreenY, button);
 	}
 
 	@Override
 	public boolean touchUp(final int screenX, final int screenY, final float worldScreenY, final int button) {
+		if ((this.mobile != null) && this.mobile.pointerUp(MOUSE_POINTER, screenX, screenY, false)) {
+			return true;
+		}
 		this.input.sendMouseEvent(JassGameEventsWar3.EVENT_PLAYER_MOUSE_UP, screenX, screenY, worldScreenY, button);
 		return this.input.touchUp(screenX, screenY, worldScreenY, button);
+	}
+
+	@Override
+	public boolean mobileControlPointer(final int pointerId, final int action, final float x, final float y) {
+		if (this.mobile == null) {
+			return false;
+		}
+		switch (action) {
+		case com.etheller.warsmash.input.touch.TouchTarget.POINTER_DOWN:
+			return this.mobile.pointerDown(pointerId, x, y);
+		case com.etheller.warsmash.input.touch.TouchTarget.POINTER_MOVE: {
+			final boolean taken = this.mobile.pointerMoved(pointerId, x, y);
+			// The touch router drops the gesture it had begun for a touch the controls take over.
+			this.mobile.consumeTakeover();
+			return taken;
+		}
+		case com.etheller.warsmash.input.touch.TouchTarget.POINTER_UP:
+			return this.mobile.pointerUp(pointerId, x, y, false);
+		case com.etheller.warsmash.input.touch.TouchTarget.POINTER_CANCEL:
+			return this.mobile.pointerUp(pointerId, x, y, true);
+		default:
+			return false;
+		}
 	}
 
 	public void assignControlGroup(final int group, final boolean add) {
@@ -1957,6 +2073,13 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 
 	@Override
 	public boolean touchDragged(final int screenX, final int screenY, final float worldScreenY, final int pointer) {
+		if ((this.mobile != null) && this.mobile.pointerMoved(MOUSE_POINTER, screenX, screenY)) {
+			if (this.mobile.consumeTakeover()) {
+				// A swipe that pans the camera began as a click on the map: that click's drag is dropped.
+				this.input.cancelPointerDrag();
+			}
+			return true;
+		}
 		this.input.sendMouseEvent(JassGameEventsWar3.EVENT_PLAYER_MOUSE_MOVE, screenX, screenY, worldScreenY, 0);
 		return this.input.touchDragged(screenX, screenY, worldScreenY, pointer);
 	}
@@ -2112,6 +2235,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 
 	@Override
 	public void dispose() {
+		this.mobaAdapter.close();
 		if (this.rootFrame != null) {
 			this.rootFrame.dispose();
 		}

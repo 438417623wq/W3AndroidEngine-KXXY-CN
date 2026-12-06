@@ -142,3 +142,8 @@ tasks.register("copyAbilityBehaviors", Sync) {
 }
 
 tasks.named("preBuild") { dependsOn "copyAbilityBehaviors" }
+
+// All release entry points must verify identity before packaging.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn ":core:validateReleaseIdentity"
+}

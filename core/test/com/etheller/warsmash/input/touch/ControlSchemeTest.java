@@ -27,6 +27,7 @@ class ControlSchemeTest {
 	@Test
 	void parsesNamesAndKeepsTheFallback() {
 		assertEquals(ControlScheme.TOUCH, ControlScheme.parse("touch", ControlScheme.MOUSE_KEYBOARD));
+		assertEquals(ControlScheme.MOBA, ControlScheme.parse(" Moba ", ControlScheme.TOUCH));
 		assertEquals(ControlScheme.MOUSE_KEYBOARD, ControlScheme.parse(" Mouse ", ControlScheme.TOUCH));
 		assertEquals(ControlScheme.TOUCH, ControlScheme.parse("", ControlScheme.TOUCH));
 		assertEquals(ControlScheme.MOUSE_KEYBOARD, ControlScheme.parse("bogus", ControlScheme.MOUSE_KEYBOARD));
@@ -115,11 +116,11 @@ class ControlSchemeTest {
 		assertEquals(ControlScheme.MOUSE_KEYBOARD, engine.controlScheme(ControlScheme.TOUCH));
 		assertEquals(TouchStyle.DOUBLE_TAP, engine.touchStyle());
 		assertEquals(PenButton.SHIFT, engine.penButton());
-		engine.setControlScheme(ControlScheme.TOUCH);
+		engine.setControlScheme(ControlScheme.MOBA);
 		engine.setTouchStyle(TouchStyle.TAP_HOLD);
 		engine.setPenButton(PenButton.DRAG);
 		final EngineSettings again = new EngineSettings(folder, "p", ini);
-		assertEquals(ControlScheme.TOUCH, again.controlScheme(ControlScheme.MOUSE_KEYBOARD));
+		assertEquals(ControlScheme.MOBA, again.controlScheme(ControlScheme.MOUSE_KEYBOARD));
 		assertEquals(TouchStyle.TAP_HOLD, again.touchStyle());
 		assertEquals(PenButton.DRAG, again.penButton());
 		assertEquals("10", again.touch("TapSlopDp", ""));

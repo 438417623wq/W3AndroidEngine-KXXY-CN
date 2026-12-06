@@ -66,6 +66,8 @@ final class CustomContentActions {
 	}
 
 	/** The folder picker answered. */
+	// Only the two persistable grant bits survive this mask.
+	@android.annotation.SuppressLint("WrongConstant")
 	void folderChosen(final Intent data) {
 		final Uri tree = data.getData();
 		try {

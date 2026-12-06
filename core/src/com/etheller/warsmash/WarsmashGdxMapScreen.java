@@ -747,6 +747,7 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		if (this.disposed) {
 			return;
 		}
+		com.etheller.warsmash.input.touch.TouchInputRouter.detachProcessor(this);
 		this.disposed = true;
 		endSession();
 		DataErrors.logReport("map end");
@@ -1069,6 +1070,16 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		this.meleeUI.assignControlGroupSlot(slot, add);
 	}
 
+	@Override
+	public boolean mobileControlPointer(final int pointerId, final int action, final float x, final float y) {
+		return this.meleeUI.mobileControlPointer(pointerId, action, x, y);
+	}
+
+	@Override
+	public void controlSchemeChanged(final com.etheller.warsmash.input.touch.ControlScheme scheme) {
+		this.meleeUI.controlSchemeChanged(scheme);
+	}
+
 	private static class Message {
 		private final float time;
 		private final String text;
@@ -1222,6 +1233,7 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 
 	@Override
 	public void hide() {
+		com.etheller.warsmash.input.touch.TouchInputRouter.detachProcessor(this);
 		Gdx.input.setCatchKey(Input.Keys.BACK, false);
 		this.meleeUI.gameClosed();
 		endSession();

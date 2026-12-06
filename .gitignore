@@ -158,3 +158,11 @@ Thumbs.db
 
 ## WorkBuddy session scratch (screenshots, local memory)
 /.workbuddy/
+
+## Local runtime data and verification artifacts (not release source)
+/.cache/
+/Logs/
+/Save/
+/Replay/
+/texture-cache/
+/ui-textures.lst

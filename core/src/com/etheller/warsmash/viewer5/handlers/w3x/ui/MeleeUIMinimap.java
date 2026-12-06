@@ -96,7 +96,12 @@ public class MeleeUIMinimap {
 
 	/** The minimap frame's area in interface units. */
 	public Rectangle getDisplayArea() {
-		return this.minimap;
+		return new Rectangle(this.minimap);
+	}
+
+	/** Moves the minimap (the mobile controls put it where their layout says). */
+	public void setDisplayArea(final Rectangle area) {
+		setDisplayArea(area.x, area.y, area.width, area.height);
 	}
 
 	/** Where the minimap sits in the interface: a map script moves and resizes the minimap frame. */

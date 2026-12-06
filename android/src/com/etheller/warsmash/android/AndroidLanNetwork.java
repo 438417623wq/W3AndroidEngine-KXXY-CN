@@ -193,13 +193,27 @@ public final class AndroidLanNetwork extends DefaultLanNetwork {
 		try {
 			// Include VPNs and networks without internet validation, such as a local hotspot.
 			this.context.getSystemService(ConnectivityManager.class)
-					.registerNetworkCallback(new NetworkRequest.Builder().clearCapabilities().build(), callback);
+					.registerNetworkCallback(discoveryRequest(), callback);
 			this.networkCallback = callback;
 			this.networkRevision.incrementAndGet();
 		}
 		catch (final RuntimeException e) {
 			Log.w(TAG, "Cannot monitor network changes", e);
 		}
+	}
+
+	static NetworkRequest discoveryRequest() {
+		final NetworkRequest.Builder builder = new NetworkRequest.Builder();
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+			builder.clearCapabilities();
+		}
+		else {
+			// These are the builder's defaults on API 26-29. Include restricted networks and VPNs too.
+			builder.removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+					.removeCapability(NetworkCapabilities.NET_CAPABILITY_TRUSTED)
+					.removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN);
+		}
+		return builder.build();
 	}
 
 	private void stopMonitoringNetworks() {

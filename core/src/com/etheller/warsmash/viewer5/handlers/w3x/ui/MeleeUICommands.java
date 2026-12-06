@@ -446,6 +446,21 @@ final class MeleeUICommands {
 		}
 	}
 
+	/** Drops a command waiting for its target, as Cancel or a right click does. */
+	void cancelActiveCommand() {
+		if (this.ui.activeCommand == null) {
+			return;
+		}
+		this.ui.subMenuOrderIdStack.clear();
+		this.ui.activeCommandUnit = null;
+		this.ui.activeCommand = null;
+		this.ui.activeCommandOrderId = -1;
+		if (this.ui.draggingItem != null) {
+			setDraggingItem(null);
+		}
+		clearAndRepopulateCommandCard();
+	}
+
 	public void openMenu(final int orderId) {
 		if ((this.ui.activeCommand != null) && (this.ui.draggingItem == null)) {
 			// The only button shown while a command waits for a target is Cancel; it carries the open submenu's

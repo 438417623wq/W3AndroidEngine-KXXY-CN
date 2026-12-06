@@ -20,38 +20,33 @@ public final class TouchInputRouter {
 	private static volatile TouchInputRouter installed;
 	private int shiftPointerId = -1;
 
-	private final Queue<PointerEvent> events = new ConcurrentLinkedQueue<>();
-	private final Queue<Runnable> commands = new ConcurrentLinkedQueue<>();
-	private final GestureRecognizer recognizer;
-	private final GestureRecognizer rtsRecognizer;
-	private final RtsGestureListener rtsListener;
+	private final java.util.Map<Integer, PointerEvent> mobilePointers = new java.util.HashMap<>();
+	private final java.util.Set<Integer> recognizerPointers = new java.util.HashSet<>();
+	private InputProcessor mobileProcessor;
+	// Identity is intentional: switching away and back must never revive old events or callbacks.
+	private record Session(ControlScheme scheme, TouchStyle style, PenButton penButton) { }
+	private record QueuedEvent(Session session, PointerEvent event) { }
+	private record QueuedCommand(Session session, Runnable action) { }
+	private final Queue<QueuedEvent> events = new ConcurrentLinkedQueue<>();
+	private final Queue<QueuedCommand> commands = new ConcurrentLinkedQueue<>();
+	private final java.util.Map<Integer, InputProcessor> heldKeys = new java.util.HashMap<>();
+	private final TouchSettings settings;
+	private GestureRecognizer recognizer;
 	private final PalmFilter palmFilter;
 	private final LongSupplier clock;
 	private final boolean debugLog;
-	private final RtsTouchAdapter adapter;
-	private final DoubleTapMapper doubleTap;
-	private final PenMouse penMouse;
-	private volatile ControlScheme scheme;
-	private volatile TouchStyle style;
-	private volatile PenButton penButton;
-	private volatile boolean resetRequested;
+	private RtsTouchAdapter adapter;
+	private DoubleTapMapper doubleTap;
+	private PenMouse penMouse;
+	private volatile Session requested;
+	private Session activeSession;
 
 	/**
 	 * @param clock the time base of the events, for example Android uptime
 	 */
 	public TouchInputRouter(final TouchSettings settings, final LongSupplier clock, final boolean debugLog) {
-		this.adapter = new RtsTouchAdapter(settings, debugLog);
-		this.doubleTap = new DoubleTapMapper(this.adapter, settings, TouchInputRouter::currentTarget, clock,
-				debugLog);
-		this.recognizer = new GestureRecognizer(settings, this.doubleTap);
-		this.rtsListener = new RtsGestureListener(settings, this.adapter, RtsOverlayState.get());
-		this.rtsRecognizer = new GestureRecognizer(settings, this.rtsListener);
-		this.penMouse = new PenMouse(settings);
-		this.scheme = settings.controlScheme;
-		this.style = settings.touchStyle;
-		this.penButton = settings.penButton;
-		this.penMouse.setPenButton(settings.penButton);
-		this.adapter.setLongPressOrders(settings.touchStyle == TouchStyle.TAP_HOLD);
+		this.settings = settings;
+		this.requested = new Session(settings.controlScheme, settings.touchStyle, settings.penButton);
 		this.palmFilter = new PalmFilter(settings.palmTouchMajorPx, settings.penFingerPolicy, settings.palmRejection);
 		this.clock = clock;
 		this.debugLog = debugLog;
@@ -63,7 +58,8 @@ public final class TouchInputRouter {
 
 	public static void install(final TouchInputRouter router) {
 		installed = router;
-		VirtualCursor.setTouchDevice((router != null) && router.scheme.usesFingers());
+		VirtualCursor.setTouchDevice((router != null) && router.scheme().usesFingers());
+		VirtualCursor.setFingerInput(false);
 	}
 
 	/**
@@ -72,7 +68,7 @@ public final class TouchInputRouter {
 	 */
 	public static boolean isActive() {
 		final TouchInputRouter router = installed;
-		return (router != null) && router.scheme.usesFingers();
+		return (router != null) && router.scheme().usesFingers();
 	}
 
 	public static TouchInputRouter installedRouter() {
@@ -80,14 +76,14 @@ public final class TouchInputRouter {
 	}
 
 	public ControlScheme scheme() {
-		return this.scheme;
+		return this.requested.scheme;
 	}
 
 	/** Switches the scheme at once, also in the middle of a game; whatever gesture is in progress is dropped. */
-	public void setScheme(final ControlScheme scheme) {
-		if (this.scheme != scheme) {
-			this.scheme = scheme;
-			this.resetRequested = true;
+	public synchronized void setScheme(final ControlScheme scheme) {
+		java.util.Objects.requireNonNull(scheme);
+		if (this.requested.scheme != scheme) {
+			this.requested = new Session(scheme, this.requested.style, this.requested.penButton);
 			if (installed == this) {
 				VirtualCursor.setTouchDevice(scheme.usesFingers());
 			}
@@ -100,9 +96,11 @@ public final class TouchInputRouter {
 	 */
 	public void pressKey(final int keycode) {
 		if (keycode != 0) {
-			this.commands.add(() -> {
-				final InputProcessor processor = Gdx.input.getInputProcessor();
+			postCommand(() -> {
+				final InputProcessor processor = this.mobileProcessor;
 				if (processor != null) {
+					this.heldKeys.put(keycode, processor);
+					VirtualModifiers.setHeld(keycode, true);
 					processor.keyDown(keycode);
 				}
 			});
@@ -111,8 +109,9 @@ public final class TouchInputRouter {
 
 	public void releaseKey(final int keycode) {
 		if (keycode != 0) {
-			this.commands.add(() -> {
-				final InputProcessor processor = Gdx.input.getInputProcessor();
+			postCommand(() -> {
+				final InputProcessor processor = this.heldKeys.remove(keycode);
+				VirtualModifiers.setHeld(keycode, false);
 				if (processor != null) {
 					processor.keyUp(keycode);
 				}
@@ -122,25 +121,37 @@ public final class TouchInputRouter {
 
 	/** A custom key that stands for a mouse button, clicked where the cursor rests. */
 	public void clickMouse(final int button) {
-		this.commands.add(() -> this.adapter.clickAtCursor(button));
+		postCommand(() -> this.adapter.clickAtCursor(button));
 	}
 
 	/** Runs an arbitrary action on the render thread, for the overlay's own controls. */
 	public void postCommand(final Runnable command) {
-		this.commands.add(command);
+		this.commands.add(new QueuedCommand(this.requested, command));
+	}
+
+	/** Binds a platform delay to this activation; returning to the same mode does not revive it. */
+	public Runnable bindToCurrentMode(final Runnable action) {
+		final Session session = this.requested;
+		return () -> {
+			synchronized (this) {
+				if (session == this.requested) {
+					action.run();
+				}
+			}
+		};
 	}
 
 	/** @param style how orders are given: by holding, or by a double tap that also takes over the pen */
-	public void setStyle(final TouchStyle style) {
-		this.style = style;
-		this.doubleTap.setStyle(style);
-		this.adapter.setLongPressOrders(style == TouchStyle.TAP_HOLD);
+	public synchronized void setStyle(final TouchStyle style) {
+		if (this.requested.style != style) {
+			this.requested = new Session(this.requested.scheme, style, this.requested.penButton);
+		}
 	}
 
-	public void setPenButton(final PenButton penButton) {
-		this.penButton = penButton;
-		this.recognizer.setPenButton(penButton);
-		this.penMouse.setPenButton(penButton);
+	public synchronized void setPenButton(final PenButton penButton) {
+		if (this.requested.penButton != penButton) {
+			this.requested = new Session(this.requested.scheme, this.requested.style, penButton);
+		}
 	}
 
 	/** A mouse or touchpad moved: the cursor is the system's again, not where the pen or finger last was. */
@@ -161,38 +172,149 @@ public final class TouchInputRouter {
 		CapturedMouse.drain();
 	}
 
+	/** Called on the render thread before a screen disposes resources its controls may still hold. */
+	public static void detachProcessor(final InputProcessor processor) {
+		final TouchInputRouter router = installed;
+		if ((router != null) && (router.mobileProcessor == processor)) {
+			router.deactivate();
+			router.mobileProcessor = null;
+			synchronized (router) {
+				router.requested = new Session(router.requested.scheme, router.requested.style,
+						router.requested.penButton);
+			}
+		}
+		if (Gdx.input.getInputProcessor() == processor) {
+			Gdx.input.setInputProcessor(null);
+		}
+	}
+
 	public void post(final PointerEvent event) {
-		this.events.add(event);
+		this.events.add(new QueuedEvent(this.requested, event));
 	}
 
 	public void drain() {
-		if (this.resetRequested) {
-			this.resetRequested = false;
-			this.events.clear();
-			this.recognizer.onEvent(new PointerEvent(0, PointerEvent.Tool.UNKNOWN, PointerEvent.Action.CANCEL, 0, 0, 0,
-					0, 0, 0, this.clock.getAsLong()));
-			this.rtsRecognizer.onEvent(new PointerEvent(0, PointerEvent.Tool.UNKNOWN, PointerEvent.Action.CANCEL, 0,
-					0, 0, 0, 0, 0, this.clock.getAsLong()));
-			VirtualModifiers.setPenButtonHeld(false, this.penButton);
+		final InputProcessor processor = Gdx.input.getInputProcessor();
+		if ((this.activeSession != null) && (this.mobileProcessor != processor)) {
+			// Events queued for the old screen, including a delayed key release, cannot reach the new one.
+			synchronized (this) {
+				this.requested = new Session(this.requested.scheme, this.requested.style, this.requested.penButton);
+			}
 		}
-		Runnable command;
-		while ((command = this.commands.poll()) != null) {
-			command.run();
+		final Session session = this.requested;
+		if ((this.activeSession != session) || (this.mobileProcessor != processor)) {
+			deactivate();
+			if ((session != this.requested) || (processor != Gdx.input.getInputProcessor())) {
+				return;
+			}
+			this.mobileProcessor = processor;
+			activate(session);
 		}
-		final boolean rts = this.scheme == ControlScheme.RTS;
-		final GestureRecognizer active = rts ? this.rtsRecognizer : this.recognizer;
+		QueuedCommand command;
+		while (isCurrent(session, processor) && ((command = this.commands.poll()) != null)) {
+			if ((command.session == session) && (session == this.requested)) {
+				command.action.run();
+			}
+		}
+		if (!isCurrent(session, processor)) {
+			return;
+		}
+		final boolean rts = session.scheme == ControlScheme.RTS;
 		if (rts) {
-			this.rtsRecognizer.setLongPressMs(RtsOverlayState.get().boxHoldMs());
+			this.recognizer.setLongPressMs(RtsOverlayState.get().boxHoldMs());
 		}
-		PointerEvent event;
-		while ((event = this.events.poll()) != null) {
-			dispatch(event);
+		QueuedEvent event;
+		while (isCurrent(session, processor) && ((event = this.events.poll()) != null)) {
+			if ((event.session == session) && (session == this.requested)) {
+				dispatch(event.event);
+			}
+		}
+		if (!isCurrent(session, processor)) {
+			return;
 		}
 		final long now = this.clock.getAsLong();
-		active.update(now);
-		this.doubleTap.update(now);
+		if (this.recognizer != null) {
+			this.recognizer.update(now);
+		}
+		if (!isCurrent(session, processor)) {
+			return;
+		}
+		if (this.doubleTap != null) {
+			this.doubleTap.update(now);
+		}
+		if (!isCurrent(session, processor)) {
+			return;
+		}
 		this.adapter.update();
-		this.penMouse.update(now);
+		if (isCurrent(session, processor) && (this.penMouse != null)) {
+			this.penMouse.update(now);
+		}
+	}
+
+	private boolean isCurrent(final Session session, final InputProcessor processor) {
+		return (session == this.activeSession) && (session == this.requested)
+				&& (processor == Gdx.input.getInputProcessor());
+	}
+
+	private void activate(final Session session) {
+		this.activeSession = session;
+		final InputProcessor owner = this.mobileProcessor;
+		this.adapter = new RtsTouchAdapter(this.settings, this.debugLog, () -> owner);
+		this.adapter.setLongPressOrders(session.style == TouchStyle.TAP_HOLD);
+		if (session.scheme == ControlScheme.RTS) {
+			this.recognizer = new GestureRecognizer(this.settings,
+					new RtsGestureListener(this.settings, this.adapter, RtsOverlayState.get()));
+		}
+		else if ((session.scheme == ControlScheme.MOUSE_KEYBOARD) && (session.style == TouchStyle.TAP_HOLD)) {
+			this.penMouse = new PenMouse(this.settings);
+			this.penMouse.setPenButton(session.penButton);
+		}
+		else {
+			this.doubleTap = new DoubleTapMapper(this.adapter, this.settings, TouchInputRouter::currentTarget,
+					this.clock, this.debugLog);
+			this.doubleTap.setStyle(session.style);
+			this.recognizer = new GestureRecognizer(this.settings, this.doubleTap);
+		}
+		if (this.recognizer != null) {
+			this.recognizer.setPenButton(session.penButton);
+		}
+		if (this.mobileProcessor instanceof TouchTarget) {
+			((TouchTarget) this.mobileProcessor).controlSchemeChanged(session.scheme);
+		}
+	}
+
+	private void deactivate() {
+		if (this.activeSession == null) {
+			return;
+		}
+		this.activeSession = null;
+		final InputProcessor owner = this.mobileProcessor;
+		cancelMobilePointers(owner);
+		if (this.doubleTap != null) {
+			this.doubleTap.discardPending();
+		}
+		if (this.penMouse != null) {
+			this.penMouse.deactivate(owner);
+		}
+		// The adapter is bound to the old screen even if libGDX has already selected another screen.
+		this.adapter.deactivate();
+		final java.util.Map<Integer, InputProcessor> keys = new java.util.HashMap<>(this.heldKeys);
+		this.heldKeys.clear();
+		for (final java.util.Map.Entry<Integer, InputProcessor> held : keys.entrySet()) {
+			held.getValue().keyUp(held.getKey());
+		}
+		this.recognizerPointers.clear();
+		this.shiftPointerId = -1;
+		this.palmFilter.reset();
+		VirtualModifiers.restore(0);
+		VirtualCursor.setFingerInput(false);
+		if (owner instanceof TouchTarget) {
+			((TouchTarget) owner).controlSchemeChanged(null);
+		}
+		this.recognizer = null;
+		this.doubleTap = null;
+		this.penMouse = null;
+		this.adapter = null;
+		this.activeSession = null;
 	}
 
 	/**
@@ -221,6 +343,43 @@ public final class TouchInputRouter {
 			return true;
 		}
 		return false;
+	}
+
+	/**
+	 * A finger that lands on the mobile controls (a joystick, a skill button) is theirs until it lifts and never reaches
+	 * gesture recognition, so other fingers keep giving taps and drags meanwhile.
+	 */
+	private void cancelMobilePointers(final InputProcessor owner) {
+		final java.util.List<PointerEvent> pointers = new java.util.ArrayList<>(this.mobilePointers.values());
+		this.mobilePointers.clear();
+		for (final PointerEvent event : pointers) {
+			handleMobileControlPointer(new PointerEvent(event.pointerId, event.tool, PointerEvent.Action.CANCEL,
+					event.x, event.y, 0, 0, 0, 0, this.clock.getAsLong()), owner);
+		}
+	}
+
+	private static boolean handleMobileControlPointer(final PointerEvent event, final InputProcessor processor) {
+		if (!(processor instanceof TouchTarget)) {
+			return false;
+		}
+		final int action;
+		switch (event.action) {
+		case DOWN:
+			action = TouchTarget.POINTER_DOWN;
+			break;
+		case MOVE:
+			action = TouchTarget.POINTER_MOVE;
+			break;
+		case UP:
+			action = TouchTarget.POINTER_UP;
+			break;
+		case CANCEL:
+			action = TouchTarget.POINTER_CANCEL;
+			break;
+		default:
+			return false;
+		}
+		return ((TouchTarget) processor).mobileControlPointer(event.pointerId, action, event.x, event.y);
 	}
 
 	private static boolean isPen(final PointerEvent event) {
@@ -262,28 +421,30 @@ public final class TouchInputRouter {
 	}
 
 	private void dispatch(final PointerEvent event) {
+		final Session session = this.activeSession;
 		final boolean pen = isPen(event);
 		final boolean lifting = (event.action == PointerEvent.Action.UP) || (event.action == PointerEvent.Action.CANCEL)
 				|| (event.action == PointerEvent.Action.HOVER_EXIT);
 		if (pen && !lifting) {
-			followPenButton(event, this.penButton);
+			followPenButton(event, session.penButton);
 		}
 		if (event.action != PointerEvent.Action.BUTTONS) {
 			route(event);
 		}
 		// A tap is carried out when the tip lifts, so the button still counts then and stops only after it.
-		if (pen && lifting) {
-			followPenButton(event, this.penButton);
+		if (pen && lifting && (this.activeSession == session)) {
+			followPenButton(event, session.penButton);
 		}
 	}
 
 	private void route(final PointerEvent event) {
-		if (this.scheme == ControlScheme.MOUSE_KEYBOARD) {
+		final Session session = this.activeSession;
+		if (session.scheme == ControlScheme.MOUSE_KEYBOARD) {
 			if (!isPen(event)) {
 				return;
 			}
 			// With double tap orders the pen needs the gesture path, whose tap delay a plain mouse click lacks.
-			if (this.style == TouchStyle.TAP_HOLD) {
+			if (session.style == TouchStyle.TAP_HOLD) {
 				dispatchPenMouse(event);
 				return;
 			}
@@ -317,18 +478,36 @@ public final class TouchInputRouter {
 			}
 			break;
 		default:
+			if ((session.scheme == ControlScheme.MOBA) && !isPen(event)
+					&& handleMobileControlPointer(event, processor)) {
+				if (!isCurrent(session, processor)) {
+					return;
+				}
+				if (this.recognizerPointers.remove(event.pointerId)) {
+					this.recognizer.onEvent(new PointerEvent(event.pointerId, event.tool, PointerEvent.Action.CANCEL,
+							event.x, event.y, 0, 0, 0, 0, event.timeMillis));
+				}
+				if ((event.action == PointerEvent.Action.UP) || (event.action == PointerEvent.Action.CANCEL)) {
+					this.mobilePointers.remove(event.pointerId);
+				}
+				else {
+					this.mobilePointers.put(event.pointerId, event);
+				}
+				break;
+			}
+			if (event.action == PointerEvent.Action.DOWN) {
+				this.recognizerPointers.add(event.pointerId);
+			}
+			else if ((event.action == PointerEvent.Action.UP) || (event.action == PointerEvent.Action.CANCEL)) {
+				this.recognizerPointers.remove(event.pointerId);
+			}
 			if (handleShiftPointer(event, processor)) {
 				break;
 			}
 			if (this.debugLog && (event.action != PointerEvent.Action.MOVE)) {
 				Gdx.app.log(LOG_TAG, event.toString());
 			}
-			if (this.scheme == ControlScheme.RTS) {
-				this.rtsRecognizer.onEvent(event);
-			}
-			else {
-				this.recognizer.onEvent(event);
-			}
+			this.recognizer.onEvent(event);
 			break;
 		}
 	}

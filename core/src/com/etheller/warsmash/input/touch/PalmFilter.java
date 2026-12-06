@@ -49,6 +49,12 @@ public final class PalmFilter {
 		this.penCapable = penCapable;
 	}
 
+	void reset() {
+		this.dropped.clear();
+		this.penActive = false;
+		this.penNearUntil = 0;
+	}
+
 	/** @return the contact size above which a finger is dropped as a palm right now, or infinity when none applies */
 	public float effectiveLimitPx() {
 		if ((this.sizeRejection == SizeRejection.OFF) || (this.palmTouchMajorPx <= 0)

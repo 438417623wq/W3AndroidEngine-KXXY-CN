@@ -34,6 +34,7 @@ import com.badlogic.gdx.graphics.Pixmap.Format;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.Texture.TextureFilter;
 import com.etheller.warsmash.util.SessionResources;
+import com.etheller.warsmash.datasources.AssetPathFallback;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.viewer5.handlers.blp.BlpDecoder;
 import com.etheller.warsmash.viewer5.handlers.blp.DdsDecoder;
@@ -406,11 +407,15 @@ public final class ImageUtils {
 		final String basePath = path.substring(0, path.length() - 4);
 		final String ddsPath = basePath + ".dds";
 		// In one data source the order above holds; a later source (an override folder) wins with any of the three.
-		final String found = dataSource.findFirst(path, basePath + ".tga", ddsPath);
-		if ((found != null) && !found.equals(ddsPath)) {
+		String found = dataSource.findFirst(path, basePath + ".tga", ddsPath);
+		if (found == null) {
+			// New campaign cliffs (Alpha_Cliff0, for example) ship only a diffuse material texture.
+			found = AssetPathFallback.find(dataSource, path);
+		}
+		if ((found == null) || !found.toLowerCase(Locale.ROOT).endsWith(".dds")) {
 			return null;
 		}
-		final ByteBuffer ddsData = readFully(dataSource, ddsPath);
+		final ByteBuffer ddsData = readFully(dataSource, found);
 		return ddsData == null ? null : DdsDecoder.decode(ddsData, maxSize, false);
 	}
 

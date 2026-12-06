@@ -92,6 +92,7 @@ final class RtsLayoutTransfer {
 		return new Export(Uri.fromFile(file), "Download/" + FOLDER + "/" + fileName);
 	}
 
+	@android.annotation.TargetApi(29)
 	private static Export writeToDownloads(final Context context, final byte[] bytes, final String fileName)
 			throws IOException {
 		final ContentResolver resolver = context.getContentResolver();

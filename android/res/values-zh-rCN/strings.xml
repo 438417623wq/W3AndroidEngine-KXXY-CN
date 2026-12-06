@@ -723,4 +723,13 @@
     <string name="update_error_not_apk">下载的文件不是可用的 APK。</string>
     <string name="map_folder_reign">混乱之治</string>
     <string name="map_folder_frozen">冰封王座</string>
+    <string name="options_scheme_moba">Moba</string>
+    <string name="options_moba_note">Moba：左侧摇杆移动英雄，右侧普攻或点击目标攻击。技能可点击快捷施法，或拖动瞄准、松手释放，拖至 X 取消；点击＋学习技能。六格物品栏、商店及信使功能按地图提供。</string>
+    <string name="options_moba_target">Moba：攻击目标优先级</string>
+    <string name="options_moba_creep">Moba：小兵目标优先级</string>
+    <string name="options_moba_closest">距离最近</string>
+    <string name="options_moba_health_percent">血量百分比最低</string>
+    <string name="options_moba_health">当前血量最低</string>
+    <string name="options_moba_haptics">Moba：按键震动</string>
+    <string name="options_moba_invert">Moba：反转镜头拖动</string>
 </resources>

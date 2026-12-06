@@ -498,14 +498,17 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 			internalRegisterTimer(timer);
 			return;
 		}
-		this.activeTimers.remove(timer);
+		internalUnregisterTimer(timer);
 		this.addedTimers.add(timer);
 	}
 
 	public void unregisterTimer(final CTimer timer) {
 		// Removed at once: a timer paused by another timer's callback must not fire later in the same tick (1.29).
 		this.addedTimers.remove(timer);
-		this.activeTimers.remove(timer);
+		if (timer.isInActiveQueue()) {
+			this.activeTimers.remove(timer);
+			timer.setInActiveQueue(false);
+		}
 	}
 
 	/** Drops the wake-ups of threads that sleep in a script program no longer run. */
@@ -513,11 +516,28 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 		final Predicate<CTimer> ofScope = timer -> (timer instanceof CTimerSleepAction)
 				&& (((CTimerSleepAction) timer).getSleepingThread().globalScope == scope);
 		this.addedTimers.removeIf(ofScope);
-		this.activeTimers.removeIf(ofScope);
+		this.activeTimers.removeIf(timer -> {
+			if (ofScope.test(timer)) {
+				timer.setInActiveQueue(false);
+				return true;
+			}
+			return false;
+		});
 	}
 
 	private void internalRegisterTimer(final CTimer timer) {
-		this.activeTimers.remove(timer);
+		if (timer.isInActiveQueue()) {
+			this.activeTimers.remove(timer);
+			timer.setInActiveQueue(false);
+		}
+		if (this.activeTimers.isEmpty()
+				|| (timer.getEngineFireTick() > this.activeTimers.peekLast().getEngineFireTick())
+				|| ((timer.getEngineFireTick() == this.activeTimers.peekLast().getEngineFireTick())
+						&& (timer.getQueueTime() >= this.activeTimers.peekLast().getQueueTime()))) {
+			this.activeTimers.addLast(timer);
+			timer.setInActiveQueue(true);
+			return;
+		}
 		// Searched from the back: a timer is mostly due after those already queued. It goes behind every timer that
 		// is not due later, so timers due at the same tick and time keep their start order.
 		final ListIterator<CTimer> listIterator = this.activeTimers.listIterator(this.activeTimers.size());
@@ -528,10 +548,12 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 							&& (previousTimer.getQueueTime() <= timer.getQueueTime()))) {
 				listIterator.next();
 				listIterator.add(timer);
+				timer.setInActiveQueue(true);
 				return;
 			}
 		}
 		this.activeTimers.addFirst(timer);
+		timer.setInActiveQueue(true);
 	}
 
 	/**
@@ -547,7 +569,25 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 		try {
 			while (!this.activeTimers.isEmpty()
 					&& (this.activeTimers.peek().getEngineFireTick() <= this.gameTurnTick)) {
-				this.activeTimers.pop().fire(this);
+				final CTimer timer = this.activeTimers.pop();
+				timer.setInActiveQueue(false);
+				if (PerfStats.ENABLED) {
+					final long t0 = System.nanoTime();
+					timer.fire(this);
+					final long dtNs = System.nanoTime() - t0;
+					if (dtNs >= 30_000_000L) {
+						String detail = null;
+						if (timer instanceof com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimerJass) {
+							final Object fn = ((com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimerJass) timer)
+									.getHandlerFunc();
+							detail = (fn == null) ? "event" : String.valueOf(fn);
+						}
+						PerfStats.slowTimer(this.gameTurnTick, timer, detail, dtNs);
+					}
+				}
+				else {
+					timer.fire(this);
+				}
 			}
 		}
 		finally {
@@ -555,6 +595,12 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 		}
 	}
 
+	public void internalUnregisterTimer(final CTimer timer) {
+		if (timer.isInActiveQueue()) {
+			this.activeTimers.remove(timer);
+			timer.setInActiveQueue(false);
+		}
+	}
 	public CUnit internalCreateUnit(final War3ID typeId, final int playerIndex, final float x, final float y,
 			final float facing, final ArgbImage buildingPathingPixelMap, int editorConfigHitPointPercent,
 			int editorConfigManaAmount) {
@@ -1446,10 +1492,16 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 		this.projectiles.addAll(this.newProjectiles);
 		this.newProjectiles.clear();
 		PerfStats.stepEnd(PerfStats.Step.PROJECTILES);
-		for (final CPathfindingProcessor pathfindingProcessor : this.pathfindingProcessors) {
-			if (pathfindingProcessor != null) {
-				pathfindingProcessor.update(this);
+		this.worldCollision.beginPathingPhase();
+		try {
+			for (final CPathfindingProcessor pathfindingProcessor : this.pathfindingProcessors) {
+				if (pathfindingProcessor != null) {
+					pathfindingProcessor.update(this);
+				}
 			}
+		}
+		finally {
+			this.worldCollision.endPathingPhase();
 		}
 		PerfStats.stepEnd(PerfStats.Step.PATHING);
 		if (MovementTrace.ENABLED) {

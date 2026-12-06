@@ -13,12 +13,13 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
-import android.content.res.ColorStateList;
 import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.RectF;
 import android.net.Uri;
 import android.graphics.Paint;
+import android.text.TextUtils;
+import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.util.SparseBooleanArray;
@@ -32,7 +33,6 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -80,6 +80,13 @@ final class RtsOverlay extends FrameLayout {
 	private static final int TEXT = 0xFFE8F1F2;
 	private static final int TEXT_DIM = 0xFF8FA3A8;
 	private static final int WARN = 0xFFFF9E5E;
+	private static final int CARD_2 = 0xFF192327;
+	private static final int LINE = 0x14FFFFFF;
+	/** Every tappable row in the panel is at least this tall, so a thumb does not have to aim. */
+	private static final float ROW_DP = 40f;
+	/** How long the panel takes to appear, and how long a control takes to answer a finger. */
+	private static final long PANEL_OPEN_MS = 200;
+	private static final long CONTROL_MS = 160;
 	private static final float BALL_DP = 52;
 	private static final long COLLAPSE_DELAY_MS = 3000;
 	/** How much of the ball stays on the screen once it has tucked itself against the edge, as a share of its width. */
@@ -111,6 +118,13 @@ final class RtsOverlay extends FrameLayout {
 
 	private final BallView ball;
 	private final FrameLayout panelHolder;
+	private final LinearLayout panelCard;
+	private final View panelHeader;
+	private final View panelFooter;
+	private final View panelFadeTop;
+	private final View panelFadeBottom;
+	private final ArrowView panelArrow;
+	private SegmentedBar schemeBar;
 	private final MaxHeightScrollView panelScroll;
 	private final LinearLayout panel;
 	private final RtsGridBackdrop grid;
@@ -129,7 +143,7 @@ final class RtsOverlay extends FrameLayout {
 	private final Runnable saveSettings = this::saveNow;
 
 	private ControlScheme scheme = ControlScheme.TOUCH;
-	private TextView mouseChip;
+	private SegmentedBar mouseBar;
 	private TextView hintView;
 	private float ballX;
 	private float ballY;
@@ -187,20 +201,43 @@ final class RtsOverlay extends FrameLayout {
 
 		this.panelHolder = new FrameLayout(context);
 		this.panelHolder.setVisibility(GONE);
+		this.panelHolder.setClipChildren(false);
 		addView(this.panelHolder, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
-		this.panelScroll = new MaxHeightScrollView(context);
-		this.panelScroll.setBackground(rounded(CARD, 0x552FD8CB, 18, 1));
-		this.panelScroll.setVerticalScrollBarEnabled(false);
-		this.panelHolder.addView(this.panelScroll,
+		this.panelCard = new LinearLayout(context);
+		this.panelCard.setOrientation(LinearLayout.VERTICAL);
+		this.panelCard.setBackground(rounded(CARD, 0x3D2FD8CB, 18, 1));
+		this.panelCard.setElevation(px(10));
+		this.panelHolder.addView(this.panelCard,
 				new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+		this.panelHeader = buildPanelHeader();
+		this.panelCard.addView(this.panelHeader);
+
+		final FrameLayout scrollWrap = new FrameLayout(context);
+		this.panelScroll = new MaxHeightScrollView(context);
+		this.panelScroll.setVerticalScrollBarEnabled(false);
+		this.panelScroll.setOnScroll(this::updatePanelFades);
+		scrollWrap.addView(this.panelScroll,
+				new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+		this.panelFadeTop = fade(true);
+		this.panelFadeBottom = fade(false);
+		scrollWrap.addView(this.panelFadeTop,
+				new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, px(24), Gravity.TOP));
+		scrollWrap.addView(this.panelFadeBottom,
+				new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, px(24), Gravity.BOTTOM));
+		this.panelCard.addView(scrollWrap,
+				new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+		this.panelFooter = buildPanelFooter();
+		this.panelCard.addView(this.panelFooter);
+
+		this.panelArrow = new ArrowView(context);
+		this.panelHolder.addView(this.panelArrow, new FrameLayout.LayoutParams(px(12), px(12)));
 
 		this.panel = new LinearLayout(context);
 		this.panel.setOrientation(LinearLayout.VERTICAL);
-		this.panel.setPadding(px(16), px(14), px(16), px(14));
+		this.panel.setPadding(px(12), px(12), px(12), px(14));
 		this.panelScroll.addView(this.panel,
 				new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-
 		this.toolbar = new RtsEditToolbar(context, this.toolbarHost);
 		addView(this.toolbar, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 		this.toolbar.setVisibility(GONE);
@@ -214,7 +251,7 @@ final class RtsOverlay extends FrameLayout {
 		this.editor.setVisibility(GONE);
 
 		buildPanel();
-		syncKeys();
+		updateKeyLayerVisibility();
 	}
 
 	/** What the property card asks the overlay to do while a button is being changed. */
@@ -326,6 +363,7 @@ final class RtsOverlay extends FrameLayout {
 
 	@Override
 	protected void onDetachedFromWindow() {
+		releaseAll();
 		state.setFeedback(null);
 		removeCallbacks(this.collapseRunnable);
 		removeCallbacks(this.saveSettings);
@@ -399,10 +437,17 @@ final class RtsOverlay extends FrameLayout {
 		view.setLayoutParams(params);
 	}
 
-	/** Measures the panel, caps it to the screen and puts it beside the ball, on whichever side has room. */
+	/**
+	 * Measures the panel, caps it to the screen and puts it beside the ball, on whichever side has room. The arrow goes
+	 * on the side that faces the ball, at the height the ball sits at.
+	 */
 	private void openPanelLayout() {
 		final int width = Math.min(px(320), Math.round(screenWidth() - px(24)));
-		this.panelScroll.setMaxHeight(Math.max(px(160), Math.round(screenHeight() - px(24))));
+		int chrome = px(104);
+		if ((this.panelHeader.getMeasuredHeight() > 0) && (this.panelFooter.getMeasuredHeight() > 0)) {
+			chrome = this.panelHeader.getMeasuredHeight() + this.panelFooter.getMeasuredHeight();
+		}
+		this.panelScroll.setMaxHeight(Math.max(px(160), Math.round(screenHeight() - px(24)) - chrome));
 		this.panelHolder.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
 				MeasureSpec.makeMeasureSpec(Math.round(screenHeight()), MeasureSpec.AT_MOST));
 		final int height = Math.max(px(120), this.panelHolder.getMeasuredHeight());
@@ -416,6 +461,15 @@ final class RtsOverlay extends FrameLayout {
 		params.topMargin = Math.max(px(8), Math.min(Math.round((this.ballY * screenHeight()) - (height / 2f)),
 				Math.round(screenHeight() - height - px(8))));
 		this.panelHolder.setLayoutParams(params);
+
+		final FrameLayout.LayoutParams arrow = (FrameLayout.LayoutParams) this.panelArrow.getLayoutParams();
+		arrow.width = px(12);
+		arrow.height = px(12);
+		arrow.leftMargin = right ? (width - px(6)) : -px(6);
+		arrow.topMargin = Math.max(px(8), Math.round(height * 0.4f) - px(6));
+		this.panelArrow.setLayoutParams(arrow);
+		this.panelArrow.setRight(right);
+		updatePanelFades();
 	}
 
 	/** The bar sits centred at the top, where a thumb reaches without covering the keys along the sides. */
@@ -431,14 +485,23 @@ final class RtsOverlay extends FrameLayout {
 	// ------------------------------------------------------------------- state
 
 	void applyScheme(final ControlScheme scheme) {
+		if (this.scheme != scheme) {
+			releaseAll();
+		}
 		this.scheme = scheme;
 		syncBallRing();
 		this.ball.invalidate();
 		if (scheme != ControlScheme.RTS) {
 			leaveEditMode();
+			this.keyLayer.removeAllViews();
+			this.keyViews.clear();
+			this.selectedKey = null;
+		}
+		else if (this.keyViews.isEmpty()) {
+			syncKeys();
 		}
 		updateKeyLayerVisibility();
-		refreshSegments();
+		buildPanel();
 		if (!this.panelOpen && !this.editing) {
 			scheduleCollapse();
 		}
@@ -465,6 +528,9 @@ final class RtsOverlay extends FrameLayout {
 		this.keyLayer.removeAllViews();
 		this.keyViews.clear();
 		this.selectedKey = null;
+		if (this.scheme != ControlScheme.RTS) {
+			return;
+		}
 		for (final RtsKeyBinding binding : this.state.layout().keys()) {
 			final RtsKeyView view = new RtsKeyView(getContext(), binding);
 			view.setOverlay(this);
@@ -606,6 +672,9 @@ final class RtsOverlay extends FrameLayout {
 	// ------------------------------------------------------------- key presses
 
 	void pressKey(final RtsKeyView view) {
+		if (this.scheme != ControlScheme.RTS) {
+			return;
+		}
 		final RtsKeyBinding binding = view.binding();
 		if (RtsKeyBinding.TOGGLE_LR.equals(binding.action)) {
 			this.state.toggleRightButton();
@@ -615,7 +684,7 @@ final class RtsOverlay extends FrameLayout {
 		switch (binding.trigger) {
 		case LONG_PRESS:
 			// The key goes out only once the ring closes, so a finger passing over the button sends nothing.
-			view.armLongPress(binding.holdMs, () -> tap(binding));
+			view.armLongPress(binding.holdMs, this.router.bindToCurrentMode(() -> tap(binding)));
 			this.haptics.tap(this.state.hapticLevel());
 			break;
 		case LATCH:
@@ -663,12 +732,12 @@ final class RtsOverlay extends FrameLayout {
 			releaseMods(mods);
 			return;
 		}
-		final Runnable release = () -> {
+		final Runnable release = this.router.bindToCurrentMode(() -> {
 			this.pendingRelease.remove(Integer.valueOf(main));
 			this.heldKeys.remove(Integer.valueOf(main));
 			this.router.releaseKey(main);
 			releaseMods(mods);
-		};
+		});
 		this.pendingRelease.put(Integer.valueOf(main), release);
 		postDelayed(release, minPressMs(binding));
 	}
@@ -1277,6 +1346,8 @@ final class RtsOverlay extends FrameLayout {
 		/** The mark in the middle, which names the scheme running. */
 		private String markName() {
 			switch (RtsOverlay.this.scheme) {
+			case MOBA:
+				return "moba";
 			case RTS:
 				return "swords";
 			case TOUCH:
@@ -1457,7 +1528,8 @@ final class RtsOverlay extends FrameLayout {
 		this.panelHolder.setVisibility(VISIBLE);
 		this.panelHolder.setAlpha(0f);
 		openPanelLayout();
-		this.panelHolder.animate().alpha(1f).setDuration(140).start();
+		this.panelHolder.animate().alpha(1f).setDuration(PANEL_OPEN_MS)
+				.setInterpolator(new DecelerateInterpolator()).start();
 		syncBallRing();
 		removeCallbacks(this.collapseRunnable);
 	}
@@ -1648,201 +1720,158 @@ final class RtsOverlay extends FrameLayout {
 	private void buildPanel() {
 		this.lockBox = null;
 		this.lockNames = null;
+		this.schemeBar = null;
+		this.mouseBar = null;
 		this.panel.removeAllViews();
-		final TextView title = new TextView(getContext());
-		title.setText("RTS 控制台");
-		title.setTextColor(TEXT);
-		title.setTextSize(16);
-		title.setTypeface(Typeface.DEFAULT_BOLD);
-		this.panel.addView(title);
+		addGroup(group("控制方案", "list", false, schemeBar()), true);
 
-		final TextView hint = new TextView(getContext());
-		hint.setText("对局内随时切换，无需重开");
-		hint.setTextColor(TEXT_DIM);
-		hint.setTextSize(11);
-		this.panel.addView(hint);
-
-		this.panel.addView(space(10));
-		this.panel.addView(section("控制方案"));
-		final LinearLayout segments = new LinearLayout(getContext());
-		segments.setOrientation(LinearLayout.HORIZONTAL);
-		final String[] names = { "原生键鼠", "原生触控", "RTS" };
-		for (int i = 0; i < names.length; i++) {
-			final ControlScheme target = ControlScheme.values()[i];
-			final TextView segment = chip(names[i], false);
-			segment.setGravity(Gravity.CENTER);
-			segment.setTag("segment:" + target.name());
-			segment.setOnClickListener(v -> chooseScheme(target));
-			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
-					ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-			if (i > 0) {
-				params.leftMargin = px(4);
-			}
-			segments.addView(segment, params);
+		if (this.scheme == ControlScheme.MOBA) {
+			buildMobaSettings();
 		}
-		this.panel.addView(segments);
+		else {
+			addGroup(group("鼠标单击", "mouse", false, mouseRow()), false);
+			this.lockBox = buildLockBox();
+			if (this.lockBox != null) {
+				addGroup(this.lockBox, false);
+			}
+			addGroup(group("原生控件（RTS 专属）", "shield", true,
+					toggleRow("隐藏原生编队条", !this.state.groupBarVisible(), hidden -> {
+						this.state.setGroupBarVisible(!hidden);
+						this.listener.onStateChanged();
+						scheduleSave();
+					}),
+					toggleRow("隐藏原生 Shift 键", !this.state.shiftVisible(), hidden -> {
+						this.state.setShiftVisible(!hidden);
+						this.listener.onStateChanged();
+						scheduleSave();
+					})), false);
+			addGroup(group("自定义按键层", "keyboard", false,
+					toggleRow("显示按键层", this.state.keyLayerVisible(), value -> {
+						this.state.setKeyLayerVisible(value);
+						updateKeyLayerVisibility();
+						scheduleSave();
+					}),
+					layoutRow(),
+					primaryButton("编辑按键布局", v -> enterEditMode())), false);
+		}
 
-		this.panel.addView(space(12));
-		this.panel.addView(section("鼠标单击"));
-		this.panel.addView(mouseRow());
+		addGroup(group("手感调节", "settings", false,
+				sliderRow("滑屏速度", RtsOverlayState.MIN_PAN_SPEED, RtsOverlayState.MAX_PAN_SPEED,
+						this.state.panSpeed(), 1f, "%.2f×", value -> {
+							this.state.setPanSpeed(value);
+							scheduleSave();
+						}),
+				(this.scheme == ControlScheme.MOBA) ? null
+						: sliderRow("框选长按", RtsOverlayState.MIN_BOX_HOLD_MS, RtsOverlayState.MAX_BOX_HOLD_MS,
+								this.state.boxHoldMs(), 260f, "%d ms", value -> {
+									this.state.setBoxHoldMs(Math.round(value));
+									scheduleSave();
+								}),
+				sliderRow("视野缩放", RtsOverlayState.MIN_VIEW_ZOOM, RtsOverlayState.MAX_VIEW_ZOOM,
+						this.state.viewZoom(), 1f, "%.2f×", value -> {
+							this.state.setViewZoom(value);
+							scheduleSave();
+						}),
+				note("数值越大镜头拉得越远，看到的地图越多；1.00× 是地图原本的视野")), false);
 
-		this.lockBox = buildLockBox();
-		this.panel.addView(this.lockBox);
-
-		this.panel.addView(space(12));
-		this.panel.addView(section("原生控件（RTS 专属）"));
-		this.panel.addView(toggleRow("隐藏原生编队条", !this.state.groupBarVisible(), hidden -> {
-			this.state.setGroupBarVisible(!hidden);
-			this.listener.onStateChanged();
-			scheduleSave();
-		}));
-		this.panel.addView(toggleRow("隐藏原生 Shift 键", !this.state.shiftVisible(), hidden -> {
-			this.state.setShiftVisible(!hidden);
-			this.listener.onStateChanged();
-			scheduleSave();
-		}));
-
-		this.panel.addView(space(12));
-		this.panel.addView(section("自定义按键层"));
-		this.panel.addView(toggleRow("显示按键层", this.state.keyLayerVisible(), value -> {
-			this.state.setKeyLayerVisible(value);
-			updateKeyLayerVisibility();
-			scheduleSave();
-		}));
-		this.panel.addView(layoutRow());
-		this.panel.addView(buttonRow("编辑按键布局", true, v -> enterEditMode()));
-
-		this.panel.addView(space(12));
-		this.panel.addView(section("手感调节 · 拖动即时生效"));
-		this.panel.addView(sliderRow("滑屏速度", RtsOverlayState.MIN_PAN_SPEED, RtsOverlayState.MAX_PAN_SPEED,
-				this.state.panSpeed(), "%.2f×", value -> {
-					this.state.setPanSpeed(value);
+		addGroup(group("画面", "image", false, choicesRow("画面比例", RtsOverlayState.ASPECT_NAMES,
+				this.state.aspect(), choice -> {
+					this.state.setAspect(choice);
 					scheduleSave();
-				}));
-		this.panel.addView(sliderRow("框选长按", RtsOverlayState.MIN_BOX_HOLD_MS, RtsOverlayState.MAX_BOX_HOLD_MS,
-				this.state.boxHoldMs(), "%d ms", value -> {
-					this.state.setBoxHoldMs(Math.round(value));
-					scheduleSave();
-				}));
-		this.panel.addView(sliderRow("视野缩放", RtsOverlayState.MIN_VIEW_ZOOM, RtsOverlayState.MAX_VIEW_ZOOM,
-				this.state.viewZoom(), "%.2f×", value -> {
-					this.state.setViewZoom(value);
-					scheduleSave();
-				}));
-		final TextView zoomNote = new TextView(getContext());
-		zoomNote.setText("数值越大镜头拉得越远，看到的地图越多；1.00× 是地图原本的视野");
-		zoomNote.setTextColor(TEXT_DIM);
-		zoomNote.setTextSize(10);
-		this.panel.addView(zoomNote);
+				})), false);
 
-		this.panel.addView(space(12));
-		this.panel.addView(section("画面"));
-		this.panel.addView(choicesRow("画面比例", RtsOverlayState.ASPECT_NAMES, this.state.aspect(), choice -> {
-			this.state.setAspect(choice);
-			scheduleSave();
-			rebuildPanel();
-		}));
-		this.panel.addView(choicesRow("渲染分辨率", new String[] { "100%", "85%", "75%", "60%", "50%" }, renderScaleChoice(),
-				choice -> {
-					this.state.setRenderScalePercent(RtsOverlayState.RENDER_SCALES[choice]);
-					scheduleSave();
-					rebuildPanel();
-				}));
-
-		this.panel.addView(space(12));
-		this.panel.addView(section("震动"));
-		this.panel.addView(choicesRow("按键震动", new String[] { "关", "轻", "中", "强" }, this.state.hapticLevel(),
-				choice -> {
+		addGroup(group("震动", "menu", false, choicesRow("悬浮球震动", new String[] { "关", "轻", "中", "强" },
+				this.state.hapticLevel(), choice -> {
 					this.state.setHapticLevel(choice);
 					this.haptics.tap(choice);
 					scheduleSave();
-					rebuildPanel();
-				}));
+				})), false);
 
-		this.panel.addView(space(12));
-		this.panel.addView(section("方案导入导出"));
-		final LinearLayout exportRow = new LinearLayout(getContext());
-		exportRow.setOrientation(LinearLayout.HORIZONTAL);
-		exportRow.setPadding(0, px(6), 0, px(4));
-		exportRow.addView(chip("导出当前", false), weight(1f));
-		exportRow.addView(chip("导出全部", false), weight(1f));
-		exportRow.addView(chip("导入", true), weight(1f));
-		final TextView exportOne = (TextView) exportRow.getChildAt(0);
-		final TextView exportAll = (TextView) exportRow.getChildAt(1);
-		final TextView importOne = (TextView) exportRow.getChildAt(2);
-		exportOne.setOnClickListener(v -> exportLayouts(false));
-		exportAll.setOnClickListener(v -> exportLayouts(true));
-		importOne.setOnClickListener(v -> showImportDialog());
-		this.panel.addView(exportRow);
-		final TextView transferNote = new TextView(getContext());
-		transferNote.setText("导出的文件在 Download/Warsmash/rts，也会复制到剪贴板");
-		transferNote.setTextColor(TEXT_DIM);
-		transferNote.setTextSize(10);
-		this.panel.addView(transferNote);
-
-		this.panel.addView(buttonRow("恢复默认", false, v -> resetTuning()));
-
-		this.panel.addView(space(6));
-		final TextView footer = new TextView(getContext());
-		footer.setText("拖动悬浮球可移动位置 · 3 秒无操作自动贴边");
-		footer.setTextColor(TEXT_DIM);
-		footer.setTextSize(10);
-		this.panel.addView(footer);
+		if (this.scheme != ControlScheme.MOBA) {
+			addGroup(group("方案导入导出", "up", true, exportRow(),
+					note("导出的文件在 Download/Warsmash/rts，也会复制到剪贴板")), false);
+		}
 		refreshSegments();
 		refreshMouseRow();
 		refreshLocks();
+		updatePanelFades();
 	}
 
 	/** The keys that stay down, with one button to let all of them go: a lock must never be hard to undo. */
 	private LinearLayout buildLockBox() {
 		final LinearLayout box = new LinearLayout(getContext());
-		box.setOrientation(LinearLayout.VERTICAL);
-		box.addView(space(12));
-		box.addView(section("已锁定按键"));
-		final LinearLayout row = new LinearLayout(getContext());
-		row.setOrientation(LinearLayout.HORIZONTAL);
-		row.setGravity(Gravity.CENTER_VERTICAL);
-		row.setPadding(0, px(4), 0, px(4));
-		this.lockNames = new TextView(getContext());
-		this.lockNames.setTextColor(WARN);
-		this.lockNames.setTextSize(12);
+		box.setOrientation(LinearLayout.HORIZONTAL);
+		box.setGravity(Gravity.CENTER_VERTICAL);
+		box.setBackground(rounded(0x1AFF9E5E, 0x47FF9E5E, 12, 1));
+		box.setPadding(px(10), px(8), px(10), px(8));
+		box.addView(new IconView(getContext(), "lock", WARN, false, 14),
+				new LinearLayout.LayoutParams(px(14), px(14)));
+		this.lockNames = textView("", WARN, 12);
 		this.lockNames.setSingleLine(true);
-		row.addView(this.lockNames, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		this.lockNames.setEllipsize(TextUtils.TruncateAt.END);
+		final LinearLayout.LayoutParams names = new LinearLayout.LayoutParams(0,
+				ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+		names.leftMargin = px(7);
+		box.addView(this.lockNames, names);
 		final TextView release = chip("全部解锁", false);
 		release.setOnClickListener(v -> releaseAll());
-		row.addView(release);
-		box.addView(row);
+		box.addView(release);
+		box.setVisibility(this.latchedKeys.isEmpty() ? GONE : VISIBLE);
 		return box;
 	}
 
-	private LinearLayout mouseRow() {
+	private View mouseRow() {
 		final LinearLayout row = new LinearLayout(getContext());
 		row.setOrientation(LinearLayout.HORIZONTAL);
 		row.setGravity(Gravity.CENTER_VERTICAL);
-		row.setPadding(0, px(4), 0, px(4));
-		final TextView name = new TextView(getContext());
-		name.setText("下一次世界单击");
-		name.setTextColor(TEXT);
-		name.setTextSize(13);
-		row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-		final TextView chip = chip("L", false);
-		chip.setOnClickListener(v -> {
-			this.state.toggleRightButton();
-			refreshKeyLabels();
-		});
-		this.mouseChip = chip;
-		row.addView(chip);
+		row.setMinimumHeight(px(ROW_DP));
+		row.addView(textView("下一次世界单击", TEXT, 13),
+				new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		this.mouseBar = new SegmentedBar(getContext(), new String[] { "左键", "右键" },
+				new String[] { "mouseLeft", "mouseRight" }, true, false, index -> {
+					if ((index == 1) != this.state.rightButton()) {
+						this.state.toggleRightButton();
+						refreshKeyLabels();
+						refreshMouseRow();
+					}
+				});
+		this.mouseBar.setSelected(this.state.rightButton() ? 1 : 0, false);
+		row.addView(this.mouseBar, new LinearLayout.LayoutParams(px(124), px(34)));
 		return row;
 	}
 
 	private void refreshMouseRow() {
-		if (this.mouseChip == null) {
-			return;
+		if (this.mouseBar != null) {
+			this.mouseBar.setSelected(this.state.rightButton() ? 1 : 0, true);
 		}
-		final boolean right = this.state.rightButton();
-		this.mouseChip.setText(right ? "右键 R" : "左键 L");
-		this.mouseChip.setTextColor(right ? 0xFF3A1B08 : 0xFF06181A);
-		this.mouseChip.setBackground(rounded(right ? WARN : ACCENT, 0, 10, 1));
+	}
+
+	private void buildMobaSettings() {
+		final com.etheller.warsmash.viewer5.handlers.w3x.ui.GameOptions options =
+				com.etheller.warsmash.viewer5.handlers.w3x.ui.GameOptions.get();
+		final String[] priorities = { "距离最近", "血量比例最低", "当前血量最低" };
+		addGroup(group("Moba 操作", "moba", false,
+				note(getContext().getString(R.string.options_moba_note)),
+				choicesRow("攻击目标", priorities, options.getTargetPriority(), choice ->
+						this.router.postCommand(() -> {
+							options.setTargetPriority(choice);
+							options.save();
+						})),
+				choicesRow("小兵目标", priorities, options.getCreepPriority(), choice ->
+						this.router.postCommand(() -> {
+							options.setCreepPriority(choice);
+							options.save();
+						})),
+				toggleRow("按键震动", options.isMobileHaptics(), value ->
+						this.router.postCommand(() -> {
+							options.setMobileHaptics(value);
+							options.save();
+						})),
+				toggleRow("反转镜头拖动", options.isInvertScreenDrag(), value ->
+						this.router.postCommand(() -> {
+							options.setInvertScreenDrag(value);
+							options.save();
+						}))), false);
 	}
 
 	private void chooseScheme(final ControlScheme target) {
@@ -1855,25 +1884,14 @@ final class RtsOverlay extends FrameLayout {
 		this.listener.onSchemeChanged(target);
 		applyScheme(target);
 		closePanel();
-		final String name = target == ControlScheme.RTS ? "RTS 模式"
+		final String name = target == ControlScheme.MOBA ? "Moba 模式" : target == ControlScheme.RTS ? "RTS 模式"
 				: target == ControlScheme.TOUCH ? "原生触控" : "原生键鼠";
 		hint("已切换 " + name);
 	}
 
 	private void refreshSegments() {
-		for (int i = 0; i < this.panel.getChildCount(); i++) {
-			final View child = this.panel.getChildAt(i);
-			if (!(child instanceof LinearLayout)) {
-				continue;
-			}
-			final LinearLayout row = (LinearLayout) child;
-			for (int j = 0; j < row.getChildCount(); j++) {
-				final View item = row.getChildAt(j);
-				final Object tag = item.getTag();
-				if ((tag instanceof String) && ((String) tag).startsWith("segment:")) {
-					styleChip((TextView) item, ((String) tag).endsWith(this.scheme.name()));
-				}
-			}
+		if (this.schemeBar != null) {
+			this.schemeBar.setSelected(this.scheme.ordinal(), true);
 		}
 	}
 
@@ -1886,21 +1904,20 @@ final class RtsOverlay extends FrameLayout {
 		openPanelLayout();
 	}
 
-	private LinearLayout layoutRow() {
+	private View layoutRow() {
 		final LinearLayout row = new LinearLayout(getContext());
 		row.setOrientation(LinearLayout.HORIZONTAL);
 		row.setGravity(Gravity.CENTER_VERTICAL);
-		row.setPadding(0, px(6), 0, px(6));
-		final TextView name = new TextView(getContext());
-		name.setText("当前布局");
-		name.setTextColor(TEXT);
-		name.setTextSize(13);
+		row.setMinimumHeight(px(ROW_DP));
+		row.addView(new IconView(getContext(), "keyboard", TEXT_DIM, false, 15),
+				new LinearLayout.LayoutParams(px(15), px(15)));
+		final TextView name = textView("当前布局", TEXT, 13);
+		name.setPadding(px(7), 0, 0, 0);
 		row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-		final TextView value = new TextView(getContext());
-		value.setText(this.state.activeLayoutName() + "  ›");
-		value.setTextColor(ACCENT);
-		value.setTextSize(13);
-		row.addView(value);
+		row.addView(textView(this.state.activeLayoutName(), ACCENT, 13));
+		final LinearLayout.LayoutParams chevron = new LinearLayout.LayoutParams(px(13), px(13));
+		chevron.leftMargin = px(3);
+		row.addView(new IconView(getContext(), "right", TEXT_DIM, true, 13), chevron);
 		row.setOnClickListener(v -> showLayoutDialog());
 		return row;
 	}
@@ -1912,47 +1929,34 @@ final class RtsOverlay extends FrameLayout {
 		return params;
 	}
 
-	private int renderScaleChoice() {
-		for (int i = 0; i < RtsOverlayState.RENDER_SCALES.length; i++) {
-			if (RtsOverlayState.RENDER_SCALES[i] == this.state.renderScalePercent()) {
-				return i;
-			}
-		}
-		return 0;
-	}
-
-	/** A label and a row of choices that takes effect as soon as one is tapped; the panel is rebuilt to show it. */
+	/**
+	 * A label and every choice it offers, laid out so that all of them are in view at once: a row that scrolls
+	 * sideways hides the choices at the far end, and a player cannot pick what they cannot see. Tapping one restyles
+	 * that row alone rather than rebuilding the panel, so the scroll position and the animation survive the answer.
+	 */
 	private LinearLayout choicesRow(final String label, final String[] names, final int selected,
 			final IntSink sink) {
 		final LinearLayout row = new LinearLayout(getContext());
-		row.setOrientation(LinearLayout.HORIZONTAL);
-		row.setGravity(Gravity.CENTER_VERTICAL);
-		row.setPadding(0, px(6), 0, px(6));
-		final TextView name = new TextView(getContext());
-		name.setText(label);
-		name.setTextColor(TEXT);
-		name.setTextSize(13);
-		row.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-				ViewGroup.LayoutParams.WRAP_CONTENT));
-		// The choices scroll sideways rather than shrinking: five small chips and a label do not fit a narrow panel.
-		final android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(getContext());
-		scroll.setHorizontalScrollBarEnabled(false);
-		final LinearLayout chips = new LinearLayout(getContext());
-		chips.setOrientation(LinearLayout.HORIZONTAL);
+		row.setOrientation(LinearLayout.VERTICAL);
+		row.setPadding(0, px(7), 0, px(3));
+		row.addView(textView(label, TEXT, 13));
+		final FlowLayout flow = new FlowLayout(getContext());
 		for (int i = 0; i < names.length; i++) {
 			final int choice = i;
-			final TextView chip = chip(names[i], i == selected);
-			chip.setTextSize(11);
-			chip.setPadding(px(8), px(5), px(8), px(5));
-			chip.setOnClickListener(v -> sink.accept(choice));
-			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-			params.leftMargin = px(3);
-			chips.addView(chip, params);
+			final TextView chip = new TextView(getContext());
+			chip.setText(names[i]);
+			chip.setTextSize(12);
+			chip.setPadding(px(10), px(6), px(10), px(6));
+			styleChoiceChip(chip, i == selected);
+			chip.setOnClickListener(v -> {
+				for (int j = 0; j < flow.getChildCount(); j++) {
+					styleChoiceChip((TextView) flow.getChildAt(j), j == choice);
+				}
+				sink.accept(choice);
+			});
+			flow.addView(chip);
 		}
-		scroll.addView(chips, new android.widget.HorizontalScrollView.LayoutParams(
-				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-		row.addView(scroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		row.addView(flow);
 		return row;
 	}
 
@@ -2251,72 +2255,41 @@ final class RtsOverlay extends FrameLayout {
 		final LinearLayout row = new LinearLayout(getContext());
 		row.setOrientation(LinearLayout.HORIZONTAL);
 		row.setGravity(Gravity.CENTER_VERTICAL);
-		row.setPadding(0, px(6), 0, px(6));
-		final TextView name = new TextView(getContext());
-		name.setText(label);
-		name.setTextColor(TEXT);
-		name.setTextSize(13);
-		row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-		final ToggleChip toggle = new ToggleChip(getContext());
-		toggle.setPadding(px(12), px(6), px(12), px(6));
-		toggle.setTextSize(12);
-		toggle.setGravity(Gravity.CENTER);
-		toggle.setValue(on);
-		toggle.setOnClickListener(v -> {
-			toggle.setValue(!toggle.value);
-			sink.accept(toggle.value);
-		});
-		row.addView(toggle);
+		row.setMinimumHeight(px(ROW_DP));
+		row.addView(textView(label, TEXT, 13),
+				new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		// The switch is drawn smaller than the box it answers in, so a thumb does not have to land on the track.
+		row.addView(new SwitchView(getContext(), on, sink), new LinearLayout.LayoutParams(px(56), px(38)));
 		return row;
 	}
 
+	/**
+	 * A slider with the value it was shipped with marked on the track, so the player can see how far they have moved
+	 * from it without having to remember what the default was.
+	 */
 	private LinearLayout sliderRow(final String label, final float min, final float max, final float value,
-			final String format, final FloatSink sink) {
+			final float defValue, final String format, final FloatSink sink) {
 		final LinearLayout group = new LinearLayout(getContext());
 		group.setOrientation(LinearLayout.VERTICAL);
-		group.setPadding(0, px(8), 0, px(2));
+		group.setPadding(0, px(7), 0, px(2));
 
 		final LinearLayout top = new LinearLayout(getContext());
 		top.setOrientation(LinearLayout.HORIZONTAL);
-		final TextView name = new TextView(getContext());
-		name.setText(label);
-		name.setTextColor(TEXT);
-		name.setTextSize(13);
-		top.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-		final TextView readout = new TextView(getContext());
-		readout.setTextColor(ACCENT);
-		readout.setTextSize(13);
-		readout.setText(formatValue(value, format));
+		top.setGravity(Gravity.CENTER_VERTICAL);
+		top.setMinimumHeight(px(26));
+		top.addView(textView(label, TEXT, 13),
+				new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		final TextView readout = textView(formatValue(value, format), ACCENT, 13);
+		readout.setTypeface(Typeface.DEFAULT_BOLD);
 		top.addView(readout);
 		group.addView(top);
 
-		final SeekBar bar = new SeekBar(getContext());
-		bar.setMax(100);
-		bar.setProgressTintList(ColorStateList.valueOf(ACCENT));
-		bar.setThumbTintList(ColorStateList.valueOf(ACCENT));
-		bar.setProgressBackgroundTintList(ColorStateList.valueOf(0x33FFFFFF));
-		bar.setProgress(Math.round(((value - min) / (max - min)) * 100));
-		bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-			@Override
-			public void onProgressChanged(final SeekBar seekBar, final int progress, final boolean fromUser) {
-				final float next = min + (((max - min) * progress) / 100f);
-				readout.setText(formatValue(next, format));
-				if (fromUser) {
+		final SliderView bar = new SliderView(getContext(), min, max, value, defValue,
+				formatValue(defValue, format), next -> {
+					readout.setText(formatValue(next, format));
 					sink.accept(next);
-				}
-			}
-
-			@Override
-			public void onStartTrackingTouch(final SeekBar seekBar) {
-				removeCallbacks(RtsOverlay.this.saveSettings);
-			}
-
-			@Override
-			public void onStopTrackingTouch(final SeekBar seekBar) {
-				scheduleSave();
-			}
-		});
-		group.addView(bar);
+				}, () -> removeCallbacks(this.saveSettings), this::scheduleSave);
+		group.addView(bar, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, px(32)));
 		return group;
 	}
 
@@ -2327,32 +2300,175 @@ final class RtsOverlay extends FrameLayout {
 		return String.format(Locale.ROOT, format, value);
 	}
 
-	private LinearLayout buttonRow(final String label, final boolean primary, final OnClickListener click) {
-		final TextView button = chip(label, primary);
-		button.setGravity(Gravity.CENTER);
-		button.setOnClickListener(click);
+	/** Adds one card to the panel; the first one sits flush against the top, the rest are told apart by a gap. */
+	private void addGroup(final View view, final boolean first) {
+		final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.WRAP_CONTENT);
+		params.topMargin = first ? 0 : px(9);
+		this.panel.addView(view, params);
+	}
+
+	/** A card holding one subject of the panel: a titled box the rows of that subject sit inside. */
+	private LinearLayout group(final String title, final String icon, final boolean pathIcon,
+			final View... children) {
+		final LinearLayout box = new LinearLayout(getContext());
+		box.setOrientation(LinearLayout.VERTICAL);
+		box.setBackground(rounded(CARD_2, LINE, 12, 1));
+		box.setPadding(px(11), px(9), px(11), px(10));
+		final LinearLayout head = new LinearLayout(getContext());
+		head.setOrientation(LinearLayout.HORIZONTAL);
+		head.setGravity(Gravity.CENTER_VERTICAL);
+		head.addView(new IconView(getContext(), icon, TEXT_DIM, pathIcon, 13),
+				new LinearLayout.LayoutParams(px(13), px(13)));
+		final TextView name = textView(title, TEXT_DIM, 11);
+		name.setPadding(px(6), 0, 0, 0);
+		head.addView(name);
+		box.addView(head);
+		for (final View child : children) {
+			if (child != null) {
+				box.addView(child, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.WRAP_CONTENT));
+			}
+		}
+		return box;
+	}
+
+	/** The four schemes as one control: an icon and a name for each, with the choice sliding under the one in force. */
+	private View schemeBar() {
+		final ControlScheme[] all = ControlScheme.values();
+		final String[] names = { "原生键鼠", "原生触控", "RTS", "Moba" };
+		final String[] icons = { "mouse", "tap", "swords", "moba" };
+		this.schemeBar = new SegmentedBar(getContext(), names, icons, false, true,
+				index -> chooseScheme(all[index]));
+		this.schemeBar.setSelected(this.scheme.ordinal(), false);
+		return this.schemeBar;
+	}
+
+	private View exportRow() {
 		final LinearLayout row = new LinearLayout(getContext());
 		row.setOrientation(LinearLayout.HORIZONTAL);
-		final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
-				ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-		params.topMargin = px(6);
-		row.addView(button, params);
+		row.setGravity(Gravity.CENTER_VERTICAL);
+		row.setMinimumHeight(px(ROW_DP));
+		final TextView one = chip("导出当前", false);
+		one.setGravity(Gravity.CENTER);
+		one.setOnClickListener(v -> exportLayouts(false));
+		final TextView all = chip("导出全部", false);
+		all.setGravity(Gravity.CENTER);
+		all.setOnClickListener(v -> exportLayouts(true));
+		final TextView importOne = chip("导入", true);
+		importOne.setGravity(Gravity.CENTER);
+		importOne.setOnClickListener(v -> showImportDialog());
+		row.addView(one, weight(1f));
+		row.addView(all, weight(1f));
+		row.addView(importOne, weight(1f));
 		return row;
 	}
 
-	private TextView section(final String text) {
+	private View primaryButton(final String label, final OnClickListener click) {
+		final TextView button = textView(label, 0xFF06181A, 13);
+		button.setTypeface(Typeface.DEFAULT_BOLD);
+		button.setGravity(Gravity.CENTER);
+		button.setBackground(rounded(ACCENT, 0, 11, 1));
+		button.setOnClickListener(click);
+		final LinearLayout row = new LinearLayout(getContext());
+		row.setOrientation(LinearLayout.VERTICAL);
+		row.setPadding(0, px(8), 0, 0);
+		row.addView(button, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, px(ROW_DP)));
+		return row;
+	}
+
+	/** A remark that belongs to the row above it, set off by a bar so it is not read as a heading. */
+	private View note(final String text) {
+		final LinearLayout row = new LinearLayout(getContext());
+		row.setOrientation(LinearLayout.HORIZONTAL);
+		row.setPadding(0, px(5), 0, px(2));
+		final View bar = new View(getContext());
+		bar.setBackgroundColor(0x33FFFFFF);
+		row.addView(bar, new LinearLayout.LayoutParams(px(2), ViewGroup.LayoutParams.MATCH_PARENT));
+		final TextView view = textView(text, TEXT_DIM, 10);
+		view.setPadding(px(8), 0, 0, 0);
+		row.addView(view, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		return row;
+	}
+
+	private TextView textView(final String text, final int color, final float size) {
 		final TextView view = new TextView(getContext());
 		view.setText(text);
-		view.setTextColor(TEXT_DIM);
-		view.setTextSize(11);
-		view.setPadding(0, px(2), 0, px(2));
+		view.setTextColor(color);
+		view.setTextSize(size);
 		return view;
 	}
 
-	private View space(final int dp) {
+	private View divider() {
+		final View line = new View(getContext());
+		line.setBackgroundColor(LINE);
+		line.setLayoutParams(new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, Math.max(1, px(1))));
+		return line;
+	}
+
+	private View fade(final boolean top) {
 		final View view = new View(getContext());
-		view.setLayoutParams(new LinearLayout.LayoutParams(1, px(dp)));
+		view.setBackground(new GradientDrawable(
+				top ? GradientDrawable.Orientation.TOP_BOTTOM : GradientDrawable.Orientation.BOTTOM_TOP,
+				new int[] { 0xFF141C1F, 0x00141C1F }));
+		view.setAlpha(0f);
 		return view;
+	}
+
+	/** The panel's title bar, which stays put while the content scrolls, and carries a way out of the panel. */
+	private View buildPanelHeader() {
+		final LinearLayout header = new LinearLayout(getContext());
+		header.setOrientation(LinearLayout.VERTICAL);
+		final LinearLayout row = new LinearLayout(getContext());
+		row.setOrientation(LinearLayout.HORIZONTAL);
+		row.setGravity(Gravity.CENTER_VERTICAL);
+		row.setPadding(px(16), px(13), px(12), px(11));
+		final LinearLayout titles = new LinearLayout(getContext());
+		titles.setOrientation(LinearLayout.VERTICAL);
+		final TextView title = textView("操作控制台", TEXT, 16);
+		title.setTypeface(Typeface.DEFAULT_BOLD);
+		titles.addView(title);
+		titles.addView(textView("对局内随时切换，无需重开", TEXT_DIM, 11));
+		row.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		final IconView close = new IconView(getContext(), "close", TEXT_DIM, false, 14);
+		close.setBackground(rounded(0x12FFFFFF, 0, 8, 0));
+		close.setOnClickListener(v -> closePanel());
+		row.addView(close, new LinearLayout.LayoutParams(px(28), px(28)));
+		header.addView(row);
+		header.addView(divider());
+		return header;
+	}
+
+	private View buildPanelFooter() {
+		final LinearLayout footer = new LinearLayout(getContext());
+		footer.setOrientation(LinearLayout.VERTICAL);
+		footer.addView(divider());
+		final LinearLayout row = new LinearLayout(getContext());
+		row.setOrientation(LinearLayout.HORIZONTAL);
+		row.setGravity(Gravity.CENTER_VERTICAL);
+		row.setPadding(px(16), px(9), px(12), px(10));
+		row.addView(textView("拖动悬浮球可移动 · 3 秒自动贴边", TEXT_DIM, 10),
+				new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		final TextView reset = textView("恢复默认", TEXT, 12);
+		reset.setGravity(Gravity.CENTER);
+		reset.setPadding(px(12), px(6), px(12), px(6));
+		reset.setBackground(rounded(0x12FFFFFF, LINE, 9, 1));
+		reset.setOnClickListener(v -> resetTuning());
+		row.addView(reset);
+		footer.addView(row);
+		return footer;
+	}
+
+	/** Fades the top and the bottom of the content, so a panel that goes on past the fold says so. */
+	private void updatePanelFades() {
+		final View content = this.panelScroll.getChildAt(0);
+		if (content == null) {
+			return;
+		}
+		final int top = this.panelScroll.getScrollY();
+		final int range = content.getHeight() - this.panelScroll.getHeight();
+		this.panelFadeTop.setAlpha(Math.min(1f, top / (float) px(12)));
+		this.panelFadeBottom.setAlpha(range > 0 ? Math.min(1f, (range - top) / (float) px(12)) : 0f);
 	}
 
 	private TextView chip(final String text, final boolean selected) {
@@ -2367,6 +2483,13 @@ final class RtsOverlay extends FrameLayout {
 	private void styleChip(final TextView view, final boolean selected) {
 		view.setTextColor(selected ? 0xFF06181A : TEXT);
 		view.setBackground(rounded(selected ? ACCENT : 0x22FFFFFF, selected ? 0 : 0x33FFFFFF, 10, 1));
+	}
+
+	/** A choice among several: tinted rather than filled, so it does not read as the panel's main button. */
+	private void styleChoiceChip(final TextView view, final boolean selected) {
+		view.setTextColor(selected ? ACCENT : TEXT);
+		view.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+		view.setBackground(rounded(selected ? 0x292FD8CB : 0x0DFFFFFF, selected ? 0x8C2FD8CB : LINE, 9, 1));
 	}
 
 	/** A line of feedback in the layer's own colours, in place of the system toast that would pop up white. */
@@ -2401,24 +2524,446 @@ final class RtsOverlay extends FrameLayout {
 		return drawable;
 	}
 
-	/** A switch the panel draws itself: the theme's own switch would look foreign on the game surface. */
-	private final class ToggleChip extends TextView {
+	/**
+	 * A switch the panel draws itself: the theme's own switch would look foreign on the game surface, and a chip that
+	 * says 开 or 关 reads as a button rather than as a state.
+	 */
+	private final class SwitchView extends View {
+		private final BoolSink sink;
+		private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 		private boolean value;
+		private float pos;
+		private ValueAnimator animator;
 
-		ToggleChip(final Context context) {
+		SwitchView(final Context context, final boolean value, final BoolSink sink) {
+			super(context);
+			this.value = value;
+			this.pos = value ? 1f : 0f;
+			this.sink = sink;
+			setClickable(true);
+		}
+
+		@Override
+		protected void onDraw(final Canvas canvas) {
+			final float w = px(40);
+			final float h = px(22);
+			final float left = (getWidth() - w) / 2f;
+			final float top = (getHeight() - h) / 2f;
+			final float radius = h / 2f;
+			this.paint.setStyle(Paint.Style.FILL);
+			this.paint.setColor(this.value ? ACCENT : 0x1FFFFFFF);
+			canvas.drawRoundRect(new RectF(left, top, left + w, top + h), radius, radius, this.paint);
+			final float cx = left + radius + ((w - (2f * radius)) * this.pos);
+			this.paint.setColor(this.value ? 0xFF06181A : 0xFF8B9CA1);
+			canvas.drawCircle(cx, top + radius, radius - px(2), this.paint);
+		}
+
+		@Override
+		public boolean onTouchEvent(final MotionEvent event) {
+			if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+				this.value = !this.value;
+				animateTo(this.value ? 1f : 0f);
+				this.sink.accept(this.value);
+			}
+			return true;
+		}
+
+		private void animateTo(final float target) {
+			if (this.animator != null) {
+				this.animator.cancel();
+			}
+			final ValueAnimator animator = ValueAnimator.ofFloat(this.pos, target);
+			animator.setDuration(CONTROL_MS);
+			animator.setInterpolator(new DecelerateInterpolator());
+			animator.addUpdateListener(animation -> {
+				this.pos = (float) animation.getAnimatedValue();
+				invalidate();
+			});
+			this.animator = animator;
+			animator.start();
+		}
+	}
+
+	/**
+	 * The slider, drawn by hand so that it speaks the same language as the rest of the panel, and so that the value it
+	 * shipped with can be marked on the track.
+	 */
+	private final class SliderView extends View {
+		private final float min;
+		private final float max;
+		private final float defFraction;
+		private final String defLabel;
+		private final FloatSink sink;
+		private final Runnable onStart;
+		private final Runnable onStop;
+		private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final RectF box = new RectF();
+		private float fraction;
+
+		SliderView(final Context context, final float min, final float max, final float value, final float defValue,
+				final String defLabel, final FloatSink sink, final Runnable onStart, final Runnable onStop) {
+			super(context);
+			this.min = min;
+			this.max = max;
+			this.fraction = share(value, min, max);
+			this.defFraction = share(defValue, min, max);
+			this.defLabel = defLabel;
+			this.sink = sink;
+			this.onStart = onStart;
+			this.onStop = onStop;
+			setClickable(true);
+		}
+
+		private float share(final float value, final float min, final float max) {
+			if (max <= min) {
+				return 0f;
+			}
+			return Math.max(0f, Math.min(1f, (value - min) / (max - min)));
+		}
+
+		@Override
+		protected void onDraw(final Canvas canvas) {
+			final float pad = px(8);
+			final float left = pad;
+			final float right = Math.max(left + 1f, getWidth() - pad);
+			final float y = px(10);
+			final float track = px(4);
+			this.paint.setStyle(Paint.Style.FILL);
+			this.paint.setColor(0x21FFFFFF);
+			this.box.set(left, y - (track / 2f), right, y + (track / 2f));
+			canvas.drawRoundRect(this.box, track / 2f, track / 2f, this.paint);
+
+			final float thumbX = left + ((right - left) * this.fraction);
+			this.paint.setColor(ACCENT);
+			this.box.set(left, y - (track / 2f), Math.max(left + track, thumbX), y + (track / 2f));
+			canvas.drawRoundRect(this.box, track / 2f, track / 2f, this.paint);
+
+			final float defX = left + ((right - left) * this.defFraction);
+			this.paint.setColor(0xB38FA3A8);
+			canvas.drawRect(defX - px(1), y - px(7), defX + px(1), y + px(7), this.paint);
+			this.paint.setTextSize(px(9));
+			this.paint.setTextAlign(Paint.Align.CENTER);
+			this.paint.setColor(TEXT_DIM);
+			canvas.drawText(this.defLabel, defX, y + px(19), this.paint);
+
+			this.paint.setColor(0x66000000);
+			canvas.drawCircle(thumbX, y + px(1), px(7), this.paint);
+			this.paint.setColor(0xFFFFFFFF);
+			canvas.drawCircle(thumbX, y, px(7), this.paint);
+		}
+
+		@Override
+		public boolean onTouchEvent(final MotionEvent event) {
+			switch (event.getActionMasked()) {
+			case MotionEvent.ACTION_DOWN:
+				this.onStart.run();
+				getParent().requestDisallowInterceptTouchEvent(true);
+				apply(event.getX());
+				break;
+			case MotionEvent.ACTION_MOVE:
+				apply(event.getX());
+				break;
+			case MotionEvent.ACTION_UP:
+				apply(event.getX());
+				getParent().requestDisallowInterceptTouchEvent(false);
+				this.onStop.run();
+				break;
+			case MotionEvent.ACTION_CANCEL:
+				getParent().requestDisallowInterceptTouchEvent(false);
+				this.onStop.run();
+				break;
+			}
+			return true;
+		}
+
+		private void apply(final float x) {
+			final float pad = px(8);
+			final float left = pad;
+			final float right = Math.max(left + 1f, getWidth() - pad);
+			final float next = Math.max(0f, Math.min(1f, (x - left) / (right - left)));
+			if (next == this.fraction) {
+				return;
+			}
+			this.fraction = next;
+			invalidate();
+			this.sink.accept(this.min + ((this.max - this.min) * next));
+		}
+	}
+
+	/**
+	 * A row of choices under one slider: an icon and a name for each, the choice in force filled in, and the fill
+	 * travelling to a new choice rather than snapping to it.
+	 */
+	private final class SegmentedBar extends View {
+		private final String[] names;
+		private final String[] icons;
+		private final boolean pathIcons;
+		private final boolean iconAbove;
+		private final IntSink sink;
+		private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final RectF box = new RectF();
+		private int selected;
+		private float slider;
+		private ValueAnimator animator;
+
+		SegmentedBar(final Context context, final String[] names, final String[] icons, final boolean pathIcons,
+				final boolean iconAbove, final IntSink sink) {
+			super(context);
+			this.names = names;
+			this.icons = icons;
+			this.pathIcons = pathIcons;
+			this.iconAbove = iconAbove;
+			this.sink = sink;
+			setClickable(true);
+		}
+
+		@Override
+		protected void onMeasure(final int widthMeasureSpec, final int heightMeasureSpec) {
+			final int wanted = px(this.iconAbove ? 46 : 34);
+			setMeasuredDimension(resolveSize(px(200), widthMeasureSpec),
+					resolveSize(wanted, heightMeasureSpec));
+		}
+
+		@Override
+		protected void onDraw(final Canvas canvas) {
+			final float inset = px(3);
+			final float radius = px(this.iconAbove ? 12 : 10);
+			this.paint.setStyle(Paint.Style.FILL);
+			this.paint.setColor(0x4D000000);
+			this.box.set(0, 0, getWidth(), getHeight());
+			canvas.drawRoundRect(this.box, radius, radius, this.paint);
+			this.paint.setStyle(Paint.Style.STROKE);
+			this.paint.setStrokeWidth(Math.max(1f, px(1)));
+			this.paint.setColor(LINE);
+			canvas.drawRoundRect(this.box, radius, radius, this.paint);
+
+			final int count = this.names.length;
+			final float cell = getWidth() / (float) count;
+			final float sx = (this.slider * cell) + inset;
+			this.paint.setStyle(Paint.Style.FILL);
+			this.paint.setColor(ACCENT);
+			this.box.set(sx, inset, sx + (cell - (inset * 2f)), getHeight() - inset);
+			canvas.drawRoundRect(this.box, radius - inset, radius - inset, this.paint);
+
+			for (int i = 0; i < count; i++) {
+				final boolean on = (i == this.selected);
+				final int color = on ? 0xFF06181A : TEXT_DIM;
+				final float cx = (i * cell) + (cell / 2f);
+				if (this.iconAbove) {
+					drawIcon(canvas, i, cx, px(17), px(17), color);
+					this.paint.setColor(color);
+					this.paint.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+					this.paint.setTextSize(px(11));
+					this.paint.setTextAlign(Paint.Align.CENTER);
+					canvas.drawText(this.names[i], cx, px(38), this.paint);
+				}
+				else {
+					this.paint.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+					this.paint.setTextSize(px(12));
+					final float textWidth = this.paint.measureText(this.names[i]);
+					final float iconSize = px(15);
+					final float gap = px(5);
+					final float start = cx - ((iconSize + gap + textWidth) / 2f);
+					drawIcon(canvas, i, start + (iconSize / 2f), getHeight() / 2f, iconSize, color);
+					this.paint.setColor(color);
+					this.paint.setTextAlign(Paint.Align.LEFT);
+					canvas.drawText(this.names[i], start + iconSize + gap,
+							(getHeight() / 2f) + (px(12) * 0.36f), this.paint);
+				}
+			}
+			this.paint.setTypeface(Typeface.DEFAULT);
+			this.paint.setTextAlign(Paint.Align.LEFT);
+		}
+
+		private void drawIcon(final Canvas canvas, final int index, final float cx, final float cy, final float size,
+				final int color) {
+			if (this.pathIcons) {
+				RtsIcons.draw(canvas, this.paint, this.icons[index], cx, cy, size, color);
+			}
+			else {
+				RtsIcons.glyph(canvas, this.paint, this.icons[index], cx, cy, size, color);
+			}
+		}
+
+		@Override
+		public boolean onTouchEvent(final MotionEvent event) {
+			if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+				final float cell = getWidth() / (float) this.names.length;
+				final int index = Math.max(0, Math.min(this.names.length - 1, (int) (event.getX() / cell)));
+				if (index != this.selected) {
+					setSelected(index, true);
+					this.sink.accept(index);
+				}
+			}
+			return true;
+		}
+
+		void setSelected(final int index, final boolean animate) {
+			this.selected = index;
+			if (!animate) {
+				this.slider = index;
+				invalidate();
+				return;
+			}
+			if (this.animator != null) {
+				this.animator.cancel();
+			}
+			final ValueAnimator animator = ValueAnimator.ofFloat(this.slider, index);
+			animator.setDuration(CONTROL_MS);
+			animator.setInterpolator(new DecelerateInterpolator());
+			animator.addUpdateListener(animation -> {
+				this.slider = (float) animation.getAnimatedValue();
+				invalidate();
+			});
+			this.animator = animator;
+			animator.start();
+		}
+	}
+
+	/** One of the layer's own line icons, at the size the row it sits in asks for. */
+	private final class IconView extends View {
+		private final String name;
+		private final int color;
+		private final boolean path;
+		private final float sizeDp;
+		private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+		IconView(final Context context, final String name, final int color, final boolean path, final float sizeDp) {
+			super(context);
+			this.name = name;
+			this.color = color;
+			this.path = path;
+			this.sizeDp = sizeDp;
+		}
+
+		@Override
+		protected void onMeasure(final int widthMeasureSpec, final int heightMeasureSpec) {
+			final int side = px(this.sizeDp);
+			setMeasuredDimension(resolveSize(side, widthMeasureSpec), resolveSize(side, heightMeasureSpec));
+		}
+
+		@Override
+		protected void onDraw(final Canvas canvas) {
+			final float cx = getWidth() / 2f;
+			final float cy = getHeight() / 2f;
+			final float size = Math.min(getWidth(), getHeight());
+			if (this.path) {
+				RtsIcons.draw(canvas, this.paint, this.name, cx, cy, size, this.color);
+			}
+			else {
+				RtsIcons.glyph(canvas, this.paint, this.name, cx, cy, size, this.color);
+			}
+		}
+	}
+
+	/** The panel's pointer towards the ball, so it reads as belonging to it rather than as a card that appeared. */
+	private final class ArrowView extends View {
+		private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final Path fill = new Path();
+		private final Path edge = new Path();
+		private boolean right = true;
+
+		ArrowView(final Context context) {
 			super(context);
 		}
 
-		void setValue(final boolean value) {
-			this.value = value;
-			setText(value ? "开" : "关");
-			setTextColor(value ? 0xFF06181A : TEXT_DIM);
-			setBackground(rounded(value ? ACCENT : 0x22FFFFFF, value ? 0 : 0x33FFFFFF, 10, 1));
+		void setRight(final boolean right) {
+			this.right = right;
+			invalidate();
+		}
+
+		@Override
+		protected void onDraw(final Canvas canvas) {
+			final float w = getWidth();
+			final float h = getHeight();
+			this.fill.reset();
+			this.edge.reset();
+			if (this.right) {
+				this.fill.moveTo(0, 0);
+				this.fill.lineTo(w, h / 2f);
+				this.fill.lineTo(0, h);
+				this.edge.moveTo(0, 0);
+				this.edge.lineTo(w, h / 2f);
+				this.edge.lineTo(0, h);
+			}
+			else {
+				this.fill.moveTo(w, 0);
+				this.fill.lineTo(0, h / 2f);
+				this.fill.lineTo(w, h);
+				this.edge.moveTo(w, 0);
+				this.edge.lineTo(0, h / 2f);
+				this.edge.lineTo(w, h);
+			}
+			this.fill.close();
+			this.paint.setStyle(Paint.Style.FILL);
+			this.paint.setColor(CARD);
+			canvas.drawPath(this.fill, this.paint);
+			this.paint.setStyle(Paint.Style.STROKE);
+			this.paint.setStrokeWidth(Math.max(1f, px(1)));
+			this.paint.setColor(0x3D2FD8CB);
+			canvas.drawPath(this.edge, this.paint);
+		}
+	}
+
+	/** Lays its children out left to right and wraps to the next line when one more would not fit. */
+	private static final class FlowLayout extends ViewGroup {
+		FlowLayout(final Context context) {
+			super(context);
+		}
+
+		private int gap() {
+			return Math.round(5 * getResources().getDisplayMetrics().density);
+		}
+
+		@Override
+		protected void onMeasure(final int widthMeasureSpec, final int heightMeasureSpec) {
+			final int width = MeasureSpec.getSize(widthMeasureSpec);
+			final int gap = gap();
+			int x = 0;
+			int y = 0;
+			int rowHeight = 0;
+			for (int i = 0; i < getChildCount(); i++) {
+				final View child = getChildAt(i);
+				child.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST),
+						MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+				final int childWidth = child.getMeasuredWidth();
+				if ((x > 0) && ((x + childWidth) > width)) {
+					x = 0;
+					y += rowHeight + gap;
+					rowHeight = 0;
+				}
+				x += childWidth + gap;
+				rowHeight = Math.max(rowHeight, child.getMeasuredHeight());
+			}
+			setMeasuredDimension(width, y + rowHeight);
+		}
+
+		@Override
+		protected void onLayout(final boolean changed, final int l, final int t, final int r, final int b) {
+			final int width = r - l;
+			final int gap = gap();
+			int x = 0;
+			int y = 0;
+			int rowHeight = 0;
+			for (int i = 0; i < getChildCount(); i++) {
+				final View child = getChildAt(i);
+				final int childWidth = child.getMeasuredWidth();
+				final int childHeight = child.getMeasuredHeight();
+				if ((x > 0) && ((x + childWidth) > width)) {
+					x = 0;
+					y += rowHeight + gap;
+					rowHeight = 0;
+				}
+				child.layout(x, y, x + childWidth, y + childHeight);
+				x += childWidth + gap;
+				rowHeight = Math.max(rowHeight, childHeight);
+			}
 		}
 	}
 
 	private static final class MaxHeightScrollView extends ScrollView {
 		private int maxHeight;
+		private Runnable onScroll;
 
 		MaxHeightScrollView(final Context context) {
 			super(context);
@@ -2426,6 +2971,18 @@ final class RtsOverlay extends FrameLayout {
 
 		void setMaxHeight(final int maxHeight) {
 			this.maxHeight = maxHeight;
+		}
+
+		void setOnScroll(final Runnable onScroll) {
+			this.onScroll = onScroll;
+		}
+
+		@Override
+		protected void onScrollChanged(final int l, final int t, final int oldl, final int oldt) {
+			super.onScrollChanged(l, t, oldl, oldt);
+			if (this.onScroll != null) {
+				this.onScroll.run();
+			}
 		}
 
 		@Override

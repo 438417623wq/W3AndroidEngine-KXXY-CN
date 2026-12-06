@@ -723,4 +723,13 @@ Android non installerà la release sopra questa copia, perché è firmata con un
     <string name="update_error_not_apk">Il file scaricato non è un APK utilizzabile.</string>
     <string name="map_folder_reign">Reign of Chaos</string>
     <string name="map_folder_frozen">Frozen Throne</string>
+    <string name="options_scheme_moba">Moba</string>
+    <string name="options_moba_note">Moba: left stick moves your hero; tap Attack or a target to attack. Tap skills to quick cast, or drag to aim and release to cast; drag onto X to cancel. Tap + to learn skills. The six-slot inventory, shop and courier controls follow the map.</string>
+    <string name="options_moba_target">Moba: attack target priority</string>
+    <string name="options_moba_creep">Moba: minion target priority</string>
+    <string name="options_moba_closest">Closest</string>
+    <string name="options_moba_health_percent">Lowest health %</string>
+    <string name="options_moba_health">Lowest health</string>
+    <string name="options_moba_haptics">Moba: button vibration</string>
+    <string name="options_moba_invert">Moba: invert camera drag</string>
 </resources>

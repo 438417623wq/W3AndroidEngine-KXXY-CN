@@ -578,6 +578,10 @@ final class MeleeUIControlGroups {
 	}
 
 	ControlGroupBar getControlGroupBar() {
+		// The mobile controls of a hero game have no control groups to give.
+		if (this.ui.isMobileLayout()) {
+			return null;
+		}
 		if ((this.controlGroupBar == null) && (TouchInputRouter.installedRouter() != null)) {
 			final String buttonTexture = this.ui.rootFrame.trySkinField("UpperMenuButtonTexture");
 			this.controlGroupBar = new ControlGroupBar(this.ui.uiViewport,

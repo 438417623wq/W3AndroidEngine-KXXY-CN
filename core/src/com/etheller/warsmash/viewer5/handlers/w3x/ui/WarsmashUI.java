@@ -20,6 +20,10 @@ import com.etheller.warsmash.viewer5.handlers.w3x.ui.dialog.CTimerDialog;
 
 public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 
+	/** Render-thread lifecycle of the exclusive control mode; null closes it. */
+	default void controlSchemeChanged(final com.etheller.warsmash.input.touch.ControlScheme scheme) {
+	}
+
 	/** Once the frame is drawn, before it is shown: a screenshot the interface asked for is taken here. */
 	default void afterFrame() {
 	}
@@ -130,6 +134,11 @@ public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 	boolean hasOrderableSelection();
 
 	int touchOverlaySlotAt(int screenX, int screenY);
+
+	/** See {@link com.etheller.warsmash.input.touch.TouchTarget#mobileControlPointer}. */
+	default boolean mobileControlPointer(final int pointerId, final int action, final float x, final float y) {
+		return false;
+	}
 
 	void selectControlGroupSlot(int slot);
 

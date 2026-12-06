@@ -39,6 +39,7 @@ public class SpriteFrame2 extends AbstractUIFrame {
 	private float zDepth;
 	private final PortraitCameraManager portraitCameraManager;
 	private final ModelViewer viewer;
+	private boolean disposed;
 
 	public SpriteFrame2(final String name, final UIFrame parent, final Viewport uiViewport, ModelViewer viewer) {
 		super(name, parent);
@@ -51,7 +52,11 @@ public class SpriteFrame2 extends AbstractUIFrame {
 	}
 
 	public void dispose() {
-		this.scene.dispose();
+		if (!this.disposed) {
+			this.disposed = true;
+			setModel(null);
+			this.scene.dispose();
+		}
 	}
 
 	public void setModel(final MdxModel model) {

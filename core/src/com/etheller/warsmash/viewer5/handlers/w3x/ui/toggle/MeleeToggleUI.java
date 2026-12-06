@@ -403,6 +403,16 @@ public class MeleeToggleUI implements WarsmashUI {
 	}
 
 	@Override
+	public boolean mobileControlPointer(final int pointerId, final int action, final float x, final float y) {
+		return this.meleeUI.mobileControlPointer(pointerId, action, x, y);
+	}
+
+	@Override
+	public void controlSchemeChanged(final com.etheller.warsmash.input.touch.ControlScheme scheme) {
+		this.meleeUI.controlSchemeChanged(scheme);
+	}
+
+	@Override
 	public PointKind pointKindAt(final int screenX, final int screenY) {
 		return this.meleeUI.pointKindAt(screenX, screenY);
 	}

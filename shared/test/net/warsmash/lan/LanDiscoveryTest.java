@@ -25,6 +25,32 @@ import net.warsmash.lan.transport.LanLoop;
 import net.warsmash.lan.transport.LanNetwork;
 
 class LanDiscoveryTest {
+    @Test
+    void unopenedPortCanBeQueriedWithoutStartingLoop() throws Exception {
+        final LanLoop loop = new LanLoop();
+        try {
+            final LanDiscovery discovery = new LanDiscovery(loop, new LoopbackNetwork());
+            org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(1),
+                    () -> assertEquals(-1, discovery.boundPort()));
+        } finally { loop.shutdown(); }
+    }
+
+    @Test
+    void boundPortIsSafeDuringCloseAndReopen() throws Exception {
+        final LanLoop loop = this.env.newLoop("port-reader");
+        final LanDiscovery discovery = new LanDiscovery(loop, new LoopbackNetwork(), 0, freeUdpPort());
+        for (int i = 0; i < 30; i++) {
+            discovery.open();
+            assertTrue(discovery.boundPort() > 0);
+            final Thread closing = new Thread(discovery::close);
+            closing.start();
+            int port = discovery.boundPort();
+            assertTrue(port == -1 || port > 0);
+            closing.join(2000); assertFalse(closing.isAlive());
+            assertEquals(-1, discovery.boundPort());
+        }
+    }
+
 	private final LanTestSupport env = new LanTestSupport();
 
 	@AfterEach

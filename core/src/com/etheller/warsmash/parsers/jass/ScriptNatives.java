@@ -120,7 +120,7 @@ final class ScriptNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("VersionGet",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(versionType,
-							CVersion.VALUES[this.simulation.getMapGameVersion()]);
+							CVersion.fromGameDataVersion(this.simulation.getMapGameVersion()));
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("VersionCompatible",
 				(arguments, globalScope, triggerScope) -> {

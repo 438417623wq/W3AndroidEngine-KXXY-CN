@@ -25,4 +25,10 @@ class ControlTipsTest {
 		assertEquals("options_mouse_note\noptions_tip_left_click – options_tip_tap_line\n"
 				+ "options_touch_style – options_tip_order_line\noptions_tip_keyboard – options_tip_keyboard_line", tip);
 	}
+	@Test
+	void mobaTipDescribesItsOwnControlsForEitherTouchStyle() {
+		assertEquals("options_moba_note", ControlTips.tip(ControlScheme.MOBA, TouchStyle.TAP_HOLD, name -> name));
+		assertEquals("options_moba_note", ControlTips.tip(ControlScheme.MOBA, TouchStyle.DOUBLE_TAP, name -> name));
+	}
+
 }

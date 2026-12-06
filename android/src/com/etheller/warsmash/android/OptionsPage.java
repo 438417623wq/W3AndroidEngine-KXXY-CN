@@ -278,7 +278,7 @@ final class OptionsPage extends LauncherViews {
 		}
 		radioRow(rows, R.string.options_control_scheme,
 				new String[] { getString(R.string.options_scheme_mouse), getString(R.string.options_scheme_touch),
-						getString(R.string.options_scheme_rts) },
+						getString(R.string.options_scheme_rts), getString(R.string.options_scheme_moba) },
 				null, engine.controlScheme(ControlScheme.TOUCH).ordinal(),
 				choice -> {
 					engine.setControlScheme(ControlScheme.values()[choice]);
@@ -293,6 +293,20 @@ final class OptionsPage extends LauncherViews {
 					showOptions(TAB_TOUCH);
 				}, null, null, schemeTips);
 		holdTip(rows, R.string.options_control_scheme, getString(R.string.options_control_scheme_tip));
+		if (engine.controlScheme(ControlScheme.TOUCH) == ControlScheme.MOBA) {
+			final String[] priorities = { getString(R.string.options_moba_closest),
+					getString(R.string.options_moba_health_percent), getString(R.string.options_moba_health) };
+			radioRow(rows, R.string.options_moba_target, priorities, null,
+					Math.max(0, Math.min(2, engine.number("targetPriority", 0))),
+					choice -> engine.setNumber("targetPriority", choice));
+			radioRow(rows, R.string.options_moba_creep, priorities, null,
+					Math.max(0, Math.min(2, engine.number("creepPriority", 0))),
+					choice -> engine.setNumber("creepPriority", choice));
+			checkRow(rows, R.string.options_moba_haptics, engine.flag("mobileHaptics", true),
+					on -> engine.setFlag("mobileHaptics", on));
+			checkRow(rows, R.string.options_moba_invert, engine.flag("invertScreenDrag", false),
+					on -> engine.setFlag("invertScreenDrag", on));
+		}
 		if (mouseScheme) {
 			final String[] steps = new String[CapturedMouse.SENSITIVITY_STEPS];
 			for (int i = 0; i < steps.length; i++) {
@@ -504,21 +518,15 @@ final class OptionsPage extends LauncherViews {
 	}
 
 	private void aboutRows(final LinearLayout rows) {
+		final LauncherBoard b = this.activity.board;
 		infoRow(rows, R.string.options_launcher, this.activity.homePage.buildLine(), false);
 		launcherLanguageRow(rows);
 		infoRow(rows, R.string.options_engine, getString(R.string.options_engine_value), false);
 		infoRow(rows, R.string.options_license, getString(R.string.options_license_value), false);
-		infoRow(rows, R.string.options_source_code, ProjectLink.shortUrl(), false);
-		final View sourceRow = rows.getChildAt(rows.getChildCount() - 1);
-		sourceRow.setContentDescription(getString(R.string.options_source_code));
-		onTap(sourceRow, false, v -> {
-			try {
-				this.activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ProjectLink.url())));
-			}
-			catch (final RuntimeException e) {
-				// No browser on the device; the address stays readable in the row.
-			}
-		});
+		final FrameLayout sourceRow = labelledRow(rows, R.string.options_source_code);
+		final float sourceWidth = b.contentW - b.controlX - b.pageFrame - 24;
+		place(sourceRow, new SourceLinks(this.activity).create(sourceWidth, b.rowH),
+				controlX(0), 0, sourceWidth, b.rowH);
 		infoRow(rows, R.string.options_art, getString(R.string.options_art_value), false);
 		checkRow(rows, R.string.options_check_updates, this.activity.preferences.getBoolean(KEY_UPDATE_CHECK, true),
 				on -> this.activity.preferences.edit().putBoolean(KEY_UPDATE_CHECK, on).apply());

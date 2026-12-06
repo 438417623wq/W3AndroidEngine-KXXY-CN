@@ -43,6 +43,7 @@ import com.etheller.warsmash.parsers.fdf.datamodel.fields.FrameDefinitionField;
 import com.etheller.warsmash.parsers.fdf.datamodel.fields.StringPairFrameDefinitionField;
 import com.etheller.warsmash.parsers.fdf.datamodel.fields.visitor.GetMenuItemFieldVisitor;
 import com.etheller.warsmash.parsers.fdf.frames.AbstractUIFrame;
+import com.etheller.warsmash.parsers.fdf.frames.AbstractRenderableFrame;
 import com.etheller.warsmash.parsers.fdf.frames.BackdropFrame;
 import com.etheller.warsmash.parsers.fdf.frames.CheckBoxFrame;
 import com.etheller.warsmash.parsers.fdf.frames.ClickConsumingTextureFrame;
@@ -588,9 +589,10 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 
 	/** The frame whose children list has this frame, or null when none has it. */
 	public AbstractUIFrame holderOf(final UIFrame frame) {
-		final UIFrame parent = frame.getParent();
-		if ((parent instanceof AbstractUIFrame) && ((AbstractUIFrame) parent).getChildFrames().contains(frame)) {
-			return (AbstractUIFrame) parent;
+		for (UIFrame parent = frame.getParent(); parent != null; parent = parent.getParent()) {
+			if ((parent instanceof AbstractUIFrame) && ((AbstractUIFrame) parent).getChildFrames().contains(frame)) {
+				return (AbstractUIFrame) parent;
+			}
 		}
 		return getChildFrames().contains(frame) ? this : null;
 	}
@@ -701,10 +703,10 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 
 	@Override
 	public void remove(UIFrame childFrame) {
-		this.nameToFrame.remove(childFrame.getName());
+		this.nameToFrame.values().removeIf(value -> value == childFrame);
 		final Map<Integer, UIFrame> byContext = this.namedByContext.get(childFrame.getName());
 		if (byContext != null) {
-			byContext.values().remove(childFrame);
+			byContext.values().removeIf(value -> value == childFrame);
 			if (byContext.isEmpty()) {
 				this.namedByContext.remove(childFrame.getName());
 			}
@@ -712,6 +714,7 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 		super.remove(childFrame);
 	}
 
+	/** A shared interface font. Callers must not dispose it or change its drawing scale. */
 	public BitmapFont generateFont(final float fdfFontSize) {
 		this.fontParam.size = fontPixelSize(this.viewport, fdfFontSize);
 		if (this.fontParam.size == 0) {
@@ -719,6 +722,15 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 		}
 		final BitmapFont frameFont = this.fontGenerator.generateFont(this.fontParam);
 		return frameFont;
+	}
+
+	/** A separate font for a temporary overlay; the caller must dispose it when the overlay closes. */
+	public BitmapFont generateOwnedFont(final float fdfFontSize) {
+		this.fontParam.size = fontPixelSize(this.viewport, fdfFontSize);
+		if (this.fontParam.size == 0) {
+			this.fontParam.size = 128;
+		}
+		return this.fontGenerator.generateOwnedFont(this.fontParam);
 	}
 
 	/** A font of the given file at the given FDF size; the interface's own font when the file is not in the data. */
@@ -2269,6 +2281,10 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 
 	/** A destroyed frame and what it holds no longer keep a model in the interface scene. */
 	public void releaseSprites(final UIFrame frame) {
+		if (frame instanceof SpriteFrame2) {
+			this.portraitFrames.remove(frame);
+			((SpriteFrame2) frame).dispose();
+		}
 		if (frame instanceof SpriteFrame) {
 			this.spriteFrames.remove(frame);
 			((SpriteFrame) frame).setModel(null);
@@ -2277,6 +2293,46 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 			for (final UIFrame child : new ArrayList<>(((AbstractUIFrame) frame).getChildFrames())) {
 				releaseSprites(child);
 			}
+		}
+	}
+
+	/** Destroys a frame tree, releasing only resources owned by those frames. */
+	public void destroyFrame(final UIFrame frame) {
+		destroyFrame(frame, ignored -> { });
+	}
+
+	/** Also visits logical children which are drawn in an ancestor's child list. */
+	public void destroyFrame(final UIFrame frame, final java.util.function.Consumer<UIFrame> unregister) {
+		if ((frame == null) || (frame == this)) {
+			return;
+		}
+		frame.setVisible(false);
+		for (final UIFrame held : takeHeldUnder(frame)) {
+			destroyFrame(held, unregister);
+		}
+		if (frame instanceof AbstractUIFrame) {
+			for (final UIFrame child : new ArrayList<>(((AbstractUIFrame) frame).getChildFrames())) {
+				destroyFrame(child, unregister);
+			}
+		}
+		unregister.accept(frame);
+		releaseSprites(frame);
+		this.nameToFrame.values().removeIf(value -> value == frame);
+		this.namedByContext.values().removeIf(context -> {
+			context.values().removeIf(value -> value == frame);
+			return context.isEmpty();
+		});
+		this.focusableFrames.remove(frame);
+		if (this.addUnder == frame) {
+			this.addUnder = null;
+		}
+		final AbstractUIFrame holder = holderOf(frame);
+		if (holder != null) {
+			holder.remove(frame);
+		}
+		super.remove(frame);
+		if (frame instanceof AbstractRenderableFrame) {
+			((AbstractRenderableFrame) frame).setParent(null);
 		}
 	}
 

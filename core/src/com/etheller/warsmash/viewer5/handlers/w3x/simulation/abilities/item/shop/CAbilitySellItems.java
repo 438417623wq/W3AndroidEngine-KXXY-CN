@@ -240,8 +240,12 @@ public final class CAbilitySellItems extends AbstractCAbility {
 		final SellStockState itemSellState = this.itemToSellState.get(itemTypeId);
 		final CItemType itemType = game.getItemData().getItemType(itemTypeId);
 		if ((itemSellState != null) && (itemSellState.getStock() > 0) && (itemType != null)) {
-			if ((neutralBuildingData != null) && (neutralBuildingData.getSelectedPlayerUnit(playerIndex) != null)) {
-				final CUnit purchasingHero = neutralBuildingData.getSelectedPlayerUnit(playerIndex);
+			CUnit purchasingHero = neutralBuildingData == null ? null
+					: neutralBuildingData.getSelectedPlayerUnit(playerIndex);
+			if (purchasingHero == null) {
+				purchasingHero = CAbilityNeutralBuilding.patronAt(game, caster, playerIndex, true);
+			}
+			if (purchasingHero != null) {
 				final CAbilityInventory purchasingInventoryData = purchasingHero.getInventoryData();
 				if (purchasingInventoryData != null) {
 					if (game.getPlayer(playerIndex).charge(itemType.getGoldCost(), itemType.getLumberCost())) {

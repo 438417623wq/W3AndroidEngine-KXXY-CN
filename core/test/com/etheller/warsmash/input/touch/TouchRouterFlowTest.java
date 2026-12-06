@@ -24,6 +24,34 @@ class TouchRouterFlowTest {
 		final List<String> calls = new ArrayList<>();
 		PointKind kind = PointKind.GROUND;
 		boolean orderable = true;
+		boolean mobileEnabled;
+		final java.util.Set<Integer> mobileHeld = new java.util.HashSet<>();
+		final List<String> mobileCalls = new ArrayList<>();
+		final List<String> keyCalls = new ArrayList<>();
+		final List<String> modes = new ArrayList<>();
+		int dragCancellations;
+		Runnable onTouchDown;
+		Runnable onKeyUp;
+
+		@Override
+		public void controlSchemeChanged(final ControlScheme scheme) {
+			this.modes.add(scheme == null ? "closed" : scheme.name());
+		}
+
+		@Override
+		public boolean mobileControlPointer(final int pointerId, final int action, final float x, final float y) {
+			if (!this.mobileEnabled || (!this.mobileHeld.contains(pointerId) && (x >= 500))) {
+				return false;
+			}
+			this.mobileCalls.add(pointerId + ":" + action);
+			if (action == TouchTarget.POINTER_DOWN) {
+				this.mobileHeld.add(pointerId);
+			}
+			if ((action == TouchTarget.POINTER_UP) || (action == TouchTarget.POINTER_CANCEL)) {
+				this.mobileHeld.remove(pointerId);
+			}
+			return true;
+		}
 
 		private static String name(final int button) {
 			return button == Input.Buttons.LEFT ? "L" : button == Input.Buttons.RIGHT ? "R"
@@ -37,6 +65,9 @@ class TouchRouterFlowTest {
 		@Override
 		public boolean touchDown(final int screenX, final int screenY, final int pointer, final int button) {
 			this.calls.add("down" + name(button) + this.keys());
+			if (this.onTouchDown != null) {
+				this.onTouchDown.run();
+			}
 			return false;
 		}
 
@@ -58,11 +89,16 @@ class TouchRouterFlowTest {
 
 		@Override
 		public boolean keyDown(final int keycode) {
+			this.keyCalls.add("down:" + keycode);
 			return false;
 		}
 
 		@Override
 		public boolean keyUp(final int keycode) {
+			this.keyCalls.add("up:" + keycode);
+			if (this.onKeyUp != null) {
+				this.onKeyUp.run();
+			}
 			return false;
 		}
 
@@ -139,6 +175,7 @@ class TouchRouterFlowTest {
 
 		@Override
 		public void cancelPointerDrag() {
+			this.dragCancellations++;
 		}
 
 		@Override
@@ -155,6 +192,7 @@ class TouchRouterFlowTest {
 	private final Screen screen = new Screen();
 	private Input savedInput;
 	private TouchInputRouter router;
+	private InputProcessor activeScreen = this.screen;
 
 	@BeforeEach
 	void setUp() {
@@ -162,7 +200,11 @@ class TouchRouterFlowTest {
 		Gdx.input = (Input) Proxy.newProxyInstance(Input.class.getClassLoader(), new Class<?>[] { Input.class },
 				(proxy, method, args) -> {
 					if (method.getName().equals("getInputProcessor")) {
-						return this.screen;
+						return this.activeScreen;
+					}
+					if (method.getName().equals("setInputProcessor")) {
+						this.activeScreen = (InputProcessor) args[0];
+						return null;
 					}
 					final Class<?> type = method.getReturnType();
 					if (type == boolean.class) {
@@ -449,4 +491,245 @@ class TouchRouterFlowTest {
 		assertEquals(PenButton.RIGHT_CLICK, settings.penButton);
 		assertEquals(20f, settings.tapSlopPx);
 	}
+	private void mobileFinger(final int pointer, final PointerEvent.Action action, final float x) {
+		this.router.post(new PointerEvent(pointer, PointerEvent.Tool.FINGER, action, x, 100, 0, 1, 10, 0,
+				this.clock.incrementAndGet()));
+		this.router.drain();
+	}
+
+	@Test
+	void mobaRoutesBothThumbsIndependentlyAndCancelsBothWhenChangingMode() {
+		start(ControlScheme.MOBA, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		this.screen.mobileEnabled = true;
+		mobileFinger(0, PointerEvent.Action.DOWN, 100);
+		mobileFinger(1, PointerEvent.Action.DOWN, 300);
+		mobileFinger(0, PointerEvent.Action.MOVE, 800);
+		assertEquals(java.util.Set.of(0, 1), this.screen.mobileHeld);
+		assertTrue(this.screen.calls.isEmpty(), this.screen.calls.toString());
+		this.router.setScheme(ControlScheme.RTS);
+		this.router.drain();
+		assertTrue(this.screen.mobileHeld.isEmpty());
+		assertTrue(this.screen.mobileCalls.contains("0:" + TouchTarget.POINTER_CANCEL));
+		assertTrue(this.screen.mobileCalls.contains("1:" + TouchTarget.POINTER_CANCEL));
+	}
+
+	@Test
+	void mobaLeavesWorldTapsAvailableWhileTheJoystickIsHeld() {
+		start(ControlScheme.MOBA, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		this.screen.mobileEnabled = true;
+		mobileFinger(0, PointerEvent.Action.DOWN, 100);
+		mobileFinger(1, PointerEvent.Action.DOWN, 800);
+		mobileFinger(1, PointerEvent.Action.UP, 800);
+		assertTrue(this.screen.calls.contains("downL"), this.screen.calls.toString());
+		assertEquals(java.util.Set.of(0), this.screen.mobileHeld);
+		mobileFinger(0, PointerEvent.Action.UP, 800);
+		assertTrue(this.screen.mobileHeld.isEmpty());
+		assertEquals(2, this.screen.mobileCalls.size());
+	}
+
+	@Test
+	void screenChangesCancelMobaPointersOnTheirOriginalScreen() {
+		start(ControlScheme.MOBA, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		this.screen.mobileEnabled = true;
+		mobileFinger(3, PointerEvent.Action.DOWN, 100);
+		this.activeScreen = new Screen();
+		this.router.drain();
+		assertTrue(this.screen.mobileHeld.isEmpty());
+		assertTrue(this.screen.mobileCalls.contains("3:" + TouchTarget.POINTER_CANCEL));
+	}
+
+	@Test
+	void otherModesDoNotSendPointersToMobaControls() {
+		start(ControlScheme.TOUCH, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		this.screen.mobileEnabled = true;
+		finger(PointerEvent.Action.DOWN, 1000);
+		finger(PointerEvent.Action.UP, 1060);
+		assertTrue(this.screen.mobileCalls.isEmpty());
+		assertTrue(this.screen.calls.contains("downL"), this.screen.calls.toString());
+	}
+
+	@Test
+	void allModeTransitionsCloseTheOldModeBeforeOpeningTheNewOne() {
+		for (final ControlScheme from : ControlScheme.values()) {
+			for (final ControlScheme to : ControlScheme.values()) {
+				if (from == to) {
+					continue;
+				}
+				this.screen.modes.clear();
+				start(from, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+				idle(1000);
+				this.router.setScheme(to);
+				idle(1100);
+				assertEquals(List.of(from.name(), "closed", to.name()), this.screen.modes,
+						from + " -> " + to);
+			}
+		}
+	}
+
+	@Test
+	void everyNonMobaModeLeavesMobaPointersIdle() {
+		for (final ControlScheme scheme : ControlScheme.values()) {
+			if (scheme == ControlScheme.MOBA) {
+				continue;
+			}
+			this.screen.mobileCalls.clear();
+			this.screen.mobileEnabled = true;
+			start(scheme, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+			finger(PointerEvent.Action.DOWN, 1000);
+			finger(PointerEvent.Action.MOVE, 1040);
+			finger(PointerEvent.Action.UP, 1080);
+			idle(2000);
+			assertTrue(this.screen.mobileCalls.isEmpty(), scheme.name());
+		}
+	}
+
+	@Test
+	void pendingTouchClickIsDiscardedOnEveryModeChange() {
+		for (final ControlScheme to : ControlScheme.values()) {
+			if (to == ControlScheme.TOUCH) {
+				continue;
+			}
+			this.screen.calls.clear();
+			this.screen.kind = PointKind.ENEMY;
+			start(ControlScheme.TOUCH, TouchStyle.DOUBLE_TAP, PenButton.SHIFT);
+			finger(PointerEvent.Action.DOWN, 1000);
+			finger(PointerEvent.Action.UP, 1060);
+			assertTrue(this.screen.calls.isEmpty());
+			this.router.setScheme(to);
+			idle(1100);
+			idle(2000);
+			assertTrue(this.screen.calls.isEmpty(), to + ": " + this.screen.calls);
+		}
+	}
+
+	@Test
+	void queuedOldInputsAndCallbacksDoNotReviveAfterSwitchingAwayAndBack() {
+		start(ControlScheme.RTS, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		idle(1000);
+		final int[] oldCommands = { 0 };
+		final Runnable delayed = this.router.bindToCurrentMode(() -> this.router.pressKey(Input.Keys.Q));
+		this.router.pressKey(Input.Keys.W);
+		this.router.postCommand(() -> oldCommands[0]++);
+		this.router.post(new PointerEvent(0, PointerEvent.Tool.FINGER, PointerEvent.Action.DOWN,
+				100, 100, 0, 1, 10, 0, 1010));
+		this.router.post(new PointerEvent(0, PointerEvent.Tool.FINGER, PointerEvent.Action.UP,
+				100, 100, 0, 1, 10, 0, 1040));
+		this.router.setScheme(ControlScheme.MOBA);
+		this.router.setScheme(ControlScheme.RTS);
+		delayed.run();
+		idle(2000);
+		assertTrue(this.screen.calls.isEmpty());
+		assertTrue(this.screen.keyCalls.isEmpty());
+		assertEquals(0, oldCommands[0]);
+		this.router.pressKey(Input.Keys.E);
+		idle(2100);
+		assertEquals(List.of("down:" + Input.Keys.E), this.screen.keyCalls);
+	}
+
+	@Test
+	void heldKeysAndModifiersAreReleasedBeforeTheNextModeStarts() {
+		start(ControlScheme.RTS, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		this.router.pressKey(Input.Keys.SHIFT_LEFT);
+		this.router.pressKey(Input.Keys.Q);
+		idle(1000);
+		assertTrue(VirtualModifiers.isShiftDown());
+		this.router.setScheme(ControlScheme.MOBA);
+		idle(1100);
+		assertFalse(VirtualModifiers.isShiftDown());
+		assertTrue(this.screen.keyCalls.contains("up:" + Input.Keys.SHIFT_LEFT));
+		assertTrue(this.screen.keyCalls.contains("up:" + Input.Keys.Q));
+		final int released = this.screen.keyCalls.size();
+		this.router.releaseKey(Input.Keys.Q);
+		idle(1200);
+		assertEquals(released, this.screen.keyCalls.size());
+	}
+
+	@Test
+	void screenChangeReleasesKeysAndCancelsDragsOnTheOriginalScreen() {
+		start(ControlScheme.RTS, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		this.router.pressKey(Input.Keys.Q);
+		idle(1000);
+		this.activeScreen = new Screen();
+		this.router.releaseKey(Input.Keys.Q);
+		idle(1100);
+		assertEquals(List.of("down:" + Input.Keys.Q, "up:" + Input.Keys.Q), this.screen.keyCalls);
+		assertEquals(1, this.screen.dragCancellations);
+		assertEquals(List.of("RTS", "closed"), this.screen.modes);
+		final Screen next = (Screen) this.activeScreen;
+		assertTrue(next.keyCalls.isEmpty());
+		assertEquals(0, next.dragCancellations);
+		assertEquals(List.of("RTS"), next.modes);
+	}
+
+	@Test
+	void newModeInputQueuedBeforeTheNextFrameIsKept() {
+		start(ControlScheme.MOBA, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		idle(1000);
+		this.router.setScheme(ControlScheme.RTS);
+		finger(PointerEvent.Action.DOWN, 1100);
+		finger(PointerEvent.Action.UP, 1160);
+		assertEquals(List.of("downL", "upL"), this.screen.calls);
+	}
+
+	@Test
+	void heldPenCannotSendALongPressInTheNextMode() {
+		start(ControlScheme.MOUSE_KEYBOARD, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		send(PointerEvent.Tool.STYLUS, PointerEvent.Action.DOWN, 100, 100, 0, 1000);
+		assertEquals(List.of("downL"), this.screen.calls);
+		this.router.setScheme(ControlScheme.RTS);
+		idle(1100);
+		idle(3000);
+		assertEquals(List.of("downL"), this.screen.calls);
+		assertTrue(this.screen.dragCancellations > 0);
+	}
+
+	@Test
+	void closingTheScreenInAQueuedCommandStopsTheRemainingCommands() {
+		start(ControlScheme.RTS, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		idle(1000);
+		this.router.postCommand(() -> TouchInputRouter.detachProcessor(this.screen));
+		this.router.pressKey(Input.Keys.Q);
+		assertDoesNotThrow(() -> idle(1100));
+		assertNull(this.activeScreen);
+		assertTrue(this.screen.keyCalls.isEmpty());
+		assertEquals(List.of("RTS", "closed"), this.screen.modes);
+		idle(1200);
+		assertEquals(List.of("RTS", "closed"), this.screen.modes);
+	}
+
+	@Test
+	void closingTheScreenDuringADelayedClickStopsTheFrameHelpers() {
+		start(ControlScheme.TOUCH, TouchStyle.DOUBLE_TAP, PenButton.SHIFT);
+		this.screen.kind = PointKind.ENEMY;
+		finger(PointerEvent.Action.DOWN, 1000);
+		finger(PointerEvent.Action.UP, 1060);
+		assertTrue(this.screen.calls.isEmpty());
+		this.screen.onTouchDown = () -> TouchInputRouter.detachProcessor(this.screen);
+		assertDoesNotThrow(() -> idle(2000));
+		assertNull(this.activeScreen);
+		assertEquals(List.of("TOUCH", "closed"), this.screen.modes);
+		final Screen next = new Screen();
+		this.activeScreen = next;
+		idle(2100);
+		assertTrue(next.calls.isEmpty());
+		assertEquals(List.of("TOUCH"), next.modes);
+	}
+
+	@Test
+	void closingTheScreenDuringKeyReleaseDoesNotReopenTheClosingScreen() {
+		start(ControlScheme.RTS, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		this.router.pressKey(Input.Keys.Q);
+		idle(1000);
+		this.screen.onKeyUp = () -> TouchInputRouter.detachProcessor(this.screen);
+		this.router.setScheme(ControlScheme.MOBA);
+		assertDoesNotThrow(() -> idle(1100));
+		assertNull(this.activeScreen);
+		assertEquals(List.of("down:" + Input.Keys.Q, "up:" + Input.Keys.Q), this.screen.keyCalls);
+		assertEquals(List.of("RTS", "closed"), this.screen.modes);
+		final Screen next = new Screen();
+		this.activeScreen = next;
+		idle(1200);
+		assertEquals(List.of("MOBA"), next.modes);
+	}
+
 }

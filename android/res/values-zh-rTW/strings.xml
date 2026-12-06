@@ -723,4 +723,13 @@
     <string name="update_error_not_apk">下載的檔案不是可用的 APK。</string>
     <string name="map_folder_reign">混沌之治</string>
     <string name="map_folder_frozen">冰封王座</string>
+    <string name="options_scheme_moba">Moba</string>
+    <string name="options_moba_note">Moba：左側搖桿移動英雄，右側普攻或點擊目標攻擊。技能可點擊快捷施法，或拖動瞄準、放手釋放，拖至 X 取消；點擊＋學習技能。六格物品欄、商店及信使功能依地圖提供。</string>
+    <string name="options_moba_target">Moba：攻擊目標優先順序</string>
+    <string name="options_moba_creep">Moba：小兵目標優先順序</string>
+    <string name="options_moba_closest">距離最近</string>
+    <string name="options_moba_health_percent">血量百分比最低</string>
+    <string name="options_moba_health">目前血量最低</string>
+    <string name="options_moba_haptics">Moba：按鍵震動</string>
+    <string name="options_moba_invert">Moba：反轉鏡頭拖動</string>
 </resources>

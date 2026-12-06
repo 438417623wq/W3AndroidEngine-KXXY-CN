@@ -574,6 +574,8 @@ public class LauncherActivity extends AndroidApplication {
 
 	@Override
 	@SuppressWarnings("deprecation")
+	// API 33+ uses BackCallbacks; older systems use this override.
+	@android.annotation.SuppressLint("GestureBackNavigation")
 	public void onBackPressed() {
 		goBack();
 	}

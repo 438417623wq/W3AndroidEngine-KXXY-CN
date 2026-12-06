@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.Locale;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.files.FileHandle;
 
 /**
  * Frame time split by section, logged every few seconds while the "warsmash.perf" system property is set or, where
@@ -28,6 +29,10 @@ public final class PerfStats {
 	public static final String SWITCH_FILE = "warsmash.perf";
 
 	private static final long REPORT_NANOS = 5_000_000_000L;
+	/** Android's logcat ring buffer is small, so reports are also appended to this file in the local files dir. */
+	private static final String LOG_FILE = "warsmash-perf.log";
+	private static final long LOG_FILE_LIMIT = 512 * 1024;
+	private static BoundedPerfLog logWriter;
 	private static final long[] TOTALS = new long[Section.values().length];
 	private static final long[] STEP_TOTALS = new long[Step.values().length];
 	private static final int SECTION_COUNT = Section.values().length;
@@ -89,6 +94,28 @@ public final class PerfStats {
 	private static long slowestLoadNanos;
 	private static String slowestLoad;
 
+	private static FileHandle perfLog() {
+		return (Gdx.files == null) ? null : Gdx.files.local(LOG_FILE);
+	}
+
+	/** Appends one report line to the local file, if the application has a writable local files dir. Never throws. */
+	private static synchronized void record(final String line) {
+        try {
+            if (logWriter == null) {
+                final FileHandle file = perfLog();
+                if (file == null) return;
+                logWriter = new BoundedPerfLog(file.file(), LOG_FILE_LIMIT, task -> {
+                    final Thread worker = new Thread(task, "WarsmashPerfLog");
+                    worker.setDaemon(true);
+                    worker.start();
+                });
+            }
+            logWriter.offer(System.currentTimeMillis() + " " + line);
+        } catch (RuntimeException ignored) {
+            // Logging is optional.
+        }
+    }
+
 	/** The memory the game's model textures hold and how many were let go so far, for the next report. */
 	public static void textures(final long bytes, final int evicted, final int evictedModelCount) {
 		textureBytes = bytes;
@@ -115,13 +142,15 @@ public final class PerfStats {
 			for (final long step : steps) {
 				total += step;
 			}
-			System.err.println("Screen setup: total " + (total / 1_000_000) + " ms in " + frames
+			final String line = "Screen setup: total " + (total / 1_000_000) + " ms in " + frames
 					+ " frames, longest " + (longestFrame / 1_000_000) + " ms (interface build " + (steps[0] / 1_000_000)
 					+ " ms, interface main " + (steps[1] / 1_000_000) + " ms, after interface "
 					+ (steps[2] / 1_000_000) + " ms, script load " + (steps[3] / 1_000_000)
 					+ " ms, script start or save load " + (steps[4] / 1_000_000) + " ms, sound preload "
 					+ (steps[5] / 1_000_000) + " ms, opening steps " + (steps[6] / 1_000_000) + " ms), switch "
-					+ ((end - start) / 1_000_000) + " ms");
+					+ ((end - start) / 1_000_000) + " ms";
+			System.err.println(line);
+			record(line);
 			if (lastLoadingFrame != 0) {
 				worstLoadingFrame = Math.max(worstLoadingFrame, end - lastLoadingFrame);
 			}
@@ -249,6 +278,7 @@ public final class PerfStats {
 					// the file is only a switch; unreadable means no options
 				}
 			}
+
 		}
 	}
 
@@ -540,6 +570,17 @@ public final class PerfStats {
 		interfaceDraws += draws;
 	}
 
+	/** Logs an individual simulation timer firing that took 30 ms or more when warsmash.perf is enabled. */
+	public static void slowTimer(final int tick, final Object timer, final String detail, final long nanos) {
+		if (!ENABLED) {
+			return;
+		}
+		final String line = String.format("slow_timer tick=%d ms=%.1f type=%s%s", tick, nanos / 1e6,
+				timer.getClass().getSimpleName(), (detail == null || detail.isEmpty()) ? "" : (" detail=" + detail));
+		Gdx.app.log("PERF", line);
+		record(line);
+	}
+
 	private static void report(final long now) {
 		final StringBuilder line = new StringBuilder();
 		final double seconds = (now - reportStart) / 1e9;
@@ -619,6 +660,7 @@ public final class PerfStats {
 			}
 		}
 		Gdx.app.log("PERF", line.toString());
+		record(line.toString());
 		frames = 0;
 		frameTotal = 0;
 		worstFrame = 0;
