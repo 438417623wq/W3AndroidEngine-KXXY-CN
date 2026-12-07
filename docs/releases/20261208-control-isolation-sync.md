@@ -13,6 +13,14 @@
 
 ## 验证记录
 
+追加修复 MOBA/RPG 游戏内摇杆、技能和攻击等整套按键消失：上游地图界面改为通过 TouchTarget.Source 提供 HeldTouchTarget，本地路由仍直接判断 InputProcessor 是否实现 TouchTarget，遗漏了进入模式、离开模式与按键事件。现在统一使用 TouchTarget.of(owner)，兼容新旧界面，并继续向原界面取消按住的指针。
+
+RTS 手势与共用触控适配器也修复了同类接口遗漏，保留界面按钮左键点击、自动施法长按等语义。没有重置用户布局，也没有放开 Hero Arena 的模式限制。
+
+追加的 3 个生命周期/双指回归测试在修复前全部失败，修复后全部通过；另增加 2 个真实地图接口下的 RTS 界面点击和原生长按回归。最新操控测试为 315 项，313 通过、2 跳过、0 失败；Android 单元测试 3 项通过，桌面编译通过。两项跳过是本分支 SimThreadGuard.ENABLED 固定为 false；本次新增测试另外检查了移动控件输入经过 HeldTouchTarget。对应日志为 build/mobile-hud-before.log、build/mobile-hud-after.log、build/mobile-hud-validation.log。
+
+以下为第一轮隔离修复的全量检查记录（追加修复后仅重跑相关测试与编译）：
+
 先增加回归用例，再对旧代码运行：58 个相关用例中 10 个失败，复现了跨模式竞技场触点拦截、切换未释放、旧点击复活和配置重建问题。随后修复并增加主模式/子布局组合、旧长按兼容、竞技场 UI 与回放边界测试。
 
 最终 core 全量结果：2,251 项，2,210 通过、34 失败、7 跳过。34 项失败均涉及本机缺失 `lua/build/natives/windows-x86_64/warsmashlua.dll`：31 项直接抛出 UnsatisfiedLinkError，3 项地图检查因 Lua 不可用而失败。没有为了得到通过结果删除或排除这些测试。本机未找到 Windows C 编译器；此结果不代表 Android 的 Lua 库缺失，Android 原生库由 NDK 构建。

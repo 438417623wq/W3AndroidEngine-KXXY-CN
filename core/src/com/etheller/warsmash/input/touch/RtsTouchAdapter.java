@@ -141,8 +141,7 @@ public final class RtsTouchAdapter implements GestureListener {
 	}
 
 	private TouchTarget target() {
-		final InputProcessor processor = processor();
-		return processor instanceof TouchTarget ? (TouchTarget) processor : null;
+		return TouchTarget.of(processor());
 	}
 
 	private static void moveTo(final InputProcessor processor, final float x, final float y) {

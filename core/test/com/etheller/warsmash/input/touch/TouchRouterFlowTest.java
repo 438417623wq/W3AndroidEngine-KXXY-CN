@@ -25,6 +25,8 @@ class TouchRouterFlowTest {
 		PointKind kind = PointKind.GROUND;
 		boolean orderable = true;
 		boolean mobileEnabled;
+		boolean clickableUi;
+		boolean autocast;
 		final java.util.Set<Integer> mobileHeld = new java.util.HashSet<>();
 		final List<String> mobileCalls = new ArrayList<>();
 		final List<String> keyCalls = new ArrayList<>();
@@ -144,7 +146,7 @@ class TouchRouterFlowTest {
 
 		@Override
 		public boolean isOverClickableUi(final int screenX, final int screenY) {
-			return false;
+			return this.clickableUi;
 		}
 
 		@Override
@@ -154,7 +156,7 @@ class TouchRouterFlowTest {
 
 		@Override
 		public boolean isOverAutocastButton(final int screenX, final int screenY) {
-			return false;
+			return this.autocast;
 		}
 
 		@Override
@@ -198,6 +200,103 @@ class TouchRouterFlowTest {
 	private Input savedInput;
 	private TouchInputRouter router;
 	private InputProcessor activeScreen = this.screen;
+	private int simulationHolds;
+
+	/** Matches the map screen: input and the held touch target are separate objects. */
+	private InputProcessor sourceScreen(final Screen target) {
+		final TouchTarget held = new HeldTouchTarget(target, action -> {
+			this.simulationHolds++;
+			action.run();
+		});
+		return (InputProcessor) Proxy.newProxyInstance(InputProcessor.class.getClassLoader(),
+				new Class<?>[] { InputProcessor.class, TouchTarget.Source.class }, (proxy, method, args) -> {
+					if (method.getName().equals("touchTarget")) {
+						return held;
+					}
+					return method.invoke(target, args);
+				});
+	}
+
+	@Test
+	void mapScreenSourceReceivesEveryModeTransition() {
+		this.activeScreen = sourceScreen(this.screen);
+		allModeTransitionsCloseTheOldModeBeforeOpeningTheNewOne();
+	}
+
+	@Test
+	void mapScreenSourceKeepsRtsUiTapsLeftClickedInRightClickMode() {
+		this.activeScreen = sourceScreen(this.screen);
+		this.screen.clickableUi = true;
+		final RtsOverlayState state = RtsOverlayState.get();
+		final boolean previous = state.rightButton();
+		if (!previous) {
+			state.toggleRightButton();
+		}
+		try {
+			start(ControlScheme.RTS, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+			finger(PointerEvent.Action.DOWN, 1000);
+			finger(PointerEvent.Action.UP, 1060);
+			assertEquals(List.of("downL", "upL"), this.screen.calls);
+		}
+		finally {
+			if (!previous) {
+				state.toggleRightButton();
+			}
+		}
+	}
+
+	@Test
+	void mapScreenSourceLongPressStillTogglesAutocast() {
+		this.activeScreen = sourceScreen(this.screen);
+		this.screen.clickableUi = true;
+		this.screen.autocast = true;
+		start(ControlScheme.TOUCH, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		finger(PointerEvent.Action.DOWN, 1000);
+		idle(2000);
+		finger(PointerEvent.Action.UP, 2100);
+		assertEquals(List.of("downR", "upR"), this.screen.calls);
+	}
+
+	@Test
+	void mapScreenSourceRoutesBothMobileModesAndCancelsTheirPointers() {
+		this.activeScreen = sourceScreen(this.screen);
+		for (final ControlScheme scheme : List.of(ControlScheme.MOBA, ControlScheme.RPG)) {
+			start(scheme, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+			this.screen.mobileEnabled = true;
+			this.screen.mobileCalls.clear();
+			this.simulationHolds = 0;
+			mobileFinger(0, PointerEvent.Action.DOWN, 100);
+			mobileFinger(1, PointerEvent.Action.DOWN, 300);
+			mobileFinger(0, PointerEvent.Action.MOVE, 800);
+			mobileFinger(1, PointerEvent.Action.UP, 300);
+			assertEquals(java.util.Set.of(0), this.screen.mobileHeld, scheme.name());
+			this.router.setScheme(ControlScheme.RTS);
+			this.router.drain();
+			assertEquals(List.of("0:" + TouchTarget.POINTER_DOWN, "1:" + TouchTarget.POINTER_DOWN,
+					"0:" + TouchTarget.POINTER_MOVE, "1:" + TouchTarget.POINTER_UP,
+					"0:" + TouchTarget.POINTER_CANCEL), this.screen.mobileCalls);
+			assertTrue(this.screen.mobileHeld.isEmpty());
+			assertTrue(this.simulationHolds >= 5, "Mobile input must pass through the simulation hold");
+		}
+	}
+
+	@Test
+	void departingMapSourceReleasesItsControlsBeforeTheNextScreenOpens() {
+		this.activeScreen = sourceScreen(this.screen);
+		start(ControlScheme.RPG, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		this.screen.mobileEnabled = true;
+		mobileFinger(3, PointerEvent.Action.DOWN, 100);
+		final Screen next = new Screen();
+		this.activeScreen = sourceScreen(next);
+		this.router.drain();
+		assertEquals(List.of("RPG", "closed"), this.screen.modes);
+		assertEquals(List.of("RPG"), next.modes);
+		assertTrue(this.screen.mobileHeld.isEmpty());
+		assertTrue(this.screen.mobileCalls.contains("3:" + TouchTarget.POINTER_CANCEL));
+		assertTrue(next.mobileCalls.isEmpty());
+		TouchInputRouter.detachProcessor(this.activeScreen);
+		assertEquals(List.of("RPG", "closed"), next.modes);
+	}
 
 	@BeforeEach
 	void setUp() {

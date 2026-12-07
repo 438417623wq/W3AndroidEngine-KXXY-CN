@@ -40,8 +40,7 @@ public final class RtsGestureListener implements GestureListener {
 	}
 
 	private static TouchTarget target() {
-		final InputProcessor processor = processor();
-		return processor instanceof TouchTarget ? (TouchTarget) processor : null;
+		return TouchTarget.of(processor());
 	}
 
 	private static boolean overUi(final float x, final float y) {

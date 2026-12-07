@@ -17,8 +17,8 @@
       "failureReason": "Windows Lua native library unavailable; 31 load errors and 3 Lua map-check failures"
     },
     "controls": {
-      "total": 310,
-      "passed": 308,
+      "total": 315,
+      "passed": 313,
       "failed": 0,
       "skipped": 2
     },
@@ -175,7 +175,7 @@
     },
     {
       "path": "core/src/com/etheller/warsmash/input/touch/RtsGestureListener.java",
-      "gitBlob": "406c93dd5149608acf62049ee1a70660038bfe59"
+      "gitBlob": "fc9ed03a58f1c788ddbf5663749fd268b8226301"
     },
     {
       "path": "core/src/com/etheller/warsmash/input/touch/RtsKeyBinding.java",
@@ -203,7 +203,7 @@
     },
     {
       "path": "core/src/com/etheller/warsmash/input/touch/RtsTouchAdapter.java",
-      "gitBlob": "5647c186aff9197f334c7b7b925d16c1dc7a1206"
+      "gitBlob": "506d81b8720d07b744306404f376c7e8454efe1a"
     },
     {
       "path": "core/src/com/etheller/warsmash/input/touch/SliderHost.java",
@@ -231,7 +231,7 @@
     },
     {
       "path": "core/src/com/etheller/warsmash/input/touch/TouchInputRouter.java",
-      "gitBlob": "5cc520943350a39b77bfe33aa40b03e8f5c67de9"
+      "gitBlob": "bbcf21a0d60580287e1b14439a9efad7c49509dd"
     },
     {
       "path": "core/src/com/etheller/warsmash/input/touch/TouchLayout.java",

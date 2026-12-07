@@ -455,8 +455,9 @@ public final class TouchInputRouter {
 			this.doubleTap.setTouchLayout(session.layout);
 			this.doubleTap.setBoxHoldMs(session.boxHoldMs);
 		}
-		if (this.mobileProcessor instanceof TouchTarget) {
-			((TouchTarget) this.mobileProcessor).controlSchemeChanged(session.scheme);
+		final TouchTarget target = TouchTarget.of(this.mobileProcessor);
+		if (target != null) {
+			target.controlSchemeChanged(session.scheme);
 		}
 	}
 
@@ -486,8 +487,9 @@ public final class TouchInputRouter {
 		this.palmFilter.reset();
 		VirtualModifiers.restore(0);
 		VirtualCursor.setFingerInput(false);
-		if (owner instanceof TouchTarget) {
-			((TouchTarget) owner).controlSchemeChanged(null);
+		final TouchTarget target = TouchTarget.of(owner);
+		if (target != null) {
+			target.controlSchemeChanged(null);
 		}
 		this.recognizer = null;
 		this.doubleTap = null;
@@ -649,7 +651,8 @@ public final class TouchInputRouter {
 	}
 
 	private static boolean handleMobileControlPointer(final PointerEvent event, final InputProcessor processor) {
-		if (!(processor instanceof TouchTarget)) {
+		final TouchTarget target = TouchTarget.of(processor);
+		if (target == null) {
 			return false;
 		}
 		final int action;
@@ -669,7 +672,7 @@ public final class TouchInputRouter {
 		default:
 			return false;
 		}
-		return ((TouchTarget) processor).mobileControlPointer(event.pointerId, action, event.x, event.y);
+		return target.mobileControlPointer(event.pointerId, action, event.x, event.y);
 	}
 
 	private static boolean isPen(final PointerEvent event) {
