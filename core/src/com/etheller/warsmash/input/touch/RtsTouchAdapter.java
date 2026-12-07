@@ -551,7 +551,6 @@ public final class RtsTouchAdapter implements GestureListener {
 		}
 	}
 
-	@Override
 	public void zoomStep(final int direction) {
 		// A pinch moves the eye itself rather than stepping through the map's camera presets: two fingers that spread
 		// apart pull the view in, two that close pull it back and show more of the map.
@@ -561,10 +560,13 @@ public final class RtsTouchAdapter implements GestureListener {
 		}
 	}
 
+	/**
+	 * The same pinch, but as part of a step: the gesture recognition the engine now shares reports how far the fingers
+	 * have spread since the last frame, so the camera follows them and holds where they stop.
+	 */
 	public void zoom(final float steps) {
-		final InputProcessor processor = processor();
-		if (processor != null) {
-			processor.scrolled(0, -steps);
+		if (steps != 0f) {
+			RtsOverlayState.get().zoomBy((float) Math.pow(ZOOM_STEP, -steps));
 			log("zoom " + steps);
 		}
 	}

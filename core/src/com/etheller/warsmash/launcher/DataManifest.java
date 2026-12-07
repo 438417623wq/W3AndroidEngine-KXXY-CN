@@ -437,9 +437,12 @@ public final class DataManifest {
 			final File file = new File(folder, path);
 			final Path inside;
 			try {
-				// The folder the file is in is resolved, the file itself is not: a link is deleted, never what it points to.
+				// The folder the file is in is resolved, the file itself is not: a link is deleted, never what it
+				// points to. It is resolved to its real path, because Windows keeps a link to a folder as written
+				// (getCanonicalFile there leaves the link in place), which would let the file after it be read as one
+				// of the package's own.
 				final File parent = file.getParentFile();
-				inside = parent == null ? file.toPath() : parent.getCanonicalFile().toPath().resolve(file.getName());
+				inside = parent == null ? file.toPath() : parent.toPath().toRealPath().resolve(file.getName());
 			}
 			catch (final IOException e) {
 				continue;

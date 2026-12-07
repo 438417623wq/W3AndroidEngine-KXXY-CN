@@ -76,10 +76,10 @@ class ControlSchemeTest {
 		engine.setControlScheme(ControlScheme.MOBA);
 		engine.setTouchStyle(TouchStyle.TAP_HOLD);
 		engine.setPenButton(PenButton.DRAG);
-		final EngineSettings again = new EngineSettings(folder, "p", ini);
-		assertEquals(ControlScheme.MOBA, again.controlScheme(ControlScheme.MOUSE_KEYBOARD));
-		assertEquals(TouchStyle.TAP_HOLD, again.touchStyle());
-		assertEquals(PenButton.DRAG, again.penButton());
+		final EngineSettings asMoba = new EngineSettings(folder, "p", ini);
+		assertEquals(ControlScheme.MOBA, asMoba.controlScheme(ControlScheme.MOUSE_KEYBOARD));
+		assertEquals(TouchStyle.TAP_HOLD, asMoba.touchStyle());
+		assertEquals(PenButton.DRAG, asMoba.penButton());
 		assertEquals(TouchLayout.CLASSIC, engine.touchLayout());
 		engine.setControlScheme(ControlScheme.TOUCH);
 		engine.setTouchLayout(TouchLayout.DOUBLE_TAP);

@@ -47,8 +47,8 @@ public final class TouchSettings {
 	 * the touch layout says how a finger works on the world, these say how a touch becomes an order and are kept for
 	 * the four-scheme fork, whose RTS and Moba schemes read them.
 	 */
-	public TouchStyle touchStyle = TouchStyle.TAP_HOLD;
-	public PenButton penButton = PenButton.RIGHT_CLICK;
+	public TouchStyle touchStyle = TouchStyle.DOUBLE_TAP;
+	public PenButton penButton = PenButton.SHIFT;
 
 	public TouchSettings(final float tapSlopPx, final float penSlopPx, final long tapMaxMs, final long longPressMs,
 			final long twoFingerWindowMs, final long twoFingerTapMs, final float pinchStartRatio,
@@ -158,9 +158,16 @@ public final class TouchSettings {
 				ratio(touch, "EdgeScrollSpeed", defaults.edgeScrollSpeed),
 				dp(touch, "MagnetTapDp", defaults.magnetTapPx, density),
 				ratio(touch, "HudScale", defaults.hudScale), TouchHudLayout.parse(touch.getField("HudLayout")));
-		settings.touchStyle = TouchStyle.parse(touch.getField("TouchStyle"), TouchStyle.TAP_HOLD);
-		settings.penButton = PenButton.parse(touch.getField("PenButton"), PenButton.RIGHT_CLICK);
+		// The older builds wrote the touch style as TouchScheme: a configuration made by one of them still reads the
+		// same way it did, so that an update does not silently change how a touch gives an order.
+		settings.touchStyle = TouchStyle.parse(styleField(touch), TouchStyle.DOUBLE_TAP);
+		settings.penButton = PenButton.parse(touch.getField("PenButton"), PenButton.SHIFT);
 		return settings;
+	}
+
+	private static String styleField(final Element touch) {
+		final String style = touch.getField("TouchStyle");
+		return style.isEmpty() ? touch.getField("TouchScheme") : style;
 	}
 
 	/** The older switch TouchControls=Off stays a way to ask for the mouse scheme. */

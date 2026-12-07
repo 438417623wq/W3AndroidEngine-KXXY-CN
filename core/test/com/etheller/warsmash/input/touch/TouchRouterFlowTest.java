@@ -232,10 +232,9 @@ class TouchRouterFlowTest {
 
 	private void start(final ControlScheme scheme, final TouchStyle style, final PenButton button) {
 		final TouchSettings d = TouchSettings.defaults(1f, scheme);
-		this.router = new TouchInputRouter(new TouchSettings(d.tapSlopPx, d.penSlopPx, d.tapMaxMs, d.longPressMs,
-				d.twoFingerWindowMs, d.twoFingerTapMs, d.pinchStartRatio, d.pinchStepRatio, d.buildAimOffsetPx,
-				d.ghostTapRadiusPx, d.palmTouchMajorPx, d.penFingerPolicy, d.palmRejection, scheme, style, 250, 32,
-				button), this.clock::get, false);
+		d.touchStyle = style;
+		d.penButton = button;
+		this.router = new TouchInputRouter(d, this.clock::get, false);
 		TouchInputRouter.install(this.router);
 	}
 

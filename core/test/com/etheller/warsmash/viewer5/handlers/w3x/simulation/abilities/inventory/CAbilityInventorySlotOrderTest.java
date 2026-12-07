@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
+import com.badlogic.gdx.utils.IntIntMap;
+
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -46,6 +48,14 @@ class CAbilityInventorySlotOrderTest {
 		}
 	}
 
+	/** A unit made without its constructor, so the cooldown maps its inventory reads are made here. */
+	private static Unit unit() {
+		final Unit unit = TestObjects.allocate(Unit.class);
+		TestObjects.set(unit, "rawcodeToCooldownExpireTime", new IntIntMap(4));
+		TestObjects.set(unit, "rawcodeToCooldownStartTime", new IntIntMap(4));
+		return unit;
+	}
+
 	private static CSimulation game(final boolean nineSlots) {
 		final CSimulation game = TestObjects.allocate(CSimulation.class);
 		TestObjects.set(game, "gameData", new GameDataConstants(1, null, 16, null, false, false, false,
@@ -65,7 +75,7 @@ class CAbilityInventorySlotOrderTest {
 		final CAbilityInventory backpack = inventory(2);
 		final BooleanAbilityTargetCheckReceiver<CWidget> receiver = new BooleanAbilityTargetCheckReceiver<>();
 		receiver.targetOk(null);
-		backpack.checkCanTarget(game, TestObjects.allocate(Unit.class), 0,
+		backpack.checkCanTarget(game, unit(), 0,
 				OrderIds.itemUseFirst(nineSlots) + 5, false, TestObjects.allocate(CItem.class), receiver);
 		assertFalse(receiver.isTargetable());
 	}
@@ -74,7 +84,7 @@ class CAbilityInventorySlotOrderTest {
 	@ValueSource(booleans = { false, true })
 	void missingSlotsRejectEveryTargetAndActivationPath(final boolean nineSlots) {
 		final CSimulation game = game(nineSlots);
-		final Unit unit = TestObjects.allocate(Unit.class);
+		final Unit unit = unit();
 		for (final int capacity : new int[] { 0, 2, 6 }) {
 			final CAbilityInventory inventory = inventory(capacity);
 			for (int order = OrderIds.itemUseFirst(nineSlots) + capacity;
@@ -103,7 +113,7 @@ class CAbilityInventorySlotOrderTest {
 	@ValueSource(booleans = { false, true })
 	void missingSlotOrdersNeverQueueOrTurnIntoItemPickup(final boolean nineSlots) {
 		final CSimulation game = game(nineSlots);
-		final Unit unit = TestObjects.allocate(Unit.class);
+		final Unit unit = unit();
 		final CAbilityInventory inventory = inventory(2);
 		final CItem groundItem = TestObjects.allocate(CItem.class);
 		final int order = OrderIds.itemUseFirst(nineSlots) + 5;
@@ -118,7 +128,7 @@ class CAbilityInventorySlotOrderTest {
 	@ValueSource(booleans = { false, true })
 	void existingSlotsStillFindAndUseTheirSpellBook(final boolean nineSlots) {
 		final CSimulation game = game(nineSlots);
-		final Unit unit = TestObjects.allocate(Unit.class);
+		final Unit unit = unit();
 		for (final int capacity : new int[] { 2, 6, 9 }) {
 			final CAbilityInventory inventory = inventory(capacity);
 			@SuppressWarnings("unchecked")

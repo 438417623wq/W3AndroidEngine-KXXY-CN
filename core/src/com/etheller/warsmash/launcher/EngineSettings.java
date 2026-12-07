@@ -159,7 +159,10 @@ public class EngineSettings {
 
 	/** How a touch becomes an order ([Touch] TouchStyle); the four-scheme fork keeps this beside the layout. */
 	public TouchStyle touchStyle() {
-		return TouchStyle.parse(touch("TouchStyle", ""), TouchStyle.TAP_HOLD);
+		// TouchScheme is the name the older builds wrote it under, and DoubleTap is what they meant when neither key
+		// was there: an update keeps the way a touch gives an order unless the player changes it.
+		final String style = touch("TouchStyle", "");
+		return TouchStyle.parse(style.isEmpty() ? touch("TouchScheme", "") : style, TouchStyle.DOUBLE_TAP);
 	}
 
 	public void setTouchStyle(final TouchStyle style) {
@@ -168,7 +171,7 @@ public class EngineSettings {
 
 	/** What the pen's side button does ([Touch] PenButton). */
 	public PenButton penButton() {
-		return PenButton.parse(touch("PenButton", ""), PenButton.RIGHT_CLICK);
+		return PenButton.parse(touch("PenButton", ""), PenButton.SHIFT);
 	}
 
 	public void setPenButton(final PenButton penButton) {

@@ -653,9 +653,4 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 		return this.ability;
 	}
 
-	@Override
-	public boolean isChanneling() {
-		return this.channeling || (!this.doneCastTime && (this.castTimeEndTick > 0));
-	}
-
 }

@@ -132,6 +132,19 @@ public final class HeldTouchTarget implements TouchTarget {
 	}
 
 	@Override
+	public void controlSchemeChanged(final ControlScheme scheme) {
+		this.game.controlSchemeChanged(scheme);
+	}
+
+	@Override
+	public boolean mobileControlPointer(final int pointerId, final int action, final float x, final float y) {
+		// The on-screen controls give orders and read the selection, as touchStick does, so they run inside the hold.
+		final boolean[] taken = new boolean[1];
+		this.hold.accept(() -> taken[0] = this.game.mobileControlPointer(pointerId, action, x, y));
+		return taken[0];
+	}
+
+	@Override
 	public void endTouchHover() {
 		this.game.endTouchHover();
 	}

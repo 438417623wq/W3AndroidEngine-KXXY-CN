@@ -30,6 +30,8 @@ public final class DoubleTapMapper implements GestureListener {
 	private volatile boolean tapOrders;
 	private volatile boolean arena;
 	private volatile long boxHoldMs;
+	/** False while the style is tap-hold: the mapper then only passes gestures on, as a plain pass through. */
+	private volatile boolean enabled = true;
 
 	private boolean pendingTap;
 	private float pendingX;
@@ -69,6 +71,20 @@ public final class DoubleTapMapper implements GestureListener {
 
 	public void setBoxHoldMs(final long boxHoldMs) {
 		this.boxHoldMs = boxHoldMs;
+	}
+
+	/**
+	 * The tap-hold style gives the order by holding the finger down, so no tap is held back waiting for a second one:
+	 * the mapper is then a plain pass through, as the listener behind it expects.
+	 */
+	public void setStyle(final TouchStyle style) {
+		this.enabled = style != TouchStyle.TAP_HOLD;
+		if (!this.enabled) {
+			flush();
+			this.groundTapRecent = false;
+			this.groundSecondPress = false;
+			this.secondPress = false;
+		}
 	}
 
 	/** Drops delayed clicks when their mode or screen closes, without replaying them on the next one. */
@@ -124,10 +140,10 @@ public final class DoubleTapMapper implements GestureListener {
 		this.pressTime = timeMillis;
 		this.pressX = x;
 		this.pressY = y;
-		this.secondPress = this.pendingTap
+		this.secondPress = this.enabled && this.pendingTap
 				&& ((timeMillis - this.pendingUpTime) <= this.settings.doubleTapMs)
 				&& near(x, y, this.pendingX, this.pendingY);
-		this.groundSecondPress = this.groundTapRecent
+		this.groundSecondPress = this.enabled && this.groundTapRecent
 				&& ((timeMillis - this.groundUpTime) <= this.settings.doubleTapMs)
 				&& near(x, y, this.groundX, this.groundY);
 		this.delegate.pressed(x, y, timeMillis);
@@ -142,7 +158,7 @@ public final class DoubleTapMapper implements GestureListener {
 	public void tap(final float x, final float y, final boolean pen) {
 		final TouchTarget target = this.targets.get();
 		this.groundSecondPress = false;
-		if (target == null) {
+		if (!this.enabled || (target == null)) {
 			this.delegate.tap(x, y, pen);
 			return;
 		}

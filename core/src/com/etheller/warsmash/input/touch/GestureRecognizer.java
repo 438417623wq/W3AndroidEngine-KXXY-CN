@@ -84,9 +84,15 @@ public final class GestureRecognizer {
 		this.penButton = penButton;
 	}
 
-	/** The pen's side button makes the tap a right click, the smart order. */
+	/** The pen's side button makes the drag the camera, as the pen button that was chosen for it says. */
+	private boolean penDragButton(final PointerEvent event) {
+		return this.pen && (this.penButton == PenButton.DRAG) && ((event.buttons & PointerEvent.PEN_BUTTON_MASK) != 0);
+	}
+
+	/** The pen's side button makes the tap a right click, when that is what it was set to. */
 	private boolean penRightButton(final PointerEvent event) {
-		return this.pen && ((event.buttons & PointerEvent.PEN_BUTTON_MASK) != 0);
+		return this.pen && (this.penButton == PenButton.RIGHT_CLICK)
+				&& ((event.buttons & PointerEvent.PEN_BUTTON_MASK) != 0);
 	}
 
 	public void onEvent(final PointerEvent event) {
@@ -139,7 +145,8 @@ public final class GestureRecognizer {
 			this.downTime = event.timeMillis;
 			this.boxArmed = false;
 			this.onePan = false;
-			this.cameraOrBox = this.touchLayout.oneFingerCamera() && this.listener.panOnDrag(event.x, event.y);
+			this.cameraOrBox = (this.touchLayout.oneFingerCamera() && this.listener.panOnDrag(event.x, event.y))
+					|| penDragButton(event);
 			this.state = State.PENDING;
 			this.listener.pressed(event.x, event.y, event.timeMillis);
 			this.listener.pointerAt(event.x, event.y);
@@ -205,6 +212,9 @@ public final class GestureRecognizer {
 					* this.listener.dragSlopFactor(this.downX, this.downY);
 			if (penRightButton(event)) {
 				this.rightClick = true;
+			}
+			if (penDragButton(event)) {
+				this.cameraOrBox = true;
 			}
 			if ((Math.hypot(event.x - this.downX, event.y - this.downY) > slop) && this.cameraOrBox
 					&& !boxByTime(event.timeMillis)) {

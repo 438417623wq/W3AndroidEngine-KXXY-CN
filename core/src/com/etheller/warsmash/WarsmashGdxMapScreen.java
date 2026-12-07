@@ -1350,16 +1350,16 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		public void dragControlGroupSlot(final int slot, final int screenX, final int screenY, final boolean drop) {
 			WarsmashGdxMapScreen.this.meleeUI.dragControlGroupSlot(slot, screenX, screenY, drop);
 		}
-	}
 
-	@Override
-	public boolean mobileControlPointer(final int pointerId, final int action, final float x, final float y) {
-		return this.meleeUI.mobileControlPointer(pointerId, action, x, y);
-	}
+		@Override
+		public boolean mobileControlPointer(final int pointerId, final int action, final float x, final float y) {
+			return WarsmashGdxMapScreen.this.meleeUI.mobileControlPointer(pointerId, action, x, y);
+		}
 
-	@Override
-	public void controlSchemeChanged(final com.etheller.warsmash.input.touch.ControlScheme scheme) {
-		this.meleeUI.controlSchemeChanged(scheme);
+		@Override
+		public void controlSchemeChanged(final com.etheller.warsmash.input.touch.ControlScheme scheme) {
+			WarsmashGdxMapScreen.this.meleeUI.controlSchemeChanged(scheme);
+		}
 	}
 
 	private static class Message {

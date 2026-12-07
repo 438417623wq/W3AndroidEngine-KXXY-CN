@@ -214,9 +214,5 @@ public class CBehaviorNoTargetSpellBase implements CBehavior {
 	public CBehaviorCategory getBehaviorCategory() {
 		return CBehaviorCategory.SPELL;
 	}
-	@Override
-	public boolean isChanneling() {
-		return this.doneEffect && this.channeling;
-	}
 
 }

@@ -187,9 +187,14 @@ class DoubleTapMapperTest {
 
 	private static TouchSettings doubleTapSettings() {
 		final TouchSettings d = TouchSettings.defaults(DENSITY, ControlScheme.TOUCH);
-		return new TouchSettings(d.tapSlopPx, d.penSlopPx, d.tapMaxMs, d.longPressMs, d.twoFingerWindowMs,
-				d.twoFingerTapMs, d.pinchStartRatio, d.pinchStepRatio, d.buildAimOffsetPx, d.ghostTapRadiusPx,
-				d.palmTouchMajorPx, d.penFingerPolicy, d.palmRejection, ControlScheme.TOUCH, 250, 32);
+		final TouchSettings settings = new TouchSettings(d.tapSlopPx, d.penSlopPx, d.tapMaxMs, d.longPressMs,
+				d.twoFingerWindowMs, d.twoFingerTapMs, d.pinchStartRatio, d.pinchStepRatio, d.buildAimOffsetPx,
+				d.ghostTapRadiusPx, d.palmTouchMajorPx, d.penFingerPolicy, d.palmRejection, ControlScheme.TOUCH, 250,
+				32);
+		// The fork lets the player say what the pen's side button is; these tests are about the right click it gives
+		// when it is set to that.
+		settings.penButton = PenButton.RIGHT_CLICK;
+		return settings;
 	}
 
 	private void event(final PointerEvent.Action action, final float x, final float y, final long time) {

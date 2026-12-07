@@ -104,7 +104,7 @@ public final class TouchInputRouter {
 	/** Whether the on-screen Shift button is drawn and takes touches: under the touch scheme, but not in Hero Arena. */
 	public static boolean shiftShown() {
 		final TouchInputRouter router = installed;
-		return (router != null) && (router.scheme == ControlScheme.TOUCH) && shiftShownFor(router.touchLayout);
+		return (router != null) && (router.scheme() == ControlScheme.TOUCH) && shiftShownFor(router.touchLayout);
 	}
 
 	/** The Hero Arena scheme gives the left thumb to the stick and leaves no Shift. */
@@ -397,7 +397,7 @@ public final class TouchInputRouter {
 		if (!isCurrent(session, processor)) {
 			return;
 		}
-		this.adapter.update();
+		this.adapter.update(now);
 		if (isCurrent(session, processor) && (this.penMouse != null)) {
 			this.penMouse.update(now);
 		}
@@ -678,6 +678,21 @@ public final class TouchInputRouter {
 		// A tap is carried out when the tip lifts, so the button still counts then and stops only after it.
 		if (pen && lifting && (this.activeSession == session)) {
 			followPenButton(event, session.penButton);
+		}
+	}
+
+	/** Keeps the virtual Shift / Ctrl that a pen's side button stands for in step with the button, before routing. */
+	static void followPenButton(final PointerEvent event, final PenButton mode) {
+		switch (event.action) {
+		case DOWN:
+		case MOVE:
+		case HOVER_MOVE:
+		case BUTTONS:
+			VirtualModifiers.setPenButtonHeld((event.buttons & PointerEvent.PEN_BUTTON_MASK) != 0, mode);
+			break;
+		default:
+			VirtualModifiers.setPenButtonHeld(false, mode);
+			break;
 		}
 	}
 

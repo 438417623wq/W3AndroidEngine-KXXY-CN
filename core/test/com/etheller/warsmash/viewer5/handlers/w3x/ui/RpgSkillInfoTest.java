@@ -249,6 +249,8 @@ class RpgSkillInfoTest {
 		Fixture(final War3ID... skills) {
 			final AbilityDataUI abilityData = TestObjects.allocate(AbilityDataUI.class);
 			TestObjects.set(abilityData, "rawcodeToUI", this.abilityUis);
+			// An ability the game has not built yet is looked up by the alias its rawcode stands for.
+			TestObjects.set(abilityData, "unbuiltAbilityAliases", new HashMap<War3ID, String>());
 			final War3MapViewer viewer = TestObjects.allocate(War3MapViewer.class);
 			TestObjects.set(viewer, "abilityDataUI", abilityData);
 			viewer.simulation = TestObjects.allocate(CSimulation.class);

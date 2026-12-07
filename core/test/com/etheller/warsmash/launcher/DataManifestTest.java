@@ -215,7 +215,7 @@ class DataManifestTest {
 		assertFalse(Files.exists(new File(folder, "link.txt").toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS));
 		assertFalse(Files.exists(new File(folder, "folderlink").toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS));
 		assertEquals(1, log.size());
-		assertTrue(log.get(0).startsWith("old package files removed: "));
+		assertTrue(log.get(0).startsWith("old package files removed: "), log.toString());
 	}
 
 	@Test

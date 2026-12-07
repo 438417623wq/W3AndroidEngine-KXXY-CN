@@ -35,15 +35,15 @@ class ControlTipsTest {
 		assertTrue(classic.contains("options_tip_drag_line"), classic);
 	}
 	@Test
-	void mobaTipDescribesItsOwnControlsForEitherTouchStyle() {
-		assertEquals("options_moba_note", ControlTips.tip(ControlScheme.MOBA, TouchStyle.TAP_HOLD, name -> name));
-		assertEquals("options_moba_note", ControlTips.tip(ControlScheme.MOBA, TouchStyle.DOUBLE_TAP, name -> name));
+	void mobaTipDescribesItsOwnControlsForEitherTouchLayout() {
+		assertEquals("options_moba_note", ControlTips.tip(ControlScheme.MOBA, TouchLayout.CLASSIC, name -> name));
+		assertEquals("options_moba_note", ControlTips.tip(ControlScheme.MOBA, TouchLayout.SMART, name -> name));
 	}
 
 	@Test
-	void rpgTipDescribesItsOwnControlsForEitherTouchStyle() {
-		assertEquals("options_rpg_note", ControlTips.tip(ControlScheme.RPG, TouchStyle.TAP_HOLD, name -> name));
-		assertEquals("options_rpg_note", ControlTips.tip(ControlScheme.RPG, TouchStyle.DOUBLE_TAP, name -> name));
+	void rpgTipDescribesItsOwnControlsForEitherTouchLayout() {
+		assertEquals("options_rpg_note", ControlTips.tip(ControlScheme.RPG, TouchLayout.CLASSIC, name -> name));
+		assertEquals("options_rpg_note", ControlTips.tip(ControlScheme.RPG, TouchLayout.SMART, name -> name));
 	}
 
 }

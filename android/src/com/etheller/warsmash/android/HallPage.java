@@ -153,7 +153,7 @@ final class HallPage extends LauncherViews {
 		this.activity.lobbyPage.hide();
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_LAN);
 		final FrameLayout content = content(view, 0);
-		final float top = this.activity.lanPage.tabs(content, false, true);
+		final float top = this.activity.lanPage.tabsHeading(content, false);
 		if (state.active()) {
 			showActive(view, content, top, state);
 		}
@@ -417,6 +417,7 @@ final class HallPage extends LauncherViews {
 			final int color = CustomGame.PLAYER_COLORS[Math.floorMod(member.address().hashCode(),
 					CustomGame.PLAYER_COLORS.length)];
 			final View portrait = LanPage.portraitSquare(this.activity,
+					member.self() ? this.activity.lan().portraitFile() : null,
 					member.self() ? this.activity.lan().portraitIndex() : -1, color, member.name(), t ? 84 : 48);
 			row.addView(portrait, new LinearLayout.LayoutParams(px(t ? 84 : 48), px(t ? 84 : 48)));
 			final LinearLayout texts = new LinearLayout(this.activity);

@@ -168,6 +168,16 @@ final class LanPage extends LauncherViews {
 		}
 	}
 
+	/**
+	 * The same buttons over a page of another kind (the hall), heading the whole column.
+	 *
+	 * @return the height they take, which that page keeps its content below
+	 */
+	float tabsHeading(final FrameLayout content, final boolean create) {
+		tabs(content, create, 0, 0, this.activity.board.contentW);
+		return tabsHeight();
+	}
+
 	// -------------------------------------------------------------------- join
 
 	void showJoin() {

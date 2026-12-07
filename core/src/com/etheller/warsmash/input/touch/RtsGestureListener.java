@@ -221,9 +221,13 @@ public final class RtsGestureListener implements GestureListener {
 				this.panOriginY + ((y - this.panOriginY) * speed));
 	}
 
-	@Override
 	public void zoomStep(final int direction) {
 		this.adapter.zoomStep(direction);
+	}
+
+	@Override
+	public void zoom(final float steps) {
+		this.adapter.zoom(steps);
 	}
 
 	@Override

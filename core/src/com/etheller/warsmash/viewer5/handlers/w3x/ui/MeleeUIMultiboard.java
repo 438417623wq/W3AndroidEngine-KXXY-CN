@@ -75,6 +75,8 @@ final class MeleeUIMultiboard {
 	private boolean followedHidden;
 	/** The player's choice of showing the boards under the Hero Arena scheme, which hides them until it is turned on. */
 	private boolean arenaShown;
+	/** Set by the RPG layout while it puts its own board in the same corner: the game's board steps aside. */
+	private boolean rpgHidden;
 	/**
 	 * The widest content each column of the shown board has had since the board was first laid out (a column only grows,
 	 * so the board does not jitter as a text changes), and the layout it was measured for.
@@ -163,7 +165,9 @@ final class MeleeUIMultiboard {
 
 	/** Called every frame with the board the simulation shows, or null. */
 	void update(final CMultiboard board) {
-		final CMultiboard shown = (board != null) && board.isDisplayed() && !heldBackByScheme() ? board : null;
+		final CMultiboard shown = (board != null) && board.isDisplayed() && !this.rpgHidden && !heldBackByScheme()
+				? board
+				: null;
 		if (shown == null) {
 			if (this.boardFrame != null) {
 				setShown(false);
@@ -194,6 +198,26 @@ final class MeleeUIMultiboard {
 			layoutHeld(null);
 		}
 		followScript();
+	}
+
+	/**
+	 * The RPG layout keeps its own board where this one goes, so this one is put away without forgetting what the game
+	 * shows: turning it back on lays the same board out again.
+	 */
+	void setRpgHidden(final boolean hidden) {
+		if (this.rpgHidden == hidden) {
+			return;
+		}
+		this.rpgHidden = hidden;
+		if (this.boardFrame == null) {
+			return;
+		}
+		if (hidden) {
+			setShown(false);
+		}
+		else if ((this.shownBoard != null) && shownByGame()) {
+			setShown(true);
+		}
 	}
 
 	private boolean narrowNow() {

@@ -205,7 +205,7 @@ Legend: **Working** — used in the regular test runs or played on real devices 
 2. Copy the game data to the device: an installed game folder (CASC) or extracted files. The
    [Reforged Extractor toolkit](https://github.com/nikoltu/W3-Android-prep-tool) prepares the data from your own
    copy for this engine. Files copied into the app's own folder
-   (`Android/data/com.etheller.warsmash.android/files/data`) are found by themselves.
+   (`Android/data/com.warsmash.KXXY/files/data`) are found by themselves.
 3. On first start, choose that folder in the **Game data folder** screen with **Choose folder** and tap
    **Continue**. A folder outside the app's own folder needs storage access (**All files access** on Android 11 and later),
    which the screen asks for.

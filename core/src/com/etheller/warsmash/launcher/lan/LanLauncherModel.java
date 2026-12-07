@@ -275,6 +275,11 @@ public final class LanLauncherModel {
 		return LanPortraitId.decode(portrait, this.env.reforgedSkin());
 	}
 
+	/** The profile's portrait picture in the skin the player runs, or null when the data has none: what a hall draws. */
+	public String portraitFile() {
+		return LanPortraitId.file(this.env.portrait(), this.env.reforgedSkin());
+	}
+
 	private void touch() {
 		this.version++;
 	}

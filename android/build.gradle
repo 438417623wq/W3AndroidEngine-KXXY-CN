@@ -31,7 +31,9 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.etheller.warsmash.android"
+        // The fork's own package: an update of the engine installs beside the original app, and the game data lives
+        // under Android/data/com.warsmash.KXXY.
+        applicationId = "com.warsmash.KXXY"
         minSdk = 26
         targetSdk = 36
         versionCode = 5888
