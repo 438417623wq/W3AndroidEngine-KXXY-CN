@@ -755,6 +755,10 @@
 			"castlessNoTarget": {
 				"type": "rawBoolean",
 				"value": "true"
+			},
+			"noSpellEvents": {
+				"type": "rawBoolean",
+				"value": "true"
 			}
 		},
 		"onAddAbility": [{

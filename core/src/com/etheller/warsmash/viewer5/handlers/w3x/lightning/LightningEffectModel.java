@@ -9,7 +9,7 @@ import com.etheller.warsmash.viewer5.*;
 import java.io.InputStream;
 
 public class LightningEffectModel extends Model<LightningEffectModelHandler> {
-	private final War3ID typeId;
+	private final String typeId;
 	private final String textureFilePath;
 	private final float avgSegLen;
 	private final float width;
@@ -28,7 +28,7 @@ public class LightningEffectModel extends Model<LightningEffectModelHandler> {
 	}
 
 	public LightningEffectModel(LightningEffectModelHandler handler, ModelViewer viewer, String extension,
-								PathSolver pathSolver, String fetchUrl, War3ID typeId, String textureFilePath,
+								PathSolver pathSolver, String fetchUrl, String typeId, String textureFilePath,
 								float avgSegLen, float width, float[] color, float noiseScale, float texCoordScale,
 								float duration, int version) {
 		super(handler, viewer, extension, pathSolver, fetchUrl);
@@ -43,7 +43,7 @@ public class LightningEffectModel extends Model<LightningEffectModelHandler> {
 		this.version = version;
 	}
 
-	public War3ID getTypeId() {
+	public String getTypeId() {
 		return typeId;
 	}
 

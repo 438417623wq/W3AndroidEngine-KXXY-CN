@@ -38,6 +38,11 @@ final class AINatives extends CommonNatives {
 		super(environment);
 	}
 
+	/** A format a script never assigned shows as an empty text. */
+	private static String formatted(final String format, final Object... values) {
+		return format == null ? "" : String.format(Locale.ROOT, format, values);
+	}
+
 	@Override
 	void register() {
 		final HandleJassType aidifficultyType = type("aidifficulty");
@@ -143,6 +148,7 @@ final class AINatives extends CommonNatives {
 
 	static void registerSharedCommonAIFunctions(final JassProgram jassProgramVisitor,
 			final War3MapViewer war3MapViewer, final WarsmashUI meleeUI, final CSimulation simulation) {
+		final RenderSide render = RenderSide.of(war3MapViewer);
 		jassProgramVisitor.getJassNativeManager().createNative("Sleep", new JassFunction() {
 			@Override
 			public JassValue call(final List<JassValue> arguments, final GlobalScope globalScope,
@@ -169,7 +175,7 @@ final class AINatives extends CommonNatives {
 					final TriggerExecutionScope triggerScope) {
 				final String str = nullable(arguments, 0, StringJassValueVisitor.getInstance());
 				final String value = "DebugS: " + str;
-				meleeUI.displayTimedText(0, 0, 20, value);
+				render.post(RenderSide.TEXT, () -> meleeUI.displayTimedText(0, 0, 20, value));
 				Log.warn(value);
 				return null;
 			}
@@ -181,8 +187,8 @@ final class AINatives extends CommonNatives {
 				final String str = nullable(arguments, 0, StringJassValueVisitor.getInstance());
 				final int val = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 
-				final String value = "DebugFI: " + String.format(Locale.ROOT, str, val);
-				meleeUI.displayTimedText(0, 0, 20, value);
+				final String value = "DebugFI: " + formatted(str, val);
+				render.post(RenderSide.TEXT, () -> meleeUI.displayTimedText(0, 0, 20, value));
 				Log.warn(value);
 				return null;
 			}
@@ -195,8 +201,8 @@ final class AINatives extends CommonNatives {
 				final int valRawcode = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 				final War3ID valId = new War3ID(valRawcode);
 
-				final String value = "DebugUnitID: " + String.format(Locale.ROOT, str, valId);
-				meleeUI.displayTimedText(0, 0, 20, value);
+				final String value = "DebugUnitID: " + formatted(str, valId);
+				render.post(RenderSide.TEXT, () -> meleeUI.displayTimedText(0, 0, 20, value));
 				Log.warn(value);
 				return null;
 			}
@@ -209,7 +215,7 @@ final class AINatives extends CommonNatives {
 				final String str = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 
 				if (war3MapViewer.isViewedPlayer(p)) {
-					meleeUI.displayTimedText(0, 0, 20, str);
+					render.post(RenderSide.TEXT, () -> meleeUI.displayTimedText(0, 0, 20, str == null ? "" : str));
 				}
 				Log.warn(p + ": " + str);
 				return null;
@@ -222,9 +228,9 @@ final class AINatives extends CommonNatives {
 				final int p = arguments.get(0).visit(IntegerJassValueVisitor.getInstance());
 				final String str = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 				final int v1 = arguments.get(2).visit(IntegerJassValueVisitor.getInstance());
-				final String value = String.format(Locale.ROOT, str, v1);
+				final String value = formatted(str, v1);
 				if (war3MapViewer.isViewedPlayer(p)) {
-					meleeUI.displayTimedText(0, 0, 20, value);
+					render.post(RenderSide.TEXT, () -> meleeUI.displayTimedText(0, 0, 20, value));
 				}
 				Log.warn(p + ": " + value);
 				return null;
@@ -238,9 +244,9 @@ final class AINatives extends CommonNatives {
 				final String str = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 				final int v1 = arguments.get(2).visit(IntegerJassValueVisitor.getInstance());
 				final int v2 = arguments.get(3).visit(IntegerJassValueVisitor.getInstance());
-				final String value = String.format(Locale.ROOT, str, v1, v2);
+				final String value = formatted(str, v1, v2);
 				if (war3MapViewer.isViewedPlayer(p)) {
-					meleeUI.displayTimedText(0, 0, 20, value);
+					render.post(RenderSide.TEXT, () -> meleeUI.displayTimedText(0, 0, 20, value));
 				}
 				Log.warn(p + ": " + value);
 				return null;
@@ -255,9 +261,9 @@ final class AINatives extends CommonNatives {
 				final int v1 = arguments.get(2).visit(IntegerJassValueVisitor.getInstance());
 				final int v2 = arguments.get(3).visit(IntegerJassValueVisitor.getInstance());
 				final int v3 = arguments.get(4).visit(IntegerJassValueVisitor.getInstance());
-				final String value = String.format(Locale.ROOT, str, v1, v2, v3);
+				final String value = formatted(str, v1, v2, v3);
 				if (war3MapViewer.isViewedPlayer(p)) {
-					meleeUI.displayTimedText(0, 0, 20, value);
+					render.post(RenderSide.TEXT, () -> meleeUI.displayTimedText(0, 0, 20, value));
 				}
 				Log.warn(p + ": " + value);
 				return null;

@@ -220,7 +220,11 @@ public final class MapDownload {
 				final byte[] head = new byte[MapRules.HEADER_BYTES];
 				int len;
 				try (InputStream in = new FileInputStream(this.part)) {
-					len = Math.max(0, in.read(head));
+					len = 0;
+					int n;
+					while (len < head.length && (n = in.read(head, len, head.length - len)) > 0) {
+						len += n;
+					}
 				}
 				final String why = MapRules.checkHeader(head, len);
 				if (why != null) {

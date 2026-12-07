@@ -84,9 +84,13 @@ final class MeleeUITooltips {
 	private final java.util.Map<MdxModel, Float> modelTops = new java.util.WeakHashMap<>();
 	private final Vector3 topPoint = new Vector3();
 	private final Vector2 topScreen = new Vector2();
+	private Boolean heroBarTextures;
 	private final java.util.List<HeroBar> heroBars = new java.util.ArrayList<>();
 	private BitmapFont levelFont;
 	private WorldBarLayer worldBarLayer;
+	private final Rectangle barsTemp = new Rectangle();
+	private ArenaLockMarker lockMarker;
+	private boolean lockMarked;
 	private final java.util.Map<UIFrame, String[]> frameTooltips = new java.util.HashMap<>();
 
 	private static final int RESOURCE_GOLD = 0;
@@ -281,16 +285,18 @@ final class MeleeUITooltips {
 	 * level are always shown. What the mouse is over or a drag selection previews is drawn by its own code.
 	 */
 	void showStatusBars(final boolean all) {
-		final CSimulation simulation = this.ui.war3MapViewer.simulation;
-		final int localPlayerIndex = this.ui.war3MapViewer.getLocalPlayerIndex();
+		final UnitFrameView view = this.ui.unitView;
 		final int width = Gdx.graphics.getWidth();
 		final int height = Gdx.graphics.getHeight();
 		for (final RenderUnit unit : this.ui.war3MapViewer.units) {
-			final CUnit simulationUnit = unit.getSimulationUnit();
-			final boolean hero = composedHero(simulationUnit);
-			if ((!all && !hero) || ((unit == this.ui.mouseOverUnit) && (this.ui.mouseOverBarsShown || !hero))
-					|| this.ui.dragSelectPreviewUnits.contains(unit) || simulationUnit.isDead()
-					|| simulationUnit.isInvulnerable() || !unit.isSelectable(simulation, localPlayerIndex)) {
+			if (!view.unit(unit)) {
+				continue;
+			}
+			final boolean hero = composedHero(view);
+			if ((!all && !hero && (unit != this.ui.arenaLockedUnit()))
+					|| ((unit == this.ui.mouseOverUnit) && (this.ui.mouseOverBarsShown || !hero))
+					|| this.ui.dragSelectPreviewUnits.contains(unit) || view.isDead() || view.isInvulnerable()
+					|| !view.isSelectableByLocal()) {
 				continue;
 			}
 			MeleeUI.clickLocationTemp.set(unit.getX(), unit.getY(), unit.getZ());
@@ -304,13 +310,26 @@ final class MeleeUITooltips {
 		}
 	}
 
-	static boolean isHero(final CUnit unit) {
-		return unit.isHero() && !unit.isIllusion() && (unit.getHeroData() != null);
+	/** A hero shown with the composed bar; with the option off a hero has the plain bars every unit has. */
+	private boolean composedHero(final UnitFrameView view) {
+		return view.isHeroForBar() && newHeroBars();
 	}
 
-	/** A hero shown with the composed bar; with the option off a hero has the plain bars every unit has. */
-	private static boolean composedHero(final CUnit unit) {
-		return isHero(unit) && GameOptions.get().isNewHeroBars();
+	/**
+	 * The new hero bars are the option on, and the frame and level box textures they are made of in the game data; the
+	 * data of the older game versions has neither, and its heroes keep the plain bars.
+	 */
+	private boolean newHeroBars() {
+		if (!GameOptions.get().isNewHeroBars()) {
+			return false;
+		}
+		if (this.heroBarTextures == null) {
+			final GameUI root = this.ui.rootFrame;
+			this.heroBarTextures = root.hasSkinField("HeroFrameBackground") && root.hasSkinField("HeroFrameLevelBackground")
+					&& (root.loadTexture(root.trySkinField("HeroFrameBackground"), false) != null)
+					&& (root.loadTexture(root.trySkinField("HeroFrameLevelBackground"), false) != null);
+		}
+		return this.heroBarTextures;
 	}
 
 	/**
@@ -318,15 +337,65 @@ final class MeleeUITooltips {
 	 * Returns the health bar.
 	 */
 	SimpleStatusBarFrame positionUnitBars(final RenderUnit unit) {
-		if (composedHero(unit.getSimulationUnit())) {
+		final UnitFrameView view = this.ui.unitView;
+		if (view.unit(unit) && composedHero(view)) {
 			return positionHeroBar(unit);
 		}
 		final SimpleStatusBarFrame healthBar = getHpBar();
 		positionHealthBar(healthBar, unit, 1.0f);
-		if (unit.getSimulationUnit().getMaximumMana() > 0) {
-			positionManaBar(getHpBar(), unit, 1.0f);
+		SimpleStatusBarFrame lowest = healthBar;
+		if (view.unit(unit) && view.hasMana()) {
+			lowest = getHpBar();
+			positionManaBar(lowest, unit, 1.0f);
 		}
+		if (hideUnderTopHud(healthBar, lowest)) {
+			return healthBar;
+		}
+		markArenaLock(unit, healthBar, lowest, healthBar);
 		return healthBar;
+	}
+
+	/**
+	 * Hides the bars of one unit, whole, when they would reach into the interface at the top of the screen.
+	 *
+	 * @param top the upper bar
+	 * @param bottom the lower bar, or the same one
+	 * @return whether they were hidden
+	 */
+	boolean hideUnderTopHud(final UIFrame top, final UIFrame bottom) {
+		if (!top.isVisible()) {
+			return false;
+		}
+		final Rectangle upper = ((AbstractRenderableFrame) top).getRenderBounds();
+		final Rectangle lower = ((AbstractRenderableFrame) bottom).getRenderBounds();
+		this.barsTemp.set(upper.x, lower.y, upper.width, (upper.y + upper.height) - lower.y);
+		if (!this.ui.worldBarUnderTopHud(this.barsTemp)) {
+			return false;
+		}
+		top.setVisible(false);
+		bottom.setVisible(false);
+		return true;
+	}
+
+	/** The Hero Arena scheme's locked target gets its mark on the bar it was just given. */
+	private void markArenaLock(final RenderUnit unit, final UIFrame top, final UIFrame bottom, final UIFrame shown) {
+		if ((unit != this.ui.arenaLockedUnit()) || !shown.isVisible() || this.lockMarked) {
+			return;
+		}
+		if (this.lockMarker == null) {
+			this.lockMarker = new ArenaLockMarker(worldBarLayer());
+			worldBarLayer().add(this.lockMarker);
+		}
+		this.lockMarker.mark((AbstractRenderableFrame) top, (AbstractRenderableFrame) bottom, shown);
+		this.lockMarked = true;
+	}
+
+	/** Hides the lock mark when no bar took it this frame, and makes it free for the next one. */
+	void hideUnusedLockMarker() {
+		if (!this.lockMarked && (this.lockMarker != null)) {
+			this.lockMarker.setVisible(false);
+		}
+		this.lockMarked = false;
 	}
 
 	/**
@@ -340,8 +409,13 @@ final class MeleeUITooltips {
 			this.heroBars.add(new HeroBar(this.heroBars.size()));
 		}
 		final HeroBar bar = this.heroBars.get(this.ui.heroBarIndex++);
-		final CUnit simulationUnit = unit.getSimulationUnit();
-		final boolean mana = simulationUnit.getMaximumMana() > 0;
+		final UnitFrameView view = this.ui.unitView;
+		if (!view.unit(unit)) {
+			bar.frame.setVisible(false);
+			return bar.health;
+		}
+		final boolean mana = view.hasMana();
+		final int heroLevel = view.heroLevel();
 		final float side = BAR_HEIGHT * (mana ? 2 : 1);
 		bar.frame.setVisible(true);
 		positionHealthBar(bar.health, unit, 1.0f);
@@ -358,8 +432,13 @@ final class MeleeUITooltips {
 				HERO_FRAME_PAD));
 		bar.gold.addSetPoint(new SetPoint(FramePoint.BOTTOMRIGHT, bar.health, FramePoint.BOTTOMRIGHT, HERO_FRAME_PAD,
 				-(mana ? BAR_HEIGHT : 0) - HERO_FRAME_PAD));
-		bar.text.setText(Integer.toString(simulationUnit.getHeroData().getHeroLevel()));
+		bar.text.setText(Integer.toString(heroLevel));
 		bar.frame.positionBounds(root, this.ui.uiViewport);
+		if (this.ui.worldBarUnderTopHud(bar.gold.getRenderBounds())) {
+			bar.frame.setVisible(false);
+			return bar.health;
+		}
+		markArenaLock(unit, bar.gold, bar.gold, bar.frame);
 		return bar.health;
 	}
 
@@ -458,15 +537,22 @@ final class MeleeUITooltips {
 
 	void positionHealthBar(final SimpleStatusBarFrame simpleStatusBarFrame, final RenderWidget unit,
 			final float alpha) {
-		final float lifeRatioRemaining = unit.getSimulationWidget().getLife() / unit.getSimulationWidget().getMaxLife();
+		if (!this.ui.unitView.widget(unit)) {
+			simpleStatusBarFrame.setVisible(false);
+			return;
+		}
+		final float lifeRatioRemaining = this.ui.unitView.lifeRatio();
 		positionStatusBar(simpleStatusBarFrame, unit, alpha, lifeRatioRemaining,
 				Math.min(1.0f, 2.0f - (lifeRatioRemaining * 2)), Math.min(1.0f, lifeRatioRemaining * 2), 0, 0);
 	}
 
 	void positionManaBar(final SimpleStatusBarFrame simpleStatusBarFrame, final RenderUnit unit,
 			final float alpha) {
-		positionStatusBar(simpleStatusBarFrame, unit, alpha,
-				unit.getSimulationUnit().getMana() / unit.getSimulationUnit().getMaximumMana(), 0,
+		if (!this.ui.unitView.unit(unit)) {
+			simpleStatusBarFrame.setVisible(false);
+			return;
+		}
+		positionStatusBar(simpleStatusBarFrame, unit, alpha, this.ui.unitView.manaRatio(), 0,
 				olderHeroBar(unit) ? 0 : 0.68f, 1, BAR_HEIGHT);
 	}
 
@@ -488,17 +574,17 @@ final class MeleeUITooltips {
 		simpleStatusBarFrame.getBarFrame().setColor(red, green, blue, alpha);
 		final Vector2 unprojected = this.ui.uiViewport.unproject(MeleeUI.screenCoordsVector);
 		// A building's bar is as wide as its selection circle; a unit's is wider than its circle.
-		final boolean building = (unit instanceof RenderUnit) && ((RenderUnit) unit).getSimulationUnit().isBuilding();
+		final UnitFrameView view = this.ui.unitView;
+		final boolean isUnit = (unit instanceof RenderUnit) && view.unit((RenderUnit) unit);
+		final boolean building = isUnit && view.isBuilding();
 		final float widthPerSelectionScale = building ? 1.2f : 1.5f;
-		final boolean heroBar = (unit instanceof RenderUnit) && isHero(((RenderUnit) unit).getSimulationUnit())
-				&& !older;
+		final boolean heroBar = isUnit && view.isHeroForBar() && !older;
 		simpleStatusBarFrame.setWidth(heroBar ? heroBarWidth() : older ? olderHeroBarWidth()
 				: (unit.getSelectionScale() * widthPerSelectionScale * frameWidth()) / 2560);
 		simpleStatusBarFrame.setHeight(BAR_HEIGHT);
 		// The bars stand on the top of the model with a small gap, the mana bar under the health bar; a hero's gold
 		// frame reaches a pad further down.
-		final boolean mana = (unit instanceof RenderUnit)
-				&& (((RenderUnit) unit).getSimulationUnit().getMaximumMana() > 0);
+		final boolean mana = isUnit && view.hasMana();
 		final float lift = BAR_GAP + (BAR_HEIGHT / 2) + (heroBar ? HERO_FRAME_PAD : 0) + (mana ? BAR_HEIGHT : 0);
 		simpleStatusBarFrame.addSetPoint(new SetPoint(FramePoint.CENTER, this.ui.rootFrame, FramePoint.BOTTOMLEFT,
 				unprojected.x, unprojected.y - offsetY + lift));
@@ -507,9 +593,10 @@ final class MeleeUITooltips {
 	}
 
 	/** With the new hero bars off, a hero gets the plain health and mana bars, as wide as a Footman's, above its model. */
-	private static boolean olderHeroBar(final RenderWidget unit) {
-		return (unit instanceof RenderUnit) && isHero(((RenderUnit) unit).getSimulationUnit())
-				&& !GameOptions.get().isNewHeroBars();
+	private boolean olderHeroBar(final RenderWidget unit) {
+		final UnitFrameView view = this.ui.unitView;
+		return (unit instanceof RenderUnit) && view.unit((RenderUnit) unit) && view.isHeroForBar()
+				&& !newHeroBars();
 	}
 
 	/**

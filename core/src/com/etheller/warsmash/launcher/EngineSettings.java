@@ -21,6 +21,9 @@ import com.etheller.warsmash.datasources.GameLanguage;
 import com.etheller.warsmash.datasources.GraphicsSettings;
 import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.input.touch.PenButton;
+import com.etheller.warsmash.input.touch.TouchHudLayout;
+import com.etheller.warsmash.input.touch.TouchLayout;
+import com.etheller.warsmash.input.touch.TouchSettings;
 import com.etheller.warsmash.input.touch.TouchStyle;
 
 /**
@@ -130,20 +133,108 @@ public class EngineSettings {
 		setTouch("ControlScheme", scheme.iniValue);
 	}
 
-	public PenButton penButton() {
-		return PenButton.parse(touch("PenButton", ""), PenButton.SHIFT);
+	public TouchLayout touchLayout() {
+		return TouchLayout.parse(touch("TouchLayout", ""), TouchLayout.CLASSIC, experimentalControls());
 	}
 
-	public void setPenButton(final PenButton button) {
-		setTouch("PenButton", button.iniValue);
+	/** Whether the controls still in testing are offered ([Touch] ExperimentalControls). */
+	public boolean experimentalControls() {
+		return "On".equalsIgnoreCase(touch("ExperimentalControls", ""));
 	}
 
+	/** Turning them off puts a player of an experimental scheme back on Smart, so the game never starts on a hidden one. */
+	public void setExperimentalControls(final boolean on) {
+		setTouch("ExperimentalControls", on ? "On" : "Off");
+		if (!on) {
+			final TouchLayout stored = TouchLayout.parse(touch("TouchLayout", ""), TouchLayout.CLASSIC, true);
+			if (stored.experimental) {
+				setTouchLayout(TouchLayout.SMART);
+			}
+		}
+	}
+
+	public void setTouchLayout(final TouchLayout layout) {
+		setTouch("TouchLayout", layout.iniValue);
+	}
+
+	/** How a touch becomes an order ([Touch] TouchStyle); the four-scheme fork keeps this beside the layout. */
 	public TouchStyle touchStyle() {
-		return TouchStyle.parse(touch("TouchScheme", ""), TouchStyle.DOUBLE_TAP);
+		return TouchStyle.parse(touch("TouchStyle", ""), TouchStyle.TAP_HOLD);
 	}
 
 	public void setTouchStyle(final TouchStyle style) {
-		setTouch("TouchScheme", style.iniValue);
+		setTouch("TouchStyle", style.iniValue);
+	}
+
+	/** What the pen's side button does ([Touch] PenButton). */
+	public PenButton penButton() {
+		return PenButton.parse(touch("PenButton", ""), PenButton.RIGHT_CLICK);
+	}
+
+	public void setPenButton(final PenButton penButton) {
+		setTouch("PenButton", penButton.iniValue);
+	}
+
+	/** Whether the Hero Arena scheme shows the multiboards ([Touch] ArenaMultiboard); off when the file leaves it out. */
+	public boolean arenaMultiboard() {
+		return "On".equalsIgnoreCase(touch("ArenaMultiboard", ""));
+	}
+
+	public void setArenaMultiboard(final boolean shown) {
+		setTouch("ArenaMultiboard", shown ? "On" : "Off");
+	}
+
+	/** How long a finger rests before moving it draws a selection box, in milliseconds. */
+	public long boxHoldMs() {
+		try {
+			return Long.parseLong(touch("BoxHoldMs", "").trim());
+		}
+		catch (final NumberFormatException e) {
+			return TouchSettings.DEFAULT_BOX_HOLD_MS;
+		}
+	}
+
+	/** The game interface's size in percent, from 100 to the most the engine draws; steps of {@link TouchSettings#HUD_STEP_PERCENT}. */
+	public int hudScalePercent() {
+		int percent;
+		try {
+			percent = Math.round(Float.parseFloat(touch("HudScale", "1").trim()) * 100);
+		}
+		catch (final NumberFormatException e) {
+			percent = TouchSettings.MIN_HUD_PERCENT;
+		}
+		return Math.max(TouchSettings.MIN_HUD_PERCENT, Math.min(Math.round(TouchSettings.MAX_HUD_SCALE * 100), percent));
+	}
+
+	public void setHudScalePercent(final int percent) {
+		setTouch("HudScale", Float.toString(percent / 100f));
+	}
+
+	/** Where the touch buttons of the game interface sit, as the editor left them. */
+	public TouchHudLayout touchHudLayout() {
+		return TouchHudLayout.parse(touch("HudLayout", ""));
+	}
+
+	/** Stores the layout for the next game and puts it in force in this process. */
+	public void setTouchHudLayout(final TouchHudLayout layout) {
+		setTouch("HudLayout", layout.toIni());
+		TouchHudLayout.install(layout);
+	}
+
+	/** How far from a unit a tap still takes it, in dp; 0 turns the tap magnet off. */
+	public int magnetTapDp() {
+		int dp;
+		try {
+			dp = Math.round(Float.parseFloat(touch("MagnetTapDp", "").trim()));
+		}
+		catch (final NumberFormatException e) {
+			dp = Math.round(TouchSettings.DEFAULT_MAGNET_TAP_DP);
+		}
+		return Math.max(0, Math.min(TouchSettings.MAX_MAGNET_TAP_DP, dp));
+	}
+
+	public void setMagnetTapDp(final int dp) {
+		setTouch("MagnetTapDp", Integer.toString(dp));
 	}
 
 	/** A [Graphics] value of warsmash.ini, or the fallback when the file leaves it out. */

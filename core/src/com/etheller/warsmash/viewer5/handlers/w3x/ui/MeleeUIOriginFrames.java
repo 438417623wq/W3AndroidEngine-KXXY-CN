@@ -2,7 +2,9 @@ package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import com.badlogic.gdx.math.Rectangle;
 import com.etheller.warsmash.parsers.fdf.datamodel.FramePoint;
@@ -40,6 +42,12 @@ final class MeleeUIOriginFrames {
 			"UpperButtonBarQuestsButton", "UpperButtonBarMenuButton", "UpperButtonBarAlliesButton", "UpperButtonBarChatButton"));
 	private static final List<String> MINIMAP_BUTTONS = Collections.unmodifiableList(Arrays.asList(
 			"MinimapSignalButton", "MiniMapTerrainButton", "MiniMapAllyButton", "MiniMapCreepButton", "MinimapFormationButton"));
+
+	private static final Set<String> MULTIBOARD_NAMES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+			"Multiboard", "MultiboardMinimizeButton", "MultiboardTitleBackdrop", "MultiboardTitle",
+			"MultiboardBackdrop", "MultiboardListContainer")));
+	private static final Set<String> LEADERBOARD_NAMES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+			"Leaderboard", "LeaderboardBackdrop", "LeaderboardTitle", "LeaderboardListContainer")));
 
 	private final MeleeUI ui;
 	private SimpleFrame minimapProxy;
@@ -116,6 +124,35 @@ final class MeleeUIOriginFrames {
 		default:
 			return null;
 		}
+	}
+
+	/**
+	 * A frame of the interface by the name the data gives it. The boards the game makes when a script shows one are
+	 * made when the script asks for one by name, so that it can hide, place and resize it before it is shown; the
+	 * buttons of the command card and of the inventory are CommandButton_<n> and InventoryButton_<n>.
+	 */
+	UIFrame getNamed(final String name) {
+		if ((this.ui.rootFrame == null) || (name == null)) {
+			return null;
+		}
+		if (MULTIBOARD_NAMES.contains(name)) {
+			this.ui.multiboard.ensureFrames();
+			return this.ui.rootFrame.getFrameByNameInContext(name, 0);
+		}
+		if (LEADERBOARD_NAMES.contains(name)) {
+			this.ui.messages.ensureLeaderboardFrames();
+			return this.ui.rootFrame.getFrameByNameInContext(name, 0);
+		}
+		final boolean command = name.startsWith("CommandButton_");
+		if (command || name.startsWith("InventoryButton_")) {
+			try {
+				return get(command ? COMMAND_BUTTON : ITEM_BUTTON, Integer.parseInt(name.substring(name.indexOf('_') + 1)));
+			}
+			catch (final NumberFormatException exc) {
+				return null;
+			}
+		}
+		return null;
 	}
 
 	private SimpleFrame placeHolder(final String name, final Rectangle area) {

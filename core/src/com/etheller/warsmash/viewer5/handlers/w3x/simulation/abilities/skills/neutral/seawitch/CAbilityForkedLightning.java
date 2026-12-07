@@ -1,5 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.seawitch;
 
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedAddedFields;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedLightning;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CAreaTargetVisibility;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,13 +27,23 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.BooleanAbility
  * Forked Lightning: lightning from the caster to the target and the nearest other enemies inside a cone toward it,
  * up to the maximum number of targets.
  */
-public class CAbilityForkedLightning extends CAbilityTargetSpellBase {
+public class CAbilityForkedLightning extends CAbilityTargetSpellBase implements SavedAddedFields {
 	private float damage;
 	private int maximumTargets;
 	private float distance;
 	private float finalArea;
 	private float areaOfEffect;
+	private String lightningName;
+	/** Held only by saves made when lightning types were ids; the name is made from it on load. */
 	private War3ID lightningId;
+
+	@Override
+	public void initAddedFields(final java.util.Set<String> fieldNames) {
+		if (lightningId != null) {
+			lightningName = SavedLightning.legacyName(lightningId);
+			lightningId = null;
+		}
+	}
 
 	public CAbilityForkedLightning(final int handleId, final War3ID alias) {
 		super(handleId, alias);
@@ -49,7 +61,7 @@ public class CAbilityForkedLightning extends CAbilityTargetSpellBase {
 		this.distance = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_C + level, 0);
 		this.finalArea = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_D + level, 0);
 		this.areaOfEffect = worldEditorAbility.getFieldAsFloat(AbilityFields.AREA_OF_EFFECT + level, 0);
-		this.lightningId = AbstractCAbilityTypeDefinition.getLightningId(worldEditorAbility, level);
+		this.lightningName = AbstractCAbilityTypeDefinition.getLightningName(worldEditorAbility, level);
 	}
 
 	@Override
@@ -87,7 +99,7 @@ public class CAbilityForkedLightning extends CAbilityTargetSpellBase {
 		}
 		final float boltDuration = getDuration();
 		for (final CUnit unit : targets) {
-			simulation.createLightning(caster, this.lightningId, unit, boltDuration);
+			simulation.createLightning(caster, this.lightningName, unit, boltDuration);
 			simulation.createTemporarySpellEffectOnUnit(unit, getAlias(), CEffectType.TARGET);
 			unit.damage(simulation, caster, DAMAGE_FLAGS, CAttackType.SPELLS, CDamageType.LIGHTNING,
 					CWeaponSoundTypeJass.WHOKNOWS.name(), this.damage);

@@ -87,6 +87,13 @@ public class MapsFolderDataSource implements DataSource {
 	}
 
 	@Override
+	public String originOf(final String filepath) {
+		final String path = inside(filepath);
+		final FolderDataSource maps = this.maps;
+		return (path == null) || (maps == null) ? null : maps.originOf(path);
+	}
+
+	@Override
 	public boolean has(final String filepath) {
 		final String path = inside(filepath);
 		final FolderDataSource maps = this.maps;

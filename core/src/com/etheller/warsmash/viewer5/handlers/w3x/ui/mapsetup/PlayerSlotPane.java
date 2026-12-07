@@ -20,7 +20,6 @@ import com.etheller.warsmash.parsers.fdf.frames.SimpleFrame;
 import com.etheller.warsmash.parsers.fdf.frames.StringFrame;
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
 import com.etheller.warsmash.util.WarsmashConstants;
-import com.etheller.warsmash.viewer5.handlers.mdx.ReplaceableIds;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.ai.AIDifficulty;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CMapControl;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerJass;
@@ -163,8 +162,7 @@ public class PlayerSlotPane {
 			final BackdropFrame swatch = (BackdropFrame) rootFrame.createFrame("ColorButtonValue", cell, 0, this.index);
 			swatch.clearFramePointAssignments();
 			swatch.setSetAllPoints(true, GameUI.convertX(uiViewport, COLOR_SWATCH_INSET));
-			swatch.setBackground(rootFrame.loadTexture("ReplaceableTextures\\" + ReplaceableIds.getPathString(1)
-					+ ReplaceableIds.getIdString(playerColor) + ".blp"));
+			swatch.setBackground(rootFrame.loadTeamColorTexture(playerColor));
 			cell.setControlBackdrop(swatch);
 			cell.setOnClick(() -> {
 				this.colorMenu.setVisible(false);
@@ -190,8 +188,7 @@ public class PlayerSlotPane {
 		}
 		setTextFromRacePreference(rootFrame, player);
 		this.color = player.getColor();
-		this.colorButtonValueFrame.setBackground(rootFrame.loadTexture("ReplaceableTextures\\"
-				+ ReplaceableIds.getPathString(1) + ReplaceableIds.getIdString(player.getColor()) + ".blp"));
+		this.colorButtonValueFrame.setBackground(rootFrame.loadTeamColorTexture(player.getColor()));
 
 		((MenuFrame) this.nameMenu.getPopupMenuFrame()).setItems(uiViewport, nameMenuItems);
 		this.nameMenu.getPopupMenuFrame().positionBounds(rootFrame, uiViewport);

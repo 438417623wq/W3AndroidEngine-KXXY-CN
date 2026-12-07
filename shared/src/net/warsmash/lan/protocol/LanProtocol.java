@@ -5,7 +5,7 @@ public final class LanProtocol {
 	}
 
 	public static final int MAGIC = 0x5733414C; // ASCII W3AL
-	public static final int PROTOCOL_VERSION = 2;
+	public static final int PROTOCOL_VERSION = 3;
 	public static final int DEFAULT_PORT = 6112;
 	public static final int PORT_TRIES = 8;
 
@@ -146,6 +146,8 @@ public final class LanProtocol {
 	public static final int SLOT_CLOSED = 1;
 	public static final int SLOT_HUMAN = 2;
 	public static final int SLOT_COMPUTER = 3;
+	/** A player number the map does not define (a script numbering its players from 1, or with a gap): never shown or taken. */
+	public static final int SLOT_UNUSED = 4;
 
 	// SLOT_REQUEST targets besides real slot indices
 	public static final int REQUEST_OBSERVER = 254;

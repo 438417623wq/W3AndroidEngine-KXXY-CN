@@ -6,6 +6,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.etheller.warsmash.util.RenderMathUtils;
 import com.etheller.warsmash.viewer5.handlers.mdx.MdxComplexInstance;
 import com.etheller.warsmash.viewer5.handlers.mdx.MdxModel;
+import com.etheller.warsmash.viewer5.handlers.w3x.IndexedSequence;
 import com.etheller.warsmash.viewer5.handlers.w3x.SequenceUtils;
 import com.etheller.warsmash.viewer5.handlers.w3x.SplatModel.SplatMover;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
@@ -27,6 +28,7 @@ public class RenderItem implements RenderWidget {
 	public SplatMover selectionPreviewHighlight;
 	private boolean hidden;
 	private boolean dead;
+	private boolean deathShown;
 	private int shownScriptColor = -1;
 
 	public RenderItem(final War3MapViewer map, RenderItemType itemType, final float x, final float y, final float z,
@@ -109,7 +111,7 @@ public class RenderItem implements RenderWidget {
 		final int fogOfWarIndexX = pathingGrid.getFogOfWarIndexX(this.location[0]);
 		final int fogOfWarIndexY = pathingGrid.getFogOfWarIndexY(this.location[1]);
 		final boolean fogHidden = !fogOfWar.isVisible(map.simulation, fogOfWarIndexX, fogOfWarIndexY);
-		final boolean hidden = this.simulationItem.isHidden();
+		final boolean hidden = this.simulationItem.isHidden() || this.deathShown;
 		if ((hidden || fogHidden) != this.hidden) {
 			this.hidden = hidden || fogHidden;
 			if (this.hidden) {
@@ -139,9 +141,26 @@ public class RenderItem implements RenderWidget {
 		}
 		else if (dead) {
 			if (!this.dead) {
-				this.dead = dead;
-				SequenceUtils.randomDeathSequence(mdxComplexInstance);
+				this.dead = true;
+				// A dead item is drawn only while its death plays; a picked up power up (a DotA item dropped on the
+				// ground) is a dead item that stays in the game, and a model without a death would stand on.
+				final IndexedSequence death = SequenceUtils.selectSequence("death",
+						((MdxModel) mdxComplexInstance.model).getSequences());
+				if (death != null) {
+					mdxComplexInstance.setSequence(death.index);
+				}
+				else {
+					this.deathShown = true;
+				}
 			}
+			else if (mdxComplexInstance.sequenceEnded) {
+				this.deathShown = true;
+			}
+		}
+		else if (this.dead) {
+			this.dead = false;
+			this.deathShown = false;
+			SequenceUtils.randomStandSequence(mdxComplexInstance);
 		}
 		else if (mdxComplexInstance.sequenceEnded || (mdxComplexInstance.sequence == -1)) {
 			SequenceUtils.randomStandSequence(mdxComplexInstance);

@@ -11,6 +11,11 @@ public class ArrayJassTypeToken implements JassTypeToken {
 	}
 
 	@Override
+	public String typeName() {
+		return this.id + " array";
+	}
+
+	@Override
 	public JassType resolve(final Scope globalScope) {
 		return globalScope.parseArrayType(this.id);
 	}

@@ -20,6 +20,7 @@ import com.etheller.warsmash.parsers.jass.triggers.CForce;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.LocalUiLink;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedFormerly;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
@@ -253,12 +254,12 @@ final class PlayerNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("GetFilterPlayer",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(playerType,
-							((CommonTriggerExecutionScope) triggerScope).getFilterPlayer());
+							CommonTriggerExecutionScope.of(triggerScope).getFilterPlayer());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetEnumPlayer",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(playerType,
-							((CommonTriggerExecutionScope) triggerScope).getEnumPlayer());
+							CommonTriggerExecutionScope.of(triggerScope).getEnumPlayer());
 				});
 	}
 
@@ -534,6 +535,9 @@ final class PlayerNatives extends CommonNatives {
 					}
 					final String legacySystemUnitTypeName = arguments.get(1)
 							.visit(StringJassValueVisitor.getInstance());
+					if (legacySystemUnitTypeName == null) {
+						return IntegerJassValue.ZERO;
+					}
 					final boolean includeIncomplete = arguments.get(2).visit(BooleanJassValueVisitor.getInstance());
 					final boolean includeUpgrades = arguments.get(3).visit(BooleanJassValueVisitor.getInstance());
 					final List<CUnit> units = this.simulation.getUnitsIncludingNew();
@@ -660,7 +664,8 @@ final class PlayerNatives extends CommonNatives {
 		public void onFire(final CSimulation simulation) {
 			this.player.setPlayerState(simulation, CPlayerState.OBSERVER, 1);
 			if (this.player.getId() == this.war3MapViewer.getLocalPlayerIndex()) {
-				this.war3MapViewer.startObserverView();
+				final War3MapViewer viewer = this.war3MapViewer;
+				LocalUiLink.of(viewer, null).commands().send(viewer::startObserverView);
 			}
 		}
 	}

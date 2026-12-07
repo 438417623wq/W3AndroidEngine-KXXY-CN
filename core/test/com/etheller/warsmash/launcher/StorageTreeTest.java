@@ -49,6 +49,13 @@ class StorageTreeTest {
 	}
 
 	@Test
+	void aDownloadsFileRowIsPlacedLikeAFolderRow() {
+		assertEquals("/storage/emulated/0/Download/data.mpq",
+				path(resolveIndexed("msf:42", new StorageTree.Location("Download/", "data.mpq"))));
+		assertEquals(StorageTree.Problem.NO_PATH, resolveIndexed("msf:42", null).problem);
+	}
+
+	@Test
 	void otherProvidersAreRefusedWithAReason() {
 		final StorageTree.Result result = resolve("com.android.providers.media.documents", "image:5");
 		assertFalse(result.ok());
@@ -67,5 +74,28 @@ class StorageTreeTest {
 		assertEquals(StorageTree.Problem.INVALID, resolve(null, "primary:x").problem);
 		assertEquals(StorageTree.Problem.INVALID, resolve(StorageTree.AUTHORITY_STORAGE, "").problem);
 		assertTrue(resolve(StorageTree.AUTHORITY_STORAGE, "primary:a..b").ok());
+	}
+
+	private static StorageTree.Result resolveIndexed(final String id, final StorageTree.Location where) {
+		return StorageTree.resolve(StorageTree.AUTHORITY_DOWNLOADS, id, PRIMARY, DOWNLOADS, rowId -> where);
+	}
+
+	@Test
+	void mediaStoreFoldersOfDownloadsAreFoundByTheirRow() {
+		assertEquals("/storage/emulated/0/Download/WC3dl",
+				path(resolveIndexed("msd:12", new StorageTree.Location("Download/", "WC3dl"))));
+		assertEquals("/storage/emulated/0/Download/Games/WC3",
+				path(resolveIndexed("msd:13", new StorageTree.Location("Download/Games", "WC3"))));
+	}
+
+	@Test
+	void aMediaStoreRowWithoutAPlaceHasNoPath() {
+		assertEquals(StorageTree.Problem.NO_PATH, resolveIndexed("msd:12", null).problem);
+		assertEquals(StorageTree.Problem.NO_PATH, resolveIndexed("msd:12", new StorageTree.Location("Download/", "")).problem);
+		assertEquals(StorageTree.Problem.NO_PATH, resolveIndexed("msd:12", new StorageTree.Location("Download/", "a/b")).problem);
+		assertEquals(StorageTree.Problem.NO_PATH, resolve(StorageTree.AUTHORITY_DOWNLOADS, "msd:12").problem);
+		assertEquals(StorageTree.Problem.NO_PATH, resolveIndexed("msf:12", null).problem);
+		assertEquals(StorageTree.Problem.INVALID, resolveIndexed("msd:12", new StorageTree.Location("../x", "WC3dl")).problem);
+		assertEquals(StorageTree.Problem.INVALID, resolveIndexed("msd:12", new StorageTree.Location("/etc", "WC3dl")).problem);
 	}
 }

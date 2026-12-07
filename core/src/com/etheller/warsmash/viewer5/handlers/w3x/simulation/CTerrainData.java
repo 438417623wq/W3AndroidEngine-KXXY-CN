@@ -298,6 +298,31 @@ public final class CTerrainData {
 		return locationZ(x, y, true);
 	}
 
+	/** The ground height of the drawn mesh, which splits each tile into two triangles (not the bilinear script height). */
+	public float getMeshGroundZ(final float x, final float y) {
+		final float userCellSpaceX = (x - this.centerOffsetX) / 128.0f;
+		final float userCellSpaceY = (y - this.centerOffsetY) / 128.0f;
+		final int cellX = (int) userCellSpaceX;
+		final int cellY = (int) userCellSpaceY;
+		if ((cellX < 0) || (cellX >= (this.columns - 1)) || (cellY < 0) || (cellY >= (this.rows - 1))) {
+			return 0;
+		}
+		final float bottomLeft = this.groundCornerHeights[(cellY * this.columns) + cellX];
+		final float bottomRight = this.groundCornerHeights[(cellY * this.columns) + cellX + 1];
+		final float topLeft = this.groundCornerHeights[((cellY + 1) * this.columns) + cellX];
+		final float topRight = this.groundCornerHeights[((cellY + 1) * this.columns) + cellX + 1];
+		final float sqX = userCellSpaceX - cellX;
+		final float sqY = userCellSpaceY - cellY;
+		final float height;
+		if ((sqX + sqY) < 1) {
+			height = bottomLeft + ((bottomRight - bottomLeft) * sqX) + ((topLeft - bottomLeft) * sqY);
+		}
+		else {
+			height = topRight + ((bottomRight - topRight) * (1 - sqY)) + ((topLeft - topRight) * (1 - sqX));
+		}
+		return height * 128.0f;
+	}
+
 	/** The height of the ground alone, without any water above it. */
 	public float getGroundZ(final float x, final float y) {
 		return locationZ(x, y, false);

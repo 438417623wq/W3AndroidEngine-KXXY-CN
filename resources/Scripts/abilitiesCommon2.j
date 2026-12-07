@@ -568,25 +568,25 @@ native RemoveUnitNonStackingDisplayBuff takes unit target, string stackingKey, b
 // NOTE: full function of the json native moved to CreatePassiveBuffAU
 // NOTE: sourceAbilLocalStore will be used as GetTriggerLocalStore() in the on add/remove actions
 // NOTE: castId will be used as GetTriggerCastId() in the on add/remove actions
-native CreatePassiveBuff takes integer buffId, boolean showIcon, code onAddAction, code onRemoveAction, effecttype artType, boolean showFx, boolean playSfx, localstore sourceAbilLocalStore, integer castId returns buff
+native CreatePassiveBuff takes integer buffId, boolean showIcon, code onAddAction, code onRemoveAction, effecttype artType, boolean showFx, boolean playSfx, localstore sourceAbilLocalStore, integer castId, boolean leveled, boolean positive returns buff
 
 // see CreateTargetingBuffAU
-native CreateTargetingBuff takes integer buffId returns buff
+native CreateTargetingBuff takes integer buffId, localstore sourceAbilLocalStore returns buff
 
 // see CreateTimedArtBuffAU
-native CreateTimedArtBuff takes integer buffId, real duration, boolean showIcon, effecttype artType returns buff
+native CreateTimedArtBuff takes integer buffId, real duration, boolean showIcon, effecttype artType, boolean leveled, boolean positive, boolean dispellable, localstore sourceAbilLocalStore returns buff
 
 // see CreateTimedBuffAU
-native CreateTimedBuff takes integer buffId, real duration, boolean showTimedLifeBar, code onAddAction, code onRemoveAction, code onExpireAction, boolean showIcon, effecttype artType, localstore sourceAbilLocalStore, integer castId returns buff
+native CreateTimedBuff takes integer buffId, real duration, boolean showTimedLifeBar, code onAddAction, code onRemoveAction, code onExpireAction, boolean showIcon, effecttype artType, localstore sourceAbilLocalStore, integer castId, boolean leveled, boolean positive, boolean dispellable returns buff
 
 // see CreateTimedLifeBuffAU
 native CreateTimedLifeBuff takes integer buffId, real duration, boolean explode returns buff
 
 // see CreateTimedTargetingBuffAU
-native CreateTimedTargetingBuff takes integer buffId, real duration returns buff
+native CreateTimedTargetingBuff takes integer buffId, real duration, localstore sourceAbilLocalStore returns buff
 
 // see CreateTimedTickingBuffAU
-native CreateTimedTickingBuff takes integer buffId, real duration, boolean showTimedLifeBar, code onAddAction, code onRemoveAction, code onExpireAction, code onTickAction, boolean showIcon, effecttype artType, localstore sourceAbilLocalStore, integer castId returns buff
+native CreateTimedTickingBuff takes integer buffId, real duration, boolean showTimedLifeBar, code onAddAction, code onRemoveAction, code onExpireAction, code onTickAction, boolean showIcon, effecttype artType, localstore sourceAbilLocalStore, integer castId, boolean leveled, boolean positive, boolean dispellable returns buff
 
 // see CreateTimedTickingPausedBuffAU
 // - from what I could tell, a "paused" buff is one who is capable of being affected by unit pausing, not one who operates while paused
@@ -596,10 +596,10 @@ native CreateTimedTickingBuff takes integer buffId, real duration, boolean showT
 //    unit specific timers that shut down if unit paused, and game timers that dont shut down if unit paused, but this
 //    would require a sensible programming language where the game-registered timers knew what unit to operate on via
 //    some local scoping mechanics)
-native CreateTimedTickingPausedBuff takes integer buffId, real duration, boolean showTimedLifeBar, code onAddAction, code onRemoveAction, code onExpireAction, code onTickAction, boolean showIcon, effecttype artType, localstore sourceAbilLocalStore, integer castId returns buff
+native CreateTimedTickingPausedBuff takes integer buffId, real duration, boolean showTimedLifeBar, code onAddAction, code onRemoveAction, code onExpireAction, code onTickAction, boolean showIcon, effecttype artType, localstore sourceAbilLocalStore, integer castId, boolean leveled, boolean positive, boolean dispellable returns buff
 
 // see CreateTimedTickingPostDeathBuffAU
-native CreateTimedTickingPostDeathBuff takes integer buffId, real duration, boolean showTimedLifeBar, code onAddAction, code onRemoveAction, code onExpireAction, code onTickAction, boolean showIcon, effecttype artType, localstore sourceAbilLocalStore, integer castId returns buff
+native CreateTimedTickingPostDeathBuff takes integer buffId, real duration, boolean showTimedLifeBar, code onAddAction, code onRemoveAction, code onExpireAction, code onTickAction, boolean showIcon, effecttype artType, localstore sourceAbilLocalStore, integer castId, boolean leveled, boolean positive, boolean dispellable returns buff
 
 // see CreateStunBuffAU
 native CreateStunBuff takes integer buffId, real duration returns buff

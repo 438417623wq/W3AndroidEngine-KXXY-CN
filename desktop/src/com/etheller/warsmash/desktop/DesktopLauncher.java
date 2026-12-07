@@ -52,6 +52,7 @@ import com.etheller.warsmash.launcher.LauncherKeys;
 import com.etheller.warsmash.launcher.MapListCache;
 import com.etheller.warsmash.launcher.RenderScaleStore;
 import com.etheller.warsmash.launcher.SkinArt;
+import com.etheller.warsmash.launcher.SkinChoice;
 import com.etheller.warsmash.movie.GdxMoviePlayer;
 import com.etheller.warsmash.units.DataTable;
 import com.etheller.warsmash.units.Element;
@@ -233,7 +234,7 @@ public class DesktopLauncher {
 							warsmashGdxMultiScreenGame);
 					// Without -skin the loading screens follow the skin the launcher was left on.
 					final String loadingSkin = finalSkin != null ? finalSkin
-							: Gdx.app.getPreferences(LauncherScreen.PREFERENCES).getString(LauncherKeys.KEY_SKIN, null);
+							: shownSkin(Gdx.app.getPreferences(LauncherScreen.PREFERENCES));
 					menuScreen.setReforgedLoadingScreens(SkinArt.REFORGED_SKIN.equalsIgnoreCase(loadingSkin));
 					// So do the in-game graphics, unless the configuration names them.
 					if (warsmashIni.get(GraphicsSettings.SECTION) == null) {
@@ -276,6 +277,12 @@ public class DesktopLauncher {
 		});
 	}
 
+	/** The skin the launcher was left on: the player's choice, else the one it last showed for the data. */
+	private static String shownSkin(final Preferences launcher) {
+		final String chosen = launcher.getString(LauncherKeys.KEY_SKIN, null);
+		return SkinChoice.isChosen(chosen) ? chosen : launcher.getString(LauncherKeys.KEY_SKIN_SHOWN, null);
+	}
+
 	public static DataTable loadWarsmashIni(final String iniPath) {
 		final File defaultIniFile = new File(DEFAULT_INI);
 		final DataTable warsmashIni = readIni(iniPath != null ? new File(iniPath) : defaultIniFile);
@@ -286,6 +293,39 @@ public class DesktopLauncher {
 		CustomFolderChooser.Holder.install(
 				new com.etheller.warsmash.desktop.launcher.DesktopCustomFolder(iniPath != null ? new File(iniPath) : defaultIniFile));
 		RenderScaleStore.Holder.install(new com.etheller.warsmash.desktop.launcher.DesktopRenderScale());
+		final File iniFile = iniPath != null ? new File(iniPath) : defaultIniFile;
+		com.etheller.warsmash.launcher.TouchHudLayoutStore.Holder
+				.install(new com.etheller.warsmash.launcher.TouchHudLayoutStore() {
+					@Override
+					public void save(final com.etheller.warsmash.input.touch.TouchHudLayout layout) {
+						new com.etheller.warsmash.launcher.EngineSettings(new File("Save"), "", iniFile)
+								.setTouchHudLayout(layout);
+					}
+
+					@Override
+					public void saveTouchLayout(final com.etheller.warsmash.input.touch.TouchLayout layout) {
+						new com.etheller.warsmash.launcher.EngineSettings(new File("Save"), "", iniFile)
+								.setTouchLayout(layout);
+					}
+
+					@Override
+					public boolean arenaMultiboard() {
+						return new com.etheller.warsmash.launcher.EngineSettings(new File("Save"), "", iniFile)
+								.arenaMultiboard();
+					}
+
+					@Override
+					public void saveArenaMultiboard(final boolean shown) {
+						new com.etheller.warsmash.launcher.EngineSettings(new File("Save"), "", iniFile)
+								.setArenaMultiboard(shown);
+					}
+
+					@Override
+					public boolean experimentalControls() {
+						return new com.etheller.warsmash.launcher.EngineSettings(new File("Save"), "", iniFile)
+								.experimentalControls();
+					}
+				});
 		CustomContent.apply(warsmashIni);
 		return warsmashIni;
 	}

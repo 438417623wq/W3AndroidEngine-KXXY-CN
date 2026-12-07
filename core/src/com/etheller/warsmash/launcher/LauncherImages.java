@@ -44,7 +44,7 @@ public final class LauncherImages {
 
 	/** The picture of a map in its own archive: the game data has a default preview that would hide the map's. */
 	public static ArgbImage minimap(final War3Map map) {
-		final DataSource archive = map.getInternalMpqContentsDataSource();
+		final DataSource archive = map.getInternalContentsDataSource();
 		for (final String name : new String[] { "war3mapPreview", "war3mapMap" }) {
 			try {
 				// The editor saves the map picture as TGA; Reforged-era maps carry a BLP2 that decode reads.

@@ -2,7 +2,6 @@ package com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item;
 
 import com.etheller.warsmash.units.GameObject;
 import com.etheller.warsmash.util.War3ID;
-import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
@@ -10,7 +9,6 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityC
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.definitions.impl.AbilityFields;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CEffectType;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.AbilityActivationReceiver;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.BooleanAbilityTargetCheckReceiver;
 
 /**
@@ -49,11 +47,29 @@ public class CAbilityItemAreaRestore extends AbstractCAbilityItemInstantUse {
 	}
 
 	@Override
+	protected boolean hasSpellForm() {
+		return true;
+	}
+
+	@Override
 	public boolean checkBeforeQueue(final CSimulation game, final CUnit caster, final int playerIndex,
 			final int orderId, final boolean autoOrder, final AbilityTarget target) {
-		if (orderId != this.orderId) {
+		if ((orderId != this.orderId) || isSpellCast()) {
 			return true;
 		}
+		useNow(game, caster, () -> {
+			restoreAround(game, caster);
+			game.unitSoundEffectEvent(caster, getAlias());
+		});
+		return false;
+	}
+
+	@Override
+	protected void applySpellEffect(final CSimulation game, final CUnit caster) {
+		restoreAround(game, caster);
+	}
+
+	private void restoreAround(final CSimulation game, final CUnit caster) {
 		game.getWorldCollision().enumUnitsInRange(caster.getX(), caster.getY(), this.areaOfEffect, (enumUnit) -> {
 			if (enumUnit.canBeTargetedBy(game, caster, false, getTargetsAllowed(),
 					new BooleanAbilityTargetCheckReceiver<CWidget>())) {
@@ -67,22 +83,6 @@ public class CAbilityItemAreaRestore extends AbstractCAbilityItemInstantUse {
 			}
 			return false;
 		});
-		game.unitSoundEffectEvent(caster, getAlias());
-		caster.beginCooldown(game, getCooldownKey(), getCooldown());
-		return false;
-	}
-
-	@Override
-	protected void innerCheckCanUse(final CSimulation game, final CUnit unit, final int playerIndex, final int orderId,
-			final AbilityActivationReceiver receiver) {
-		final float cooldownRemaining = getCooldownRemaining(game, unit);
-		if (cooldownRemaining > 0) {
-			receiver.cooldownNotYetReady(cooldownRemaining,
-					unit.getCooldownLengthDisplayTicks(game, getCooldownKey()) * WarsmashConstants.SIMULATION_STEP_TIME);
-		}
-		else {
-			receiver.useOk();
-		}
 	}
 
 	@Override

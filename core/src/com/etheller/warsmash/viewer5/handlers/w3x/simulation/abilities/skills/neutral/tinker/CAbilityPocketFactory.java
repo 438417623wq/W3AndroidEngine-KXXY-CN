@@ -37,12 +37,12 @@ public class CAbilityPocketFactory extends CAbilityPointTargetSpellBase {
 
 	@Override
 	public void populateData(final GameObject worldEditorAbility, final int level) {
-		this.factoryUnitId = War3ID.fromString(worldEditorAbility.getFieldAsString(AbilityFields.UNIT_ID + level, 0));
+		this.factoryUnitId = War3ID.fromFieldValue(worldEditorAbility.getFieldAsString(AbilityFields.UNIT_ID + level, 0));
 		this.factoryUnitBuffId = AbstractCAbilityTypeDefinition.getBuffId(worldEditorAbility, level, 0);
 		this.spawnUnitBuffId = AbstractCAbilityTypeDefinition.getBuffId(worldEditorAbility, level, 1);
 		projectileSpeed = worldEditorAbility.getFieldAsFloat(AbilityFields.PROJECTILE_SPEED, 0);
 
-		this.spawnUnitId = War3ID.fromString(worldEditorAbility.getFieldAsString(AbilityFields.DATA_B + level, 0));
+		this.spawnUnitId = War3ID.fromFieldValue(worldEditorAbility.getFieldAsString(AbilityFields.DATA_B + level, 0));
 		this.leashRange = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_E + level, 0);
 		this.spawnInterval = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_A + level, 0);
 		this.spawnUnitDuration = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_C + level, 0);

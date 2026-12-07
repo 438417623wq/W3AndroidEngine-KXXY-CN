@@ -46,16 +46,27 @@ public final class CustomContent {
 		/** The archive has no map information. */
 		NO_INFORMATION,
 		/** The file could not be copied. */
-		IO
+		IO,
+		/** The folder's storage has less free space than the file needs. */
+		NO_SPACE
 	}
 
 	public static final class ImportException extends IOException {
 		private static final long serialVersionUID = 1L;
 		public final Problem problem;
+		/** For NO_SPACE: the bytes the file needs (0 when not known) and the bytes free. */
+		public final long needed;
+		public final long free;
 
 		ImportException(final Problem problem, final Throwable cause) {
+			this(problem, cause, 0, 0);
+		}
+
+		ImportException(final Problem problem, final Throwable cause, final long needed, final long free) {
 			super(problem.toString(), cause);
 			this.problem = problem;
+			this.needed = needed;
+			this.free = free;
 		}
 	}
 
@@ -95,6 +106,23 @@ public final class CustomContent {
 			all &= made.isDirectory() || made.mkdirs() || made.isDirectory();
 		}
 		return all;
+	}
+
+	/**
+	 * The game data sources of a configuration as a cache key: type and path of each, without the player's maps source
+	 * and without the empty slots. The element's size counts its fields (type, path, count), so it is no source count.
+	 */
+	public static String gameSourcesKey(final Element sources) {
+		final StringBuilder key = new StringBuilder();
+		for (int i = 0; i < sources.size(); i++) {
+			final String id = String.format(Locale.ROOT, "%02d", i);
+			final String type = sources.getField("Type" + id);
+			if (type.isEmpty() || SOURCE_TYPE.equals(type)) {
+				continue;
+			}
+			key.append('|').append(type).append(':').append(sources.getField("Path" + id));
+		}
+		return key.toString();
 	}
 
 	/**
@@ -245,14 +273,41 @@ public final class CustomContent {
 		return name;
 	}
 
+	/** Free space a copy of unknown size is expected to leave; with less, a failed copy is told as lack of space. */
+	static final long MIN_FREE_UNKNOWN = 1L << 20;
+
+	/** Whether a file of the size (negative when not known) fits in the free bytes; an unknown size always does. */
+	public static boolean fits(final long size, final long free) {
+		return (size < 0) || (free >= size);
+	}
+
+	/** The file a map of the picked name is kept as in the folder, or null when the name is not a map's. */
+	public static File importedFile(final File root, final String displayName) {
+		final String name = mapFileName(displayName);
+		return (name == null) || (root == null) ? null : new File(new File(root, IMPORT_FOLDER), name);
+	}
+
+	/** Whether importing the picked name would replace a map already in the folder. */
+	public static boolean wouldReplace(final File root, final String displayName) {
+		final File file = importedFile(root, displayName);
+		return (file != null) && file.isFile();
+	}
+
+	public static File importMap(final File root, final String displayName, final InputStream in)
+			throws ImportException {
+		return importMap(root, displayName, in, -1);
+	}
+
 	/**
 	 * Copies a map into the content folder's Maps/Custom after checking it can be read as a map; a file that fails
-	 * the check is not kept. A map of the same name is replaced.
+	 * the check is not kept. A map of the same name is replaced. The source is closed once it is copied, before the
+	 * copy is checked and put in place.
 	 *
 	 * @param displayName the name of the picked file
+	 * @param size the size of the picked file, negative when not known
 	 * @return the map's file in the folder
 	 */
-	public static File importMap(final File root, final String displayName, final InputStream in)
+	public static File importMap(final File root, final String displayName, final InputStream in, final long size)
 			throws ImportException {
 		final String name = mapFileName(displayName);
 		if (name == null) {
@@ -262,10 +317,16 @@ public final class CustomContent {
 			throw new ImportException(Problem.NO_FOLDER, null);
 		}
 		final File folder = new File(root, IMPORT_FOLDER);
+		final long free = folder.getUsableSpace();
+		if (!fits(size, free)) {
+			throw new ImportException(Problem.NO_SPACE, null, size, free);
+		}
 		// Not named like a map until it is checked, so that a list made meanwhile never offers half a file.
 		final File partial = new File(folder, name + ".part");
 		try {
-			Files.copy(in, partial.toPath(), StandardCopyOption.REPLACE_EXISTING);
+			try (InputStream source = in) {
+				Files.copy(source, partial.toPath(), StandardCopyOption.REPLACE_EXISTING);
+			}
 			check(partial);
 			final File map = new File(folder, name);
 			Files.move(partial.toPath(), map.toPath(), StandardCopyOption.REPLACE_EXISTING);
@@ -277,6 +338,10 @@ public final class CustomContent {
 		}
 		catch (final IOException | RuntimeException e) {
 			partial.delete();
+			final long left = folder.getUsableSpace();
+			if ((size < 0) && (left < MIN_FREE_UNKNOWN)) {
+				throw new ImportException(Problem.NO_SPACE, e, 0, left);
+			}
 			throw new ImportException(Problem.IO, e);
 		}
 	}

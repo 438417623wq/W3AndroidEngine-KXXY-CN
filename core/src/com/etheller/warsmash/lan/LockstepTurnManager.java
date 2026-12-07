@@ -12,10 +12,12 @@ import com.etheller.warsmash.viewer5.handlers.w3x.replay.ReplayRecording;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.ChecksumSteps;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.SimulationChecksum;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerCommandCodec;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerCommandRecorder;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerUnitOrderExecutor;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerUnitOrderListener;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.JassGameEventsWar3;
 
 import net.warsmash.lan.client.LanClient;
 import net.warsmash.lan.protocol.LanData.CmdEntry;
@@ -86,6 +88,14 @@ public final class LockstepTurnManager implements GameTurnManager {
 
 		/** The slot a participant plays, or -1. */
 		int slotOf(int participant);
+
+		/**
+		 * Whether the map's own script tells the players that this participant left once the player leaves, so the
+		 * interface does not say it a second time.
+		 */
+		default boolean scriptAnnouncesLeaving(final int participant) {
+			return false;
+		}
 
 		/** Whether a player's pause or the map's script has stopped the simulation. */
 		default boolean simPaused() {
@@ -365,7 +375,7 @@ public final class LockstepTurnManager implements GameTurnManager {
 	private void checkHostLoss() {
 		final int host = this.play.takeHostLoss();
 		if (host >= 0) {
-			this.play.onPresence(host, LanProtocol.PRESENCE_LEFT);
+			this.play.onPresence(host, LanProtocol.PRESENCE_LEFT, this.game.scriptAnnouncesLeaving(host));
 			leave(host);
 			this.offlineSteps = OFFLINE_GRACE_STEPS;
 		}
@@ -431,7 +441,8 @@ public final class LockstepTurnManager implements GameTurnManager {
 		}
 		for (final PresenceEntry change : turn.presence) {
 			if (this.play != null) {
-				this.play.onPresence(change.participant, change.state);
+				this.play.onPresence(change.participant, change.state,
+						change.state == LanProtocol.PRESENCE_LEFT && this.game.scriptAnnouncesLeaving(change.participant));
 			}
 			if (change.state == LanProtocol.PRESENCE_LEFT) {
 				leave(change.participant);
@@ -556,6 +567,17 @@ public final class LockstepTurnManager implements GameTurnManager {
 				this.appliers.put(slot, applier);
 			}
 			return applier;
+		}
+
+		@Override
+		public boolean scriptAnnouncesLeaving(final int participant) {
+			final int slot = slotOf(participant);
+			if ((slot < 0) || (slot >= this.simulation.getGameData().getMaxPlayers())) {
+				return false;
+			}
+			final CPlayer player = this.simulation.getPlayer(slot);
+			return (player.getRemovedResult() == null)
+					&& player.hasPlayerEvents(JassGameEventsWar3.EVENT_PLAYER_LEAVE);
 		}
 
 		@Override

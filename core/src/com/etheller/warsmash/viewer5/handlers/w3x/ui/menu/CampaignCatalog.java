@@ -250,6 +250,37 @@ public final class CampaignCatalog {
 		}
 	}
 
+	/**
+	 * The game's campaign section whose background screen a campaign's information names (the editor's campaign screen
+	 * list); null for its own model (-1), the menu screens and any number the list does not have.
+	 */
+	private static String backgroundSection(final int index) {
+		switch (index) {
+		case 0:
+			return "Tutorial";
+		case 1:
+		case 12:
+			return "Human";
+		case 2:
+			return "Orc";
+		case 3:
+		case 13:
+			return "Undead";
+		case 4:
+			return "NightElf";
+		case 8:
+			return "NightElfEx";
+		case 9:
+			return "HumanEx";
+		case 10:
+			return "UndeadEx";
+		case 11:
+			return "OrcEx";
+		default:
+			return null;
+		}
+	}
+
 	/** Blood Elves, as a campaign's name or description calls them. */
 	private static final Pattern BLOOD_ELVES = Pattern.compile(
 			"blood[\\s-]*el(f|ves|ven)|sin['\u2019]?\\s*dorei|quel['\u2019]?\\s*thalas|silvermoon",
@@ -262,7 +293,8 @@ public final class CampaignCatalog {
 
 	/**
 	 * A custom campaign's entry, read from its open file: its mission buttons, in the look of the game's campaign of
-	 * the race whose interface it asks for (the expansion's when the campaign is made for it and the list has it). A
+	 * the campaign screen its information names or, when it names none the list has, the race whose interface it asks
+	 * for (the expansion's when the campaign is made for it and the list has it). A
 	 * Human campaign of the Blood Elves, told by its name or description, has the look of the expansion's Blood Elf
 	 * campaign.
 	 *
@@ -271,8 +303,9 @@ public final class CampaignCatalog {
 	public Entry customEntry(final War3Campaign campaign, final CCampaignProgress.Snapshot progress) {
 		final War3CampaignW3f info = campaign.getInfo();
 		final String race = raceSection(info.getInterfaceRace());
-		Entry look = null;
-		if ("Human".equals(race)
+		final String screen = backgroundSection(info.getBackgroundIndex());
+		Entry look = screen != null ? entryOfSection(screen) : null;
+		if ((look == null) && "Human".equals(race)
 				&& tellsOfBloodElves(campaign.getName() + "\n" + campaign.text(info.getDescription()))) {
 			look = entryOfSection("HumanEx");
 		}

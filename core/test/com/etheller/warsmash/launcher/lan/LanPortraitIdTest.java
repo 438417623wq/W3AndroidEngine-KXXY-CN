@@ -14,6 +14,18 @@ import net.warsmash.lan.protocol.LanMessages;
 import net.warsmash.lan.protocol.LanProtocol;
 
 class LanPortraitIdTest {
+	/** The last portrait the Reforged data has (p209). */
+	private static final int LAST_REFORGED = 209;
+	/** Reforged portraits that have no classic match by name (ships, machines, dragons, beasts, title art). */
+	private static final java.util.Set<Integer> REFORGED_WITHOUT_PAIR = new java.util.HashSet<>(java.util.Arrays.asList(
+			5, 15, 24, 26, 51, 60, 61, 85, 86, 87, 88, 111, 114, 131, 132, 133, 145, 158, 160, 161, 168, 169, 170, 171,
+			172, 173, 174, 175, 176, 177, 179, 180, 181, 183, 184, 199, 200, 203, 204, 205, 206, 207));
+	/** Classic buttons that have no Reforged match by name. */
+	private static final java.util.Set<String> CLASSIC_WITHOUT_PAIR = new java.util.HashSet<>(java.util.Arrays.asList(
+			"BTNGarithos", "BTNDragonHawk", "BTNSteamTank", "BTNTrollBatRider", "BTNGargoyle", "BTNMountainGiant",
+			"BTNHippogriffRider", "BTNFaerieDragon", "BTNHeroAlchemist", "BTNMurloc", "BTNSatyr", "BTNFurbolg",
+			"BTNCentaurKhan", "BTNHarpyQueen", "BTNGnollKing"));
+
 	@Test
 	void aClassicPortraitIsNamedByItsButton() {
 		final String id = LanPortraitId.encode(1, false);
@@ -40,10 +52,74 @@ class LanPortraitIdTest {
 	}
 
 	@Test
-	void theOtherSkinsPortraitIsNotShownAsSomethingElse() {
-		assertEquals(-1, LanPortraitId.decode(LanPortraitId.encode(0, false), true));
-		assertEquals(-1, LanPortraitId.decode(LanPortraitId.encode(3, true), false));
+	void theOtherSkinsPortraitIsShownAsItsPair() {
+		assertEquals(138, LanPortraitId.decode(LanPortraitId.encode(0, false), true));
+		assertEquals(LanPortraitId.decode("c:BTNWisp", false),
+				LanPortraitId.decode(LanPortraitId.encode(3, true), false));
 		assertNotEquals("", LanPortraitId.encode(0, false));
+	}
+
+	@Test
+	void everyReforgedPortraitHasAClassicPairUnlessNoneMatches() {
+		for (int number = 1; number <= LAST_REFORGED; number++) {
+			if ((number >= 63) && (number <= 67)) {
+				continue; // the game data has no p063 to p067
+			}
+			final int pair = LanPortraitId.decode("r:" + number, false);
+			if (REFORGED_WITHOUT_PAIR.contains(number)) {
+				assertEquals(-1, pair, "r:" + number);
+			}
+			else {
+				assertNotEquals(-1, pair, "r:" + number);
+			}
+		}
+	}
+
+	@Test
+	void everyClassicPortraitHasAReforgedPairUnlessNoneMatches() {
+		for (int i = 0; i < SkinArt.portraitCount(false); i++) {
+			final String id = LanPortraitId.encode(i, false);
+			final int pair = LanPortraitId.decode(id, true);
+			if (CLASSIC_WITHOUT_PAIR.contains(id.substring(2))) {
+				assertEquals(-1, pair, id);
+			}
+			else {
+				assertTrue((pair >= 0) && (pair < LAST_REFORGED) && ((pair < 62) || (pair > 66)), id + " -> " + pair);
+			}
+		}
+	}
+
+	@Test
+	void theChosenPictureIsPreparedInTheOtherSkinToo() {
+		assertEquals("portrait-reforged-160.png", LanPortraitId.file("r:160", false));
+		assertEquals(SkinArt.portraitFile(159), LanPortraitId.file("r:160", true));
+		assertEquals("portrait-classic-00.png", LanPortraitId.file("c:BTNHeroPaladin", true));
+		assertEquals(SkinArt.portraitFile(0), LanPortraitId.file("c:BTNHeroPaladin", false));
+		assertEquals(SkinArt.portraitFile(7), LanPortraitId.file("7", true));
+		assertNull(LanPortraitId.file("c:NoSuchButton", true));
+		assertNull(LanPortraitId.file("", false));
+		assertNull(LanPortraitId.file(null, true));
+		for (final boolean reforged : new boolean[] { false, true }) {
+			final java.util.Set<String> names = new java.util.HashSet<>();
+			for (final SkinArt.Item item : SkinArt.items(reforged)) {
+				names.add(item.name);
+			}
+			for (int i = 0; i < SkinArt.portraitCount(!reforged); i++) {
+				assertTrue(names.contains(SkinArt.portraitFile(!reforged, i, reforged)), "skin " + reforged + " " + i);
+			}
+		}
+	}
+
+	@Test
+	void theChosenPictureComesFirstThenItsPairThenTheInitial() {
+		final java.util.Set<String> has = new java.util.HashSet<>();
+		has.add("portrait-reforged-160.png");
+		has.add(SkinArt.portraitFile(3));
+		assertEquals("portrait-reforged-160.png", LanPortraitId.pick("portrait-reforged-160.png", 3, has::contains));
+		assertEquals(SkinArt.portraitFile(3), LanPortraitId.pick("portrait-reforged-161.png", 3, has::contains));
+		assertEquals(SkinArt.portraitFile(3), LanPortraitId.pick(null, 3, has::contains));
+		assertNull(LanPortraitId.pick("portrait-reforged-161.png", 4, has::contains));
+		assertNull(LanPortraitId.pick(null, -1, has::contains));
 	}
 
 	@Test
@@ -68,7 +144,10 @@ class LanPortraitIdTest {
 		assertTrue(LanPortraitTable.pairs().length >= 80);
 		assertEquals("BTNJaina", LanPortraitTable.classicFor(93));
 		assertEquals(93, LanPortraitTable.reforgedFor("BTNJaina"));
-		assertNull(LanPortraitTable.classicFor(1));
+		assertEquals("BTNAcolyte", LanPortraitTable.classicFor(1));
+		assertEquals(1, LanPortraitTable.reforgedFor("BTNAcolyte"));
+		assertNull(LanPortraitTable.classicFor(160));
+		assertEquals(0, LanPortraitTable.reforgedFor("BTNMurloc"));
 		assertEquals(0, LanPortraitTable.reforgedFor("BTNNoSuchButton"));
 		final int jainaClassic = LanPortraitId.decode("c:BTNJaina", false);
 		assertEquals(92, LanPortraitId.decode("c:BTNJaina", true));
@@ -122,11 +201,15 @@ class LanPortraitIdTest {
 		s.portraits.put(2, "5");
 		final LanLobbyView classic = LanLobbyView.of(s, 0, null, -1, false);
 		assertEquals(0, classic.rows.get(0).portrait);
-		assertEquals(-1, classic.rows.get(1).portrait);
+		assertEquals(SkinArt.portraitFile(0), classic.rows.get(0).portraitFile);
+		assertEquals(LanPortraitId.decode("c:BTNBanshee", false), classic.rows.get(1).portrait);
+		assertEquals("portrait-reforged-041.png", classic.rows.get(1).portraitFile);
 		assertEquals(5, classic.rows.get(2).portrait);
 		final LanLobbyView reforged = LanLobbyView.of(s, 0, null, -1, true);
-		assertEquals(-1, reforged.rows.get(0).portrait);
+		assertEquals(138, reforged.rows.get(0).portrait);
+		assertEquals("portrait-classic-00.png", reforged.rows.get(0).portraitFile);
 		assertEquals(40, reforged.rows.get(1).portrait);
+		assertEquals(SkinArt.portraitFile(40), reforged.rows.get(1).portraitFile);
 		assertEquals(5, reforged.rows.get(2).portrait);
 	}
 }

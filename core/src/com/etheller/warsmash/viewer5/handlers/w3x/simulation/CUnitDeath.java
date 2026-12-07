@@ -190,7 +190,7 @@ final class CUnitDeath {
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_DEATH);
 		if (eventList != null) {
 			// A death trigger may register or destroy events on this unit while it runs.
-			for (final CWidgetEvent event : new ArrayList<>(eventList)) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitDeathScope(JassGameEventsWar3.EVENT_UNIT_DEATH,
 						event.getTrigger(), self, source, simulation.getPlayer(self.playerIndex)));
 			}
@@ -207,7 +207,7 @@ final class CUnitDeath {
 	static void fireDecayEvents(final CUnit self, final CSimulation simulation) {
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_DECAY);
 		if (eventList != null) {
-			for (final CWidgetEvent event : new ArrayList<>(eventList)) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitDecayScope(JassGameEventsWar3.EVENT_UNIT_DECAY,
 						event.getTrigger(), self, simulation.getPlayer(self.playerIndex)));
 			}

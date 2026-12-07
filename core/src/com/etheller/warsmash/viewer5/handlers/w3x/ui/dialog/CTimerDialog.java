@@ -81,7 +81,40 @@ public class CTimerDialog extends AllocatedHandle {
 
 	public void setTitle(final String title) {
 		this.title = title;
-		this.rootFrame.setText(this.titleFrame, title);
+		this.rootFrame.setText(this.titleFrame, withoutTrailingSpaces(title));
+	}
+
+	/**
+	 * A title is one line unless its words wrap; the spaces a map pads it with would wrap into a second, empty line
+	 * that lifts the text off the middle of the dialog.
+	 */
+	public static String withoutTrailingSpaces(final String text) {
+		int end = text.length();
+		boolean reset = false;
+		if ((end >= 2) && (text.charAt(end - 2) == '|') && ((text.charAt(end - 1) == 'r') || (text.charAt(end - 1) == 'R'))) {
+			reset = true;
+			end -= 2;
+		}
+		final int keep = end;
+		while ((end > 0) && (text.charAt(end - 1) == ' ')) {
+			end--;
+		}
+		if (end == keep) {
+			return text;
+		}
+		return reset ? text.substring(0, end) + text.substring(keep) : text.substring(0, end);
+	}
+
+	public String getTitle() {
+		return this.title;
+	}
+
+	/** The seconds the dialog counts down now, or -1 when it counts nothing. */
+	public float getRemainingSeconds(final CSimulation simulation) {
+		if (this.timer != null) {
+			return this.timer.getRemaining(simulation);
+		}
+		return this.realTime ? getRealTimeRemaining(simulation) : -1;
 	}
 
 	public void setValue(final GameUI rootFrame, final String value) {

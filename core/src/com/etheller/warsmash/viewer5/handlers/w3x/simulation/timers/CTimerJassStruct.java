@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import com.etheller.interpreter.ast.util.EventLists;
 import com.etheller.interpreter.ast.debug.JassException;
 import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.interpreter.ast.scope.trigger.Trigger;
@@ -58,8 +59,8 @@ public class CTimerJassStruct extends CTimerJassBase implements CExtensibleHandl
 		// behavior when we
 		// are only halfway done firing.
 		final CodeJassValue handlerFunc = this.handlerFunc;
-		final List<Trigger> eventTriggers = this.eventTriggers.isEmpty() ? Collections.emptyList()
-				: new ArrayList<>(this.eventTriggers);
+		final Iterable<Trigger> eventTriggers = this.eventTriggers.isEmpty() ? Collections.<Trigger>emptyList()
+				: EventLists.firing(this.eventTriggers);
 		final GlobalScope globalScope = simulation.getGlobalScope();
 		// 1.29: the expire-event triggers run before the timer's own callback.
 		for (final Trigger trigger : eventTriggers) {

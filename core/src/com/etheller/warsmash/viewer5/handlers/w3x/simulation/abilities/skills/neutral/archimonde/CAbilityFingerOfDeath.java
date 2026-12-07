@@ -1,5 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.archimonde;
 
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedAddedFields;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedLightning;
 import com.etheller.warsmash.units.GameObject;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
@@ -19,10 +21,20 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.C
  * Finger of Death (also Finger of Pain and the item version): a bolt from the caster strikes the target for the
  * damage (Data C) at once; the bolt stays for the graphic duration (Data B).
  */
-public class CAbilityFingerOfDeath extends CAbilityTargetSpellBase {
+public class CAbilityFingerOfDeath extends CAbilityTargetSpellBase implements SavedAddedFields {
 	private float graphicDuration;
 	private float damage;
+	private String lightningName;
+	/** Held only by saves made when lightning types were ids; the name is made from it on load. */
 	private War3ID lightningId;
+
+	@Override
+	public void initAddedFields(final java.util.Set<String> fieldNames) {
+		if (lightningId != null) {
+			lightningName = SavedLightning.legacyName(lightningId);
+			lightningId = null;
+		}
+	}
 
 	public CAbilityFingerOfDeath(final int handleId, final War3ID alias) {
 		super(handleId, alias);
@@ -37,7 +49,7 @@ public class CAbilityFingerOfDeath extends CAbilityTargetSpellBase {
 	public void populateData(final GameObject worldEditorAbility, final int level) {
 		this.graphicDuration = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_B + level, 0);
 		this.damage = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_C + level, 0);
-		this.lightningId = AbstractCAbilityTypeDefinition.getLightningId(worldEditorAbility, level);
+		this.lightningName = AbstractCAbilityTypeDefinition.getLightningName(worldEditorAbility, level);
 	}
 
 	@Override
@@ -46,8 +58,8 @@ public class CAbilityFingerOfDeath extends CAbilityTargetSpellBase {
 		if (targetUnit == null) {
 			return false;
 		}
-		if ((this.lightningId != null) && !War3ID.NONE.equals(this.lightningId)) {
-			simulation.createLightning(caster, this.lightningId, targetUnit, this.graphicDuration);
+		if ((this.lightningName != null) && !this.lightningName.isEmpty()) {
+			simulation.createLightning(caster, this.lightningName, targetUnit, this.graphicDuration);
 		}
 		simulation.createTemporarySpellEffectOnUnit(targetUnit, getAlias(), CEffectType.TARGET);
 		if (targetUnit.isMagicImmune()) {

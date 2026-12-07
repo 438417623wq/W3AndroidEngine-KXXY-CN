@@ -245,6 +245,12 @@ public class FolderDataSource implements DataSource {
 	}
 
 	@Override
+	public String originOf(final String filepath) {
+		final File file = fileOnDisk(filepath);
+		return file == null ? null : Long.toHexString(file.length()) + "-" + Long.toHexString(file.lastModified());
+	}
+
+	@Override
 	public File fileOnDisk(final String filepath) {
 		final String storedPath = findStoredPath(filepath);
 		return storedPath == null ? null : this.folderPath.resolve(storedPath).toFile();

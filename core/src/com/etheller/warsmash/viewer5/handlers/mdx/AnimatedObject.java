@@ -3,6 +3,7 @@ package com.etheller.warsmash.viewer5.handlers.mdx;
 import java.util.HashMap;
 import java.util.Map;
 
+import com.etheller.warsmash.util.RenderMathUtils;
 import com.etheller.warsmash.util.War3ID;
 import com.hiveworkshop.rms.parsers.mdlx.MdlxAnimatedObject;
 import com.hiveworkshop.rms.parsers.mdlx.timeline.MdlxFloatArrayTimeline;
@@ -90,7 +91,7 @@ public class AnimatedObject {
 			}
 		}
 
-		System.arraycopy(defaultValue, 0, out, 0, 3);
+		RenderMathUtils.copy(defaultValue, 0, out, 0, 3);
 
 		return -1;
 	}
@@ -105,7 +106,7 @@ public class AnimatedObject {
 			}
 		}
 
-		System.arraycopy(defaultValue, 0, out, 0, 4);
+		RenderMathUtils.copy(defaultValue, 0, out, 0, 4);
 
 		return -1;
 	}

@@ -173,7 +173,6 @@ final class MemoryState {
 		DataSourceFDFParserBuilder.releaseParsed();
 		SAMPLER.execute(() -> {
 			System.gc();
-			System.gc();
 			note(context, event + ", collected");
 		});
 	}

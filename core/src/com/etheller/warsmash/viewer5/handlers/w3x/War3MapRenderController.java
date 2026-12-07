@@ -160,7 +160,7 @@ public class War3MapRenderController implements SimulationRenderController {
 
 	@Override
 	public SimulationRenderComponentLightning createLightning(final CSimulation simulation,
-			final War3ID lightningId, final CUnit source, final CUnit target) {
+			final String lightningId, final CUnit source, final CUnit target) {
 		final RenderUnit renderPeerSource = this.viewer.getRenderPeer(source);
 		final RenderWidget renderPeerTarget = this.viewer.getRenderPeer(target);
 		return this.viewer.createLightning(lightningId, renderPeerSource,
@@ -169,7 +169,7 @@ public class War3MapRenderController implements SimulationRenderController {
 
 	@Override
 	public SimulationRenderComponentLightning createLightning(final CSimulation simulation,
-			final War3ID lightningId, final CUnit source, final CUnit target,
+			final String lightningId, final CUnit source, final CUnit target,
 			final Float duration) {
 		final RenderUnit renderPeerSource = this.viewer.getRenderPeer(source);
 		final RenderWidget renderPeerTarget = this.viewer.getRenderPeer(target);
@@ -183,9 +183,11 @@ public class War3MapRenderController implements SimulationRenderController {
 			final CUnit target, final int index) {
 		final RenderUnit renderPeerSource = this.viewer.getRenderPeer(source);
 		final RenderWidget renderPeerTarget = this.viewer.getRenderPeer(target);
-		final List<War3ID> lightnings = this.viewer.getLightningEffectList(lightningId);
-		return this.viewer.createLightning(lightnings.get(index), renderPeerSource,
-				renderPeerTarget);
+		final String lightning = War3MapViewer.lightningAt(this.viewer.getLightningEffectList(lightningId), index);
+		if (lightning == null) {
+			return SimulationRenderComponentLightning.DO_NOTHING;
+		}
+		return this.viewer.createLightning(lightning, renderPeerSource, renderPeerTarget);
 	}
 
 	@Override
@@ -194,12 +196,11 @@ public class War3MapRenderController implements SimulationRenderController {
 			final CUnit target, final int index, final Float duration) {
 		final RenderUnit renderPeerSource = this.viewer.getRenderPeer(source);
 		final RenderWidget renderPeerTarget = this.viewer.getRenderPeer(target);
-		final List<War3ID> lightnings = this.viewer.getLightningEffectList(lightningId);
-		if (index >= lightnings.size()) {
+		final String lightning = War3MapViewer.lightningAt(this.viewer.getLightningEffectList(lightningId), index);
+		if (lightning == null) {
 			return SimulationRenderComponentLightning.DO_NOTHING;
 		}
-		return this.viewer.createLightning(lightnings.get(index), renderPeerSource,
-				renderPeerTarget, duration);
+		return this.viewer.createLightning(lightning, renderPeerSource, renderPeerTarget, duration);
 	}
 
 	@Override

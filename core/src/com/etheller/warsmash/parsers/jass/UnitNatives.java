@@ -51,6 +51,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.ni
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CAttackType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CGenericDamageFlags;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrder;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderTargetWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerColor;
@@ -71,8 +72,11 @@ import java.util.List;
  * Unit natives: creation, life and state, position and movement, appearance and properties.
  */
 final class UnitNatives extends CommonNatives {
+	private final RenderSide render;
+
 	UnitNatives(final CommonEnvironment environment) {
 		super(environment);
+		this.render = RenderSide.of(this.war3MapViewer);
 	}
 
 	@Override
@@ -664,6 +668,10 @@ final class UnitNatives extends CommonNatives {
 						if ((whichWidget instanceof CUnit) && ((CUnit) whichWidget).isDead()) {
 							((CUnit) whichWidget).setDeadScriptLife(life);
 						}
+						else if (whichWidget instanceof CUnit) {
+							// Measured on 1.29: a unit's life set above its maximum reads the maximum.
+							whichWidget.setLife(this.simulation, Math.min(life, ((CUnit) whichWidget).getMaximumLife()));
+						}
 						else {
 							whichWidget.setLife(this.simulation, life);
 						}
@@ -934,6 +942,9 @@ final class UnitNatives extends CommonNatives {
 					}
 					final CUnitType unitTypeByJassLegacyName = this.simulation.getUnitData()
 							.getUnitTypeByJassLegacyName(legacyName);
+					if (unitTypeByJassLegacyName == null) {
+						return unitType.getNullValue();
+					}
 					final CUnit newUnit = this.simulation.createUnitSimple(
 							unitTypeByJassLegacyName.getTypeId(), player.getId(), (float) x, (float) y,
 							(float) facing);
@@ -970,6 +981,9 @@ final class UnitNatives extends CommonNatives {
 					}
 					final CUnitType unitTypeByJassLegacyName = this.simulation.getUnitData()
 							.getUnitTypeByJassLegacyName(legacyName);
+					if (unitTypeByJassLegacyName == null) {
+						return unitType.getNullValue();
+					}
 					final float x = whichLocation == null ? 0 : (float) whichLocation.x;
 					final float y = whichLocation == null ? 0 : (float) whichLocation.y;
 					final CUnit newUnit = this.simulation
@@ -1076,6 +1090,7 @@ final class UnitNatives extends CommonNatives {
 						whichUnit.setX(positionX, this.simulation.getWorldCollision(),
 								this.simulation.getRegionManager());
 						whichUnit.setRegionEventsDeferred(false);
+						this.simulation.unitRepositioned(whichUnit);
 					}
 					return null;
 				});
@@ -1088,6 +1103,7 @@ final class UnitNatives extends CommonNatives {
 						whichUnit.setY(positionX, this.simulation.getWorldCollision(),
 								this.simulation.getRegionManager());
 						whichUnit.setRegionEventsDeferred(false);
+						this.simulation.unitRepositioned(whichUnit);
 					}
 					return null;
 				});
@@ -1355,10 +1371,12 @@ final class UnitNatives extends CommonNatives {
 						return null;
 					}
 					whichUnit.setFacingAndDrawnFacing((float) facing);
-					final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
-					if (renderPeer != null) {
-						renderPeer.setFacing((float) facing);
-					}
+					render.post(RenderSide.WORLD, () -> {
+						final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
+						if (renderPeer != null) {
+							renderPeer.setFacing((float) facing);
+						}
+					});
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("RemoveGuardPosition",
@@ -1529,8 +1547,10 @@ final class UnitNatives extends CommonNatives {
 						orderId = whichUnit.getCurrentOrder().getOrderId();
 						// 1.29: hold position reads 0, also while it attacks, and so does the
 						// ambush (Shadowmeld) state; patrol
-						// reads 851991; a Peasant raising its building reads repair.
-						if ((orderId == OrderIds.holdposition) || (orderId == OrderIds.ambush)) {
+						// reads 851991; a Peasant raising its building reads repair. Stop reads 0 also when it was
+						// given through a group order, and an order on a target that a script removed reads 0 at once.
+						if ((orderId == OrderIds.holdposition) || (orderId == OrderIds.ambush)
+								|| (orderId == OrderIds.stop) || isOrderTargetRemoved(whichUnit.getCurrentOrder())) {
 							orderId = 0;
 						}
 						else if (orderId == OrderIds.patrol) {
@@ -1579,6 +1599,15 @@ final class UnitNatives extends CommonNatives {
 				});
 	}
 
+	private boolean isOrderTargetRemoved(final COrder order) {
+		if (!(order instanceof COrderTargetWidget)) {
+			return false;
+		}
+		final CWidget target = ((COrderTargetWidget) order).getTarget(this.simulation);
+		return (target == null) || ((target instanceof CUnit) && (((CUnit) target).isRemovedFromGame()
+				|| this.simulation.isRemovalPending((CUnit) target)));
+	}
+
 	private static boolean isRootingOrder(final COrder order) {
 		return (order != null) && ((order.getOrderId() == OrderIds.root) || (order.getOrderId() == OrderIds.unroot));
 	}
@@ -1599,30 +1628,39 @@ final class UnitNatives extends CommonNatives {
 					final float scaleX = arguments.get(1).visit(RealJassValueVisitor.getInstance()).floatValue();
 					final float scaleY = arguments.get(2).visit(RealJassValueVisitor.getInstance()).floatValue();
 					final float scaleZ = arguments.get(3).visit(RealJassValueVisitor.getInstance()).floatValue();
-					final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
-					if (renderPeer != null) {
-						renderPeer.instance.setUniformScale(scaleX);
+					if (whichUnit != null) {
+						whichUnit.setScalingOverride(scaleX);
 					}
+					render.post(RenderSide.WORLD, () -> {
+						final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
+						if (renderPeer != null) {
+							renderPeer.instance.setUniformScale(scaleX);
+						}
+					});
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetUnitTimeScale",
 				(arguments, globalScope, triggerScope) -> {
 					final CUnit whichUnit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
 					final float timeScale = arguments.get(1).visit(RealJassValueVisitor.getInstance()).floatValue();
-					final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
-					if (renderPeer != null) {
-						renderPeer.instance.setAnimationSpeed(timeScale);
-					}
+					render.post(RenderSide.WORLD, () -> {
+						final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
+						if (renderPeer != null) {
+							renderPeer.instance.setAnimationSpeed(timeScale);
+						}
+					});
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetUnitBlendTime",
 				(arguments, globalScope, triggerScope) -> {
 					final CUnit whichUnit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
 					final float blendTime = arguments.get(1).visit(RealJassValueVisitor.getInstance()).floatValue();
-					final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
-					if (renderPeer != null) {
-						renderPeer.instance.setBlendTime(blendTime);
-					}
+					render.post(RenderSide.WORLD, () -> {
+						final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
+						if (renderPeer != null) {
+							renderPeer.instance.setBlendTime(blendTime);
+						}
+					});
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetUnitVertexColor",
@@ -1642,20 +1680,24 @@ final class UnitNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final CUnit whichUnit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
 					final String whichAnimation = arguments.get(1).visit(StringJassValueVisitor.getInstance());
-					final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
-					if ((renderPeer != null) && (whichAnimation != null)) {
-						renderPeer.queueAnimation(whichAnimation);
-					}
+					render.post(RenderSide.WORLD, () -> {
+						final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
+						if ((renderPeer != null) && (whichAnimation != null)) {
+							renderPeer.queueAnimation(whichAnimation);
+						}
+					});
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetUnitAnimation",
 				(arguments, globalScope, triggerScope) -> {
 					final CUnit whichUnit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
 					final String whichAnimation = arguments.get(1).visit(StringJassValueVisitor.getInstance());
-					final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
-					if ((renderPeer != null) && (whichAnimation != null)) {
-						renderPeer.playAnimation(whichAnimation);
-					}
+					render.post(RenderSide.WORLD, () -> {
+						final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
+						if ((renderPeer != null) && (whichAnimation != null)) {
+							renderPeer.playAnimation(whichAnimation);
+						}
+					});
 					if (whichUnit != null) {
 						whichUnit.holdScriptAnimation();
 					}
@@ -1664,9 +1706,13 @@ final class UnitNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("ResetUnitAnimation",
 				(arguments, globalScope, triggerScope) -> {
 					final CUnit whichUnit = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
-					final RenderUnit renderPeer = whichUnit == null ? null : war3MapViewer.getRenderPeer(whichUnit);
-					if (renderPeer != null) {
-						renderPeer.resetAnimation();
+					if (whichUnit != null) {
+						render.post(RenderSide.WORLD, () -> {
+							final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
+							if (renderPeer != null) {
+								renderPeer.resetAnimation();
+							}
+						});
 					}
 					if (whichUnit != null) {
 						whichUnit.releaseScriptAnimation();
@@ -1677,10 +1723,12 @@ final class UnitNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final CUnit whichUnit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
 					final int whichAnimation = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
-					final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
-					if (renderPeer != null) {
-						renderPeer.playAnimation(whichAnimation);
-					}
+					render.post(RenderSide.WORLD, () -> {
+						final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
+						if (renderPeer != null) {
+							renderPeer.playAnimation(whichAnimation);
+						}
+					});
 					if (whichUnit != null) {
 						whichUnit.holdScriptAnimation();
 					}
@@ -1692,10 +1740,12 @@ final class UnitNatives extends CommonNatives {
 					final String whichAnimation = arguments.get(1).visit(StringJassValueVisitor.getInstance());
 					final CRarityControl rarityControl = nullable(arguments, 2,
 							ObjectJassValueVisitor.getInstance());
-					final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
-					if (renderPeer != null) {
-						renderPeer.playAnimationWithRarity(whichAnimation, rarityControl);
-					}
+					render.post(RenderSide.WORLD, () -> {
+						final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
+						if ((renderPeer != null) && (whichAnimation != null)) {
+							renderPeer.playAnimationWithRarity(whichAnimation, rarityControl);
+						}
+					});
 					if (whichUnit != null) {
 						whichUnit.holdScriptAnimation();
 					}
@@ -1706,10 +1756,12 @@ final class UnitNatives extends CommonNatives {
 					final CUnit whichUnit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
 					final String animProperties = arguments.get(1).visit(StringJassValueVisitor.getInstance());
 					final boolean add = arguments.get(2).visit(BooleanJassValueVisitor.getInstance());
-					final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
-					if (renderPeer != null) {
-						renderPeer.addAnimationProperties(animProperties, add);
-					}
+					render.post(RenderSide.WORLD, () -> {
+						final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
+						if ((renderPeer != null) && (animProperties != null)) {
+							renderPeer.addAnimationProperties(animProperties, add);
+						}
+					});
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetUnitLookAt",
@@ -1720,20 +1772,24 @@ final class UnitNatives extends CommonNatives {
 					final float offsetX = arguments.get(3).visit(RealJassValueVisitor.getInstance()).floatValue();
 					final float offsetY = arguments.get(4).visit(RealJassValueVisitor.getInstance()).floatValue();
 					final float offsetZ = arguments.get(5).visit(RealJassValueVisitor.getInstance()).floatValue();
-					final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
-					final RenderUnit renderPeerTarget = war3MapViewer.getRenderPeer(lookAtTarget);
-					if ((renderPeer != null) && (renderPeerTarget != null)) {
-						renderPeer.lockTargetFacing(boneNameString, renderPeerTarget, offsetX, offsetY, offsetZ);
-					}
+					render.post(RenderSide.WORLD, () -> {
+						final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
+						final RenderUnit renderPeerTarget = war3MapViewer.getRenderPeer(lookAtTarget);
+						if ((renderPeer != null) && (renderPeerTarget != null)) {
+							renderPeer.lockTargetFacing(boneNameString, renderPeerTarget, offsetX, offsetY, offsetZ);
+						}
+					});
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("ResetUnitLookAt",
 				(arguments, globalScope, triggerScope) -> {
 					final CUnit whichUnit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
-					final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
-					if (renderPeer != null) {
-						renderPeer.resetLookAt();
-					}
+					render.post(RenderSide.WORLD, () -> {
+						final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
+						if (renderPeer != null) {
+							renderPeer.resetLookAt();
+						}
+					});
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetUnitAnimationByTag",

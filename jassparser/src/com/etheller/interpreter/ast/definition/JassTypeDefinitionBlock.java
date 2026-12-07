@@ -12,6 +12,14 @@ public class JassTypeDefinitionBlock implements JassDefinitionBlock {
 		this.supertype = supertype;
 	}
 
+	public String getId() {
+		return this.id;
+	}
+
+	public String getSupertype() {
+		return this.supertype;
+	}
+
 	@Override
 	public void define(final Scope scope, final JassProgram jassProgram) {
 		scope.loadTypeDefinition(this.id, this.supertype);

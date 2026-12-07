@@ -1,11 +1,13 @@
 package com.etheller.interpreter.ast.execution;
 
+import com.etheller.interpreter.ast.execution.instruction.BeginFunctionInstruction;
 import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.interpreter.ast.scope.TriggerExecutionScope;
 import com.etheller.interpreter.ast.util.JassSettings;
 import com.etheller.warsmash.util.Log;
 
 public class JassThread {
+	private static final int MAX_STACK_LOG = 6;
 	public JassStackFrame stackFrame;
 	public GlobalScope globalScope;
 	public TriggerExecutionScope triggerScope;
@@ -47,11 +49,33 @@ public class JassThread {
 	 */
 	public boolean countOps(final int opCost) {
 		if ((this.opCount += opCost) >= JassSettings.OP_LIMIT) {
-			Log.warn("JASS thread stopped: operation limit");
+			Log.warn("JASS thread stopped: operation limit in " + describeCallStack());
 			halt();
 			return false;
 		}
 		return true;
+	}
+
+	/** The running function and the ones that called it, innermost first; built only when a thread is stopped. */
+	public String describeCallStack() {
+		final StringBuilder stack = new StringBuilder();
+		int shown = 0;
+		for (JassStackFrame frame = this.stackFrame; frame != null; frame = frame.stackBase) {
+			final BeginFunctionInstruction function = frame.functionNameMetaData;
+			if (function == null) {
+				continue;
+			}
+			if (shown == MAX_STACK_LOG) {
+				stack.append(" <- ...");
+				break;
+			}
+			if (shown++ > 0) {
+				stack.append(" <- ");
+			}
+			stack.append(function.getName()).append(" (").append(function.getSourceFile()).append(':')
+					.append(function.getLineNo()).append(')');
+		}
+		return shown == 0 ? "<unknown function>" : stack.toString();
 	}
 
 	public boolean isSleeping() {

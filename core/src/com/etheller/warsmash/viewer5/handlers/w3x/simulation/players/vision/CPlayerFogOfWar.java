@@ -3,15 +3,17 @@ package com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.vision;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 import com.badlogic.gdx.math.Rectangle;
 import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedAddedFields;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedTransient;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CFogMaskSettings;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSightWorld;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CFogState;
 
-public class CPlayerFogOfWar {
+public class CPlayerFogOfWar implements SavedAddedFields {
 	public static final int PATHING_RATIO = 4;
 	public static final int GRID_STEP = PATHING_RATIO * 32;
 
@@ -83,6 +85,24 @@ public class CPlayerFogOfWar {
 		}
 		this.detectedSinceUpdate = true;
 		return this.detection;
+	}
+
+	/**
+	 * A save from before the cells could be one state for all of them has the cells as an array and none of the rest;
+	 * the loading game's values for those are of its own cells, and the shared vision it passed on is of its own units.
+	 */
+	@Override
+	public void initAddedFields(final Set<String> fieldNames) {
+		if (fieldNames.contains("allCells")) {
+			this.allCells = -1;
+		}
+		if (fieldNames.contains("detectedSinceUpdate")) {
+			this.detectedSinceUpdate = this.detection != null;
+		}
+		if (fieldNames.contains("ownVisible") || fieldNames.contains("ownAllVisible")) {
+			this.ownVisible = null;
+			this.ownAllVisible = false;
+		}
 	}
 
 	public void revealAll() {

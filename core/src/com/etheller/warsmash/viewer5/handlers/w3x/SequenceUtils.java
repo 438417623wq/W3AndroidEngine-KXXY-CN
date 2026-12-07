@@ -1,7 +1,6 @@
 package com.etheller.warsmash.viewer5.handlers.w3x;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -142,7 +141,6 @@ public class SequenceUtils {
 			final EnumSet<AnimationTokens.SecondaryTag> tags, final List<Sequence> sequences,
 			final boolean allowRarityVariations, final DoubleSupplier source) {
 		List<IndexedSequence> filtered = filterSequences(type, tags, sequences);
-		final Comparator<IndexedSequence> sequenceComparator = STAND_SEQUENCE_COMPARATOR;
 
 		if (filtered.isEmpty()) {
 			// find tags
@@ -182,7 +180,32 @@ public class SequenceUtils {
 			}
 		}
 
-		filtered.sort(sequenceComparator);
+		return pickByRarity(filtered, allowRarityVariations, source);
+	}
+
+	/**
+	 * The sequence whose own name is the one asked for (a script's "Cinematic Listening One"), the variants of a name
+	 * being the sequences that differ after a dash; null when the model has none.
+	 */
+	public static IndexedSequence selectSequenceByName(final String name, final List<Sequence> sequences,
+			final boolean allowRarityVariations, final DoubleSupplier source) {
+		final String wanted = (name == null) ? "" : name.trim();
+		if (wanted.isEmpty()) {
+			return null;
+		}
+		final List<IndexedSequence> filtered = new ArrayList<>();
+		for (int i = 0, l = sequences.size(); i < l; i++) {
+			final Sequence sequence = sequences.get(i);
+			if (nameBeforeDashIs(sequence.getName(), wanted)) {
+				filtered.add(new IndexedSequence(sequence, i));
+			}
+		}
+		return pickByRarity(filtered, allowRarityVariations, source);
+	}
+
+	private static IndexedSequence pickByRarity(final List<IndexedSequence> filtered,
+			final boolean allowRarityVariations, final DoubleSupplier source) {
+		filtered.sort(STAND_SEQUENCE_COMPARATOR);
 
 		int i = 0;
 		final double randomRoll = source.getAsDouble() * 100;

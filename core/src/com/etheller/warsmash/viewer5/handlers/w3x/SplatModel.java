@@ -259,6 +259,10 @@ public class SplatModel implements Comparable<SplatModel> {
 	 * Builds the batches for the splats added since. A hundred splats added in one frame (a script making that many
 	 * units) built them a hundred times over, every one a rebuild of all of the splats there are.
 	 */
+	private boolean rebuildPending() {
+		return (this.pendingCenterOffset != null) && !this.released;
+	}
+
 	private void flushAdded() {
 		final float[] centerOffset = this.pendingCenterOffset;
 		if (centerOffset != null) {
@@ -435,12 +439,13 @@ public class SplatModel implements Comparable<SplatModel> {
 				// Units and items move their splats every frame; one standing still would upload the same data again.
 				return;
 			}
-			this.splatModel.flushAdded();
 			this.locs[0] += deltaX;
 			this.locs[2] += deltaX;
 			this.locs[1] += deltaY;
 			this.locs[3] += deltaY;
-			if (!this.hidden) {
+			// A rebuild that is waiting for the next draw takes the places from the locations; uploading to the
+			// batches it is about to replace would do the work twice.
+			if (!this.hidden && !this.splatModel.rebuildPending()) {
 				updateAfterMove(centerOffset);
 			}
 		}
@@ -449,18 +454,18 @@ public class SplatModel implements Comparable<SplatModel> {
 			if (this.splatModel.released) {
 				return;
 			}
-			this.splatModel.flushAdded();
 			final float width = this.locs[2] - this.locs[0];
 			final float height = this.locs[3] - this.locs[1];
 			this.locs[0] = x - (width / 2);
 			this.locs[2] = x + (width / 2);
 			this.locs[1] = y - (height / 2);
 			this.locs[3] = y + (height / 2);
-			updateAfterMove(centerOffset);
+			if (!this.splatModel.rebuildPending()) {
+				updateAfterMove(centerOffset);
+			}
 		}
 
 		private void updateAfterMove(final float[] centerOffset) {
-			this.splatModel.flushAdded();
 			final float x0 = this.locs[0];
 			final float y0 = this.locs[1];
 			final float x1 = this.locs[2];
@@ -560,20 +565,29 @@ public class SplatModel implements Comparable<SplatModel> {
 			if (this.splatModel.released) {
 				return;
 			}
-			this.splatModel.flushAdded();
-			this.splatModel.locations.remove(this.index);
-			this.splatModel.splatInstances.remove(this.index);
-			this.splatModel.compact(gl, centerOffset);
+			// Many units dying in a frame (a wave cleared) took the splats down one rebuild each; the batches are
+			// built once, at the next draw. The places of the others are not moved by this, only their numbers.
+			final SplatModel model = this.splatModel;
+			int at = this.index;
+			if ((at >= model.locations.size()) || (model.locations.get(at) != this.locs)) {
+				at = indexOfLocation(model.locations, this.locs);
+			}
+			if (at < 0) {
+				return;
+			}
+			model.locations.remove(at);
+			model.splatInstances.remove(at);
+			model.pendingCenterOffset = centerOffset;
 		}
 
 		public void hide() {
 			// does not remove the shadow, just makes it not show, so it would still be
 			// using GPU resources
-			if (this.splatModel.released) {
+			if (this.splatModel.released || this.splatModel.rebuildPending()) {
+				// The rebuild hides it once its batches are made.
 				this.hidden = true;
 				return;
 			}
-			this.splatModel.flushAdded();
 			final GL30 gl = Gdx.gl30;
 			for (final float[] vertex : this.vertices) {
 				for (int i = 0; i < vertex.length; i++) {
@@ -606,7 +620,7 @@ public class SplatModel implements Comparable<SplatModel> {
 			// forcing it visible again by putting the position outside the map
 			this.ix0 = this.ix1 = this.iy0 = this.iy1 = Integer.MIN_VALUE;
 			this.hidden = false;
-			if (!this.splatModel.released) {
+			if (!this.splatModel.released && !this.splatModel.rebuildPending()) {
 				updateAfterMove(centerOffset);
 			}
 		}
@@ -617,14 +631,13 @@ public class SplatModel implements Comparable<SplatModel> {
 			this.absoluteHeightValue = absoluteHeightValue;
 			if (changed) {
 				this.heightIsAbsolute = absolute;
-				if (!this.splatModel.released) {
+				if (!this.splatModel.released && !this.splatModel.rebuildPending()) {
 					updateAbsoluteHeightParams();
 				}
 			}
 		}
 
 		private void updateAbsoluteHeightParams() {
-			this.splatModel.flushAdded();
 			final GL30 gl = Gdx.gl30;
 			final float height = this.heightIsAbsolute ? this.absoluteHeightValue : NO_ABS_HEIGHT;
 			for (final float[] absHeight : this.absoluteHeights) {
@@ -634,6 +647,15 @@ public class SplatModel implements Comparable<SplatModel> {
 			gl.glBufferSubData(GL30.GL_ARRAY_BUFFER, this.absHeightsOffset + (this.startOffset / 3),
 					this.absoluteHeights.size() * 4, scratchFloats(this.absoluteHeights));
 		}
+	}
+
+	private static int indexOfLocation(final List<float[]> locations, final float[] location) {
+		for (int i = 0, n = locations.size(); i < n; i++) {
+			if (locations.get(i) == location) {
+				return i;
+			}
+		}
+		return -1;
 	}
 
 	@Override

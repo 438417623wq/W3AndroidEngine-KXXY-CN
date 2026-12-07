@@ -229,17 +229,17 @@ public final class CGroupMove {
 			}
 		}
 		final float[] slots = slots(simulation, walkers, x, y);
-		boolean success = true;
+		boolean accepted = false;
 		for (final CUnit unit : units) {
 			final int index = walkers.indexOf(unit);
 			if (index >= 0) {
-				success &= action.order(unit, slots[index * 2], slots[(index * 2) + 1]);
+				accepted |= action.order(unit, slots[index * 2], slots[(index * 2) + 1]);
 			}
 			else {
-				success &= action.order(unit, x, y);
+				accepted |= action.order(unit, x, y);
 			}
 		}
 		linkMoving(walkers);
-		return success;
+		return units.isEmpty() || accepted;
 	}
 }

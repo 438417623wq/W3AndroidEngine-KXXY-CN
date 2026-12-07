@@ -16,6 +16,11 @@ public class LiteralJassTypeToken implements JassTypeToken {
 	}
 
 	@Override
+	public String typeName() {
+		return this.jassType.getName();
+	}
+
+	@Override
 	public JassType resolve(final Scope globalScope) {
 		return this.jassType;
 	}

@@ -26,6 +26,7 @@ import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
 import com.etheller.warsmash.units.Element;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.UnitSound;
+import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CPlayerStateListener;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUpgradeType;
@@ -43,6 +44,12 @@ import com.etheller.warsmash.viewer5.handlers.w3x.ui.dialog.CTimerDialog;
  * leaderboard and script dialogs.
  */
 final class MeleeUIMessages {
+	private static final String DIALOG_AUTO = System.getProperty("warsmash.dialogAuto");
+	private static final int DIALOG_AUTO_STEPS = Math.max(0,
+			Math.min(MeleeUI.SCRIPT_DIALOG_PAUSE_STEPS, Integer.getInteger("warsmash.dialogAutoSteps", 1)));
+
+	private CScriptDialog autoAnsweredDialog;
+	private int autoAnsweredOrder;
 	private static final long WORLD_FRAME_MESSAGE_FADEOUT_MILLIS = TimeUnit.SECONDS.toMillis(9);
 	private static final long WORLD_FRAME_MESSAGE_EXPIRE_MILLIS = TimeUnit.SECONDS.toMillis(10);
 	private static final long WORLD_FRAME_MESSAGE_FADE_DURATION = WORLD_FRAME_MESSAGE_EXPIRE_MILLIS
@@ -80,6 +87,7 @@ final class MeleeUIMessages {
 	/** Game time: it stands while the game is paused and runs with the game speed. */
 	private double gameClockMillis;
 	private CLeaderboard shownLeaderboard;
+	private int leaderboardVersion = -1;
 	private UIFrame leaderboardFrame;
 	private StringFrame leaderboardTitle;
 	private StringFrame leaderboardLabels;
@@ -387,7 +395,7 @@ final class MeleeUIMessages {
 	 * back; once shown, it fades in real time like any other message.
 	 */
 	void heroDied(final CUnit hero) {
-		if (hero.getHeroData() == null) {
+		if ((hero.getHeroData() == null) || hero.isHideHeroDeathMsg()) {
 			return;
 		}
 		final int localPlayerIndex = this.ui.war3MapViewer.getLocalPlayerIndex();
@@ -403,8 +411,11 @@ final class MeleeUIMessages {
 				: format.replaceFirst("%s", Matcher.quoteReplacement(name))
 						.replaceFirst("%s", Matcher.quoteReplacement(hero.getUnitType().getName()))
 						.replaceFirst("%d", Integer.toString(hero.getHeroData().getHeroLevel()));
-		this.pendingHeroDeaths.addLast(new PendingHeroDeath(gameClock() + HERO_DEATH_MESSAGE_DELAY_MILLIS, message,
-				own ? "HeroDiesSound" : "AllyHeroDiesSound"));
+		// What is shown was read from the hero above, where the death happened; only the queue of messages is the
+		// interface's.
+		final String sound = own ? "HeroDiesSound" : "AllyHeroDiesSound";
+		this.ui.afterSimulation(() -> this.pendingHeroDeaths
+				.addLast(new PendingHeroDeath(gameClock() + HERO_DEATH_MESSAGE_DELAY_MILLIS, message, sound)));
 	}
 
 	/** Measured on 1.29: an ally answering calls for help gives the message; passive or shared vision alone not. */
@@ -443,8 +454,10 @@ final class MeleeUIMessages {
 		}
 		final CPlayer owner = this.ui.war3MapViewer.simulation.getPlayer(ownerIndex);
 		final String name = "|cff" + MeleeChat.playerTextHex(owner.getColor()) + owner.getName() + "|r";
-		showGameMessage(format.replaceFirst("%s", Matcher.quoteReplacement(name)), SHARED_CONTROL_MESSAGE_COLOR,
-				SHARED_CONTROL_MESSAGE_SECONDS, false);
+		final String message = format.replaceFirst("%s", Matcher.quoteReplacement(name));
+		// told by the simulation: the message is laid out by the interface
+		this.ui.afterSimulation(() -> showGameMessage(message, SHARED_CONTROL_MESSAGE_COLOR,
+				SHARED_CONTROL_MESSAGE_SECONDS, false));
 	}
 
 	private final class SharedControlWatcher implements CPlayerStateListener {
@@ -600,54 +613,83 @@ final class MeleeUIMessages {
 		return false;
 	}
 
-	public void setLeaderboard(final CLeaderboard leaderboard) {
-		if (this.shownLeaderboard != null) {
-			this.shownLeaderboard.setChangeListener(null);
+	/** The frames of the leaderboard exist before one is shown, for a script that asks for them by name. */
+	void ensureLeaderboardFrames() {
+		if (this.leaderboardFrame == null) {
+			createLeaderboardFrames();
+			this.leaderboardFrame.setVisible(false);
+			this.leaderboardLabels.setVisible(false);
+			this.leaderboardValues.setVisible(false);
 		}
+	}
+
+	private void createLeaderboardFrames() {
+		final UIFrame previous = this.ui.enterBoardLayer();
+		try {
+			this.leaderboardFrame = this.ui.rootFrame.createFrame("Leaderboard", this.ui.rootFrame, 0, 0);
+			this.leaderboardTitle = (StringFrame) this.ui.rootFrame.getFrameByName("LeaderboardTitle", 0);
+			final UIFrame backdrop = this.ui.rootFrame.getFrameByName("LeaderboardBackdrop", 0);
+			this.leaderboardLabels = this.ui.rootFrame.createStringFrame("SmashLeaderboardLabels", backdrop,
+					Color.WHITE, TextJustify.LEFT, TextJustify.TOP, LEADERBOARD_FONT_HEIGHT);
+			this.leaderboardLabels.addSetPoint(new SetPoint(FramePoint.TOPLEFT, backdrop, FramePoint.TOPLEFT,
+					GameUI.convertX(this.ui.uiViewport, LEADERBOARD_INSET_X),
+					GameUI.convertY(this.ui.uiViewport, -LEADERBOARD_ROWS_TOP)));
+			this.leaderboardLabels.addSetPoint(new SetPoint(FramePoint.BOTTOMRIGHT, backdrop, FramePoint.BOTTOMRIGHT,
+					GameUI.convertX(this.ui.uiViewport, -LEADERBOARD_INSET_X), 0));
+			this.leaderboardValues = this.ui.rootFrame.createStringFrame("SmashLeaderboardValues", backdrop,
+					Color.WHITE, TextJustify.RIGHT, TextJustify.TOP, LEADERBOARD_FONT_HEIGHT);
+			this.leaderboardValues.addSetPoint(new SetPoint(FramePoint.TOPLEFT, backdrop, FramePoint.TOPLEFT,
+					GameUI.convertX(this.ui.uiViewport, LEADERBOARD_INSET_X),
+					GameUI.convertY(this.ui.uiViewport, -LEADERBOARD_ROWS_TOP)));
+			this.leaderboardValues.addSetPoint(new SetPoint(FramePoint.BOTTOMRIGHT, backdrop, FramePoint.BOTTOMRIGHT,
+					GameUI.convertX(this.ui.uiViewport, -LEADERBOARD_INSET_X), 0));
+			this.leaderboardLabels.setLineSpacing(GameUI.convertY(this.ui.uiViewport, LEADERBOARD_ROW_HEIGHT));
+			this.leaderboardValues.setLineSpacing(GameUI.convertY(this.ui.uiViewport, LEADERBOARD_ROW_HEIGHT));
+			// The title is drawn in the font of the rows, left aligned from its point.
+			this.leaderboardTitle.setFrameFont(this.leaderboardLabels.getFrameFont());
+			this.leaderboardTitle.setJustifyH(TextJustify.LEFT);
+			this.leaderboardFrame.setWidth(GameUI.convertX(this.ui.uiViewport, LEADERBOARD_WIDTH));
+			this.ui.leaderboardSlot = -1;
+		}
+		finally {
+			this.ui.leaveBoardLayer(previous);
+		}
+	}
+
+	public void setLeaderboard(final CLeaderboard leaderboard) {
 		this.shownLeaderboard = leaderboard;
 		if (this.leaderboardFrame == null) {
 			if (leaderboard == null) {
 				return;
 			}
-			final UIFrame previous = this.ui.enterBoardLayer();
-			try {
-				this.leaderboardFrame = this.ui.rootFrame.createFrame("Leaderboard", this.ui.rootFrame, 0, 0);
-				this.leaderboardTitle = (StringFrame) this.ui.rootFrame.getFrameByName("LeaderboardTitle", 0);
-				final UIFrame backdrop = this.ui.rootFrame.getFrameByName("LeaderboardBackdrop", 0);
-				this.leaderboardLabels = this.ui.rootFrame.createStringFrame("SmashLeaderboardLabels", backdrop,
-						Color.WHITE, TextJustify.LEFT, TextJustify.TOP, LEADERBOARD_FONT_HEIGHT);
-				this.leaderboardLabels.addSetPoint(new SetPoint(FramePoint.TOPLEFT, backdrop, FramePoint.TOPLEFT,
-						GameUI.convertX(this.ui.uiViewport, LEADERBOARD_INSET_X),
-						GameUI.convertY(this.ui.uiViewport, -LEADERBOARD_ROWS_TOP)));
-				this.leaderboardLabels.addSetPoint(new SetPoint(FramePoint.BOTTOMRIGHT, backdrop, FramePoint.BOTTOMRIGHT,
-						GameUI.convertX(this.ui.uiViewport, -LEADERBOARD_INSET_X), 0));
-				this.leaderboardValues = this.ui.rootFrame.createStringFrame("SmashLeaderboardValues", backdrop,
-						Color.WHITE, TextJustify.RIGHT, TextJustify.TOP, LEADERBOARD_FONT_HEIGHT);
-				this.leaderboardValues.addSetPoint(new SetPoint(FramePoint.TOPLEFT, backdrop, FramePoint.TOPLEFT,
-						GameUI.convertX(this.ui.uiViewport, LEADERBOARD_INSET_X),
-						GameUI.convertY(this.ui.uiViewport, -LEADERBOARD_ROWS_TOP)));
-				this.leaderboardValues.addSetPoint(new SetPoint(FramePoint.BOTTOMRIGHT, backdrop, FramePoint.BOTTOMRIGHT,
-						GameUI.convertX(this.ui.uiViewport, -LEADERBOARD_INSET_X), 0));
-				this.leaderboardLabels.setLineSpacing(GameUI.convertY(this.ui.uiViewport, LEADERBOARD_ROW_HEIGHT));
-				this.leaderboardValues.setLineSpacing(GameUI.convertY(this.ui.uiViewport, LEADERBOARD_ROW_HEIGHT));
-				// The title is drawn in the font of the rows, left aligned from its point.
-				this.leaderboardTitle.setFrameFont(this.leaderboardLabels.getFrameFont());
-				this.leaderboardTitle.setJustifyH(TextJustify.LEFT);
-				this.leaderboardFrame.setWidth(GameUI.convertX(this.ui.uiViewport, LEADERBOARD_WIDTH));
-				this.ui.leaderboardSlot = -1;
-			}
-			finally {
-				this.ui.leaveBoardLayer(previous);
-			}
+			createLeaderboardFrames();
 		}
 		final boolean shown = leaderboard != null;
 		this.leaderboardFrame.setVisible(shown);
 		this.leaderboardLabels.setVisible(shown);
 		this.leaderboardValues.setVisible(shown);
 		if (shown) {
-			leaderboard.setChangeListener(this::refreshLeaderboard);
-			refreshLeaderboard();
+			refreshLeaderboardHeld();
 		}
+	}
+
+	/** Every frame: the items are changed by the simulation thread, so a changed board is drawn again from there. */
+	void updateLeaderboard() {
+		final CLeaderboard board = this.shownLeaderboard;
+		if ((board != null) && (board.getVersion() != this.leaderboardVersion)) {
+			refreshLeaderboardHeld();
+		}
+	}
+
+	/** Draws the board between two steps, with the version it was read at. */
+	private void refreshLeaderboardHeld() {
+		this.ui.war3MapViewer.whileSimulationHeld(() -> {
+			final CLeaderboard board = this.shownLeaderboard;
+			if (board != null) {
+				this.leaderboardVersion = board.getVersion();
+			}
+			refreshLeaderboard();
+		});
 	}
 
 	/**
@@ -674,7 +716,8 @@ final class MeleeUIMessages {
 						leaderboardTextWidth(this.leaderboardValues, Integer.toString(item.value)) / unit);
 			}
 		}
-		final String title = titled ? fitLeaderboardText(this.leaderboardTitle, board.getLabel(),
+		final String title = titled ? fitLeaderboardText(this.leaderboardTitle,
+				CTimerDialog.withoutTrailingSpaces(board.getLabel()),
 				(LEADERBOARD_WIDTH - LEADERBOARD_TITLE_LEFT) + LEADERBOARD_TITLE_OVERHANG) : "";
 		this.leaderboardTitle.setVisible(!title.isEmpty());
 		this.ui.rootFrame.setText(this.leaderboardTitle, title);
@@ -792,6 +835,40 @@ final class MeleeUIMessages {
 	 * Shown timer dialogs form a row under the upper bar from the top right corner of the screen (not of the 4:3
 	 * area) to the left, the oldest on the right (1.29).
 	 */
+	private float arenaDropShown;
+	private final float[] arenaSpot = new float[3];
+
+	/** The space kept between the Hero Arena bar and a board, in design units. */
+	private static final float ARENA_BOARD_GAP = 0.004f;
+
+	/**
+	 * Where the multiboard's top goes under the Hero Arena scheme, the board standing on the right edge: level with the
+	 * heroes' bar while it fits right of the enemy heroes, else below the bar so that it never covers a hero or the score.
+	 *
+	 * @param barTop the top of the bar
+	 * @param barBottom the bottom of the bar
+	 * @param gapY the space kept under the bar
+	 * @param enemyRight the right edge of the enemy heroes
+	 * @param gapX the space kept between the enemy heroes and the board
+	 * @param boardRight the right edge of the board
+	 * @param boardWidth the width of the board
+	 */
+	static float arenaBoardTop(final float barTop, final float barBottom, final float gapY, final float enemyRight,
+			final float gapX, final float boardRight, final float boardWidth) {
+		return (boardRight - boardWidth) >= (enemyRight + gapX) ? barTop : barBottom - gapY;
+	}
+
+	/** How far the top right corner's frames go down to clear the Hero Arena bar, in viewport units; 0 without it. */
+	private float arenaDrop() {
+		final float bottom = this.ui.arenaBarBottom();
+		if (Float.isNaN(bottom)) {
+			return 0;
+		}
+		final float usualTop = this.ui.rootFrame.getFramePointY(FramePoint.TOP)
+				+ GameUI.convertY(this.ui.uiViewport, MULTIBOARD_TOP);
+		return Math.max(0, usualTop - (bottom - GameUI.convertY(this.ui.uiViewport, 0.004f)));
+	}
+
 	void layoutTimerDialogs() {
 		float screenRight = GameUI.convertX(this.ui.uiViewport, TIMER_DIALOG_RIGHT)
 				- Math.min(0, (this.ui.uiViewport.getMinWorldWidth() - this.ui.uiViewport.getWorldWidth()) / 2);
@@ -817,7 +894,31 @@ final class MeleeUIMessages {
 			this.ui.timerDialogSlots.clear();
 			this.ui.leaderboardSlot = -1;
 		}
-		final float top = GameUI.convertY(this.ui.uiViewport, TIMER_DIALOG_TOP);
+		// Under the Hero Arena scheme the heroes of the teams take the top edge, so what hangs there goes below, and
+		// the multiboard takes the room right of the enemy heroes.
+		final boolean boardBeside = this.ui.arenaBoardSpot(this.arenaSpot);
+		final float usualTimerTop = this.ui.rootFrame.getFramePointY(FramePoint.TOP)
+				+ GameUI.convertY(this.ui.uiViewport, TIMER_DIALOG_TOP);
+		if (boardBeside) {
+			final float edgeRight = GameUI.convertX(this.ui.uiViewport, TIMER_DIALOG_RIGHT)
+					- Math.min(0, (this.ui.uiViewport.getMinWorldWidth() - this.ui.uiViewport.getWorldWidth()) / 2);
+			final float boardTop = arenaBoardTop(this.arenaSpot[0], this.arenaSpot[2],
+					GameUI.convertY(this.ui.uiViewport, ARENA_BOARD_GAP), this.arenaSpot[1],
+					GameUI.convertX(this.ui.uiViewport, ARENA_BOARD_GAP),
+					this.ui.rootFrame.getFramePointX(FramePoint.RIGHT) + edgeRight, this.ui.multiboard.getWidth());
+			this.ui.multiboard.anchor(edgeRight, boardTop - this.ui.rootFrame.getFramePointY(FramePoint.TOP));
+		}
+		float drop = arenaDrop();
+		if (boardBeside && this.ui.multiboard.isShowing()) {
+			drop = Math.max(drop, usualTimerTop
+					- (this.ui.multiboard.getBottom() - GameUI.convertY(this.ui.uiViewport, 0.004f)));
+		}
+		if (drop != this.arenaDropShown) {
+			this.arenaDropShown = drop;
+			this.ui.timerDialogSlots.clear();
+			this.ui.leaderboardSlot = -1;
+		}
+		final float top = GameUI.convertY(this.ui.uiViewport, TIMER_DIALOG_TOP) - drop;
 		float right = screenRight;
 		int slot = 0;
 		for (final CTimerDialog dialog : this.ui.timerDialogs) {
@@ -839,14 +940,17 @@ final class MeleeUIMessages {
 		// multiboard it hangs below the board, right aligned with it (Reforged shows both; 1.29 hid the leaderboard
 		// under a script multiboard).
 		final int leaderboardRow = Math.min(slot, 1);
-		if (slot == 0) {
-			this.ui.multiboard.anchor(boardRight, GameUI.convertY(this.ui.uiViewport, MULTIBOARD_TOP));
+		if (boardBeside) {
+			// The board stands beside the heroes; the timers and the leaderboard go below it.
+		}
+		else if (slot == 0) {
+			this.ui.multiboard.anchor(boardRight, GameUI.convertY(this.ui.uiViewport, MULTIBOARD_TOP) - drop);
 		}
 		else {
 			this.ui.multiboard.anchor(screenRight,
-					GameUI.convertY(this.ui.uiViewport, TIMER_DIALOG_TOP - (leaderboardRow * TIMER_DIALOG_STEP)));
+					GameUI.convertY(this.ui.uiViewport, TIMER_DIALOG_TOP - (leaderboardRow * TIMER_DIALOG_STEP)) - drop);
 		}
-		final boolean underBoard = this.ui.multiboard.isShowing();
+		final boolean underBoard = this.ui.multiboard.isShowing() && !boardBeside;
 		if (this.leaderboardFrame != null) {
 			final boolean leaderboardShown = this.shownLeaderboard != null;
 			if (this.leaderboardFrame.isVisible() != leaderboardShown) {
@@ -868,7 +972,7 @@ final class MeleeUIMessages {
 		else {
 			leaderboardRight = screenRight;
 			leaderboardTop = GameUI.convertY(this.ui.uiViewport,
-					TIMER_DIALOG_TOP - (leaderboardRow * TIMER_DIALOG_STEP));
+					TIMER_DIALOG_TOP - (leaderboardRow * TIMER_DIALOG_STEP)) - drop;
 		}
 		if ((this.ui.leaderboardSlot != leaderboardRow) || (leaderboardRight != this.leaderboardRight)
 				|| (leaderboardTop != this.leaderboardTop)) {
@@ -958,6 +1062,56 @@ final class MeleeUIMessages {
 		if (this.ui.scriptDialogs.contains(dialog) && dialog.getButtons().contains(button)) {
 			this.ui.unitOrderListener.clickDialogButton(dialog.getHandleId(), button.getHandleId());
 		}
+	}
+
+	/**
+	 * Test option -Dwarsmash.dialogAuto=first|last|<index>|<text>: presses a button of the script dialog on the screen,
+	 * as a player command, so a game run without a person gets past the dialogs a map shows (an index counts from 0, a
+	 * text is part of the button's text, no match presses the first button). -Dwarsmash.dialogAutoSteps=N is the game
+	 * step of the dialog's display it is pressed at (at most the steps a dialog lets the game go on for).
+	 */
+	void autoAnswerScriptDialog() {
+		if (DIALOG_AUTO == null) {
+			return;
+		}
+		final War3MapViewer viewer = this.ui.war3MapViewer;
+		if (viewer.isReplayPlayback()) {
+			return;
+		}
+		final CScriptDialog dialog = CScriptDialog.shownLast(this.ui.scriptDialogs);
+		if ((dialog == null) || dialog.getButtons().isEmpty()) {
+			return;
+		}
+		if (viewer.simulation.getGameTurnTick() < (dialog.getShownTick() + DIALOG_AUTO_STEPS)) {
+			return;
+		}
+		// The press is a command that takes effect at a later step; it is sent once for each display.
+		if ((dialog == this.autoAnsweredDialog) && (dialog.getShownOrder() == this.autoAnsweredOrder)) {
+			return;
+		}
+		this.autoAnsweredDialog = dialog;
+		this.autoAnsweredOrder = dialog.getShownOrder();
+		final List<CScriptDialogButton> buttons = dialog.getButtons();
+		CScriptDialogButton chosen = buttons.get(0);
+		if ("last".equals(DIALOG_AUTO)) {
+			chosen = buttons.get(buttons.size() - 1);
+		}
+		else if (!"first".equals(DIALOG_AUTO)) {
+			try {
+				final int index = Integer.parseInt(DIALOG_AUTO);
+				chosen = buttons.get(Math.max(0, Math.min(index, buttons.size() - 1)));
+			}
+			catch (final NumberFormatException e) {
+				final String wanted = DIALOG_AUTO.toLowerCase(Locale.ROOT);
+				for (final CScriptDialogButton button : buttons) {
+					if ((button.getText() != null) && button.getText().toLowerCase(Locale.ROOT).contains(wanted)) {
+						chosen = button;
+						break;
+					}
+				}
+			}
+		}
+		pressScriptDialogButton(dialog, chosen);
 	}
 
 	public void destroyDialog(final CScriptDialog dialog) {

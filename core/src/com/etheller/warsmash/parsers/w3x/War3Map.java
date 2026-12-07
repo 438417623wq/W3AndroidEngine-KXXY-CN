@@ -1,13 +1,17 @@
 package com.etheller.warsmash.parsers.w3x;
 
 import java.io.File;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.channels.SeekableByteChannel;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.zip.Checksum;
 
 import com.etheller.warsmash.util.FileReadChannel;
@@ -22,6 +26,7 @@ import com.etheller.warsmash.datasources.IndependentStream;
 import com.etheller.warsmash.datasources.LayeredDataSource;
 import com.etheller.warsmash.datasources.MpqDataSource;
 import com.etheller.warsmash.datasources.SubdirDataSource;
+import com.etheller.warsmash.datasources.UnpackedMapDataSource;
 import com.etheller.warsmash.parsers.w3x.doo.War3MapDoo;
 import com.etheller.warsmash.parsers.w3x.objectdata.Warcraft3MapRuntimeObjectData;
 import com.etheller.warsmash.parsers.w3x.unitsdoo.War3MapUnitsDoo;
@@ -73,6 +78,10 @@ public class War3Map implements DataSource {
 			final DataSource campaign = War3Campaign.playingContents();
 			this.campaignContentsDataSource = campaign;
 			final DataSource holder = (campaign != null) && campaign.has(mapFileName) ? campaign : dataSource;
+			if (!holder.has(mapFileName) && isUnpackedMap(holder, mapFileName)) {
+				open(dataSource, new UnpackedMapDataSource(holder, mapFileName));
+				return;
+			}
 			final File onDisk = holder.fileOnDisk(mapFileName);
 			if ((onDisk != null) && (onDisk.length() > IN_MEMORY_LIMIT)) {
 				this.internalMpqContentsDataSource = openFromFile(onDisk);
@@ -98,19 +107,7 @@ public class War3Map implements DataSource {
 
 	public War3Map(final DataSource dataSource, final File mapFileName) {
 		try {
-			if (mapFileName.isDirectory()) {
-				this.internalMpqContentsDataSource = new FolderDataSource(mapFileName.toPath());
-			}
-			else {
-				this.internalMpqContentsDataSource = openFromFile(mapFileName);
-			}
-			this.mapContentsDataSource = LayeredDataSource.overMap(
-					localized(this.internalMpqContentsDataSource, GameLanguage.inGame()),
-					LayeredDataSource.graphicsOf(dataSource), GameLanguage.inGame());
-			this.campaignContentsDataSource = War3Campaign.playingContents();
-			this.baseDataSource = layered(dataSource, this.campaignContentsDataSource, this.mapContentsDataSource);
-			this.dataSource = this.baseDataSource;
-			this.graphics = LayeredDataSource.graphicsOf(dataSource);
+			open(dataSource, mapFileName);
 		}
 		catch (final IOException e) {
 			throw new RuntimeException(e);
@@ -118,6 +115,57 @@ public class War3Map implements DataSource {
 		catch (final MPQException e) {
 			throw new RuntimeException(e);
 		}
+	}
+
+	private void open(final DataSource dataSource, final File mapFileName) throws IOException, MPQException {
+		open(dataSource, mapFileName.isDirectory() ? new FolderDataSource(mapFileName.toPath()) : openFromFile(mapFileName));
+	}
+
+	private void open(final DataSource dataSource, final DataSource mapFiles) {
+		this.internalMpqContentsDataSource = mapFiles;
+		this.mapContentsDataSource = LayeredDataSource.overMap(
+				localized(this.internalMpqContentsDataSource, GameLanguage.inGame()),
+				LayeredDataSource.graphicsOf(dataSource), GameLanguage.inGame());
+		this.campaignContentsDataSource = War3Campaign.playingContents();
+		this.baseDataSource = layered(dataSource, this.campaignContentsDataSource, this.mapContentsDataSource);
+		this.dataSource = this.baseDataSource;
+		this.graphics = LayeredDataSource.graphicsOf(dataSource);
+	}
+
+	/**
+	 * Whether the game data keeps the map unpacked, as the storage of version 1.30 does for the campaign maps (the files
+	 * of "maps\campaign\human01.w3m" lie in a folder of that name). The files are read through the data source, so
+	 * the data may be a folder, a package or the game's own storage.
+	 */
+	public static boolean isUnpackedMap(final DataSource data, final String mapPath) {
+		return (mapPath != null) && isMapFileName(mapPath) && data.has(mapPath + "\\war3map.w3i");
+	}
+
+	/** Whether the data has the map as an archive or as a folder of its files. */
+	public static boolean hasMap(final DataSource data, final String mapPath) {
+		return data.has(mapPath) || isUnpackedMap(data, mapPath);
+	}
+
+	/**
+	 * The maps of the data that are kept unpacked, as the paths of their folders: those with a map information file
+	 * in a folder named like a map.
+	 */
+	public static Collection<String> unpackedMaps(final DataSource data) {
+		final Set<String> folders = new LinkedHashSet<>();
+		final String info = "war3map.w3i";
+		for (final String path : data.getListfile(DataSource.PathFilter.endingWith(info))) {
+			final int end = path.length() - info.length() - 1;
+			if ((end > 0) && ((path.charAt(end) == '\\') || (path.charAt(end) == '/'))
+					&& isMapFileName(path.substring(0, end))) {
+				folders.add(path.substring(0, end));
+			}
+		}
+		return folders;
+	}
+
+	private static boolean isMapFileName(final String path) {
+		final String lower = path.toLowerCase(Locale.ROOT);
+		return lower.endsWith(".w3x") || lower.endsWith(".w3m");
 	}
 
 	/**
@@ -154,6 +202,11 @@ public class War3Map implements DataSource {
 			}
 		}
 		return false;
+	}
+
+	/** The map's own files, whether it is an archive or a folder. */
+	public DataSource getInternalContentsDataSource() {
+		return this.internalMpqContentsDataSource;
 	}
 
 	public MpqDataSource getInternalMpqContentsDataSource() {
@@ -272,6 +325,11 @@ public class War3Map implements DataSource {
 	}
 
 	@Override
+	public String originOf(final String filepath) {
+		return this.dataSource.originOf(filepath);
+	}
+
+	@Override
 	public boolean has(final String filepath) {
 		return this.dataSource.has(filepath);
 	}
@@ -323,17 +381,30 @@ public class War3Map implements DataSource {
 		this.dataSource = tilesetSource;
 	}
 
-	public long computeChecksum(final Checksum checksum) {
+	/**
+	 * The bytes of the map as one stream: an archive map is its file, a map of separate files the bytes their names and
+	 * contents stand for, the same on every platform. Closing the stream leaves the map open.
+	 */
+	public InputStream openContents() throws IOException {
+		if (!(this.internalMpqContentsDataSource instanceof MpqDataSource)) {
+			return new UnpackedMapBytes(this.internalMpqContentsDataSource);
+		}
 		final SeekableByteChannel inputChannel = getInternalMpqContentsDataSource().getInputChannel();
-		try {
-			final ByteBuffer byteBuffer = ByteBuffer.allocate(8 * 1024);
-			inputChannel.position(0);
+		inputChannel.position(0);
+		return new FilterInputStream(Channels.newInputStream(inputChannel)) {
+			@Override
+			public void close() {
+			}
+		};
+	}
+
+	public long computeChecksum(final Checksum checksum) {
+		try (InputStream contents = openContents()) {
+			final byte[] buffer = new byte[8 * 1024];
 			int result;
-			byteBuffer.clear();
 			checksum.reset();
-			while ((result = inputChannel.read(byteBuffer)) != -1) {
-				checksum.update(byteBuffer.array(), 0, byteBuffer.position());
-				byteBuffer.clear();
+			while ((result = contents.read(buffer)) != -1) {
+				checksum.update(buffer, 0, result);
 			}
 			return checksum.getValue();
 		}

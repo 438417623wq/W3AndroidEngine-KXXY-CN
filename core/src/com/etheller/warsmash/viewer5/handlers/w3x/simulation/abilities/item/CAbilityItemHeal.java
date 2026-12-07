@@ -2,6 +2,8 @@ package com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item;
 
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.util.WarsmashConstants;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CItem;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CReleaseCheats;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
@@ -21,17 +23,37 @@ public class CAbilityItemHeal extends AbstractGenericSingleIconNoSmartActiveAbil
 	public static final War3ID CODE = War3ID.fromString("AIhe");
 	private int lifeToRegain;
 	private float cooldown;
+	private int manaCost;
+	private CItem item;
+	private boolean carried;
 
 	public CAbilityItemHeal(final int handleId, final War3ID code, final War3ID alias, final int lifeToRegain,
-			final float cooldown) {
+			final float cooldown, final int manaCost) {
 		super(handleId, code, alias);
 		this.lifeToRegain = lifeToRegain;
 		this.cooldown = cooldown;
+		this.manaCost = manaCost;
 	}
 
-	public void setLevelValues(final int lifeToRegain, final float cooldown) {
+	public void setLevelValues(final int lifeToRegain, final float cooldown, final int manaCost) {
 		this.lifeToRegain = lifeToRegain;
 		this.cooldown = cooldown;
+		this.manaCost = manaCost;
+	}
+
+	@Override
+	public void setItemAbility(final CItem item, final int slot) {
+		this.item = item;
+		this.carried = (item != null) && (slot >= 0);
+	}
+
+	private War3ID cooldownKey() {
+		return AbstractCAbilityItemInstantUse.itemCooldownKey(this.item, CODE);
+	}
+
+	@Override
+	public CItem getItem() {
+		return this.item;
 	}
 
 	@Override
@@ -60,14 +82,17 @@ public class CAbilityItemHeal extends AbstractGenericSingleIconNoSmartActiveAbil
 	@Override
 	protected void innerCheckCanUse(final CSimulation game, final CUnit unit, final int playerIndex, final int orderId,
 			final AbilityActivationReceiver receiver) {
-		final float cooldownRemaining = CAbilitySpellBase.getCooldownRemaining(game, unit, CODE);
+		final float cooldownRemaining = CAbilitySpellBase.getCooldownRemaining(game, unit, cooldownKey());
 		if (cooldownRemaining > 0) {
-			final float cooldownLengthDisplay = unit.getCooldownLengthDisplayTicks(game, CODE)
+			final float cooldownLengthDisplay = unit.getCooldownLengthDisplayTicks(game, cooldownKey())
 					* WarsmashConstants.SIMULATION_STEP_TIME;
 			receiver.cooldownNotYetReady(cooldownRemaining, cooldownLengthDisplay);
 		}
 		else if (unit.getLife() >= unit.getMaxLife()) {
 			receiver.activationCheckFailed(CommandStringErrorKeys.ALREADY_AT_FULL_HEALTH);
+		}
+		else if (this.carried && (unit.getMana() < CReleaseCheats.manaCost(game, unit, this.manaCost))) {
+			receiver.activationCheckFailed(CommandStringErrorKeys.NOT_ENOUGH_MANA);
 		}
 		else {
 			receiver.useOk();
@@ -113,9 +138,18 @@ public class CAbilityItemHeal extends AbstractGenericSingleIconNoSmartActiveAbil
 	public boolean checkBeforeQueue(final CSimulation game, final CUnit caster, final int playerIndex,
 			final int orderId, final boolean autoOrder, final AbilityTarget target) {
 		if ((target == null) && (orderId == getBaseOrderId())) {
-			caster.heal(game, this.lifeToRegain);
-			game.createTemporarySpellEffectOnUnit(caster, getAlias(), CEffectType.TARGET);
-			caster.beginCooldown(game, CODE, getCooldown());
+			final Runnable effect = () -> {
+				caster.heal(game, this.lifeToRegain);
+				game.createTemporarySpellEffectOnUnit(caster, getAlias(), CEffectType.TARGET);
+			};
+			if (this.carried) {
+				AbstractCAbilityItemInstantUse.castCarried(game, caster, this, this.manaCost, cooldownKey(), getCooldown(),
+						effect);
+			}
+			else {
+				effect.run();
+				caster.beginCooldown(game, cooldownKey(), getCooldown());
+			}
 			return false;
 		}
 		return super.checkBeforeQueue(game, caster, playerIndex, orderId, autoOrder, target);

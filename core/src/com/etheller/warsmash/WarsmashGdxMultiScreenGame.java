@@ -29,6 +29,19 @@ public class WarsmashGdxMultiScreenGame extends Game implements CanvasProvider {
 	private WarsmashGdxMenuScreen endedMenuScreen;
 	private GdxMoviePlayer moviePlayer;
 	private boolean closing;
+	private volatile boolean deviceAsleep;
+
+	/**
+	 * Whether the app left the screen because the device went to sleep, not because the player went to another app.
+	 * A sleeping device comes back to the same picture within seconds, so what is drawn stays in memory.
+	 */
+	public boolean isDeviceAsleep() {
+		return this.deviceAsleep;
+	}
+
+	public void setDeviceAsleep(final boolean deviceAsleep) {
+		this.deviceAsleep = deviceAsleep;
+	}
 
 	/** Whether the game is being disposed, when screens left now will get no further frame to finish in. */
 	public boolean isClosing() {

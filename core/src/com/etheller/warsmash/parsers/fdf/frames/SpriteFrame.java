@@ -18,6 +18,7 @@ import com.etheller.warsmash.viewer5.handlers.mdx.SequenceLoopMode;
 import com.etheller.warsmash.viewer5.handlers.w3x.AnimationTokens.PrimaryTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.AnimationTokens.SecondaryTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.SequenceUtils;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 import com.hiveworkshop.rms.parsers.mdlx.MdlxExtent;
 
 public class SpriteFrame extends AbstractUIFrame {
@@ -49,6 +50,7 @@ public class SpriteFrame extends AbstractUIFrame {
 	}
 
 	public void setModel(final MdxModel model) {
+		SimThreadGuard.assertGl();
 		if (this.instance != null) {
 			this.scene.removeInstance(this.instance);
 		}
@@ -141,24 +143,28 @@ public class SpriteFrame extends AbstractUIFrame {
 	}
 
 	public void setSequence(final int index) {
+		SimThreadGuard.assertGl();
 		if (this.instance != null) {
 			this.instance.setSequence(index);
 		}
 	}
 
 	public void setSequence(final String animationName) {
+		SimThreadGuard.assertGl();
 		if (this.instance != null) {
 			SequenceUtils.randomSequence(this.instance, animationName.toLowerCase(Locale.ROOT));
 		}
 	}
 
 	public void setSequence(final PrimaryTag animationName) {
+		SimThreadGuard.assertGl();
 		if (this.instance != null) {
 			SequenceUtils.randomSequence(this.instance, animationName);
 		}
 	}
 
 	public void setSequence(final PrimaryTag animationName, final EnumSet<SecondaryTag> secondaryTags) {
+		SimThreadGuard.assertGl();
 		if (this.instance != null) {
 			SequenceUtils.randomSequence(this.instance, animationName, secondaryTags, true);
 		}
@@ -271,11 +277,13 @@ public class SpriteFrame extends AbstractUIFrame {
 	}
 
 	public void setModelAlpha(final float alpha) {
+		SimThreadGuard.assertGl();
 		this.modelAlpha = alpha;
 		updateInstanceLocation(this.uiViewport);
 	}
 
 	public void setModelScale(final float scale) {
+		SimThreadGuard.assertGl();
 		this.modelScale = scale;
 		updateInstanceLocation(this.uiViewport);
 	}

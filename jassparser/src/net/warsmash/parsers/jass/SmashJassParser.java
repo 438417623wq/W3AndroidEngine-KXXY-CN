@@ -1274,7 +1274,7 @@ public class SmashJassParser
   if (yyn == 41)
     /* "SmashJassParser.y":325  */
         {
-		yyval = new ArithmeticJassExpression(((JassExpression)(yystack.valueAt (2))), ((JassExpression)(yystack.valueAt (0))), ArithmeticSigns.AND);
+		yyval = new AndOrRunJassExpression(((JassExpression)(yystack.valueAt (2))), ((JassExpression)(yystack.valueAt (0))), ArithmeticSigns.AND);
 	};
   break;
 
@@ -1283,7 +1283,7 @@ public class SmashJassParser
   if (yyn == 43)
     /* "SmashJassParser.y":334  */
         {
-		yyval = new ArithmeticJassExpression(((JassExpression)(yystack.valueAt (2))), ((JassExpression)(yystack.valueAt (0))), ArithmeticSigns.OR);
+		yyval = new AndOrRunJassExpression(((JassExpression)(yystack.valueAt (2))), ((JassExpression)(yystack.valueAt (0))), ArithmeticSigns.OR);
 	};
   break;
 
@@ -1483,7 +1483,7 @@ public class SmashJassParser
   if (yyn == 66)
     /* "SmashJassParser.y":454  */
         {
-		yyval = ((JassExpression)(yystack.valueAt (0)));
+		yyval = AndOrRunJassExpression.regroup(((JassExpression)(yystack.valueAt (0))));
 	};
   break;
 

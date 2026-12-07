@@ -30,6 +30,11 @@ public class SubdirDataSource implements DataSource {
 		this.aliases = aliases;
 	}
 
+	/** The data source this folder is a part of. */
+	protected DataSource base() {
+		return this.dataSource;
+	}
+
 	/** The alias target of a path this folder does not have under its own name, or null. */
 	private String aliasOf(final String filepath) {
 		if ((this.aliases == null) || this.dataSource.has(this.subdir + filepath)) {
@@ -78,6 +83,11 @@ public class SubdirDataSource implements DataSource {
 	@Override
 	public IndependentStream.Opener opener(final String filepath) {
 		return this.dataSource.opener(resolved(filepath));
+	}
+
+	@Override
+	public String originOf(final String filepath) {
+		return this.dataSource.originOf(resolved(filepath));
 	}
 
 	@Override

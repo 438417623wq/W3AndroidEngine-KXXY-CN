@@ -413,6 +413,14 @@ public class CBehaviorMove implements CBehavior {
 			}
 			return this.unit.finishMoveBehavior(simulation, this.rangedBehavior);
 		}
+		if ((this.rangedBehavior != null) && this.rangedBehavior.isTargetTaken(simulation)) {
+			if (this.pathfindingActive) {
+				simulation.removeFromPathfindingQueue(this);
+				this.pathfindingActive = false;
+			}
+			onMoveGiveUp(simulation);
+			return this.unit.pollNextOrderBehavior(simulation);
+		}
 		if (this.firstUpdate) {
 			// when units start moving, if they're on top of other units, maybe push them to
 			// the side

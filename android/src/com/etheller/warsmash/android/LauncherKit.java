@@ -10,6 +10,7 @@ import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -286,93 +287,6 @@ final class LauncherKit {
 		}
 	}
 
-	/**
-	 * The loading bar of the glue screens: the tiled bar background, the fill repeated along the bar and cut at the
-	 * progress, and the glass over both.
-	 */
-	static final class BarDrawable extends Drawable {
-		private final Bitmap background;
-		private final Bitmap fill;
-		private final Bitmap glass;
-		private final float edge;
-		private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
-		private float progress;
-
-		BarDrawable(final Bitmap background, final Bitmap fill, final Bitmap glass, final float edge) {
-			this.background = background;
-			this.fill = fill;
-			this.glass = glass;
-			this.edge = edge;
-		}
-
-		void setProgress(final float progress) {
-			this.progress = Math.max(0, Math.min(1, progress));
-			invalidateSelf();
-		}
-
-		@Override
-		public void draw(final Canvas canvas) {
-			final Rect bounds = getBounds();
-			canvas.drawColor(Color.BLACK);
-			final RectF inner = new RectF(bounds.left + this.edge, bounds.top + this.edge, bounds.right - this.edge,
-					bounds.bottom - this.edge);
-			this.paint.setAlpha(255);
-			if (this.background != null) {
-				drawTiled(canvas, this.background, inner, this.background.getHeight(), inner.right);
-			}
-			else {
-				this.paint.setShader(null);
-				this.paint.setColor(Color.rgb(0x05, 0x06, 0x0C));
-				canvas.drawRect(inner, this.paint);
-			}
-			final float right = inner.left + (inner.width() * this.progress);
-			if (this.fill != null) {
-				drawTiled(canvas, this.fill, inner, inner.height(), right);
-			}
-			else {
-				this.paint.setShader(null);
-				this.paint.setColor(Color.rgb(0x10, 0x6D, 0x94));
-				canvas.drawRect(inner.left, inner.top, right, inner.bottom, this.paint);
-			}
-			if (this.glass != null) {
-				this.paint.setShader(null);
-				this.paint.setAlpha(153);
-				canvas.drawBitmap(this.glass, null, inner, this.paint);
-			}
-		}
-
-		private void drawTiled(final Canvas canvas, final Bitmap bitmap, final RectF area, final float tileHeight,
-				final float right) {
-			if (right <= area.left) {
-				return;
-			}
-			final BitmapShader shader = new BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
-			final Matrix matrix = new Matrix();
-			final float scale = tileHeight / bitmap.getHeight();
-			matrix.setScale(scale, scale);
-			matrix.postTranslate(area.left, area.top);
-			shader.setLocalMatrix(matrix);
-			this.paint.setColor(Color.WHITE);
-			this.paint.setShader(shader);
-			canvas.drawRect(area.left, area.top, right, area.bottom, this.paint);
-			this.paint.setShader(null);
-		}
-
-		@Override
-		public void setAlpha(final int alpha) {
-		}
-
-		@Override
-		public void setColorFilter(final ColorFilter colorFilter) {
-			this.paint.setColorFilter(colorFilter);
-		}
-
-		@Override
-		public int getOpacity() {
-			return PixelFormat.OPAQUE;
-		}
-	}
-
 	/** The glue click sounds: the big one for main actions, the mouse click for the rest. */
 	interface Clicks {
 		void play(boolean main);
@@ -389,6 +303,8 @@ final class LauncherKit {
 		static final int TONE_PLAIN = 0;
 		static final int TONE_DANGER = 1;
 		static final int TONE_CONFIRM = 2;
+		/** Reforged's tab: dark at rest, bright when it is the page shown. */
+		static final int TONE_TAB = 3;
 		private static final int DANGER_TEXT = SkinArt.Palette.DANGER_TEXT;
 		private final SkinCache.Art art;
 		private final float height;
@@ -396,6 +312,21 @@ final class LauncherKit {
 		private int gold;
 		private boolean white;
 		private boolean main;
+		private int glyph;
+		private int tone;
+		private final Paint glyphPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final Path glyphPath = new Path();
+
+		static final int GLYPH_NONE = 0;
+		/** An X: the delete button at the end of a list row. */
+		static final int GLYPH_CROSS = 1;
+		/** The play triangle: the button that starts the game of the chosen map. */
+		static final int GLYPH_PLAY = 2;
+		/** A pencil: the button that edits (renames) what stands beside it. */
+		static final int GLYPH_PENCIL = 3;
+		/** A magnifying glass: the button that opens a list to search. */
+		static final int GLYPH_SEARCH = 4;
+		private Bitmap icon;
 
 		GlueButton(final Context context, final SkinCache.Art art, final float height, final float textSize) {
 			super(context);
@@ -445,6 +376,18 @@ final class LauncherKit {
 				normalFallback = Color.rgb(0x00, 0x00, 0x39);
 			}
 			final StateListDrawable states = new StateListDrawable();
+			if (art.reforged() && (tone == TONE_TAB)) {
+				final Drawable dark = button(art, SkinArt.BUTTON_BORDER_DISABLED, SkinArt.BUTTON_BACKGROUND_DISABLED,
+						border, tile, Color.rgb(0x0B, 0x0B, 0x0D));
+				states.addState(new int[] { -android.R.attr.state_enabled }, dark);
+				states.addState(new int[] { android.R.attr.state_selected }, button(art, SkinArt.BUTTON_BORDER,
+						SkinArt.BUTTON_BACKGROUND, border, tile, normalFallback));
+				states.addState(new int[] { android.R.attr.state_pressed }, button(art, SkinArt.BUTTON_BORDER_DOWN,
+						SkinArt.BUTTON_BACKGROUND_DOWN, border, tile, Color.rgb(0x00, 0x00, 0x39)));
+				states.addState(new int[0], button(art, SkinArt.BUTTON_BORDER_DISABLED,
+						SkinArt.BUTTON_BACKGROUND_DISABLED, border, tile, Color.rgb(0x0B, 0x0B, 0x0D)));
+				return states;
+			}
 			states.addState(new int[] { -android.R.attr.state_enabled }, button(art, SkinArt.BUTTON_BORDER_DISABLED,
 					SkinArt.BUTTON_BACKGROUND_DISABLED, border, tile, Color.rgb(0x0B, 0x0B, 0x0D)));
 			// A selected button (the page shown, the chosen tab) keeps the pressed look.
@@ -458,10 +401,23 @@ final class LauncherKit {
 
 		/** Red for a destroying button, green for the confirming one (classic: its text colour and pressed look). */
 		void setTone(final int tone) {
+			this.tone = tone;
 			setBackground(backdrop(this.art, this.height, tone));
 			this.gold = (tone == TONE_DANGER) && !this.art.reforged() ? DANGER_TEXT : restText(this.art);
 			this.white = tone == TONE_CONFIRM;
 			refreshDrawableState();
+		}
+
+		/** A symbol drawn over the button's middle in the text's colour, for a button too small for a word. */
+		void setGlyph(final int glyph) {
+			this.glyph = glyph;
+			invalidate();
+		}
+
+		/** The game's own picture drawn over the button's middle, in its own colours. */
+		void setIcon(final Bitmap icon) {
+			this.icon = icon;
+			invalidate();
 		}
 
 		/** The page's main action clicks with the big button sound. */
@@ -498,11 +454,103 @@ final class LauncherKit {
 				canvas.save();
 				canvas.translate(this.push * 0.7f, this.push);
 				super.onDraw(canvas);
+				drawGlyph(canvas);
 				canvas.restore();
 			}
 			else {
 				super.onDraw(canvas);
+				drawGlyph(canvas);
 			}
+		}
+
+		private void drawGlyph(final Canvas canvas) {
+			final float w = getWidth();
+			final float h = getHeight();
+			if (this.icon != null) {
+				final float side = Math.min(w, h) * 0.78f;
+				final RectF target = new RectF((w - side) / 2, (h - side) / 2, (w + side) / 2, (h + side) / 2);
+				canvas.drawBitmap(this.icon, null, target, this.glyphPaint);
+				return;
+			}
+			if (this.glyph == GLYPH_NONE) {
+				return;
+			}
+			final float size = Math.min(w, h) * 0.42f;
+			final float cx = w / 2;
+			final float cy = h / 2;
+			this.glyphPaint.setColor(getCurrentTextColor());
+			if (this.glyph == GLYPH_CROSS) {
+				if ((this.tone == TONE_DANGER) && !this.art.reforged() && isEnabled()) {
+					// The classic delete mark is the saturated red of the game's own cross.
+					this.glyphPaint.setColor(0xFFE8221C);
+				}
+				this.glyphPaint.setStyle(Paint.Style.STROKE);
+				this.glyphPaint.setStrokeCap(Paint.Cap.ROUND);
+				this.glyphPaint.setStrokeWidth(Math.max(2, size * 0.28f));
+				final float r = size * 0.5f;
+				canvas.drawLine(cx - r, cy - r, cx + r, cy + r, this.glyphPaint);
+				canvas.drawLine(cx - r, cy + r, cx + r, cy - r, this.glyphPaint);
+			}
+			else if (this.glyph == GLYPH_SEARCH) {
+				drawSearch(canvas, cx, cy, size * 1.25f, this.glyphPaint);
+			}
+			else if (this.glyph == GLYPH_PENCIL) {
+				// A pencil lying along the diagonal, its point at the lower left.
+				this.glyphPaint.setStyle(Paint.Style.FILL);
+				final float s = size * 1.1f;
+				canvas.save();
+				canvas.translate(cx, cy);
+				canvas.rotate(-45);
+				canvas.drawRoundRect(new RectF(-s * 0.35f, -s * 0.24f, s * 0.95f, s * 0.24f), s * 0.08f, s * 0.08f,
+						this.glyphPaint);
+				this.glyphPath.reset();
+				this.glyphPath.moveTo(-s * 0.45f, -s * 0.24f);
+				this.glyphPath.lineTo(-s * 0.98f, 0);
+				this.glyphPath.lineTo(-s * 0.45f, s * 0.24f);
+				this.glyphPath.close();
+				canvas.drawPath(this.glyphPath, this.glyphPaint);
+				canvas.restore();
+			}
+			else {
+				this.glyphPaint.setStyle(Paint.Style.FILL);
+				final float r = size * 0.62f;
+				this.glyphPath.reset();
+				// The triangle's centre of mass sits a little left of the box's middle, so that it looks centred.
+				this.glyphPath.moveTo(cx - (r * 0.7f), cy - r);
+				this.glyphPath.lineTo(cx + (r * 1.0f), cy);
+				this.glyphPath.lineTo(cx - (r * 0.7f), cy + r);
+				this.glyphPath.close();
+				canvas.drawPath(this.glyphPath, this.glyphPaint);
+			}
+		}
+	}
+
+	/** A magnifying glass of the given width centred on a point, in the paint's colour. */
+	static void drawSearch(final Canvas canvas, final float cx, final float cy, final float size, final Paint paint) {
+		paint.setStyle(Paint.Style.STROKE);
+		paint.setStrokeCap(Paint.Cap.ROUND);
+		paint.setStrokeWidth(Math.max(2, size * 0.13f));
+		final float r = size * 0.28f;
+		final float lensX = cx - (size * 0.1f);
+		final float lensY = cy - (size * 0.1f);
+		canvas.drawCircle(lensX, lensY, r, paint);
+		final float edge = r * 0.7071f;
+		canvas.drawLine(lensX + edge, lensY + edge, cx + (size * 0.4f), cy + (size * 0.4f), paint);
+	}
+
+	/** The magnifying glass as a view, for where the game data has no picture of one. */
+	static final class SearchMark extends View {
+		private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+		SearchMark(final Context context, final int color) {
+			super(context);
+			this.paint.setColor(color);
+		}
+
+		@Override
+		protected void onDraw(final Canvas canvas) {
+			final float side = Math.min(getWidth(), getHeight());
+			drawSearch(canvas, getWidth() / 2f, getHeight() / 2f, side * 0.9f, this.paint);
 		}
 	}
 

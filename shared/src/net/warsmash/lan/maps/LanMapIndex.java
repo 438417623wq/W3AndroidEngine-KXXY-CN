@@ -37,6 +37,12 @@ public final class LanMapIndex {
 		/** The paths in the game data of the maps with this file name. */
 		List<String> pathsNamed(String fileName);
 
+		/**
+		 * The paths of maps in the player's own folders that are this many bytes: a copy kept under another name is
+		 * still the same map. Cheap to ask (the maps are plain files), so no archive is opened for it.
+		 */
+		List<String> pathsOfSize(long size);
+
 		/** A file holding the map of that path, or null when it cannot be read. */
 		File extract(String path) throws IOException;
 
@@ -132,10 +138,19 @@ public final class LanMapIndex {
 	}
 
 	private File findVirtual(final VirtualMaps maps, final LanData.MapInfo info) throws IOException {
-		if (maps == null || info.name.isEmpty()) {
+		if (maps == null) {
 			return null;
 		}
-		for (final String path : maps.pathsNamed(info.name)) {
+		final List<String> paths = new ArrayList<String>();
+		if (!info.name.isEmpty()) {
+			paths.addAll(maps.pathsNamed(info.name));
+		}
+		for (final String path : maps.pathsOfSize(info.size)) {
+			if (!paths.contains(path)) {
+				paths.add(path);
+			}
+		}
+		for (final String path : paths) {
 			final String key = VIRTUAL_KEY + path;
 			Entry e;
 			synchronized (this) {

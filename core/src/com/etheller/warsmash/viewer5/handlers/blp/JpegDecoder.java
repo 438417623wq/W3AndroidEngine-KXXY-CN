@@ -73,7 +73,7 @@ public final class JpegDecoder {
 		final int[] valueOffset = new int[18];
 		final byte[] values = new byte[256];
 
-		HuffmanTable(final byte[] data, final int countsOffset, final int valuesOffset) {
+		HuffmanTable(final byte[] data, final int countsOffset, final int valuesOffset) throws IOException {
 			int code = 0;
 			int index = 0;
 			for (int length = 1; length <= 16; length++) {
@@ -83,6 +83,9 @@ public final class JpegDecoder {
 				this.maxCode[length] = count == 0 ? -1 : code - 1;
 				index += count;
 				code <<= 1;
+			}
+			if (index > this.values.length) {
+				throw new IOException("A JPEG Huffman table with " + index + " values");
 			}
 			this.maxCode[17] = Integer.MAX_VALUE;
 			System.arraycopy(data, valuesOffset, this.values, 0, index);
@@ -162,6 +165,17 @@ public final class JpegDecoder {
 	private static final int MAX_PIXELS = 1 << 26;
 
 	public static JpegDecoder decode(final byte[] data) throws IOException {
+		try {
+			return decodeSegments(data);
+		}
+		catch (final ArrayIndexOutOfBoundsException | NullPointerException e) {
+			// The segment headers and tables are read at the offsets the file gives; a cut or damaged file ends up
+			// outside them, or uses a table it never defined.
+			throw new IOException("The JPEG data is damaged or cut short (" + e + ")", e);
+		}
+	}
+
+	private static JpegDecoder decodeSegments(final byte[] data) throws IOException {
 		final int[][] quantizationTables = new int[4][];
 		final HuffmanTable[] dcTables = new HuffmanTable[4];
 		final HuffmanTable[] acTables = new HuffmanTable[4];

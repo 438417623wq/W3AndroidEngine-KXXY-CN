@@ -95,6 +95,10 @@ public class Flac {
 	}
 
 	static OggPcm decode(final byte[] fileBytes) throws IOException {
+		final AudioContent content = AudioContent.of(fileBytes);
+		if ((content != null) && (content != AudioContent.FLAC)) {
+			return AudioContent.decode(content, fileBytes);
+		}
 		try (PcmStream input = new PcmStream(fileBytes)) {
 			final byte[] pcm = new byte[(int) input.dataLength];
 			int total = 0;
@@ -142,7 +146,9 @@ public class Flac {
 		final long dataLength;
 
 		PcmStream(final byte[] fileBytes) throws IOException {
-			this.decoder = new FlacDecoder(fileBytes);
+			// A stream behind an ID3v2 tag starts where the tag ends.
+			final int start = Math.max(AudioContent.flacStart(fileBytes), 0);
+			this.decoder = new FlacDecoder(start == 0 ? fileBytes : Arrays.copyOfRange(fileBytes, start, fileBytes.length));
 			while (this.decoder.readAndHandleMetadataBlock() != null) {
 				;
 			}

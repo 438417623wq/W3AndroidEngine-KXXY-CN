@@ -80,13 +80,13 @@ import com.etheller.warsmash.viewer5.handlers.w3x.ui.mapsetup.CurrentNetGameMapL
  * map loaded behind the loading screen, and the game screen it then hands over to.
  */
 final class MenuMapStart {
-	/** The game shows its error dialog without any text for a map it cannot open. */
 	/**
 	 * System property (true or false) that says whether a map started without the menus (-loadfile) is a campaign's;
 	 * without it the map's folder tells.
 	 */
 	static final String CAMPAIGN_GAME_PROPERTY = "warsmash.campaignGame";
-	private static final String MAP_LOAD_ERROR = "";
+	/** Shown only when a failure gave no reason at all. */
+	private static final String MAP_LOAD_ERROR = "The map could not be started.";
 	/** The part of the loading bar the game screen's setup takes when no tap comes between. */
 	private static final float SETUP_BAR_SHARE = 0.1f;
 	private final MenuUI menu;
@@ -174,6 +174,17 @@ final class MenuMapStart {
 		return this.mapLoadFailureIssue;
 	}
 
+	/** Shows the error for a game that went back to the menu on its own, with the reason it gives. */
+	void showMapLoadError(final String reason) {
+		showMapLoadError(reason, MapIssue.NONE);
+	}
+
+	void showMapLoadError(final String reason, final MapIssue issue) {
+		this.mapLoadFailureReason = reason;
+		this.mapLoadFailureIssue = issue;
+		showMapLoadError();
+	}
+
 	void showMapLoadError() {
 		this.menu.loadDeferredMenuModels();
 		this.mapLoadErrorCount++;
@@ -186,8 +197,16 @@ final class MenuMapStart {
 		this.menu.glueSpriteLayerTopRight.setVisible(true);
 		this.menu.setGlueLayersSequence("Death");
 		this.menu.menuState = MenuState.GOING_TO_MAIN_MENU;
-		this.menu.dialog.showError(
-				this.mapLoadFailureIssue != MapIssue.NONE ? issueText(this.mapLoadFailureIssue) : MAP_LOAD_ERROR, null);
+		this.menu.dialog.showError(failureDialogText(), null);
+	}
+
+	/** A known issue says its sentence; any other failure shows its reason, so that the dialog is never left blank. */
+	private String failureDialogText() {
+		if (this.mapLoadFailureIssue != MapIssue.NONE) {
+			return issueText(this.mapLoadFailureIssue);
+		}
+		return (this.mapLoadFailureReason == null) || this.mapLoadFailureReason.isEmpty() ? MAP_LOAD_ERROR
+				: this.mapLoadFailureReason;
 	}
 
 	/** What a map's issue says on the menu's error dialog: the engine's text for the game language, else the English one. */
@@ -652,6 +671,9 @@ final class MenuMapStart {
 				}
 			}
 		}
+		if (this.pendingSavedGame != null) {
+			localPlayerIndex = applySavedPlayerSlots(currentMapConfig, localPlayerIndex);
+		}
 		if (localPlayerIndex != -1) {
 			currentMapConfig.getPlayer(localPlayerIndex).setName(this.menu.profileManager.getCurrentProfile());
 		}
@@ -666,6 +688,40 @@ final class MenuMapStart {
 		beginGameInformation.localPlayerIndex = localPlayerIndex;
 		this.menu.menuState = MenuState.GOING_TO_MAP;
 		return true;
+	}
+
+	/**
+	 * A saved game starts with the players it was played with, as the lobby set them up (a computer's label, the
+	 * colors, the teams and who the local player is): the loading screen and the interface built before the save is
+	 * read take them from the configuration. A save from before the setup was kept has none, and the map's own
+	 * stays.
+	 *
+	 * @return the local player's slot
+	 */
+	private int applySavedPlayerSlots(final War3MapConfig config, final int localPlayerIndex) {
+		final SavedGame.Header header;
+		try {
+			header = SavedGame.readHeader(this.pendingSavedGame);
+		}
+		catch (final IOException e) {
+			// Loading itself tells why the save cannot be read.
+			return localPlayerIndex;
+		}
+		if (header.playerSlots.isEmpty()) {
+			return localPlayerIndex;
+		}
+		for (final SavedGame.PlayerSlot slot : header.playerSlots) {
+			if ((slot.index >= 0) && (slot.index < WarsmashConstants.MAX_PLAYERS)) {
+				slot.applyTo(config.getPlayer(slot.index));
+			}
+		}
+		final int saved = header.localPlayerIndex;
+		if ((saved >= 0) && (saved < WarsmashConstants.MAX_PLAYERS)
+				&& (config.getPlayer(saved).getController() == CMapControl.USER)
+				&& (config.getPlayer(saved).getSlotState() == CPlayerSlotState.PLAYING)) {
+			return saved;
+		}
+		return localPlayerIndex;
 	}
 
 	/**
@@ -887,6 +943,9 @@ final class MenuMapStart {
 	}
 
 	static void requireCompiledScript(final Exception scriptError) throws IOException {
+		if (scriptError instanceof MapIssueException) {
+			throw (MapIssueException) scriptError;
+		}
 		if (scriptError != null) {
 			throw new IOException("The map's script does not compile: " + scriptError.getMessage());
 		}

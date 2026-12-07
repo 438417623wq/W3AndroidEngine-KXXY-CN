@@ -33,7 +33,7 @@ public class CAbilityItemMonsterLure extends CAbilityPointTargetSpellBase {
 
 	@Override
 	public void populateData(final GameObject worldEditorAbility, final int level) {
-		this.wardTypeId = War3ID.fromString(worldEditorAbility.getFieldAsString(AbilityFields.UNIT_ID + level, 0));
+		this.wardTypeId = War3ID.fromFieldValue(worldEditorAbility.getFieldAsString(AbilityFields.UNIT_ID + level, 0));
 		this.buffId = AbstractCAbilityTypeDefinition.getBuffId(worldEditorAbility, level, 0);
 		this.activationDelay = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_B + level, 0);
 		this.lureInterval = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_C + level, 0);

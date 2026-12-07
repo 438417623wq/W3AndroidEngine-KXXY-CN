@@ -3,6 +3,7 @@
 -dontobfuscate
 -keep class com.etheller.** { *; }
 -keep class com.hiveworkshop.** { *; }
+-keep class com.nikoltu.** { *; }
 -keep class com.google.gson.** { *; }
 -keep class org.antlr.v4.runtime.** { *; }
 

@@ -20,14 +20,16 @@ public class CAbilityTypeItemHeal extends CAbilityType<CAbilityTypeItemHealLevel
 	@Override
 	public CAbility createAbility(final int handleId) {
 		final CAbilityTypeItemHealLevelData levelData = getLevelData(0);
-		return new CAbilityItemHeal(handleId, getCode(), getAlias(), levelData.getLifeToRegain(), levelData.getCooldown());
+		return new CAbilityItemHeal(handleId, getCode(), getAlias(), levelData.getLifeToRegain(), levelData.getCooldown(),
+				levelData.getManaCost());
 	}
 
 	@Override
 	public void setLevel(final CSimulation game, final CUnit unit, final CLevelingAbility existingAbility, final int level) {
 		final CAbilityTypeItemHealLevelData levelData = getLevelData(existingAbility, level - 1);
 		if (existingAbility instanceof CAbilityItemHeal) {
-			((CAbilityItemHeal) existingAbility).setLevelValues(levelData.getLifeToRegain(), levelData.getCooldown());
+			((CAbilityItemHeal) existingAbility).setLevelValues(levelData.getLifeToRegain(), levelData.getCooldown(),
+					levelData.getManaCost());
 		}
 		existingAbility.setLevel(game, unit, level);
 	}

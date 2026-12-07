@@ -252,6 +252,11 @@ public class BackdropFrame extends AbstractUIFrame {
 		return this.cornerFlags.contains(flag);
 	}
 
+	/** Places the frame without the frame points, for a frame drawn at a rectangle that changes. */
+	public void setBounds(final float x, final float y, final float width, final float height) {
+		this.renderBounds.set(x, y, width, height);
+	}
+
 	public Texture getBackground() {
 		return this.background;
 	}

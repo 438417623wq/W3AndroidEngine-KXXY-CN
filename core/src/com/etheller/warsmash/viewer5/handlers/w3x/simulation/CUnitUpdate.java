@@ -354,7 +354,7 @@ final class CUnitUpdate {
 								player.scoreUnitGained(trainedUnitType);
 								trainedUnit.placeTrainedUnit(game, self, self.production.rallyPoint);
 								// Measured on 1.29: the rally order is given before the train-finish event runs.
-								if (self.production.rallyPoint != null) {
+								if ((self.production.rallyPoint != null) && (self.production.rallyPoint != self)) {
 									final int rallyOrderId = OrderIds.smart;
 									self.production.rallyPoint.visit(UseAbilityOnTargetByIdVisitor.INSTANCE.reset(game,
 											trainedUnit, trainedUnit.playerIndex, rallyOrderId));
@@ -383,7 +383,7 @@ final class CUnitUpdate {
 								player.scoreUnitGained(trainedUnitType);
 								trainedUnit.placeTrainedUnit(game, self, self.production.rallyPoint);
 								// Measured on 1.29: the rally order is given before the train-finish event runs.
-								if (self.production.rallyPoint != null) {
+								if ((self.production.rallyPoint != null) && (self.production.rallyPoint != self)) {
 									final int rallyOrderId = OrderIds.smart;
 									self.production.rallyPoint.visit(UseAbilityOnTargetByIdVisitor.INSTANCE.reset(game,
 											trainedUnit, trainedUnit.playerIndex, rallyOrderId));
@@ -410,7 +410,7 @@ final class CUnitUpdate {
 								// NOTE: Dont "add techtree unlocked" here, because hero doesn't lose that
 								// status upon death
 								game.heroReviveEvent(self, revivingHero);
-								if (self.production.rallyPoint != null) {
+								if ((self.production.rallyPoint != null) && (self.production.rallyPoint != self)) {
 									final int rallyOrderId = OrderIds.smart;
 									self.production.rallyPoint.visit(UseAbilityOnTargetByIdVisitor.INSTANCE.reset(game,
 											revivingHero, revivingHero.playerIndex, rallyOrderId));

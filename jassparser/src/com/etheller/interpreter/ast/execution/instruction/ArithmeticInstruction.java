@@ -53,7 +53,7 @@ public class ArithmeticInstruction implements JassInstruction {
 		}
 		catch (final ArithmeticException exception) {
 			// The original game silently stops a thread that divides by zero; the game and other threads go on.
-			Log.error("JASS thread stopped: division by zero");
+			Log.error("JASS thread stopped: division by zero in " + thread.describeCallStack());
 			thread.halt();
 			return;
 		}

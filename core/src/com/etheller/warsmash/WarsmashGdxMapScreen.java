@@ -26,13 +26,14 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.utils.viewport.ExtendViewport;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.TimeUtils;
 import com.etheller.warsmash.units.HashedGameObject;
 import com.etheller.warsmash.util.SessionResources;
 import com.etheller.warsmash.input.touch.SliderHost;
+import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.input.touch.PointKind;
+import com.etheller.warsmash.input.touch.HeldTouchTarget;
 import com.etheller.warsmash.input.touch.TouchTarget;
 import com.etheller.warsmash.movie.Movie;
 import com.etheller.warsmash.movie.Movies;
@@ -46,6 +47,7 @@ import com.etheller.warsmash.datasources.GameLanguage;
 import com.etheller.warsmash.datasources.MapsFolderDataSourceDescriptor;
 import com.etheller.warsmash.datasources.MpqDataSourceDescriptor;
 import com.etheller.warsmash.datasources.SubdirDataSource;
+import com.etheller.warsmash.input.ScriptedInput;
 import com.etheller.warsmash.parsers.fdf.GameUI;
 import com.etheller.warsmash.parsers.fdf.frames.FadingSpriteBatch;
 import com.etheller.warsmash.parsers.jass.Jass2;
@@ -76,22 +78,29 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerUnit
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedGame;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerGameResult;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CMapControl;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CPlayerSlotState;
+import com.etheller.warsmash.viewer5.handlers.w3x.replay.GameReplays;
+import com.etheller.warsmash.viewer5.handlers.w3x.replay.ReplayRecording;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerScore;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CRace;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.config.War3MapConfig;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CMapDifficulty;
 import com.etheller.warsmash.launcher.DataFolderCheck;
+import com.etheller.warsmash.launcher.GamePointer;
 import com.etheller.warsmash.launcher.GameResult;
+import com.etheller.warsmash.launcher.MapIssue;
 import com.etheller.warsmash.parsers.w3x.War3Campaign;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.menu.CampaignCatalog;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CGameExit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CGameCache;
+import com.etheller.warsmash.viewer5.handlers.w3x.ui.HudViewport;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.MeleeUI;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.WarsmashUI;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.toggle.MeleeToggleUI;
 
-public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget, SliderHost {
+public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget.Source, SliderHost {
 	public static final boolean ENABLE_AUDIO = true;
 	private final War3MapViewer viewer;
 	private final Rectangle tempRect = new Rectangle();
@@ -99,7 +108,7 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 	// libGDX stuff
 	private OrthographicCamera uiCamera;
 	private SpriteBatch batch;
-	private ExtendViewport uiViewport;
+	private HudViewport uiViewport;
 	private GlyphLayout glyphLayout;
 
 	private Texture solidGreenTexture;
@@ -112,6 +121,8 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 	private Scene uiScene;
 	private WarsmashUI meleeUI;
 	private MeleeUI baseMeleeUI;
+	private final TouchTarget touchTarget;
+	private final ScriptedInput scriptedInput = ScriptedInput.fromProperty();
 
 	private static final int LAYER_LOWER = 0;
 	private static final int LAYER_UPPER = 1;
@@ -132,7 +143,25 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 	private static final long BACK_DEBOUNCE_MILLIS = 400;
 	private boolean disposed;
 	private long lastBackMillis = -BACK_DEBOUNCE_MILLIS;
+	/** The longest the app's pause waits for a step that runs on the simulation thread. */
+	private static final long BACKGROUND_PARK_MILLIS = 200;
+	/** The textures drawn this recently before the app left are read again when it comes back. */
+	private static final int RESUME_RESTORE_FRAMES = 180;
+	/** How long the app's return reads textures before the frame is drawn; the rest are read on helper threads. */
+	private static final long RESUME_RESTORE_NANOS = 150_000_000L;
+	/** A texture not drawn for this many frames is let go when the system asks for memory. */
+	private static final int TRIM_IDLE_FRAMES = 600;
+	/**
+	 * A pointer move that came while the simulation thread was in a step: the interface reads the simulation for it,
+	 * so it is handled at the start of the next frame (only the newest one counts).
+	 */
+	private boolean moveDeferred;
+	private int deferredMoveX;
+	private int deferredMoveY;
+	private int deferredDragPointer = -1;
 	private boolean scriptFailed;
+	private String scriptFailureReason;
+	private MapIssue scriptFailureIssue = MapIssue.NONE;
 	/** A save that could not be loaded leaves the game as soon as it is shown. */
 	private boolean quitAtStart;
 	private MeleeToggleUI toggleUI;
@@ -148,6 +177,7 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 	public WarsmashGdxMapScreen(final War3MapViewer mapViewer, final WarsmashGdxMultiScreenGame screenManager,
 			final WarsmashGdxMenuScreen menuScreen, final CPlayerUnitOrderListener uiOrderListener) {
 		this.viewer = mapViewer;
+		this.touchTarget = new HeldTouchTarget(new GameTouchTarget(), action -> this.viewer.whileSimulationHeld(action));
 		this.screenManager = screenManager;
 		this.menuScreen = menuScreen;
 		this.uiOrderListener = uiOrderListener;
@@ -249,6 +279,11 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 			default:
 				if ((this.viewer.getSavedGameToLoad() == null) && !this.scriptFailed) {
 					stepDone = this.viewer.prepareFirstFrameNext();
+					if (stepDone) {
+						final long warmStart = System.nanoTime();
+						this.baseMeleeUI.warmSelection();
+						PerfStats.setupPart("first selection read ahead", warmStart);
+					}
 				}
 				break;
 			}
@@ -334,6 +369,8 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		this.menuScreen.releaseMenuTemplates();
 		this.menuScreen.releaseLoadingScreen();
 		this.menuScreen.releaseGameTextures();
+		// What the loading shared between object fields is not needed once the data is built.
+		HashedGameObject.releaseSharedValues();
 		PerfStats.showDone(showStart, this.setupNanos, this.setupFrames, this.longestSetupFrameNanos);
 	}
 
@@ -389,10 +426,11 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 			aspect3By4Width = (height * 4) / 3;
 			aspect3By4Height = height;
 		}
-		this.uiViewport = new ExtendViewport(aspect3By4Width, aspect3By4Height, this.uiCamera);
+		this.uiViewport = new HudViewport(aspect3By4Width, aspect3By4Height, this.uiCamera);
+		this.uiViewport.setRequestedScale(TouchInputRouter.hudScale());
 		this.uiViewport.update(width, height);
 
-		this.uiCamera.position.set(this.uiViewport.getMinWorldWidth() / 2, this.uiViewport.getMinWorldHeight() / 2, 0);
+		this.uiViewport.centerOnDesign(this.uiCamera);
 		this.uiCamera.update();
 
 		this.batch = new FadingSpriteBatch();
@@ -433,8 +471,14 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 					}
 
 					private void leaveGame() {
+						WarsmashGdxMapScreen.this.viewer.stopSimulation();
 						final GameResult result = gameResult(
 								WarsmashGdxMapScreen.this.scriptFailed ? "error" : localPlayerResult());
+						if (WarsmashGdxMapScreen.this.scriptFailed) {
+							result.reason = GameResult
+									.describeFailure(WarsmashGdxMapScreen.this.commonEnv.getScriptError());
+							result.issue = WarsmashGdxMapScreen.this.scriptFailureIssue;
+						}
 						if ("victory".equals(result.result)
 								&& !WarsmashGdxMapScreen.this.viewer.isReplayPlayback()) {
 							WarsmashGdxMapScreen.this.menuScreen.recordVictory(result.map, result.difficulty);
@@ -463,7 +507,9 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 								(exit.getNextReplay() != null) || exit.hasNextLevel());
 						WarsmashGdxMapScreen.this.screenManager.setScreen(WarsmashGdxMapScreen.this.menuScreen);
 						if (WarsmashGdxMapScreen.this.scriptFailed) {
-							WarsmashGdxMapScreen.this.menuScreen.showMapLoadError();
+							WarsmashGdxMapScreen.this.menuScreen
+									.showMapLoadError(WarsmashGdxMapScreen.this.scriptFailureReason,
+											WarsmashGdxMapScreen.this.scriptFailureIssue);
 						}
 						CGameCache.dropUnsaved();
 						if (exit.getNextReplay() != null) {
@@ -539,6 +585,9 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		else if (this.commonEnv.getScriptError() != null) {
 			// The original game shows an error for a map whose script does not compile and does not play it.
 			Log.error("The map's script does not compile: " + this.commonEnv.getScriptError().getMessage());
+			this.scriptFailureIssue = MapIssue.ofFailure(this.commonEnv.getScriptError());
+			this.scriptFailureReason = this.scriptFailureIssue != MapIssue.NONE ? this.scriptFailureIssue.english
+					: "The map's script does not compile: " + this.commonEnv.getScriptError().getMessage();
 			this.scriptFailed = true;
 			this.quitAtStart = true;
 		}
@@ -582,6 +631,11 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 				true);
 	}
 
+	private static String unquote(final String path) {
+		return (path.length() > 1) && path.startsWith("\"") && path.endsWith("\"") ? path.substring(1, path.length() - 1)
+				: path;
+	}
+
 	private static void parseDataSourceDescriptors(final DataTable warsmashIni,
 			final List<DataSourceDescriptor> dataSourcesList, final List<String> allCascPrefixes,
 			final String language, final boolean noteLanguage) {
@@ -592,8 +646,14 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		}
 		for (int i = 0; i < dataSourcesConfig.size(); i++) {
 			final String numberText = (i < 10 ? "0" : "") + i;
-			final String type = dataSourcesConfig.getField("Type" + numberText);
-			final String path = dataSourcesConfig.getField("Path" + numberText);
+			String type = dataSourcesConfig.getField("Type" + numberText);
+			String path = dataSourcesConfig.getField("Path" + numberText);
+			// A folder that only points at the player's CASC game is that game.
+			final File pointed = path.isEmpty() ? null : GamePointer.location(new File(unquote(path)));
+			if ((pointed != null) && ("Folder".equalsIgnoreCase(type) || "CASC".equalsIgnoreCase(type))) {
+				type = "CASC";
+				path = pointed.getAbsolutePath();
+			}
 			switch (type) {
 			case "Folder": {
 				dataSourcesList.add(new FolderDataSourceDescriptor(path));
@@ -609,13 +669,11 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 				break;
 			}
 			case "CASC": {
-				final String prefixes = dataSourcesConfig.getField("Prefixes" + numberText);
+				final String prefixes = pointed != null ? DataFolderCheck.cascPrefixes(pointed)
+						: dataSourcesConfig.getField("Prefixes" + numberText);
 				final String product = dataSourcesConfig.getField("Product" + numberText);
-				// An ini without the key (written before 1.30 was told apart) reads the layout from the install.
-				final String oldFormatField = dataSourcesConfig.getField("OldFormat" + numberText);
-				final boolean oldFormat = oldFormatField.isEmpty()
-						? DataFolderCheck.usesOldCascFormat(new File(path))
-						: dataSourcesConfig.getFieldValue("OldFormat" + numberText) == 1;
+				// The table layout is read from the storage's own header; the key only forces the older one.
+				final boolean oldFormat = "1".equals(dataSourcesConfig.getField("OldFormat" + numberText).trim());
 				final List<String> parsedPrefixes = new ArrayList<>(
 						GameLanguage.prefixes(Arrays.asList(prefixes.split(",")), language));
 				allCascPrefixes.addAll(parsedPrefixes);
@@ -658,7 +716,8 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		final float uiSceneWidth = 0.8f * xScale;
 		final float uiSceneHeight = 0.6f * yScale;
 		final float uiSceneX = ((0.8f - uiSceneWidth) / 2);
-		final float uiSceneY = ((0.6f - uiSceneHeight) / 2);
+		// A larger interface shows the bottom of its design; a taller screen shows its middle.
+		final float uiSceneY = (yScale < 1) ? 0 : ((0.6f - uiSceneHeight) / 2);
 		this.uiScene.camera.ortho(uiSceneX, uiSceneWidth + uiSceneX, uiSceneY, uiSceneHeight + uiSceneY, -1024f, 1024);
 	}
 
@@ -672,6 +731,12 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		// black before it is ever seen.
 		final float deltaTime = Math.min(Gdx.graphics.getDeltaTime(), MAX_INTERFACE_FRAME_TIME);
 		Gdx.gl30.glBindVertexArray(WarsmashGdxGame.VAO);
+		if (this.moveDeferred) {
+			this.viewer.tryWhileSimulationHeld(this::runDeferredMove);
+		}
+		if (this.scriptedInput != null) {
+			this.scriptedInput.update(this);
+		}
 		this.meleeUI.update(deltaTime);
 		PerfStats.end(PerfStats.Section.MELEE_UI);
 		this.viewer.updateAndRender();
@@ -786,6 +851,22 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 	 * score screen shows.
 	 */
 	public GameResult gameResult(final String result) {
+		final GameResult[] ended = new GameResult[1];
+		// A game that has not ended (a lost GL context) is still stepped by its own thread meanwhile.
+		try {
+			this.viewer.whileSimulationHeld(() -> ended[0] = readGameResult(result));
+		}
+		catch (final RuntimeException e) {
+			// A simulation thread that failed has stopped; what it left is read as it is.
+			Log.error("The game result is read without holding the simulation: " + e);
+		}
+		if (ended[0] == null) {
+			ended[0] = readGameResult(result);
+		}
+		return ended[0];
+	}
+
+	private GameResult readGameResult(final String result) {
 		final GameResult ended = new GameResult();
 		ended.result = result;
 		ended.map = this.viewer.getMapFileName();
@@ -823,7 +904,82 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		catch (final RuntimeException e) {
 			Log.error("Unable to read the score of the game: " + e);
 		}
+		describeGame(ended);
+		if (this.viewer.isSoloRefused()) {
+			ended.issue = MapIssue.NO_SINGLE_PLAYER;
+		}
 		return ended;
+	}
+
+	/**
+	 * What the profile keeps of a game besides its score: the kind of game and its map, who it was played against, how
+	 * much the player did and the marks of a cheat, a loaded save, watching and a kept replay. Only reads what the
+	 * game already holds.
+	 */
+	private void describeGame(final GameResult ended) {
+		try {
+			final CSimulation simulation = this.viewer.simulation;
+			final int local = this.viewer.getLocalPlayerIndex();
+			final String map = ended.map == null ? "" : ended.map;
+			final String normal = map.replace('\\', '/');
+			final String file = normal.substring(normal.lastIndexOf('/') + 1);
+			final boolean campaign = (ended.customCampaign != null) || this.viewer.isCampaignGame();
+			if (this.viewer.isLanGame()) {
+				ended.kind = GameResult.KIND_LAN;
+			}
+			else if (campaign) {
+				ended.kind = GameResult.KIND_CAMPAIGN;
+			}
+			else {
+				ended.kind = this.viewer.isMeleeMap() ? GameResult.KIND_MELEE : GameResult.KIND_CUSTOM;
+			}
+			if (ended.customCampaign != null) {
+				final String folder = ended.customCampaign.replace('\\', '/');
+				ended.mapKey = "custom:" + folder.substring(folder.lastIndexOf('/') + 1) + ":" + file;
+			}
+			else if (campaign) {
+				final String lower = normal.toLowerCase(Locale.ROOT);
+				final int dot = lower.lastIndexOf('.');
+				ended.mapKey = (this.viewer.isReforgedCampaignMaps() ? "reforged:" : "classic:")
+						+ (dot > lower.lastIndexOf('/') ? lower.substring(0, dot) : lower);
+			}
+			else {
+				ended.mapKey = file;
+			}
+			ended.mapHash = GameReplays.mapHash(this.viewer.dataSource, map);
+			for (int i = 0; i < simulation.getGameData().getMaxPlayers(); i++) {
+				final CPlayer player = simulation.getPlayer(i);
+				final boolean taken = (player.getSlotState() == CPlayerSlotState.PLAYING)
+						|| (player.getSlotState() == CPlayerSlotState.LEFT);
+				if ((i == local) || player.isObserver() || !taken) {
+					continue;
+				}
+				final boolean computer = player.getController() == CMapControl.COMPUTER;
+				if (!computer && (player.getController() != CMapControl.USER)) {
+					continue;
+				}
+				final CRace race = player.getRace();
+				ended.opponents.add(new GameResult.Opponent(
+						computer ? GameResult.Opponent.AI : GameResult.Opponent.HUMAN,
+						computer && (player.getAIDifficulty() != null)
+								? GameResult.Opponent.difficultyName(player.getAIDifficulty().name())
+								: "",
+						race == null ? 0 : race.getId(), player.getTeam(), player.getColor()));
+			}
+			ended.team = simulation.getPlayer(local).getTeam();
+			ended.color = simulation.getPlayer(local).getColor();
+			ended.actions = simulation.getPlayerCommandLog().countActions(local);
+			ended.cheat = simulation.isCheatUsed();
+			ended.saveLoaded = simulation.isSaveLoaded();
+			ended.observer = this.viewer.isObserverView() || simulation.getPlayer(local).isObserver();
+			if (this.viewer.getReplaySession() instanceof ReplayRecording) {
+				final String kept = ((ReplayRecording) this.viewer.getReplaySession()).keptFile();
+				ended.replay = kept == null ? "" : kept;
+			}
+		}
+		catch (final RuntimeException e) {
+			Log.error("Unable to describe the game for the profile: " + e);
+		}
 	}
 
 	/** The race the local player played, a random one as it was drawn; 0 when unknown. */
@@ -870,7 +1026,7 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 //		super.resize(width, height);
 
 		this.uiViewport.update(width, height);
-		this.uiCamera.position.set(this.uiViewport.getMinWorldWidth() / 2, this.uiViewport.getMinWorldHeight() / 2, 0);
+		this.uiViewport.centerOnDesign(this.uiCamera);
 
 		this.meleeUI.resize(width, height);
 		updateUIScene();
@@ -879,6 +1035,13 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 
 	@Override
 	public boolean keyDown(final int keycode) {
+		// what a key does is decided from the game as it stands: no step runs meanwhile
+		final boolean[] handled = new boolean[1];
+		this.viewer.whileSimulationHeld(() -> handled[0] = keyDownHeld(keycode));
+		return handled[0];
+	}
+
+	private boolean keyDownHeld(final int keycode) {
 		if (keycode == Input.Keys.BACK) {
 			// One Back press can arrive twice (Android 16 with the Samsung keyboard sends it again to the game view), and the
 			// second would close the game menu the first opened.
@@ -904,6 +1067,11 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		return true;
 	}
 
+	/** Window pixel (from the top left) of the middle of a command card button; false when it is not shown. */
+	public boolean commandCardScreenPoint(final int column, final int row, final int[] out) {
+		return this.baseMeleeUI != null && this.baseMeleeUI.commandCardScreenPoint(column, row, out);
+	}
+
 	/** Back from a platform that delivers it as an action rather than a key: the same as the Back key. */
 	public void backPressed() {
 		keyDown(Input.Keys.BACK);
@@ -912,56 +1080,90 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 
 	@Override
 	public boolean keyUp(final int keycode) {
-		this.meleeUI.keyUp(keycode);
+		this.viewer.whileSimulationHeld(() -> this.meleeUI.keyUp(keycode));
 		return true;
 	}
 
 	@Override
 	public boolean keyTyped(final char character) {
-		return this.baseMeleeUI != null ? this.baseMeleeUI.keyTyped(character) : false;
+		if (this.baseMeleeUI == null) {
+			return false;
+		}
+		final boolean[] handled = new boolean[1];
+		this.viewer.whileSimulationHeld(() -> handled[0] = this.baseMeleeUI.keyTyped(character));
+		return handled[0];
 	}
 
 	@Override
 	public boolean touchDown(final int screenX, final int screenY, final int pointer, final int button) {
 		final float worldScreenY = this.viewer.canvas.getHeight() - screenY;
-
-		if (this.meleeUI.touchDown(screenX, screenY, worldScreenY, button)) {
-			return false;
-		}
+		// a click is decided from the game as it stands (what is under it, what may be targeted)
+		this.viewer.whileSimulationHeld(() -> {
+			runDeferredMove();
+			this.meleeUI.touchDown(screenX, screenY, worldScreenY, button);
+		});
 		return false;
 	}
 
 	@Override
 	public boolean touchUp(final int screenX, final int screenY, final int pointer, final int button) {
 		final float worldScreenY = this.viewer.canvas.getHeight() - screenY;
-
-		if (this.meleeUI.touchUp(screenX, screenY, worldScreenY, button)) {
-			return false;
-		}
+		this.viewer.whileSimulationHeld(() -> {
+			runDeferredMove();
+			this.meleeUI.touchUp(screenX, screenY, worldScreenY, button);
+		});
 		return false;
 	}
 
 	@Override
 	public boolean touchDragged(final int screenX, final int screenY, final int pointer) {
-		final float worldScreenY = this.viewer.canvas.getHeight() - screenY;
-		if (this.meleeUI.touchDragged(screenX, screenY, worldScreenY, pointer)) {
-			return false;
-		}
+		deferMove(screenX, screenY, pointer);
+		this.viewer.tryWhileSimulationHeld(this::runDeferredMove);
 		return false;
 	}
 
 	@Override
 	public boolean mouseMoved(final int screenX, final int screenY) {
-		final float worldScreenY = this.viewer.canvas.getHeight() - screenY;
-		if (this.meleeUI.mouseMoved(screenX, screenY, worldScreenY)) {
-			return false;
-		}
+		deferMove(screenX, screenY, -1);
+		this.viewer.tryWhileSimulationHeld(this::runDeferredMove);
 		return false;
+	}
+
+	private void deferMove(final int screenX, final int screenY, final int dragPointer) {
+		if (this.moveDeferred && (this.deferredDragPointer != dragPointer)) {
+			// a move of another kind (a drag after a hover) is not merged into this one
+			runDeferredMoveNow();
+		}
+		this.moveDeferred = true;
+		this.deferredMoveX = screenX;
+		this.deferredMoveY = screenY;
+		this.deferredDragPointer = dragPointer;
+	}
+
+	private void runDeferredMoveNow() {
+		this.viewer.whileSimulationHeld(this::runDeferredMove);
+	}
+
+	/** The newest pointer move not yet handled; the caller holds the simulation. */
+	private void runDeferredMove() {
+		if (!this.moveDeferred) {
+			return;
+		}
+		this.moveDeferred = false;
+		final int screenX = this.deferredMoveX;
+		final int screenY = this.deferredMoveY;
+		final float worldScreenY = this.viewer.canvas.getHeight() - screenY;
+		if (this.deferredDragPointer >= 0) {
+			this.meleeUI.touchDragged(screenX, screenY, worldScreenY, this.deferredDragPointer);
+		}
+		else {
+			this.meleeUI.mouseMoved(screenX, screenY, worldScreenY);
+		}
 	}
 
 	@Override
 	public boolean scrolled(final float amountX, final float amountY) {
-		this.meleeUI.scrolled(amountX, amountY);
+		this.viewer.whileSimulationHeld(() -> this.meleeUI.scrolled(amountX, amountY));
 		return false;
 	}
 
@@ -976,98 +1178,178 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 	}
 
 	@Override
-	public boolean isOverClickableUi(final int screenX, final int screenY) {
-		return this.meleeUI.isOverClickableUi(screenX, screenY);
+	public TouchTarget touchTarget() {
+		return this.touchTarget;
 	}
 
-	@Override
-	public PointKind pointKindAt(final int screenX, final int screenY) {
-		return this.meleeUI.pointKindAt(screenX, screenY);
-	}
+	/** What the touch adapter asks of the game; the holds are {@link HeldTouchTarget}'s. */
+	private final class GameTouchTarget implements TouchTarget {
+		@Override
+		public boolean isOverClickableUi(final int screenX, final int screenY) {
+			return WarsmashGdxMapScreen.this.meleeUI.isOverClickableUi(screenX, screenY);
+		}
 
-	@Override
-	public boolean hasOrderableSelection() {
-		return this.meleeUI.hasOrderableSelection();
-	}
+		@Override
+		public PointKind pointKindAt(final int screenX, final int screenY) {
+			return WarsmashGdxMapScreen.this.meleeUI.pointKindAt(screenX, screenY);
+		}
 
-	@Override
-	public boolean isOverInventorySlot(final int screenX, final int screenY) {
-		return this.meleeUI.isOverInventorySlot(screenX, screenY);
-	}
+		@Override
+		public boolean hasOrderableSelection() {
+			return WarsmashGdxMapScreen.this.meleeUI.hasOrderableSelection();
+		}
 
-	@Override
-	public boolean isOverAutocastButton(final int screenX, final int screenY) {
-		return this.meleeUI.isOverAutocastButton(screenX, screenY);
-	}
+		@Override
+		public int selectionRoles() {
+			return WarsmashGdxMapScreen.this.meleeUI.selectionRoles();
+		}
 
-	@Override
-	public int inventorySlotAt(final int screenX, final int screenY) {
-		return this.meleeUI.inventorySlotAt(screenX, screenY);
-	}
+		@Override
+		public boolean isOwnOrderTargetAt(final int screenX, final int screenY) {
+			return WarsmashGdxMapScreen.this.meleeUI.isOwnOrderTargetAt(screenX, screenY);
+		}
 
-	@Override
-	public boolean isCarryingItem() {
-		return this.meleeUI.isCarryingItem();
-	}
+		@Override
+		public void attackMoveAt(final int screenX, final int screenY) {
+			runDeferredMove();
+			WarsmashGdxMapScreen.this.meleeUI.attackMoveAt(screenX, screenY);
+		}
 
-	@Override
-	public void cancelCarriedItem() {
-		this.meleeUI.cancelCarriedItem();
-	}
+		@Override
+		public boolean touchScrollBounds(final float[] out) {
+			return WarsmashGdxMapScreen.this.meleeUI.touchScrollBounds(out);
+		}
 
-	@Override
-	public boolean isOverInterface(final int screenX, final int screenY) {
-		return this.meleeUI.isOverInterface(screenX, screenY);
-	}
+		@Override
+		public void touchScroll(final float right, final float up) {
+			WarsmashGdxMapScreen.this.meleeUI.touchScroll(right, up);
+		}
 
-	@Override
-	public boolean hasActiveCommand() {
-		return this.meleeUI.hasActiveCommand();
-	}
+		@Override
+		public void touchStick(final float right, final float up, final boolean held) {
+			WarsmashGdxMapScreen.this.meleeUI.touchStick(right, up, held);
+		}
 
-	@Override
-	public void screenToWorld(final int screenX, final int screenY, final float[] out) {
-		this.meleeUI.screenToWorld(screenX, screenY, out);
-	}
+		@Override
+		public boolean touchRing(final float[] out) {
+			return WarsmashGdxMapScreen.this.meleeUI.touchRing(out);
+		}
 
-	@Override
-	public void worldToScreen(final float[] world, final float[] out) {
-		this.meleeUI.worldToScreen(world, out);
-	}
+		@Override
+		public boolean touchCameraAwayFromHero() {
+			return WarsmashGdxMapScreen.this.meleeUI.touchCameraAwayFromHero();
+		}
 
-	@Override
-	public boolean isPlacingBuilding() {
-		return this.meleeUI.isPlacingBuilding();
-	}
+		@Override
+		public void touchCenterOnHero() {
+			WarsmashGdxMapScreen.this.meleeUI.touchCenterOnHero();
+		}
 
-	@Override
-	public void cancelPointerDrag() {
-		this.meleeUI.cancelPointerDrag();
-	}
+		@Override
+		public int touchArenaSlotAt(final int screenX, final int screenY) {
+			return WarsmashGdxMapScreen.this.meleeUI.touchArenaSlotAt(screenX, screenY);
+		}
 
-	@Override
-	public void endTouchHover() {
-		this.meleeUI.endTouchHover();
-	}
+		@Override
+		public void touchArenaHold(final int slot) {
+			WarsmashGdxMapScreen.this.meleeUI.touchArenaHold(slot);
+		}
 
-	@Override
-	public boolean skipCinematic() {
-		return this.viewer.skipModelCinematic() || this.meleeUI.skipCinematic();
-	}
+		@Override
+		public void touchArenaTap(final int slot) {
+			WarsmashGdxMapScreen.this.meleeUI.touchArenaTap(slot);
+		}
 
-	@Override
-	public int touchOverlaySlotAt(final int screenX, final int screenY) {
-		return this.meleeUI.touchOverlaySlotAt(screenX, screenY);
-	}
+		@Override
+		public boolean touchSelectArenaHero() {
+			return WarsmashGdxMapScreen.this.meleeUI.touchSelectArenaHero();
+		}
 
-	@Override
-	public void selectControlGroupSlot(final int slot) {
-		this.meleeUI.selectControlGroupSlot(slot);
-	}
+		@Override
+		public boolean isOverInventorySlot(final int screenX, final int screenY) {
+			return WarsmashGdxMapScreen.this.meleeUI.isOverInventorySlot(screenX, screenY);
+		}
 
-	@Override
-	public void assignControlGroupSlot(final int slot, final boolean add) {
-		this.meleeUI.assignControlGroupSlot(slot, add);
+		@Override
+		public boolean isOverAutocastButton(final int screenX, final int screenY) {
+			return WarsmashGdxMapScreen.this.meleeUI.isOverAutocastButton(screenX, screenY);
+		}
+
+		@Override
+		public int inventorySlotAt(final int screenX, final int screenY) {
+			return WarsmashGdxMapScreen.this.meleeUI.inventorySlotAt(screenX, screenY);
+		}
+
+		@Override
+		public boolean isCarryingItem() {
+			return WarsmashGdxMapScreen.this.meleeUI.isCarryingItem();
+		}
+
+		@Override
+		public void cancelCarriedItem() {
+			WarsmashGdxMapScreen.this.meleeUI.cancelCarriedItem();
+		}
+
+		@Override
+		public boolean isOverInterface(final int screenX, final int screenY) {
+			return WarsmashGdxMapScreen.this.meleeUI.isOverInterface(screenX, screenY);
+		}
+
+		@Override
+		public boolean hasActiveCommand() {
+			return WarsmashGdxMapScreen.this.meleeUI.hasActiveCommand();
+		}
+
+		@Override
+		public void screenToWorld(final int screenX, final int screenY, final float[] out) {
+			WarsmashGdxMapScreen.this.meleeUI.screenToWorld(screenX, screenY, out);
+		}
+
+		@Override
+		public void worldToScreen(final float[] world, final float[] out) {
+			WarsmashGdxMapScreen.this.meleeUI.worldToScreen(world, out);
+		}
+
+		@Override
+		public boolean isPlacingBuilding() {
+			return WarsmashGdxMapScreen.this.meleeUI.isPlacingBuilding();
+		}
+
+		@Override
+		public void cancelPointerDrag() {
+			WarsmashGdxMapScreen.this.meleeUI.cancelPointerDrag();
+		}
+
+		@Override
+		public void endTouchHover() {
+			WarsmashGdxMapScreen.this.meleeUI.endTouchHover();
+		}
+
+		@Override
+		public boolean skipCinematic() {
+			return WarsmashGdxMapScreen.this.viewer.skipModelCinematic()
+					|| WarsmashGdxMapScreen.this.meleeUI.skipCinematic();
+		}
+
+		@Override
+		public int touchOverlaySlotAt(final int screenX, final int screenY) {
+			return WarsmashGdxMapScreen.this.meleeUI.touchOverlaySlotAt(screenX, screenY);
+		}
+
+		@Override
+		public void selectControlGroupSlot(final int slot) {
+			WarsmashGdxMapScreen.this.meleeUI.selectControlGroupSlot(slot);
+		}
+
+		@Override
+		public void assignControlGroupSlot(final int slot, final boolean add) {
+			WarsmashGdxMapScreen.this.meleeUI.assignControlGroupSlot(slot, add);
+		}
+
+		@Override
+		public void dragControlGroupSlot(final int slot, final int screenX, final int screenY, final boolean drop) {
+			WarsmashGdxMapScreen.this.meleeUI.dragControlGroupSlot(slot, screenX, screenY, drop);
+		}
 	}
 
 	@Override
@@ -1192,7 +1474,16 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		// player. The desktop backend calls this whenever the window loses focus, and a game there keeps running.
 		if ((Gdx.app.getType() == ApplicationType.Android) && !this.viewer.isNetworkGame()) {
 			this.viewer.setGamePaused(War3MapViewer.PauseSource.BACKGROUND, true);
+			// a step the simulation thread is in ends before the app goes away (a lost context saves the game)
+			this.viewer.parkSimulation(BACKGROUND_PARK_MILLIS);
 			Gdx.app.log("Warsmash", "Game paused in the background at step " + gameStep());
+		}
+		if ((Gdx.app.getType() == ApplicationType.Android) && (this.viewer != null)
+				&& !this.screenManager.isDeviceAsleep()) {
+			// The system takes the apps that hold the most memory first; the textures are read again when the app
+			// comes back, the ones last drawn first.
+			final long freed = this.viewer.evictAllTextures();
+			Gdx.app.log("Warsmash", "Textures let go in the background: " + (freed >> 20) + " MB");
 		}
 	}
 
@@ -1201,9 +1492,22 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		if (this.viewer != null) {
 			this.viewer.scriptUiState.setClientActive(true);
 		}
+		if ((this.viewer != null) && (Gdx.app.getType() == ApplicationType.Android)) {
+			final int restored = this.viewer.restoreTexturesUsedWithin(RESUME_RESTORE_FRAMES, RESUME_RESTORE_NANOS);
+			Gdx.app.log("Warsmash", "Textures read again on resume: " + restored);
+		}
 		if ((this.viewer != null) && this.viewer.isGamePaused(War3MapViewer.PauseSource.BACKGROUND)) {
+			this.viewer.unparkSimulation();
 			this.viewer.setGamePaused(War3MapViewer.PauseSource.BACKGROUND, false);
 			Gdx.app.log("Warsmash", "Game resumed at step " + gameStep());
+		}
+	}
+
+	/** Gives back the GPU memory of the textures the game has not drawn for a while; the system asked for memory. */
+	public void trimTextures() {
+		if (this.viewer != null) {
+			final long freed = this.viewer.evictTexturesUnusedFor(TRIM_IDLE_FRAMES);
+			Gdx.app.log("Warsmash", "Textures let go on a memory warning: " + (freed >> 20) + " MB");
 		}
 	}
 
@@ -1223,7 +1527,9 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 			return false;
 		}
 		try {
-			return SavedGame.save(this.viewer, file);
+			final boolean[] saved = new boolean[1];
+			this.viewer.whileSimulationHeldCaughtUp(() -> saved[0] = SavedGame.save(this.viewer, file));
+			return saved[0];
 		}
 		catch (final RuntimeException e) {
 			Log.error(e);

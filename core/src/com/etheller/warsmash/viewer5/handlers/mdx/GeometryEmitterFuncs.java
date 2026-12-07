@@ -19,6 +19,7 @@ import com.etheller.warsmash.viewer5.Texture;
 import com.etheller.warsmash.viewer5.TextureMapper;
 import com.etheller.warsmash.viewer5.gl.ANGLEInstancedArrays;
 import com.etheller.warsmash.viewer5.gl.ClientBuffer;
+import com.etheller.warsmash.viewer5.gl.DrawState;
 import com.etheller.warsmash.viewer5.gl.DataTexture;
 import com.etheller.warsmash.viewer5.handlers.EmitterObject;
 import com.etheller.warsmash.viewer5.handlers.w3x.W3xSceneLightManager;
@@ -210,7 +211,7 @@ public class GeometryEmitterFuncs {
 		Vector3[] vectors;
 		Texture texture;
 
-		gl.glBlendFunc(emitterObject.blendSrc, emitterObject.blendDst);
+		DrawState.blendFunc(gl, emitterObject.blendSrc, emitterObject.blendDst);
 
 		if ((replaceableId > 0) && (replaceableId < WarsmashConstants.REPLACEABLE_TEXTURE_LIMIT)
 				&& (instance.replaceableTextures[(int) replaceableId] != null)) {
@@ -407,7 +408,7 @@ public class GeometryEmitterFuncs {
 		final GL20 gl = model.viewer.gl;
 		final Texture texture = emitterObject.internalTexture;
 
-		gl.glBlendFunc(emitterObject.blendSrc, emitterObject.blendDst);
+		DrawState.blendFunc(gl, emitterObject.blendSrc, emitterObject.blendDst);
 
 		Texture finalTexture = textureMapper.get(texture);
 		if (finalTexture == null) {
@@ -474,7 +475,7 @@ public class GeometryEmitterFuncs {
 		final GL20 gl = model.viewer.gl;
 		final Texture texture = emitterObject.internalTexture;
 
-		gl.glBlendFunc(emitterObject.blendSrc, emitterObject.blendDst);
+		DrawState.blendFunc(gl, emitterObject.blendSrc, emitterObject.blendDst);
 
 		Texture finalTexture = textureMapper.get(texture);
 		if (finalTexture == null) {
@@ -518,11 +519,23 @@ public class GeometryEmitterFuncs {
 		return Math.max(alive, 0);
 	}
 
+	/** Whether any of the emitters has something to draw, which {@link #renderEmitters} would find out too. */
+	public static boolean anyToDraw(final SkeletalNode[] nodes, final int[] emitterNodes) {
+		for (int i = 0, n = emitterNodes.length; i < n; i++) {
+			final MdxEmitter<?, ?, ?> emitter = (MdxEmitter<?, ?, ?>) nodes[emitterNodes[i]].object;
+			// no emitter draws more than it has particles alive
+			if ((emitter.alive > 0) && (drawCount(emitter) > 0)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/**
 	 * Draws the emitters of one model instance. Their instance data goes into the shared buffer one emitter after the
 	 * other and is uploaded once, instead of giving the buffer fresh storage for every emitter.
 	 */
-	public static void renderEmitters(final SkeletalNode[] nodes, final int[] emitterNodes, final ShaderProgram shader,
+	public static int renderEmitters(final SkeletalNode[] nodes, final int[] emitterNodes, final ShaderProgram shader,
 			final EmitterLocations loc) {
 		final int count = emitterNodes.length;
 		if (drawCounts.length < count) {
@@ -542,12 +555,13 @@ public class GeometryEmitterFuncs {
 			}
 		}
 		if (total == 0) {
-			return;
+			return 0;
 		}
 
 		final ANGLEInstancedArrays instancedArrays = viewer.webGL.instancedArrays;
 		final ClientBuffer buffer = viewer.buffer;
 
+		final long stagingStart = PerfStats.microStart();
 		buffer.reserve(total * BYTES_PER_OBJECT);
 
 		int base = 0;
@@ -572,12 +586,18 @@ public class GeometryEmitterFuncs {
 			}
 		}
 
+		final long uploadStart = PerfStats.microStart();
+		PerfStats.micro(PerfStats.Micro.EMITTER_STAGING, stagingStart);
 		buffer.bindAndReplace(total * BYTES_PER_OBJECT);
+		final long drawStart = PerfStats.microStart();
+		PerfStats.micro(PerfStats.Micro.EMITTER_UPLOAD, uploadStart);
+		PerfStats.count(PerfStats.Count.EMITTER_PARTICLES, total);
 
 		base = 0;
 		for (int i = 0; i < count; i++) {
 			final int alive = counts[i];
 			if (alive > 0) {
+				PerfStats.count(PerfStats.Count.EMITTERS_DRAWN, 1);
 				final MdxEmitter<?, ?, ?> emitter = (MdxEmitter<?, ?, ?>) nodes[emitterNodes[i]].object;
 				final int emitterType = emitter.emitterObject.getGeometryEmitterType();
 				final int byteBase = base * BYTES_PER_OBJECT;
@@ -620,6 +640,8 @@ public class GeometryEmitterFuncs {
 				base += alive;
 			}
 		}
+		PerfStats.micro(PerfStats.Micro.EMITTER_DRAW, drawStart);
+		return total;
 	}
 
 	private static final float[] asFloatArray(final Vector3 vec) {

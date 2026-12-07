@@ -16,9 +16,11 @@ import com.etheller.warsmash.viewer5.handlers.mdx.Sequence;
 import com.etheller.warsmash.viewer5.handlers.w3x.AnimationTokens;
 import com.etheller.warsmash.viewer5.handlers.w3x.AnimationTokens.PrimaryTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.AnimationTokens.SecondaryTag;
+import com.etheller.warsmash.viewer5.handlers.w3x.IndexedSequence;
 import com.etheller.warsmash.viewer5.handlers.w3x.SequenceUtils;
 import com.etheller.warsmash.viewer5.handlers.w3x.SplatModel.SplatMover;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitAnimationListener;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
@@ -62,16 +64,24 @@ public interface RenderWidget {
 		private final EnumSet<AnimationTokens.SecondaryTag> recycleSet = EnumSet
 				.noneOf(AnimationTokens.SecondaryTag.class);
 		private PrimaryTag currentAnimation;
+
+		/** Whether the model is on a death, decay or dissipate animation, or still holds the last frame of one. */
+		public boolean isDeathAnimation() {
+			return (this.currentAnimation == PrimaryTag.DEATH) || (this.currentAnimation == PrimaryTag.DECAY)
+					|| (this.currentAnimation == PrimaryTag.DISSIPATE);
+		}
 		private EnumSet<SecondaryTag> currentAnimationSecondaryTags = SequenceUtils.EMPTY;
 		private float currentSpeedRatio;
 		private boolean currentlyAllowingRarityVariations;
 		private int currentSequenceIndex = -1;
 		/** The duration asked for the current animation while the model was not built yet, 0 for none. */
 		private float waitingDuration;
+		/** The sequence name a script asked for while the model was not built yet, null for none. */
+		private String waitingName;
 		private final Queue<QueuedAnimation> animationQueue = new LinkedList<>();
 		private int lastWalkFrame = -1;
-		private final float animationWalkSpeed;
-		private final float animationRunSpeed;
+		private float animationWalkSpeed;
+		private float animationRunSpeed;
 		private MdxNode turretBone;
 		private LockTarget turretFacingLock;
 		private MdxNode headBone;
@@ -118,7 +128,13 @@ public interface RenderWidget {
 			final List<QueuedAnimation> queued = new ArrayList<>(this.animationQueue);
 			final float duration = this.waitingDuration;
 			this.waitingDuration = 0;
-			if (this.currentSequenceIndex != -1) {
+			final String name = this.waitingName;
+			this.waitingName = null;
+			if ((name != null) && playAnimationNamed(name, this.currentAnimation, this.currentAnimationSecondaryTags,
+					this.currentlyAllowingRarityVariations)) {
+				// played by its own name
+			}
+			else if (this.currentSequenceIndex != -1) {
 				playAnimation(true, this.currentSequenceIndex, this.currentSpeedRatio,
 						this.currentlyAllowingRarityVariations);
 			}
@@ -173,9 +189,7 @@ public interface RenderWidget {
 		@Override
 		public void forceResetCurrentAnimation() {
 			if (!this.animationQueue.isEmpty()) {
-				final QueuedAnimation nextAnimation = this.animationQueue.poll();
-				playAnimation(true, nextAnimation.animationName, nextAnimation.secondaryAnimationTags, 1.0f,
-						nextAnimation.allowRarityVariations);
+				playQueued(this.animationQueue.poll());
 			}
 			else {
 				playAnimation(true, this.currentAnimation, this.currentAnimationSecondaryTags, this.currentSpeedRatio,
@@ -190,8 +204,7 @@ public interface RenderWidget {
 			}
 			final QueuedAnimation nextAnimation = this.animationQueue.poll();
 			if (nextAnimation != null) {
-				playAnimation(true, nextAnimation.animationName, nextAnimation.secondaryAnimationTags, 1.0f,
-						nextAnimation.allowRarityVariations);
+				playQueued(nextAnimation);
 			}
 			else if (this.currentSequenceIndex != -1) {
 				playAnimation(true, this.currentSequenceIndex, this.currentSpeedRatio,
@@ -217,6 +230,7 @@ public interface RenderWidget {
 		}
 
 		public void wake() {
+			SimThreadGuard.assertGl();
 			if (this.activityObserver != null) {
 				this.activityObserver.run();
 			}
@@ -328,7 +342,60 @@ public interface RenderWidget {
 		public void queueAnimation(final PrimaryTag animationName, final EnumSet<SecondaryTag> secondaryAnimationTags,
 				final boolean allowRarityVariations) {
 			wake();
-			this.animationQueue.add(new QueuedAnimation(animationName, secondaryAnimationTags, allowRarityVariations));
+			this.animationQueue.add(new QueuedAnimation(animationName, secondaryAnimationTags, allowRarityVariations,
+					null));
+		}
+
+		/** Queues an animation a script named by a sequence's own name, with the tags it falls back to. */
+		public void queueAnimationNamed(final String name, final PrimaryTag animationName,
+				final EnumSet<SecondaryTag> secondaryAnimationTags, final boolean allowRarityVariations) {
+			wake();
+			this.animationQueue.add(new QueuedAnimation(animationName, secondaryAnimationTags, allowRarityVariations,
+					name));
+		}
+
+		/**
+		 * Plays the sequence a script names by its own name (Reforged's "Cinematic Listening One", which no tag
+		 * spells out). The tags alone would match every sequence with a "Cinematic" tag and play any of them.
+		 *
+		 * @return false when the model has no sequence of that name, so the tags are used instead
+		 */
+		public boolean playAnimationNamed(final String name, final PrimaryTag animationName,
+				final EnumSet<SecondaryTag> secondaryAnimationTags, final boolean allowRarityVariations) {
+			wake();
+			if (isWaiting()) {
+				this.animationQueue.clear();
+				keepWhileWaiting(animationName, secondaryAnimationTags, -1, 1.0f, 0, allowRarityVariations);
+				this.waitingName = name;
+				return true;
+			}
+			final IndexedSequence sequence = SequenceUtils.selectSequenceByName(name,
+					((MdxModel) this.instance.model).sequences, allowRarityVariations, Math::random);
+			if (sequence == null) {
+				return false;
+			}
+			playAnimation(true, sequence.index, 1.0f, allowRarityVariations);
+			return true;
+		}
+
+		/** Plays the next queued animation; those behind it stay queued. */
+		private void playQueued(final QueuedAnimation next) {
+			final List<QueuedAnimation> rest = new ArrayList<>(this.animationQueue);
+			if ((next.sequenceName == null) || !playAnimationNamed(next.sequenceName, next.animationName,
+					next.secondaryAnimationTags, next.allowRarityVariations)) {
+				playAnimation(true, next.animationName, next.secondaryAnimationTags, 1.0f,
+						next.allowRarityVariations);
+			}
+			this.animationQueue.clear();
+			this.animationQueue.addAll(rest);
+		}
+
+		public void setAnimationWalkSpeed(final float animationWalkSpeed) {
+			this.animationWalkSpeed = animationWalkSpeed;
+		}
+
+		public void setAnimationRunSpeed(final float animationRunSpeed) {
+			this.animationRunSpeed = animationRunSpeed;
 		}
 		
 		@Override
@@ -354,14 +421,19 @@ public interface RenderWidget {
 				if ((this.instance.sequence != -1) && (((MdxModel) this.instance.model).getSequences()
 						.get(this.instance.sequence).getFlags() == 0)) {
 					// animation is a looping animation
-					playAnimation(true, this.currentAnimation, this.currentAnimationSecondaryTags,
-							this.currentSpeedRatio, this.currentlyAllowingRarityVariations);
+					if (this.currentSequenceIndex != -1) {
+						playAnimation(true, this.currentSequenceIndex, this.currentSpeedRatio,
+								this.currentlyAllowingRarityVariations);
+					}
+					else {
+						playAnimation(true, this.currentAnimation, this.currentAnimationSecondaryTags,
+								this.currentSpeedRatio, this.currentlyAllowingRarityVariations);
+					}
 				}
 				else {
 					final QueuedAnimation nextAnimation = this.animationQueue.poll();
 					if (nextAnimation != null) {
-						playAnimation(true, nextAnimation.animationName, nextAnimation.secondaryAnimationTags, 1.0f,
-								nextAnimation.allowRarityVariations);
+						playQueued(nextAnimation);
 					}
 					else if ((this.instance.sequence != -1) && (this.currentAnimation == null)) {
 						// A one-shot a script asked for by a name with no primary tag (Reforged's "Cinematic Agree
@@ -428,12 +500,14 @@ public interface RenderWidget {
 		private final PrimaryTag animationName;
 		private final EnumSet<SecondaryTag> secondaryAnimationTags;
 		private final boolean allowRarityVariations;
+		private final String sequenceName;
 
 		public QueuedAnimation(final PrimaryTag animationName, final EnumSet<SecondaryTag> secondaryAnimationTags,
-				final boolean allowRarityVariations) {
+				final boolean allowRarityVariations, final String sequenceName) {
 			this.animationName = animationName;
 			this.secondaryAnimationTags = secondaryAnimationTags;
 			this.allowRarityVariations = allowRarityVariations;
+			this.sequenceName = sequenceName;
 		}
 	}
 

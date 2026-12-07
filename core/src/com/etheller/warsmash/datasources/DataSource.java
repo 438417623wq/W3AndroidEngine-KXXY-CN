@@ -91,6 +91,17 @@ public interface DataSource {
 	}
 
 	/**
+	 * Tells which version of a file this source answers with, as text that differs between files of the same path that
+	 * differ in content (a map's file over the game's file of that name), and is the same each time the same file is
+	 * asked for, in every run. A copy of a file kept past this data source is kept under it.
+	 *
+	 * @return null when the file's path alone tells which file it is, or the file is missing
+	 */
+	default String originOf(final String filepath) {
+		return null;
+	}
+
+	/**
 	 * @return a list of data source contents, or null if no list is provided
 	 */
 	Collection<String> getListfile();

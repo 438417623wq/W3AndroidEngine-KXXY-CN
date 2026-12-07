@@ -82,6 +82,10 @@ public class ABActionPeriodicExecute implements ABAction {
 			if (wasChanneling && !Boolean.TRUE.equals(localStore.get(ABLocalStoreKeys.CHANNELING))) {
 				break;
 			}
+			if (wasChanneling && !Boolean.TRUE.equals(localStore.get(ABLocalStoreKeys.CHANNELING))) {
+				// The channel ended in this period: the periods that were still owed belong to a channel that is over.
+				break;
+			}
 			iter++;
 		}
 

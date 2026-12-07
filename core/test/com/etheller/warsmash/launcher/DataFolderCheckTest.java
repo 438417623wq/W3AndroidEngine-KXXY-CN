@@ -36,6 +36,25 @@ class DataFolderCheckTest {
 	}
 
 	@Test
+	void theLanguageOfTheDeviceDoesNotPickTheGameLanguage() throws IOException {
+		buildInfo("Windows deDE? enUS? frFR? deDE speech?:deDE text?:deDE");
+		final java.util.Locale before = java.util.Locale.getDefault();
+		try {
+			java.util.Locale.setDefault(java.util.Locale.FRANCE);
+			assertEquals("enUS", DataFolderCheck.cascLocale(this.folder));
+		}
+		finally {
+			java.util.Locale.setDefault(before);
+		}
+	}
+
+	@Test
+	void anInstallWithoutEnglishReadsTheFirstLanguageItLists() throws IOException {
+		buildInfo("Windows deDE? frFR? deDE speech?:deDE text?:frFR text?");
+		assertEquals("deDE", DataFolderCheck.cascLocale(this.folder));
+	}
+
+	@Test
 	void anInstallThatNamesNoLanguageIsEnglish() throws IOException {
 		buildInfo("Windows x86_64");
 		assertEquals("war3.w3mod,war3.w3mod\\_deprecated.w3mod,war3.w3mod\\_locales\\enus.w3mod",
@@ -107,35 +126,17 @@ class DataFolderCheckTest {
 	}
 
 	@Test
-	void version130And131UseTheOlderLayoutAndNewerOnesDoNot() throws IOException {
-		for (final String version : new String[] { "1.30.4.11274", "1.31.1.12164" }) {
+	void theTableLayoutIsNotWrittenToTheConfiguration() throws IOException {
+		for (final String version : new String[] { "1.30.4.11274", "1.31.1.12164", "1.32.10.19151" }) {
 			buildInfoRows("eu|1|Windows EU? enUS speech?:Windows EU? enUS text?|" + version);
-			assertEquals(true, DataFolderCheck.usesOldCascFormat(this.folder), version);
-			assertEquals(true, DataFolderCheck.dataSourcesSection(DataFolderCheck.Kind.CASC, this.folder)
-					.contains("OldFormat00=1"), version);
-		}
-		for (final String version : new String[] { "1.32.10.19151", "1.36.1.20719", "2.0.0.22988", "3.0.1.23456" }) {
-			buildInfoRows("us|1|Windows enUS? enUS speech?:enUS text?|" + version);
-			assertEquals(false, DataFolderCheck.usesOldCascFormat(this.folder), version);
 			assertEquals(false, DataFolderCheck.dataSourcesSection(DataFolderCheck.Kind.CASC, this.folder)
 					.contains("OldFormat"), version);
 		}
 	}
 
 	@Test
-	void theActiveRowDecidesTheLayout() throws IOException {
-		buildInfoRows("kr|0|Windows KR? zhCN text?|1.31.1.12164", "cn|1|Windows CN? zhCN text?|1.32.10.19151");
-		assertEquals(false, DataFolderCheck.usesOldCascFormat(this.folder));
-		buildInfoRows("kr|0|Windows KR? zhCN text?|1.32.10.19151", "cn|1|Windows CN? zhCN text?|1.31.1.12164");
-		assertEquals(true, DataFolderCheck.usesOldCascFormat(this.folder));
-	}
-
-	@Test
-	void aBuildInfoWithoutAVersionIsTakenAsNewer() throws IOException {
-		assertEquals(false, DataFolderCheck.usesOldCascFormat(this.folder));
+	void aBuildInfoWithoutAVersionIsNotUnsupported() throws IOException {
 		assertEquals(false, DataFolderCheck.isUnsupportedCasc(this.folder));
-		buildInfoRows("us|1|Windows enUS?|");
-		assertEquals(false, DataFolderCheck.usesOldCascFormat(this.folder));
 		buildInfoRows("us|1|Windows enUS?|unknown");
 		assertEquals(false, DataFolderCheck.isUnsupportedCasc(this.folder));
 	}

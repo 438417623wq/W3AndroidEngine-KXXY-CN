@@ -20,14 +20,16 @@ public class CAbilityTypeItemManaRegain extends CAbilityType<CAbilityTypeItemMan
 	@Override
 	public CAbility createAbility(final int handleId) {
 		final CAbilityTypeItemManaRegainLevelData levelData = getLevelData(0);
-		return new CAbilityItemManaRegain(handleId, getCode(), getAlias(), levelData.getManaToRegain(), levelData.getCooldown());
+		return new CAbilityItemManaRegain(handleId, getCode(), getAlias(), levelData.getManaToRegain(), levelData.getCooldown(),
+				levelData.getManaCost());
 	}
 
 	@Override
 	public void setLevel(final CSimulation game, CUnit unit, final CLevelingAbility existingAbility, final int level) {
 		final CAbilityTypeItemManaRegainLevelData levelData = getLevelData(existingAbility, level - 1);
 		if (existingAbility instanceof CAbilityItemManaRegain) {
-			((CAbilityItemManaRegain) existingAbility).setLevelValues(levelData.getManaToRegain(), levelData.getCooldown());
+			((CAbilityItemManaRegain) existingAbility).setLevelValues(levelData.getManaToRegain(), levelData.getCooldown(),
+					levelData.getManaCost());
 		}
 		existingAbility.setLevel(game, unit, level);
 	}

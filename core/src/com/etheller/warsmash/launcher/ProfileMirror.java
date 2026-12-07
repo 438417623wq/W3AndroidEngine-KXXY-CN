@@ -170,8 +170,17 @@ public final class ProfileMirror {
 	 */
 	public static int restore(final Profiles profiles, final File folder) {
 		final Entries entries = read(folder);
-		final List<String> found = entries == null ? new ArrayList<>() : new ArrayList<>(entries.names);
-		for (final String name : foldersOf(folder)) {
+		final List<String> live = foldersOf(folder);
+		final List<String> found = new ArrayList<>();
+		if (entries != null) {
+			for (final String name : entries.names) {
+				// A profile the player deleted since the copy was written stays deleted, unless saves of it are back.
+				if (!Profiles.retired(new File(folder, "Save"), name) || containsName(live, name)) {
+					found.add(name);
+				}
+			}
+		}
+		for (final String name : live) {
 			if (!containsName(found, name)) {
 				found.add(name);
 			}

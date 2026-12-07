@@ -1,6 +1,9 @@
 package com.etheller.warsmash.viewer5;
 
+import com.etheller.warsmash.util.PerfStats;
 import com.etheller.warsmash.viewer5.gl.BoneAtlas;
+import com.etheller.warsmash.viewer5.gl.DrawState;
+import com.etheller.warsmash.viewer5.handlers.mdx.EmitterGroup;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -284,7 +287,9 @@ public abstract class Scene {
 		this.currentInstance = 0;
 		this.currentBatchedInstance = 0;
 
+		final long updateStart = PerfStats.microStart();
 		innerUpdate(dt, frame);
+		PerfStats.micro(PerfStats.Micro.INSTANCE_UPDATE, updateStart);
 
 		for (int i = this.batchedInstances.size() - 1; i >= this.currentBatchedInstance; i--) {
 			this.batchedInstances.remove(i);
@@ -293,18 +298,24 @@ public abstract class Scene {
 		for (int i = this.instances.size() - 1; i >= this.currentInstance; i--) {
 			this.instances.remove(i);
 		}
+		final long sortStart = PerfStats.microStart();
 		Collections.sort(this.instances, this.instanceDepthComparator);
+		PerfStats.micro(PerfStats.Micro.INSTANCE_SORT, sortStart);
 
 		if (this.boneAtlas == null) {
 			this.boneAtlas = new BoneAtlas(this.viewer.gl);
 		}
+		final long packStart = PerfStats.microStart();
 		this.boneAtlas.begin();
 		for (int i = 0, n = this.instances.size(); i < n; i++) {
 			this.instances.get(i).packBones(this.boneAtlas);
 		}
 		this.boneAtlas.upload();
+		PerfStats.micro(PerfStats.Micro.BONE_PACK, packStart);
 
+		final long emitterStart = PerfStats.microStart();
 		this.emitterObjectUpdater.update(dt);
+		PerfStats.micro(PerfStats.Micro.EMITTER_UPDATE, emitterStart);
 		this.updatedParticles = this.emitterObjectUpdater.objects.size();
 		removeFinishedAfterlives();
 
@@ -371,15 +382,25 @@ public abstract class Scene {
 			addToBatch(instance);
 		}
 
-		// Render all of the batches.
-		for (final RenderBatch batch : this.batches.values()) {
-			batch.renderOpaque();
-		}
+		beginModelState();
+		try {
+			// Render all of the batches.
+			for (final RenderBatch batch : this.batches.values()) {
+				batch.renderOpaque();
+			}
 
-		// Render all of the opaque things of non-batched instances.
-		for (int i = 0, n = this.instances.size(); i < n; i++) {
-			final ModelInstance instance = this.instances.get(i);
-			instance.renderOpaque(this.camera.viewProjectionMatrix);
+			// Render all of the opaque things of non-batched instances.
+			final long opaqueStart = PerfStats.microStart();
+			for (int i = 0, n = this.instances.size(); i < n; i++) {
+				final ModelInstance instance = this.instances.get(i);
+				instance.renderOpaque(this.camera.viewProjectionMatrix);
+			}
+			PerfStats.micro(PerfStats.Micro.OPAQUE_MODELS, opaqueStart);
+			PerfStats.count(PerfStats.Count.VISIBLE_INSTANCES, this.instances.size());
+		}
+		finally {
+			EmitterGroup.endSession();
+			DrawState.end();
 		}
 	}
 
@@ -408,16 +429,34 @@ public abstract class Scene {
 		}
 		applyViewport(this.viewer.gl);
 
-		// Render all of the batches.
-		for (final RenderBatch batch : this.batches.values()) {
-			batch.renderTranslucent();
-		}
+		beginModelState();
+		try {
+			// Render all of the batches.
+			for (final RenderBatch batch : this.batches.values()) {
+				batch.renderTranslucent();
+			}
 
-		for (int i = 0, n = this.instances.size(); i < n; i++) {
-			final ModelInstance instance = this.instances.get(i);
-			instance.renderTranslucent();
+			final long translucentStart = PerfStats.microStart();
+			for (int i = 0, n = this.instances.size(); i < n; i++) {
+				final ModelInstance instance = this.instances.get(i);
+				instance.renderTranslucent();
+			}
+			PerfStats.micro(PerfStats.Micro.TRANSLUCENT_MODELS, translucentStart);
 		}
+		finally {
+			EmitterGroup.endSession();
+			DrawState.end();
+		}
+	}
 
+	/**
+	 * The models of the world are all drawn by the model drawing, which sets blend, culling and depth state only
+	 * through {@link DrawState}; the other scenes also hold things that draw in their own ways.
+	 */
+	private void beginModelState() {
+		if (this instanceof WorldScene) {
+			DrawState.begin();
+		}
 	}
 
 	public void dispose() {

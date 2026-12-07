@@ -140,7 +140,7 @@ public abstract class HashedGameObject implements GameObject {
 
 	private FieldList findQualityValue(final String baseName, final String[] qualities) {
 		for (final String quality : qualities) {
-			final FieldList value = this.fields.get(new StringKey(baseName + ":" + quality));
+			final FieldList value = this.fields.get(baseName + ":" + quality);
 			if (value != null) {
 				return value;
 			}
@@ -158,18 +158,17 @@ public abstract class HashedGameObject implements GameObject {
 	}
 
 	public void setField(final String field, final String value) {
-		final StringKey key = new StringKey(field);
-		final FieldList list = this.fields.get(key);
+		final FieldList list = this.fields.get(field);
 		if (list == null) {
 			this.fields.put(sharedKey(field), sharedList(value));
 		}
 		else if (list.size() == 1) {
-			this.fields.put(key, sharedList(value));
+			this.fields.put(sharedKey(field), sharedList(value));
 		}
 		else {
 			final String[] values = list.toArray(list.size());
 			values[0] = value;
-			this.fields.put(key, sharedList(values));
+			this.fields.put(sharedKey(field), sharedList(values));
 		}
 	}
 
@@ -185,30 +184,31 @@ public abstract class HashedGameObject implements GameObject {
 
 	@Override
 	public String getField(final String field) {
-		final String value = "";
-		if (this.fields.get(new StringKey(field)) != null) {
-			final List<String> list = this.fields.get(new StringKey(field));
-			final StringBuilder sb = new StringBuilder();
-			if (list != null) {
-				for (final String str : list) {
-					if (sb.length() != 0) {
-						sb.append(',');
-					}
-					sb.append(str);
-				}
-				return sb.toString();
-			}
+		final FieldList list = this.fields.get(field);
+		if (list == null) {
+			return "";
 		}
-		return value;
+		final String single = list.single();
+		if (single != null) {
+			return single;
+		}
+		final StringBuilder sb = new StringBuilder();
+		for (int i = 0, n = list.size(); i < n; i++) {
+			if (sb.length() != 0) {
+				sb.append(',');
+			}
+			sb.append(list.get(i));
+		}
+		return sb.toString();
 	}
 
 	@Override
 	public List<String> getFieldAsList(final String field) {
-		return this.fields.get(new StringKey(field));
+		return this.fields.get(field);
 	}
 
 	public boolean hasField(final String field) {
-		return this.fields.containsKey(new StringKey(field));
+		return this.fields.containsKey(field);
 	}
 
 	/**
@@ -236,22 +236,30 @@ public abstract class HashedGameObject implements GameObject {
 		return getFieldWithDefaultValue(field, index, 0f);
 	}
 
+	/** Blank, "-" and "_" are common in the data and no number parse takes them; testing first saves the exception. */
+	private static boolean isPlaceholder(final String text) {
+		return text.isEmpty() || "-".equals(text) || "_".equals(text);
+	}
+
 	public float getFieldWithDefaultValue(final String field, int index, final float defaultValue) {
 		float i = defaultValue;
 		{
 			if (index < 0) {
 				index = 0;
 			}
-			final List<String> fieldList = this.fields.get(new StringKey(field));
+			final List<String> fieldList = this.fields.get(field);
 			if (fieldList != null) {
 				final List<String> list = fieldList;
 				if (list != null) {
 					if (list.size() > index) {
-						try {
-							i = Float.parseFloat(list.get(index).trim());
-						}
-						catch (final NumberFormatException e) {
-							// Blank and "-" entries are common in the data; the default stands.
+						final String text = list.get(index).trim();
+						if (!isPlaceholder(text)) {
+							try {
+								i = Float.parseFloat(text);
+							}
+							catch (final NumberFormatException e) {
+								// An unreadable entry leaves the default.
+							}
 						}
 					}
 				}
@@ -266,8 +274,7 @@ public abstract class HashedGameObject implements GameObject {
 	}
 
 	public void setField(final String field, final String value, final int index) {
-		final StringKey key = new StringKey(field);
-		final FieldList list = this.fields.get(key);
+		final FieldList list = this.fields.get(field);
 		if (list == null) {
 			// A first value at a later index is not kept, as before.
 			if (index == 0) {
@@ -280,7 +287,7 @@ public abstract class HashedGameObject implements GameObject {
 				values[k] = "";
 			}
 			values[index] = value;
-			this.fields.put(key, sharedList(values));
+			this.fields.put(sharedKey(field), sharedList(values));
 		}
 	}
 
@@ -295,8 +302,8 @@ public abstract class HashedGameObject implements GameObject {
 			index = 0;
 		}
 		String value = "";
-		if (this.fields.get(new StringKey(field)) != null) {
-			final List<String> list = this.fields.get(new StringKey(field));
+		if (this.fields.get(field) != null) {
+			final List<String> list = this.fields.get(field);
 			if (list != null) {
 				if (list.size() > index) {
 					value = list.get(index);
@@ -320,20 +327,23 @@ public abstract class HashedGameObject implements GameObject {
 			if (index < 0) {
 				index = 0;
 			}
-			final List<String> fieldList = this.fields.get(new StringKey(field));
+			final List<String> fieldList = this.fields.get(field);
 			if (fieldList != null) {
 				final List<String> list = fieldList;
 				if (list != null) {
 					if (list.size() > index) {
-						try {
-							i = Integer.parseInt(list.get(index).trim());
-						}
-						catch (final NumberFormatException e) {
+						final String text = list.get(index).trim();
+						if (!isPlaceholder(text)) {
 							try {
-								i = (int) Float.parseFloat(list.get(index).trim());
+								i = Integer.parseInt(text);
 							}
-							catch (final NumberFormatException e2) {
-								// Blank and "-" entries are common in the data; the default stands.
+							catch (final NumberFormatException e) {
+								try {
+									i = (int) Float.parseFloat(text);
+								}
+								catch (final NumberFormatException e2) {
+									// An unreadable entry leaves the default.
+								}
 							}
 						}
 					}

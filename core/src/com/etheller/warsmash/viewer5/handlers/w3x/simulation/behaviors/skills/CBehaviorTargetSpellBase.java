@@ -78,6 +78,16 @@ public class CBehaviorTargetSpellBase extends CAbstractRangedBehavior {
 	}
 
 	@Override
+	public boolean isChanneling() {
+		return this.doneEffect && this.channeling;
+	}
+
+	@Override
+	public boolean isInBackswing() {
+		return this.doneEffect && !this.channeling;
+	}
+
+	@Override
 	public boolean isWithinRange(final CSimulation simulation) {
 		if (this.channeling || this.doneEffect || (this.castStartTick != 0)) {
 			// Measured on 1.29: once the cast has started the caster stays, also when the target leaves the range

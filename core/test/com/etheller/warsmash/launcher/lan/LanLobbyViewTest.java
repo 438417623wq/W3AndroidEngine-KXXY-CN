@@ -57,6 +57,21 @@ class LanLobbyViewTest {
 	}
 
 	@Test
+	void seatsTheMapLacksAreNotShown() {
+		final LanMessages.LobbyState s = lobby(6);
+		s.slots.get(0).kind = LanProtocol.SLOT_UNUSED;
+		s.slots.get(3).kind = LanProtocol.SLOT_UNUSED;
+		human(s, 1, 0, "Host");
+		final LanLobbyView view = LanLobbyView.of(s, 0, null, -1);
+		assertEquals(4, view.rows.size());
+		assertEquals(1, view.rows.get(0).slot);
+		assertEquals(2, view.rows.get(1).slot);
+		assertEquals(4, view.rows.get(2).slot);
+		assertEquals(5, view.rows.get(3).slot);
+		assertEquals(3, view.rows.get(3).team, "a team is a number up to the seats shown");
+	}
+
+	@Test
 	void everyoneShowsThePortraitTheyChose() {
 		final LanMessages.LobbyState s = lobby(3);
 		human(s, 0, 0, "Host");
@@ -82,6 +97,49 @@ class LanLobbyViewTest {
 		assertTrue(LanLobbyView.of(s, 0, null, -1).watchers.get(0).kickable);
 		assertFalse(LanLobbyView.of(s, 1, null, -1).watchers.get(0).kickable);
 		assertFalse(LanLobbyView.of(s, 3, null, -1).watchers.get(0).kickable);
+	}
+
+	@Test
+	void theHostSetsUpEveryFreeSeatButNotAPersonsSeat() {
+		final LanMessages.LobbyState s = lobby(5);
+		human(s, 0, 0, "Host");
+		human(s, 1, 1, "Guest");
+		s.slots.get(2).kind = LanProtocol.SLOT_CLOSED;
+		s.slots.get(3).kind = LanProtocol.SLOT_COMPUTER;
+		s.slots.get(3).computerLevel = 2;
+		final LanLobbyView host = LanLobbyView.of(s, 0, null, -1);
+		assertFalse(host.rows.get(0).hostMenu);
+		final LanLobbyView.Row guest = host.rows.get(1);
+		assertFalse(guest.hostMenu);
+		assertFalse(guest.editable);
+		assertTrue(guest.kickable);
+		assertEquals(LanLobbyView.CLOSED, host.rows.get(2).kind);
+		assertTrue(host.rows.get(2).hostMenu);
+		final LanLobbyView.Row computer = host.rows.get(3);
+		assertEquals(LanLobbyView.COMPUTER, computer.kind);
+		assertEquals(2, computer.computerLevel);
+		assertTrue(computer.hostMenu);
+		assertTrue(computer.editable);
+		assertEquals(LanLobbyView.OPEN, host.rows.get(4).kind);
+		assertTrue(host.rows.get(4).hostMenu);
+		assertEquals(1, host.computers);
+		assertEquals(2, host.humans);
+
+		assertTrue(host.rows.get(0).you);
+		assertTrue(host.rows.get(0).host);
+		assertFalse(guest.you);
+
+		final LanLobbyView joiner = LanLobbyView.of(s, 1, null, -1);
+		assertFalse(joiner.rows.get(0).you);
+		assertTrue(joiner.rows.get(0).host);
+		assertTrue(joiner.rows.get(1).you);
+		assertFalse(joiner.rows.get(3).you);
+		for (final LanLobbyView.Row row : joiner.rows) {
+			assertFalse(row.hostMenu);
+			assertFalse(row.kickable);
+		}
+		assertFalse(joiner.rows.get(3).editable);
+		assertTrue(joiner.rows.get(1).editable);
 	}
 
 	@Test

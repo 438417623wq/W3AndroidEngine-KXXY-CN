@@ -19,6 +19,23 @@ public final class LauncherOptions {
 		RADIO
 	}
 
+	/** When a changed setting takes effect, for the mark on its row. */
+	public enum Applies {
+		/** Not a game setting, or one the page itself shows at once. */
+		NONE(null),
+		/** Also changes in a running game, where the in-game Options show it too. */
+		LIVE("options_applies_live"),
+		/** Read when a game starts. */
+		NEXT_GAME("options_applies_next");
+
+		/** The string resource of the mark's tip, or null for no mark. */
+		public final String tip;
+
+		Applies(final String tip) {
+			this.tip = tip;
+		}
+	}
+
 	public static final class Row {
 		public final String label;
 		public final Kind kind;
@@ -30,6 +47,7 @@ public final class LauncherOptions {
 		private final String legacyFlag;
 		/** The default the game applies while the row was never set, when it depends on other settings. */
 		private ToIntFunction<EngineSettings> fallbackOf;
+		private Applies applies = Applies.NONE;
 
 		Row(final String label, final Kind kind, final String key, final int fallback, final String... choices) {
 			this(label, kind, key, null, fallback, choices);
@@ -43,6 +61,15 @@ public final class LauncherOptions {
 			this.legacyFlag = legacyFlag;
 			this.fallback = fallback;
 			this.choices = Collections.unmodifiableList(Arrays.asList(choices));
+		}
+
+		Row applies(final Applies when) {
+			this.applies = when;
+			return this;
+		}
+
+		public Applies applies() {
+			return this.applies;
 		}
 
 		Row defaultedBy(final ToIntFunction<EngineSettings> defaultOf) {
@@ -85,12 +112,23 @@ public final class LauncherOptions {
 		return new Row(label, Kind.SLIDER, key, fallback, low, high);
 	}
 
+	/** The performance display in game, stored in Options.dat as perfIndicator. The FPS counter is what games showed before the choice. */
+	public static final String KEY_PERF_INDICATOR = "perfIndicator";
+	public static final int PERF_OFF = 0;
+	public static final int PERF_FPS = 1;
+	public static final int PERF_FULL = 2;
+
 	/** Graphics after the graphics set and the animated background, which are the launcher's own. */
 	public static final List<Row> GRAPHICS = Collections.unmodifiableList(Arrays.asList(
-			new Row("options_particles", Kind.RADIO, "particles", 2, "options_low", "options_medium", "options_high"),
+			new Row("options_particles", Kind.RADIO, "particles", 2, "options_low", "options_medium", "options_high")
+					.applies(Applies.LIVE),
 			new Row("options_unit_shadows", Kind.RADIO, "unitShadowMode", "unitShadows", 2, "options_shadows_off",
-					"options_shadows_blob", "options_shadows_full").defaultedBy(LauncherOptions::unitShadowsDefault),
-			slider("options_gamma", "gamma", 50, "options_low", "options_high")));
+					"options_shadows_blob", "options_shadows_full").defaultedBy(LauncherOptions::unitShadowsDefault)
+							.applies(Applies.NEXT_GAME),
+			new Row("options_gamma", Kind.SLIDER, "gamma", 50, "options_low", "options_high").applies(Applies.LIVE),
+			new Row("options_perf_indicator", Kind.RADIO, KEY_PERF_INDICATOR, PERF_FPS, "options_perf_off",
+					"options_perf_fps", "options_perf_full").applies(Applies.LIVE)));
+
 
 	/**
 	 * The unit shadows a game casts while the player never chose a mode: what the configuration names, else a round
@@ -121,8 +159,9 @@ public final class LauncherOptions {
 	public static final String[] RENDER_SCALES = { "options_scale_100", "options_scale_85", "options_scale_70",
 		"options_scale_50" };
 	/** The frame rate caps, where vertical sync cannot be turned off; 0 is none. Stored in Options.dat as frameCap. */
-	public static final int[] FRAME_CAPS = { 0, 30, 60 };
-	public static final String[] FRAME_CAP_NAMES = { "options_cap_none", "options_cap_30", "options_cap_60" };
+	public static final int[] FRAME_CAPS = { 0, 30, 40, 45, 60, 90, 120 };
+	public static final String[] FRAME_CAP_NAMES = { "options_cap_none", "options_cap_30", "options_cap_40",
+		"options_cap_45", "options_cap_60", "options_cap_90", "options_cap_120" };
 	public static final String KEY_FRAME_CAP = "frameCap";
 	public static final String KEY_VSYNC = "vsync";
 

@@ -14,6 +14,9 @@ public final class RawcodeUtils {
 	 * @return integer representation of the string.
 	 */
 	public final static int toInt(final String id) {
+		if (id == null) {
+			return 0;
+		}
 		final byte[] bytes = id.getBytes(StandardCharsets.US_ASCII);
 		int result = 0;
 		if (bytes.length >= 4) {

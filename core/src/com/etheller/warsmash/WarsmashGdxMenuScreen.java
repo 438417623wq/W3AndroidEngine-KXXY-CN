@@ -9,6 +9,7 @@ import java.util.EnumSet;
 import java.util.Locale;
 import java.util.function.Consumer;
 
+import com.badlogic.gdx.Application.ApplicationType;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.Input;
@@ -27,6 +28,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.viewport.ExtendViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
+import com.etheller.warsmash.launcher.MapIssue;
 import com.etheller.warsmash.launcher.GameResult;
 import com.etheller.warsmash.input.touch.SliderHost;
 import com.etheller.warsmash.input.touch.VirtualCursor;
@@ -92,6 +94,7 @@ public class WarsmashGdxMenuScreen implements InputProcessor, Screen, SingleMode
 	private final DataTable warsmashIni;
 	private Scene uiScene;
 	private MenuUI menuUI;
+	private boolean onScreen;
 	private final WarsmashGdxMultiScreenGame game;
 	private boolean hasPlayedStandHack = false;
 	private boolean loaded = false;
@@ -156,6 +159,7 @@ public class WarsmashGdxMenuScreen implements InputProcessor, Screen, SingleMode
 
 	@Override
 	public void show() {
+		this.onScreen = true;
 		if (!this.loaded) {
 			if (this.startupView == null) {
 				this.startupView = new StartupLoadingView();
@@ -1029,17 +1033,28 @@ public class WarsmashGdxMenuScreen implements InputProcessor, Screen, SingleMode
 
 	@Override
 	public void hide() {
+		this.onScreen = false;
 		if (this.loaded) {
 			this.menuUI.hide();
 		}
 	}
 
+	/** The menu on the screen, when the app leaves, gives its textures back; they are read again when it returns. */
 	@Override
 	public void pause() {
+		if (this.onScreen && (this.viewer != null) && (Gdx.app.getType() == ApplicationType.Android)
+				&& !this.game.isDeviceAsleep()) {
+			final long freed = this.viewer.evictAllTextures();
+			Gdx.app.log("Warsmash", "Menu textures let go in the background: " + (freed >> 20) + " MB");
+		}
 	}
 
 	@Override
 	public void resume() {
+		if (this.onScreen && (this.viewer != null) && (Gdx.app.getType() == ApplicationType.Android)) {
+			this.viewer.restoreTextures();
+			Gdx.app.log("Warsmash", "Menu textures read again on resume");
+		}
 	}
 
 	public void startMap(final String finalFileToLoad) {
@@ -1236,6 +1251,14 @@ public class WarsmashGdxMenuScreen implements InputProcessor, Screen, SingleMode
 
 	public void showMapLoadError() {
 		this.menuUI.showMapLoadError();
+	}
+
+	public void showMapLoadError(final String reason) {
+		this.menuUI.showMapLoadError(reason);
+	}
+
+	public void showMapLoadError(final String reason, final MapIssue issue) {
+		this.menuUI.showMapLoadError(reason, issue);
 	}
 
 	/** See {@link MenuUI#mapLoadErrorCount()}; 0 until the menu is built. */

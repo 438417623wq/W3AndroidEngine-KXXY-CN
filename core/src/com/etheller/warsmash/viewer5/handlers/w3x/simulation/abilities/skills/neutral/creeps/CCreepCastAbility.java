@@ -99,7 +99,7 @@ public interface CCreepCastAbility {
 				continue;
 			}
 			final int orderId = ((GenericSingleIconActiveAbility) ability).getBaseOrderId();
-			final Rule rule = Rule.of(orderId);
+			final Rule rule = Rule.of(game, hero, orderId);
 			if ((rule == Rule.FIGHT) || (rule == Rule.TREE)) {
 				final BooleanAbilityActivationReceiver activation = new BooleanAbilityActivationReceiver();
 				ability.checkCanUse(game, hero, hero.getPlayerIndex(), orderId, true, activation);
@@ -124,7 +124,7 @@ public interface CCreepCastAbility {
 				continue;
 			}
 			final int orderId = ((GenericSingleIconActiveAbility) ability).getBaseOrderId();
-			if (Rule.of(orderId) == Rule.FIGHT) {
+			if (Rule.of(game, hero, orderId) == Rule.FIGHT) {
 				final BooleanAbilityActivationReceiver activation = new BooleanAbilityActivationReceiver();
 				ability.checkCanUse(game, hero, hero.getPlayerIndex(), orderId, true, activation);
 				if (activation.isOk() && hero.order(game, orderId, null, true)) {
@@ -136,12 +136,12 @@ public interface CCreepCastAbility {
 	}
 
 	/** Measured on 1.29: a hero casts summons and armour spells before blasts and curses. */
-	static boolean castsFirst(final CAbility ability) {
+	static boolean castsFirst(final CSimulation game, final CUnit hero, final CAbility ability) {
 		if (!(ability instanceof GenericSingleIconActiveAbility)) {
 			return false;
 		}
-		final Rule rule = Rule.of(((GenericSingleIconActiveAbility) ability).getBaseOrderId());
-		return (rule == Rule.FIGHT) || (rule == Rule.TREE) || (rule == Rule.ARMOR);
+		final Rule rule = Rule.of(game, hero, ((GenericSingleIconActiveAbility) ability).getBaseOrderId());
+		return (rule == Rule.FIGHT) || (rule == Rule.TREE) || (rule == Rule.ARMOR) || (rule == Rule.SUMMON);
 	}
 
 	/**
@@ -159,10 +159,10 @@ public interface CCreepCastAbility {
 		}
 		final GenericSingleIconActiveAbility spell = (GenericSingleIconActiveAbility) ability;
 		final int orderId = spell.getBaseOrderId();
-		if (isHitCastOrder(orderId)) {
+		if (isHitCastOrder(orderId) && !game.isCampaignAiPlayer(creep.getPlayerIndex())) {
 			return false;
 		}
-		Rule rule = Rule.of(orderId);
+		Rule rule = Rule.of(game, creep, orderId);
 		// Measured on 1.29: a hero rains Blizzard on an enemy sent against him at once, hero or not, like Inferno, but
 		// only once; he did not rain it again in 14 more seconds.
 		boolean once = false;
@@ -281,6 +281,8 @@ public interface CCreepCastAbility {
 			// Measured on 1.29: the spell comes when an enemy reaches the caster, not when a ranged caster is already
 			// in reach of its own target (Feral Spirit, Summon Phoenix).
 			return isFighting(game, creep) && isHitInReach(game, creep) && creep.order(game, orderId, null, true);
+		case SUMMON:
+			return isFighting(game, creep) && creep.order(game, orderId, null, true);
 		case SLEEP:
 			return tryEnemyCast(game, creep, ability, orderId, attackTarget, true, Rule.ENEMY);
 		case TREE:
@@ -417,6 +419,14 @@ public interface CCreepCastAbility {
 		return (best[0] != null) && creep.order(game, orderId, best[0], true);
 	}
 
+	/**
+	 * Measured on 1.29: a campaign AI hero casts Holy Light only on an ally that is far from healthy (once in 100 s of
+	 * a fight whose allies were topped up every second), while creeps heal at the first scratch.
+	 */
+	private static float healLimit(final CSimulation game, final CUnit creep, final int orderId) {
+		return ((orderId == OrderIds.holybolt) && game.isCampaignAiPlayer(creep.getPlayerIndex())) ? 0.5f : 1f;
+	}
+
 	static boolean tryAllyCast(final CSimulation game, final CUnit creep, final CAbility ability, final int orderId,
 			final boolean heal, final boolean onlyAttacked, final boolean self) {
 		// a healer also walks to a hurt ally a little out of its reach
@@ -431,7 +441,7 @@ public interface CCreepCastAbility {
 			}
 			final double value;
 			if (heal) {
-				if ((enumUnit.getLife() >= enumUnit.getMaximumLife())
+				if ((enumUnit.getLife() >= (enumUnit.getMaximumLife() * healLimit(game, creep, orderId)))
 						|| (onlyAttacked && !isAttacked(game, enumUnit, player))) {
 					return false;
 				}
@@ -843,7 +853,7 @@ public interface CCreepCastAbility {
 		ENEMY(false, 1), TOGGLE_ON(false, 1), ENEMY_AIR(false, 1), ENEMY_RANGED(false, 0), ENEMY_FAERIE(false, 2),
 		ENEMY_FIRST(false, 0), ENEMY_OPENING(false, 0), ENEMY_LATE(false, 3), ENEMY_HERO(false, 1), ARMOR(false, 1),
 		SELF_BUFF(false, 1), SELF_HEAL(true, 0), CORPSES(false, 2), SLEEP(false, 1), FIGHT(false, 0),
-		BLADESTORM(false, 1), TREE(false, 0), CORPSE_TARGET(false, 0);
+		BLADESTORM(false, 1), TREE(false, 0), CORPSE_TARGET(false, 0), SUMMON(false, 0);
 
 		private final boolean everyTick;
 		private final int minimumThinks;
@@ -851,6 +861,32 @@ public interface CCreepCastAbility {
 		Rule(final boolean everyTick, final int minimumThinks) {
 			this.everyTick = everyTick;
 			this.minimumThinks = minimumThinks;
+		}
+
+		/**
+		 * Measured on 1.29: the heroes of a campaign AI player cast Thunder Clap, Summon Water Elemental, Banish and
+		 * Holy Light as well, and never Siphon Mana.
+		 */
+		static Rule of(final CSimulation game, final CUnit unit, final int orderId) {
+			if ((unit.getHeroData() != null) && game.isCampaignAiPlayer(unit.getPlayerIndex())) {
+				switch (orderId) {
+				case OrderIds.thunderclap:
+					return AREA;
+				case OrderIds.waterelemental:
+					return SUMMON;
+				case OrderIds.banish:
+					return ENEMY_ATTACKING;
+				case OrderIds.flamestrike:
+					return ENEMY;
+				case OrderIds.holybolt:
+					return ALLY_HEAL;
+				case OrderIds.drain:
+					return null;
+				default:
+					break;
+				}
+			}
+			return of(orderId);
 		}
 
 		static Rule of(final int orderId) {

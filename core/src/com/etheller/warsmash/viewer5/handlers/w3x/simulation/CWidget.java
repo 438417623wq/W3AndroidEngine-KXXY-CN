@@ -21,6 +21,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.C
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.unit.CWidgetEvent;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.AbilityTargetCheckReceiver;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.BooleanAbilityTargetCheckReceiver;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 
 /**
  * As in 1.29, the id of a removed widget waits while a script variable or hashtable entry still points at it, and a
@@ -122,15 +123,18 @@ public abstract class CWidget extends CExtensibleHandleAbstract implements Abili
 
 	@Override
 	public float getX() {
+		SimThreadGuard.assertSim();
 		return this.x;
 	}
 
 	@Override
 	public float getY() {
+		SimThreadGuard.assertSim();
 		return this.y;
 	}
 
 	public float getLife() {
+		SimThreadGuard.assertSim();
 		return this.life;
 	}
 
@@ -163,6 +167,7 @@ public abstract class CWidget extends CExtensibleHandleAbstract implements Abili
 	public abstract <T> T visit(CWidgetVisitor<T> visitor);
 
 	public boolean isDead() {
+		SimThreadGuard.assertSim();
 		return this.life <= 0;
 	}
 

@@ -33,7 +33,6 @@ final class LoadPage extends LauncherViews {
 	List<GameCatalog.SaveEntry> saves;
 	private FrameLayout saveInfo;
 	private LauncherKit.GlueButton loadButton;
-	private LauncherKit.GlueButton deleteButton;
 
 	LoadPage(final LauncherActivity activity) {
 		super(activity);
@@ -52,19 +51,19 @@ final class LoadPage extends LauncherViews {
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_LOAD);
-		final FrameLayout content = content(view, 0);
+		// On the phone the list reaches the bottom, where the other layout has its buttons.
+		final float extra = t ? 0 : b.fullExtra();
+		final FrameLayout content = content(view, extra);
 		final float listW = t ? 1300 : 700;
-		final FrameLayout listPanel = framed(content, 0, 0, listW, b.contentH);
+		final FrameLayout listPanel = framed(content, 0, 0, listW, b.contentH + extra);
 		final float infoX = t ? 1340 : 716;
 		this.saveInfo = framed(content, infoX, 0, b.contentW - infoX, b.contentH);
 		final float frame = b.pageInset;
 		final TextView note = text(getString(R.string.game_loading_list), b.body, this.activity.art.text2());
 		place(listPanel, note, frame, frame, listW - (2 * frame), -1);
-		action(view, 0, glueLabel("BACK", getString(R.string.launcher_back)), v -> this.activity.homePage.showHome());
-		this.deleteButton = action(view, 1, glueLabel("DELETE"), v -> askDelete());
-		this.deleteButton.setTone(LauncherKit.GlueButton.TONE_DANGER);
-		this.loadButton = action(view, 2, glueLabel("KEY_LOAD_GAME"), v -> startLoad());
-		this.deleteButton.setEnabled(false);
+		// On the phone Load is as wide as the frame above it.
+		this.loadButton = t ? action(view, 2, glueLabel("KEY_LOAD_GAME"), v -> startLoad())
+				: action(view, 2, b.contentX + infoX, b.contentW - infoX, glueLabel("KEY_LOAD_GAME"), v -> startLoad());
 		this.loadButton.setEnabled(false);
 		this.activity.setPage(view, LauncherActivity.PAGE_LOAD);
 		final int generation = this.activity.generation;
@@ -103,17 +102,17 @@ final class LoadPage extends LauncherViews {
 		final float frame = b.pageInset;
 		float top = frame + (t ? 8 : 4);
 		EditText filter = null;
-		if (this.activity.art.reforged()) {
-			// The Reforged list of saved games has a field above it that keeps the saves whose name has its text.
+		{
+			// A field above the list keeps the saves whose name has its text.
 			final float fieldH = 96;
 			filter = filterField(t ? 34 : 26);
 			place(listPanel, filter, frame, top, rowW, fieldH);
 			final float glass = fieldH * 0.5f;
-			place(listPanel, image(SkinArt.ICON_SEARCH, ImageView.ScaleType.FIT_CENTER),
+			place(listPanel, searchMark(),
 					(frame + rowW) - glass - (fieldH * 0.3f), top + ((fieldH - glass) / 2), glass, glass);
 			top += fieldH + (t ? 16 : 8);
 		}
-		final LinearLayout rows = scrollList(listPanel, frame, top, rowW, b.contentH - frame - top);
+		final LinearLayout rows = scrollList(listPanel, frame, top, rowW, b.contentH + (t ? 0 : b.fullExtra()) - frame - top);
 		listSaves(rows, "");
 		if (filter != null) {
 			final EditText field = filter;
@@ -174,6 +173,12 @@ final class LoadPage extends LauncherViews {
 					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 			dateParams.leftMargin = px(12);
 			row.addView(date, dateParams);
+			final float deleteSize = rowH * (t ? 0.5f : 0.56f);
+			final LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(px(deleteSize),
+					px(deleteSize));
+			deleteParams.leftMargin = px(t ? 20 : 10);
+			row.addView(rowDelete(deleteSize, glue("DELETE") + " " + entry.name,
+					v -> askDelete(entry)), deleteParams);
 			row.setContentDescription(entry.name);
 			onTap(row, false, v -> {
 				for (final View other : saveRows) {
@@ -219,7 +224,6 @@ final class LoadPage extends LauncherViews {
 		info.removeAllViews();
 		final boolean loadable = entry.loadability == SavedGame.Loadability.LOADABLE;
 		this.loadButton.setEnabled(loadable);
-		this.deleteButton.setEnabled(true);
 		final float frame = b.pageInset;
 		final float w = b.contentW - (t ? 1340 : 716);
 		final float inner = w - (2 * frame);
@@ -294,8 +298,7 @@ final class LoadPage extends LauncherViews {
 				this.activity.art.missionPictures());
 	}
 
-	private void askDelete() {
-		final GameCatalog.SaveEntry entry = this.saves == null ? null : chosenSave();
+	private void askDelete(final GameCatalog.SaveEntry entry) {
 		if (entry == null) {
 			return;
 		}

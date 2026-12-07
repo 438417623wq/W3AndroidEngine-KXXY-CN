@@ -243,12 +243,12 @@ class InventoryTouchDragTest {
 		TouchInputRouter.install(null);
 	}
 
-	private void start(final TouchStyle style) {
+	private void start() {
 		final TouchSettings d = TouchSettings.defaults(1f, ControlScheme.TOUCH);
 		this.router = new TouchInputRouter(new TouchSettings(d.tapSlopPx, d.penSlopPx, d.tapMaxMs, d.longPressMs,
 				d.twoFingerWindowMs, d.twoFingerTapMs, d.pinchStartRatio, d.pinchStepRatio, d.buildAimOffsetPx,
-				d.ghostTapRadiusPx, d.palmTouchMajorPx, d.penFingerPolicy, d.palmRejection, ControlScheme.TOUCH, style,
-				250, 32, PenButton.SHIFT), this.clock::get, false);
+				d.ghostTapRadiusPx, d.palmTouchMajorPx, d.penFingerPolicy, d.palmRejection, ControlScheme.TOUCH,
+				250, 32), this.clock::get, false);
 		TouchInputRouter.install(this.router);
 	}
 
@@ -289,7 +289,7 @@ class InventoryTouchDragTest {
 
 	@Test
 	void holdingASlotStillOnlyShowsTheTooltip() {
-		start(TouchStyle.TAP_HOLD);
+		start();
 		finger(PointerEvent.Action.DOWN, slotX(0), SLOT_Y);
 		advance(400);
 		advance(400);
@@ -301,7 +301,7 @@ class InventoryTouchDragTest {
 
 	@Test
 	void holdThenDragOntoAnotherSlotMovesTheItem() {
-		start(TouchStyle.TAP_HOLD);
+		start();
 		holdAndDrag(0, new float[][] { { slotX(0) + 20, SLOT_Y }, { slotX(2), SLOT_Y } });
 		assertEquals(List.of("pick 0", "move 0->2"), this.screen.calls);
 		assertFalse(this.screen.isCarryingItem());
@@ -309,7 +309,7 @@ class InventoryTouchDragTest {
 
 	@Test
 	void holdThenDragIntoTheWorldDropsTheItemThere() {
-		start(TouchStyle.DOUBLE_TAP);
+		start();
 		holdAndDrag(1, new float[][] { { slotX(1), SLOT_Y - 30 }, { 300, 200 } });
 		assertEquals(List.of("pick 1", "drop 300,200"), this.screen.calls);
 		assertFalse(this.screen.isCarryingItem());
@@ -317,7 +317,7 @@ class InventoryTouchDragTest {
 
 	@Test
 	void quickDragWithoutHoldingAlsoCarriesTheItem() {
-		start(TouchStyle.DOUBLE_TAP);
+		start();
 		finger(PointerEvent.Action.DOWN, slotX(0), SLOT_Y);
 		advance(16);
 		finger(PointerEvent.Action.MOVE, slotX(0), SLOT_Y - 60);
@@ -330,7 +330,7 @@ class InventoryTouchDragTest {
 
 	@Test
 	void releasingOnItsOwnSlotPutsTheItemBack() {
-		start(TouchStyle.TAP_HOLD);
+		start();
 		holdAndDrag(0, new float[][] { { slotX(0), SLOT_Y - 200 }, { slotX(0) + 5, SLOT_Y } });
 		assertEquals(List.of("pick 0", "put back 0"), this.screen.calls);
 		assertTrue(this.screen.filled[0]);
@@ -338,14 +338,14 @@ class InventoryTouchDragTest {
 
 	@Test
 	void releasingOnTheInterfaceOutsideTheSlotsPutsTheItemBack() {
-		start(TouchStyle.TAP_HOLD);
+		start();
 		holdAndDrag(0, new float[][] { { slotX(0) + 30, SLOT_Y }, { 100, SLOT_Y + 100 } });
 		assertEquals(List.of("pick 0", "put back 0"), this.screen.calls);
 	}
 
 	@Test
 	void aTapOnASlotStillUsesTheItem() {
-		start(TouchStyle.DOUBLE_TAP);
+		start();
 		finger(PointerEvent.Action.DOWN, slotX(1), SLOT_Y);
 		advance(60);
 		finger(PointerEvent.Action.UP, slotX(1), SLOT_Y);
@@ -355,7 +355,7 @@ class InventoryTouchDragTest {
 
 	@Test
 	void dragFromAnEmptySlotDoesNothing() {
-		start(TouchStyle.TAP_HOLD);
+		start();
 		holdAndDrag(3, new float[][] { { slotX(3), SLOT_Y - 100 }, { 300, 200 } });
 		assertEquals(List.of("right " + Math.round(slotX(3)) + "," + Math.round(SLOT_Y)), this.screen.calls);
 		assertFalse(this.screen.isCarryingItem());
@@ -363,7 +363,7 @@ class InventoryTouchDragTest {
 
 	@Test
 	void aSecondFingerTurningTheDragIntoAPanPutsTheItemBack() {
-		start(TouchStyle.TAP_HOLD);
+		start();
 		finger(PointerEvent.Action.DOWN, slotX(0), SLOT_Y);
 		advance(16);
 		finger(PointerEvent.Action.MOVE, slotX(0), SLOT_Y - 80);

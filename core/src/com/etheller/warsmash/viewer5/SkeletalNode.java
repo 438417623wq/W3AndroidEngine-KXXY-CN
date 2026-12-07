@@ -16,18 +16,22 @@ public abstract class SkeletalNode extends GenericNode {
 	protected static final Matrix4 localMatrixHeap = new Matrix4();
 	protected static final Vector3 blendHeap = new Vector3();
 	protected static final Vector3 blendScaleHeap = new Vector3();
-	private static final Matrix4 worldMatrixHeap = new Matrix4();
 	private static final Quaternion worldRotationHeap = new Quaternion();
 
-	// The world transform of a node, kept in one array of its model instance with those of the instance's other nodes.
-	// It stays on the heap: every animated node reads and writes it each frame, and on Android each access to a
-	// direct buffer costs a call.
+	// The world transform of a node, kept in two arrays of its model instance with those of the instance's other
+	// nodes: the matrices, 16 values a node, so that the bones' matrices lie in one run to be copied at once, and the
+	// rotation and scale, 7 values a node. It stays on the heap: every animated node reads and writes it each frame,
+	// and on Android each access to a direct buffer costs a call.
 	public static final int WORLD_MATRIX = 0;
 	public static final int WORLD_ROTATION = 16;
 	public static final int WORLD_SCALE = 20;
+	/** The values of {@link GenericNode#getWorld}: the matrix, the rotation and the scale in a row. */
 	public static final int WORLD_STRIDE = 23;
+	public static final int MATRIX_STRIDE = 16;
+	public static final int EXTRA_STRIDE = 7;
+	private static final int EXTRA_ROTATION = 0;
+	private static final int EXTRA_SCALE = 4;
 	private static final float[] parentWorldHeap = new float[WORLD_STRIDE];
-	private static final float[] ownWorldHeap = new float[WORLD_STRIDE];
 
 	// The local pose of a node that no timeline moves is the same default for all of them: they read these, and a
 	// node that is ever driven from outside takes a pose of its own first.
@@ -49,16 +53,23 @@ public abstract class SkeletalNode extends GenericNode {
 	public Quaternion overrideWorldRotation;
 	public Quaternion preOverrideLocalRotation;
 
-	private final float[] world;
-	private final int worldBase;
+	private final float[] matrices;
+	private final int matrixBase;
+	private final float[] extras;
+	private final int extraBase;
 	/** The world location is worked out from the world matrix and the pivot once the node has been placed. */
 	private boolean placed;
 
-	/** The node keeps its world transform in world, {@link #WORLD_STRIDE} floats from worldBase. */
-	public SkeletalNode(final float[] world, final int worldBase) {
-		this.world = world;
-		this.worldBase = worldBase;
-		initWorld(world, worldBase);
+	/**
+	 * The node keeps its world matrix in matrices, {@link #MATRIX_STRIDE} floats from matrixBase, and its world
+	 * rotation and scale in extras, {@link #EXTRA_STRIDE} floats from extraBase.
+	 */
+	public SkeletalNode(final float[] matrices, final int matrixBase, final float[] extras, final int extraBase) {
+		this.matrices = matrices;
+		this.matrixBase = matrixBase;
+		this.extras = extras;
+		this.extraBase = extraBase;
+		initWorld(matrices, matrixBase, extras, extraBase);
 		this.pivot = new Vector3();
 		this.localLocation = new Vector3();
 		this.localRotation = new Quaternion(0, 0, 0, 1);
@@ -90,19 +101,24 @@ public abstract class SkeletalNode extends GenericNode {
 	}
 
 	/** The world transform a node starts with: identity, at the origin. */
-	private static void initWorld(final float[] world, final int base) {
-		world[base + WORLD_MATRIX + Matrix4.M00] = 1;
-		world[base + WORLD_MATRIX + Matrix4.M11] = 1;
-		world[base + WORLD_MATRIX + Matrix4.M22] = 1;
-		world[base + WORLD_MATRIX + Matrix4.M33] = 1;
-		world[base + WORLD_ROTATION + 3] = 1;
-		world[base + WORLD_SCALE] = 1;
-		world[base + WORLD_SCALE + 1] = 1;
-		world[base + WORLD_SCALE + 2] = 1;
+	private static void initWorld(final float[] matrices, final int matrixBase, final float[] extras,
+			final int extraBase) {
+		matrices[matrixBase + Matrix4.M00] = 1;
+		matrices[matrixBase + Matrix4.M11] = 1;
+		matrices[matrixBase + Matrix4.M22] = 1;
+		matrices[matrixBase + Matrix4.M33] = 1;
+		extras[extraBase + EXTRA_ROTATION + 3] = 1;
+		extras[extraBase + EXTRA_SCALE] = 1;
+		extras[extraBase + EXTRA_SCALE + 1] = 1;
+		extras[extraBase + EXTRA_SCALE + 2] = 1;
 	}
 
 	private float world(final int index) {
-		return this.world[this.worldBase + index];
+		return this.matrices[this.matrixBase + index];
+	}
+
+	private float extra(final int index) {
+		return this.extras[this.extraBase + index];
 	}
 
 	@Override
@@ -113,47 +129,48 @@ public abstract class SkeletalNode extends GenericNode {
 
 	/** The 16 values of the world matrix into out from offset. */
 	public final void copyWorldMatrix(final float[] out, final int offset) {
-		System.arraycopy(this.world, this.worldBase + WORLD_MATRIX, out, offset, 16);
+		RenderMathUtils.copy(this.matrices, this.matrixBase, out, offset, 16);
 	}
 
 	@Override
 	public final void getWorld(final float[] out) {
-		System.arraycopy(this.world, this.worldBase, out, 0, WORLD_STRIDE);
+		RenderMathUtils.copy(this.matrices, this.matrixBase, out, WORLD_MATRIX, 16);
+		RenderMathUtils.copy(this.extras, this.extraBase, out, WORLD_ROTATION, EXTRA_STRIDE);
 	}
 
 	@Override
 	public final float worldRotationX() {
-		return world(WORLD_ROTATION);
+		return extra(EXTRA_ROTATION);
 	}
 
 	@Override
 	public final float worldRotationY() {
-		return world(WORLD_ROTATION + 1);
+		return extra(EXTRA_ROTATION + 1);
 	}
 
 	@Override
 	public final float worldRotationZ() {
-		return world(WORLD_ROTATION + 2);
+		return extra(EXTRA_ROTATION + 2);
 	}
 
 	@Override
 	public final float worldRotationW() {
-		return world(WORLD_ROTATION + 3);
+		return extra(EXTRA_ROTATION + 3);
 	}
 
 	@Override
 	public final float worldScaleX() {
-		return world(WORLD_SCALE);
+		return extra(EXTRA_SCALE);
 	}
 
 	@Override
 	public final float worldScaleY() {
-		return world(WORLD_SCALE + 1);
+		return extra(EXTRA_SCALE + 1);
 	}
 
 	@Override
 	public final float worldScaleZ() {
-		return world(WORLD_SCALE + 2);
+		return extra(EXTRA_SCALE + 2);
 	}
 
 	@Override
@@ -184,9 +201,26 @@ public abstract class SkeletalNode extends GenericNode {
 	}
 
 	public void recalculateTransformation(final Scene scene, final float blendTimeRatio) {
-		final float[] parentWorld = parentWorldHeap;
-		this.parent.getWorld(parentWorld);
-		final float[] world = ownWorldHeap;
+		final float[] parentMatrices;
+		final int parentMatrixBase;
+		final float[] parentExtras;
+		final int parentExtraBase;
+		if (this.parent instanceof SkeletalNode) {
+			final SkeletalNode skeletalParent = (SkeletalNode) this.parent;
+			parentMatrices = skeletalParent.matrices;
+			parentMatrixBase = skeletalParent.matrixBase;
+			parentExtras = skeletalParent.extras;
+			parentExtraBase = skeletalParent.extraBase;
+		}
+		else {
+			this.parent.getWorld(parentWorldHeap);
+			parentMatrices = parentWorldHeap;
+			parentMatrixBase = WORLD_MATRIX;
+			parentExtras = parentWorldHeap;
+			parentExtraBase = WORLD_ROTATION;
+		}
+		final float[] extras = this.extras;
+		final int extraBase = this.extraBase;
 		final float inverseBlendRatio = 1 - blendTimeRatio;
 		final Quaternion computedRotation;
 		Vector3 computedScaling;
@@ -200,9 +234,9 @@ public abstract class SkeletalNode extends GenericNode {
 			computedScaling.y = parentInverseScale.y * this.localScale.y;
 			computedScaling.z = parentInverseScale.z * this.localScale.z;
 
-			world[WORLD_SCALE] = this.localScale.x;
-			world[WORLD_SCALE + 1] = this.localScale.y;
-			world[WORLD_SCALE + 2] = this.localScale.z;
+			extras[extraBase + EXTRA_SCALE] = this.localScale.x;
+			extras[extraBase + EXTRA_SCALE + 1] = this.localScale.y;
+			extras[extraBase + EXTRA_SCALE + 2] = this.localScale.z;
 		}
 		else {
 			if (!Float.isNaN(blendTimeRatio) && (blendTimeRatio > 0)) {
@@ -217,9 +251,9 @@ public abstract class SkeletalNode extends GenericNode {
 				computedScaling = this.localScale;
 			}
 
-			world[WORLD_SCALE] = parentWorld[WORLD_SCALE] * this.localScale.x;
-			world[WORLD_SCALE + 1] = parentWorld[WORLD_SCALE + 1] * this.localScale.y;
-			world[WORLD_SCALE + 2] = parentWorld[WORLD_SCALE + 2] * this.localScale.z;
+			extras[extraBase + EXTRA_SCALE] = parentExtras[parentExtraBase + EXTRA_SCALE] * this.localScale.x;
+			extras[extraBase + EXTRA_SCALE + 1] = parentExtras[parentExtraBase + EXTRA_SCALE + 1] * this.localScale.y;
+			extras[extraBase + EXTRA_SCALE + 2] = parentExtras[parentExtraBase + EXTRA_SCALE + 2] * this.localScale.z;
 		}
 
 		if (this.billboarded) {
@@ -319,18 +353,16 @@ public abstract class SkeletalNode extends GenericNode {
 		RenderMathUtils.fromRotationTranslationScaleOrigin(computedRotation, computedLocation, computedScaling,
 				localMatrixHeap, this.pivot);
 
-		System.arraycopy(parentWorld, WORLD_MATRIX, worldMatrixHeap.val, 0, 16);
-		final float[] m = worldMatrixHeap.mul(localMatrixHeap).val;
-		System.arraycopy(m, 0, world, WORLD_MATRIX, 16);
+		RenderMathUtils.mulMatrices(parentMatrices, parentMatrixBase, localMatrixHeap.val, 0, this.matrices,
+				this.matrixBase);
 
-		final Quaternion worldRotation = worldRotationHeap.set(parentWorld[WORLD_ROTATION],
-				parentWorld[WORLD_ROTATION + 1], parentWorld[WORLD_ROTATION + 2], parentWorld[WORLD_ROTATION + 3])
-				.mul(computedRotation);
-		world[WORLD_ROTATION] = worldRotation.x;
-		world[WORLD_ROTATION + 1] = worldRotation.y;
-		world[WORLD_ROTATION + 2] = worldRotation.z;
-		world[WORLD_ROTATION + 3] = worldRotation.w;
-		System.arraycopy(world, 0, this.world, this.worldBase, WORLD_STRIDE);
+		final Quaternion worldRotation = worldRotationHeap.set(parentExtras[parentExtraBase + EXTRA_ROTATION],
+				parentExtras[parentExtraBase + EXTRA_ROTATION + 1], parentExtras[parentExtraBase + EXTRA_ROTATION + 2],
+				parentExtras[parentExtraBase + EXTRA_ROTATION + 3]).mul(computedRotation);
+		extras[extraBase + EXTRA_ROTATION] = worldRotation.x;
+		extras[extraBase + EXTRA_ROTATION + 1] = worldRotation.y;
+		extras[extraBase + EXTRA_ROTATION + 2] = worldRotation.z;
+		extras[extraBase + EXTRA_ROTATION + 3] = worldRotation.w;
 
 		this.placed = true;
 	}

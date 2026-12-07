@@ -22,11 +22,6 @@ public interface GameObject {
 
 	public String getField(String field, int index);
 
-	/** The field as the named table (SLK) holds it, or null when that table has no such field for the object. */
-	public default String getFieldOfTable(final String slk, final String field) {
-		return null;
-	}
-
 	public int getFieldValue(String field);
 
 	public int getFieldValue(String field, int index);

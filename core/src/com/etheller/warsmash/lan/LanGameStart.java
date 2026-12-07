@@ -7,6 +7,8 @@ import java.util.function.IntConsumer;
 import com.etheller.warsmash.BuildInfo;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.parsers.w3x.War3Map;
+import com.etheller.warsmash.parsers.w3x.w3i.Player;
+import com.etheller.warsmash.parsers.w3x.w3i.War3MapW3i;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.replay.GameReplays;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CGameStartTime;
@@ -231,7 +233,7 @@ public final class LanGameStart {
 	 */
 	public void applyTo(final War3MapConfig config, final CRaceManager raceManager) {
 		for (final SlotInfo slot : this.setup.slots) {
-			if (slot.index >= config.getMaxPlayers()) {
+			if ((slot.index >= config.getMaxPlayers()) || (slot.kind == LanProtocol.SLOT_UNUSED)) {
 				continue;
 			}
 			final CBasePlayer player = config.getPlayer(slot.index);
@@ -391,7 +393,29 @@ public final class LanGameStart {
 	/** What a host tells the others about the map, and how many players it has. */
 	public static final class MapDetails {
 		public final MapInfo info = new MapInfo();
+		/** How many slots the lobby has: up to the map's highest player number. */
 		public int playerSlots;
+		/** The slots of the lobby that are the map's players, bit by bit; 0 when the map defines none. */
+		public int playerMask;
+	}
+
+	/**
+	 * The player numbers a lobby offers for a map: the humans and computers the map defines, which a map made for a
+	 * script that numbers its players from 1, or with a gap, does not make 0 to n-1.
+	 *
+	 * @return the highest number plus one, and the numbers bit by bit; 0 and 0 for a map that defines none
+	 */
+	public static int[] playerLayout(final War3MapW3i mapInfo) {
+		int mask = 0;
+		int count = 0;
+		for (final Player player : mapInfo.getPlayers()) {
+			final int id = player.getId();
+			if (((player.getType() == 1) || (player.getType() == 2)) && (id >= 0) && (id < LanProtocol.MAX_SLOTS)) {
+				mask |= 1 << id;
+				count = Math.max(count, id + 1);
+			}
+		}
+		return new int[] { count, mask };
 	}
 
 	public static MapDetails mapDetails(final DataSource dataSource, final String mapFile) throws IOException {
@@ -403,7 +427,10 @@ public final class LanGameStart {
 		details.info.crc32 = (int) checksum[0];
 		final War3Map map = War3MapViewer.beginLoadingMap(dataSource, mapFile);
 		try {
-			details.playerSlots = map.readMapInformation().getPlayers().size();
+			final War3MapW3i mapInfo = map.readMapInformation();
+			final int[] layout = playerLayout(mapInfo);
+			details.playerSlots = layout[0] > 0 ? layout[0] : mapInfo.getPlayers().size();
+			details.playerMask = layout[1];
 		}
 		finally {
 			map.close();

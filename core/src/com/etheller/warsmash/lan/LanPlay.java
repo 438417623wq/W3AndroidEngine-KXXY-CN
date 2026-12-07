@@ -339,6 +339,11 @@ public final class LanPlay {
 
 	/** A turn brought a presence change. */
 	public synchronized void onPresence(final int participant, final int state) {
+		onPresence(participant, state, false);
+	}
+
+	/** {@code toldByGame}: the game's own script says a leaving, so no line of ours repeats it. */
+	public synchronized void onPresence(final int participant, final int state, final boolean toldByGame) {
 		final Integer before = this.presence.put(participant, state);
 		if (before != null && before == state) {
 			return;
@@ -349,7 +354,9 @@ public final class LanPlay {
 		final String name = nameOf(participant);
 		switch (state) {
 		case LanProtocol.PRESENCE_LEFT:
-			this.messages.add(name + " has left the game.");
+			if (!toldByGame) {
+				this.messages.add(name + " has left the game.");
+			}
 			break;
 		case LanProtocol.PRESENCE_ABSENT:
 			this.messages.add(name + (isLoading(participant) ? " is still loading the game." : " is absent."));

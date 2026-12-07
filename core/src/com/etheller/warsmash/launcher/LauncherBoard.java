@@ -12,6 +12,8 @@ public final class LauncherBoard {
 	public static final int UI_TABLET_MAX = 115;
 
 	public final boolean tablet;
+	/** The phone shows the profile on Home only and its sections start at the top; the tablet keeps it above them. */
+	public final boolean compactTop;
 	/** A window board: its size follows the window rather than a device board. */
 	public final boolean window;
 	/** Screen pixels per design pixel. */
@@ -60,6 +62,7 @@ public final class LauncherBoard {
 	private LauncherBoard(final boolean tablet, final boolean window, final float windowW, final float windowH,
 			final float scale) {
 		this.tablet = tablet;
+		this.compactTop = !tablet;
 		this.window = window;
 		this.scale = scale;
 		float logoX, logoW, logoH, holderY, holderH, pitch, quitY;
@@ -92,6 +95,7 @@ public final class LauncherBoard {
 			this.buttonH = 112;
 			this.buttonText = 40;
 			contentX = 720;
+			// The tablet keeps the profile above the sections on every page.
 			contentY = 208;
 			this.backW = 480;
 			this.backH = 128;
@@ -114,15 +118,17 @@ public final class LauncherBoard {
 			baseW = 1600;
 			baseH = 720;
 			this.railW = 384;
-			logoX = 1336;
-			this.logoY = 8;
-			logoW = 248;
-			logoH = 108;
+			// The phone rail has no logo: its seven buttons are spread evenly over the whole column height.
+			// A desktop window in the compact layout keeps the logo heading the column.
+			logoX = 16;
+			this.logoY = window ? 4 : 0;
+			logoW = window ? 346 : 0;
+			logoH = window ? 184 : 0;
 			this.holderX = 16;
-			holderY = 24;
+			holderY = window ? 192 : 12;
 			this.holderW = 346;
-			holderH = 96;
-			pitch = 96;
+			holderH = window ? 70 : 96;
+			pitch = window ? 72 : 100;
 			quitY = -1;
 			this.chipX = 416;
 			this.chipY = 6;
@@ -138,7 +144,8 @@ public final class LauncherBoard {
 			this.buttonH = 96;
 			this.buttonText = 30;
 			contentX = 416;
-			contentY = 130;
+			// The sections start at the top: the profile is shown on Home only.
+			contentY = 12;
 			this.backW = 280;
 			this.backH = 96;
 			// Every touch target on the phone is at least 48 dp: tabs and option rows are 96 px high.
@@ -171,7 +178,6 @@ public final class LauncherBoard {
 			quitY = holderY + (7 * pitch) + 32;
 		}
 		if (window && !tablet) {
-			logoX = width - 264;
 			if (height >= 816) {
 				quitY = height - 24 - 96;
 			}
@@ -197,9 +203,22 @@ public final class LauncherBoard {
 			this.contentX = contentX;
 			this.contentW = tablet ? 2200 : 1168;
 			this.backY = tablet ? 1680 : 616;
-			this.contentH = tablet ? 1432 : 474;
+			this.contentH = tablet ? 1432 : 592;
 		}
 		this.backX = this.contentX;
+	}
+
+	/**
+	 * What a page without a bottom row adds to {@link #contentH}: the room the row of buttons would have taken, so that
+	 * the page reaches the bottom of the screen.
+	 */
+	public float fullExtra() {
+		return this.backH + (this.tablet ? 40 : 12);
+	}
+
+	/** The profile of the main window: where its chip begins and ends (device: the right edge, name before the portrait). */
+	public float chipRight() {
+		return this.tablet ? this.width - 40 : this.width - 6;
 	}
 
 	/** Design pixels to screen pixels. */

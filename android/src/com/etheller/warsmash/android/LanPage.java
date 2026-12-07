@@ -23,6 +23,7 @@ import com.etheller.warsmash.launcher.LauncherBoard;
 import com.etheller.warsmash.launcher.MapSections;
 import com.etheller.warsmash.launcher.SkinArt;
 import com.etheller.warsmash.launcher.lan.LanLauncherModel;
+import com.etheller.warsmash.launcher.lan.LanPortraitId;
 import com.etheller.warsmash.launcher.LauncherText;
 import com.etheller.warsmash.launcher.lan.LanText;
 
@@ -40,11 +41,10 @@ final class LanPage extends LauncherViews {
 	private List<GameCatalog.MapEntry> maps;
 	private GameCatalog.MapDetails mapDetails;
 	private int shownVersion = -1;
-	private boolean shownNetwork;
-	private long lastNetworkCheck;
-	private final List<LauncherKit.GlueButton> networkTabs = new ArrayList<>();
 	private LinearLayout gameRows;
 	private FrameLayout summary;
+	/** The part of Create's map frame the map's picture and facts fill; the buttons stand beside it. */
+	private FrameLayout summaryInfo;
 	private LauncherKit.GlueButton joinButton;
 	private LauncherKit.GlueButton createButton;
 	private long selected;
@@ -102,30 +102,7 @@ final class LanPage extends LauncherViews {
 		final LanLauncherModel model = this.activity.lan();
 		if (model.inSession() && (model.lobby() != null)) {
 			this.activity.lobbyPage.showLobby();
-			this.activity.hallPage.hide();
 			return;
-		}
-		if (this.activity.hallPage.isShown()) {
-			// The hall page draws itself from the hall's reports; a network change must not move the player off it.
-			return;
-		}
-		final long now = System.currentTimeMillis();
-		if (!model.inSession() && now - this.lastNetworkCheck >= 1000) {
-			this.lastNetworkCheck = now;
-			final boolean available = model.networkAvailable();
-			if (available != this.shownNetwork) {
-				if (model.mode() == LanLauncherModel.Mode.JOIN) {
-					showJoin();
-					return;
-				}
-				this.shownNetwork = available;
-				for (final LauncherKit.GlueButton tab : this.networkTabs) {
-					tab.setEnabled(available);
-				}
-				if (model.mode() == LanLauncherModel.Mode.CREATE && this.createButton != null) {
-					this.createButton.setEnabled(available && !this.creating && this.mapDetails != null);
-				}
-			}
 		}
 		if ((this.shownVersion != model.version()) && (model.mode() == LanLauncherModel.Mode.JOIN)
 				&& (this.gameRows != null)) {
@@ -141,25 +118,36 @@ final class LanPage extends LauncherViews {
 		return 96 + (this.activity.board.tablet ? 24 : 8);
 	}
 
+	/** The game list's width on both pages. */
+	private float listW() {
+		return this.activity.board.tablet ? 660 : 420;
+	}
+
 	/**
-	 * The LAN page's tabs: Join Game, Create Game, Join by IP and the hall. The page that is shown keeps its tab pressed.
-	 *
-	 * @return the height the tabs take above the page's content
+	 * The tablet's main action (Join Game, Create Game) stands in the row of the three buttons, at its right edge; the
+	 * phone has it in the page's bottom row.
 	 */
-	float tabs(final FrameLayout content, final boolean create, final boolean hall) {
+	private LauncherKit.GlueButton topAction(final FrameLayout content, final CharSequence label,
+			final View.OnClickListener listener) {
+		final float w = 520;
+		return action(content, 2, this.activity.board.contentW - w, 0, w, 96, label, listener);
+	}
+
+	/** The three buttons of the LAN pages: Join and Host are the two pages, IP asks for an address. */
+	private void tabs(final FrameLayout content, final boolean create, final float x, final float y,
+			final float columnW) {
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
-		final float w = t ? 330 : 190;
 		final float gap = t ? 16 : 8;
+		// On the phone the four buttons share the width of their column.
+		final float w = t ? 300 : (columnW - (3 * gap)) / 4;
 		final boolean net = this.activity.lan().networkAvailable();
-		this.shownNetwork = net;
-		this.networkTabs.clear();
-		final String[] labels = { LauncherText.get("lan_join_game"), LauncherText.get("lan_create_game"),
-				LanText.joinByIp(), LauncherText.get("hall_tab") };
-		final int selected = hall ? 3 : create ? 1 : -1;
+		final String[] labels = { LauncherText.get("lan_tab_join"), LauncherText.get("lan_tab_host"),
+			LauncherText.get("lan_tab_ip"), LauncherText.get("hall_tab") };
+		final boolean hallShown = this.activity.hallPage.isShown();
 		for (int i = 0; i < labels.length; i++) {
 			final int tab = i;
-			final LauncherKit.GlueButton button = button(labels[i], 96, t ? 30 : 21, v -> {
+			final LauncherKit.GlueButton button = button(labels[i], 96, t ? 32 : 22, v -> {
 				if (tab == 0) {
 					showJoin();
 				}
@@ -173,32 +161,34 @@ final class LanPage extends LauncherViews {
 					this.activity.hallPage.showHall();
 				}
 			});
-			button.setSelected(i == selected);
+			button.setSelected((i == 3) ? hallShown : (i == (create ? 1 : 0)));
 			// The hall needs no local network of its own: its tunnel is one.
 			button.setEnabled(net || (tab == 3));
-			this.networkTabs.add(button);
-			place(content, button, i * (w + gap), 0, w, 96);
+			place(content, button, x + (i * (w + gap)), y, w, 96);
 		}
-		return tabsHeight();
 	}
 
 	// -------------------------------------------------------------------- join
 
 	void showJoin() {
 		this.activity.lobbyPage.hide();
-		this.activity.hallPage.hide();
+		if (this.activity.hallPage != null) {
+			this.activity.hallPage.hide();
+		}
 		final LanLauncherModel model = this.activity.lan();
 		model.showJoin();
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_LAN);
-		final FrameLayout content = content(view, 0);
-		tabs(content, false, false);
-		final float top = tabsHeight();
-		final float h = b.contentH - top;
+		final FrameLayout content = content(view, b.fullExtra());
 		final float gap = t ? 36 : 10;
-		final float listW = t ? 620 : 420;
-		final FrameLayout listPanel = framed(content, 0, top, listW, h);
+		final float listW = listW();
+		// The phone's list reaches the bottom and the buttons stand at the top of the right side. The tablet's buttons
+		// head the page, the list and the game's frame under them reach the bottom.
+		final float h = b.contentH + b.fullExtra();
+		final float top = t ? tabsHeight() : 0;
+		final FrameLayout listPanel = framed(content, 0, top, listW, h - top);
+		tabs(content, false, t ? 0 : listW + gap, 0, b.contentW - listW - gap);
 		final float frame = b.pageInset;
 		final boolean net = model.networkAvailable();
 		this.gameRows = null;
@@ -209,12 +199,14 @@ final class LanPage extends LauncherViews {
 					frame + (t ? 90 : 60), listW - (2 * frame) - 20, -1);
 		}
 		else {
-			this.gameRows = scrollList(listPanel, frame, frame, listW - (2 * frame), h - (2 * frame));
+			this.gameRows = scrollList(listPanel, frame, frame, listW - (2 * frame), h - top - (2 * frame));
 		}
 		this.summary = new FrameLayout(this.activity);
-		place(content, this.summary, listW + gap, top, b.contentW - listW - gap, h);
-		action(view, 0, glueLabel("BACK"), v -> this.activity.homePage.showHome());
-		this.joinButton = action(view, 2, LauncherText.get("lan_join_game"), v -> joinSelected());
+		// One frame fills all the room under the buttons; on the phone it ends above the bottom row.
+		final float tableH = t ? h - top : b.contentH - tabsHeight();
+		place(content, this.summary, listW + gap, t ? top : b.contentH - tableH, b.contentW - listW - gap, tableH);
+		this.joinButton = t ? topAction(content, LauncherText.get("lan_join_game"), v -> joinSelected())
+				: action(view, 2, LauncherText.get("lan_join_game"), v -> joinSelected());
 		this.joinButton.setEnabled(false);
 		this.shownVersion = -1;
 		this.activity.setPage(view, LauncherActivity.PAGE_LAN);
@@ -249,7 +241,7 @@ final class LanPage extends LauncherViews {
 		this.shownVersion = model.version();
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
-		final float listW = t ? 620 : 420;
+		final float listW = listW();
 		final float rowW = listW - (2 * b.pageInset);
 		final float rowH = t ? 150 : 96;
 		this.gameRows.removeAllViews();
@@ -299,16 +291,40 @@ final class LanPage extends LauncherViews {
 	}
 
 	/**
-	 * A participant's profile portrait framed in the player's color; the colored initial when the portrait is not known
-	 * or this skin lacks it.
+	 * A participant's profile portrait framed in the player's color: the picture they chose, else its pair in this
+	 * skin, else the colored initial.
 	 */
-	static View portraitSquare(final LauncherActivity activity, final int portrait, final int argb, final String name,
-			final float size) {
-		final android.graphics.Bitmap image = portrait < 0 || !activity.art.has(SkinArt.portraitFile(portrait)) ? null
-				: activity.art.bitmap(SkinArt.portraitFile(portrait));
+	static View portraitSquare(final LauncherActivity activity, final String file, final int pair, final int argb,
+			final String name, final float size) {
+		final String shown = LanPortraitId.pick(file, pair, activity.art::has);
+		final android.graphics.Bitmap image = shown == null ? null : activity.art.bitmap(shown);
 		if (image == null) {
 			return colorSquare(activity, argb, name, size);
 		}
+		final FrameLayout square = new FrameLayout(activity);
+		square.setBackgroundColor(argb);
+		final android.widget.ImageView picture = new android.widget.ImageView(activity);
+		picture.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+		picture.setImageBitmap(image);
+		final int frame = Math.max(2, Math.round(size * activity.scale * 0.05f));
+		final FrameLayout.LayoutParams inset = new FrameLayout.LayoutParams(MATCH, MATCH);
+		inset.setMargins(frame, frame, frame, frame);
+		square.addView(picture, inset);
+		return square;
+	}
+
+	/** A computer's portrait: the Random race picture inside the player's colour; the initial when the data has none. */
+	static View computerPortrait(final LauncherActivity activity, final int argb, final float size) {
+		final android.graphics.Bitmap full = activity.art.has(SkinArt.PORTRAIT_RANDOM)
+				? activity.art.bitmap(SkinArt.PORTRAIT_RANDOM) : null;
+		if (full == null) {
+			return colorSquare(activity, argb, "C", size);
+		}
+		// The picture brings its own metal frame; the player's colour takes its place.
+		final int cutX = Math.round(full.getWidth() * SkinArt.PORTRAIT_RANDOM_FRAME);
+		final int cutY = Math.round(full.getHeight() * SkinArt.PORTRAIT_RANDOM_FRAME);
+		final android.graphics.Bitmap image = android.graphics.Bitmap.createBitmap(full, cutX, cutY,
+				full.getWidth() - (2 * cutX), full.getHeight() - (2 * cutY));
 		final FrameLayout square = new FrameLayout(activity);
 		square.setBackgroundColor(argb);
 		final android.widget.ImageView picture = new android.widget.ImageView(activity);
@@ -327,14 +343,14 @@ final class LanPage extends LauncherViews {
 		view.setGravity(Gravity.CENTER_VERTICAL);
 		view.setPadding(px(12), 0, px(8), 0);
 		final float p = rowH * 0.74f;
-		final View portrait = portraitSquare(this.activity, row.portrait,
+		final View portrait = portraitSquare(this.activity, row.portraitFile, row.portrait,
 				CustomGame.PLAYER_COLORS[(int) Math.floorMod(row.id(), (long) CustomGame.PLAYER_COLORS.length)],
 				row.found.info.hostName, p);
 		portrait.setAlpha(row.otherVersion ? 0.5f : 1);
 		view.addView(portrait, new LinearLayout.LayoutParams(px(p), px(p)));
 		final LinearLayout texts = new LinearLayout(this.activity);
 		texts.setOrientation(LinearLayout.VERTICAL);
-		texts.addView(text(row.name, rowH * 0.24f,
+		texts.addView(text(LauncherKit.glueText(row.name), rowH * 0.24f,
 				row.otherVersion ? this.activity.art.text2() : this.activity.art.text()));
 		texts.addView(text(row.line, rowH * 0.19f, this.activity.art.text2()));
 		if (!row.tag.isEmpty()) {
@@ -344,7 +360,7 @@ final class LanPage extends LauncherViews {
 		final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
 		params.leftMargin = px(t ? 22 : 10);
 		view.addView(texts, params);
-		view.setContentDescription(row.name + ", " + row.line + (row.tag.isEmpty() ? "" : ", " + row.tag));
+		view.setContentDescription(com.etheller.warsmash.launcher.GlueText.plain(row.name) + ", " + row.line + (row.tag.isEmpty() ? "" : ", " + row.tag));
 		return view;
 	}
 
@@ -353,9 +369,10 @@ final class LanPage extends LauncherViews {
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final float frame = b.pageInset;
-		final float w = b.contentW - (t ? 620 : 420) - (t ? 36 : 10);
-		final float ms = t ? 300 : 150;
-		final FrameLayout panel = framed(this.summary, 0, 0, w, ms + (2 * frame) + (t ? 16 : 4));
+		final float w = b.contentW - listW() - (t ? 36 : 10);
+		final float ms = t ? 440 : 150;
+		final float regionH = t ? b.contentH + b.fullExtra() - tabsHeight() : b.contentH - tabsHeight();
+		final FrameLayout panel = framed(this.summary, 0, 0, w, regionH);
 		if (row == null) {
 			return;
 		}
@@ -366,8 +383,8 @@ final class LanPage extends LauncherViews {
 		place(panel, minimap, frame + (t ? 8 : 2), frame + (t ? 8 : 2), ms, ms);
 		final float ix = frame + (t ? 8 : 2) + ms + (t ? 36 : 14);
 		final float iw = w - ix - frame;
-		place(panel, text(row.mapLabel, t ? 40 : 22, this.activity.art.text()), ix, frame, iw, -1);
-		final float fs = t ? 30 : 17;
+		place(panel, text(LauncherKit.glueText(row.mapLabel), t ? 40 : 22, this.activity.art.text()), ix, frame, iw, -1);
+		final float fs = t ? 32 : 17;
 		final net.warsmash.lan.protocol.LanData.GameInfo info = row.found.info;
 		final boolean sized = (info.mapWidth > 0) && (info.mapHeight > 0);
 		final String[][] facts = { { LauncherText.get("lan_host"), info.hostName }, { LauncherText.get("lan_players"), info.players + " / " + info.maxPlayers },
@@ -376,15 +393,15 @@ final class LanPage extends LauncherViews {
 		for (int i = 0; i < (sized ? facts.length : facts.length - 1); i++) {
 			fact(panel, facts[i][0], facts[i][1], ix, frame + (t ? 66 : 34) + (i * fs * 1.5f), iw, fs);
 		}
-		final float ah = t ? 220 : 120;
-		final FrameLayout more = framed(this.summary, 0, ms + (2 * frame) + (t ? 16 : 4) + (t ? 36 : 10), w, ah);
-		final float kx = t ? 220 : 118;
-		fact(more, LanText.observersLabel(), LanText.observers(info.observers), frame + (t ? 12 : 6), frame, w - (2 * frame),
+		// The details stand in the one frame, under the map's facts.
+		final FrameLayout more = panel;
+		final float moreY = t ? ms + frame + 56 : ms + frame + 4;
+		fact(more, LanText.observersLabel(), LanText.observers(info.observers), frame + (t ? 12 : 6), moreY + frame, w - (2 * frame) - (t ? 24 : 12),
 				fs);
 		place(more, text(LanText.advancedOptions(), fs, this.activity.art.gold()), frame + (t ? 12 : 6),
-				frame + (fs * 1.6f), w - (2 * frame), -1);
+				moreY + frame + (fs * 1.6f), w - (2 * frame), -1);
 		place(more, lines(LanText.advanced(info.lockTeams, info.teamsTogether, info.fullSharedControl,
-				info.randomRaces), fs, this.activity.art.text(), 4), frame + (t ? 12 : 6), frame + (fs * 3.1f),
+				info.randomRaces), fs, this.activity.art.text(), 4), frame + (t ? 12 : 6), moreY + frame + (fs * 3.1f),
 				w - (2 * frame) - 24, -1);
 	}
 
@@ -467,6 +484,7 @@ final class LanPage extends LauncherViews {
 			settings.mapFile = shared.file;
 			settings.map = shared.info;
 			settings.maxSlots = shared.playerSlots;
+			settings.playerMask = shared.playerMask;
 			settings.syncWarning = shared.usesSync;
 			settings.issue = shared.issue;
 			final String problem = this.activity.lan().changeMap(settings);
@@ -480,7 +498,9 @@ final class LanPage extends LauncherViews {
 
 	void showCreate() {
 		this.activity.lobbyPage.hide();
-		this.activity.hallPage.hide();
+		if (this.activity.hallPage != null) {
+			this.activity.hallPage.hide();
+		}
 		final LanLauncherModel model = this.activity.lan();
 		model.showCreate();
 		if (this.maps == null) {
@@ -501,12 +521,21 @@ final class LanPage extends LauncherViews {
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_LAN);
-		final FrameLayout content = content(view, 0);
-		tabs(content, true, false);
-		final float top = tabsHeight();
-		final float h = b.contentH - top;
+		final FrameLayout content = content(view, b.fullExtra());
 		final float gap = t ? 36 : 10;
-		final float listW = t ? 700 : 430;
+		final float listW = listW();
+		// The tablet has the buttons above the list, Create Game at their right; the phone has the list at the full
+		// height and them above the map.
+		final float top = t ? tabsHeight() : 0;
+		if (t) {
+			tabs(content, true, 0, 0, 0);
+			this.createButton = topAction(content, LauncherText.get("lan_create_game"), v -> create());
+			this.createButton.setEnabled(false);
+		}
+		else {
+			tabs(content, true, listW + gap, 0, b.contentW - listW - gap);
+		}
+		final float h = b.contentH + b.fullExtra() - top;
 		final float frame = b.pageInset;
 		final FrameLayout listPanel = framed(content, 0, top, listW, h);
 		final float rowW = listW - (2 * frame);
@@ -542,17 +571,13 @@ final class LanPage extends LauncherViews {
 		}
 		final float rx = listW + gap;
 		final float rw = b.contentW - rx;
-		final float ms = t ? 320 : 150;
-		final float th = t ? ms + (2 * frame) + 190 : ms + (2 * frame) + 4;
+		final float ms = t ? 440 : 150;
+		final float th = t ? ms + (2 * frame) + 24 : PHONE_MAP_H;
+		final float rtop = t ? top : tabsHeight();
 		this.summary = new FrameLayout(this.activity);
-		place(content, this.summary, rx, top, rw, th);
-		settings(content, rx, top + th + gap, rw, h - th - gap);
-		action(view, 0, glueLabel("BACK"), v -> this.activity.homePage.showHome());
-		if (!t) {
-			action(view, 1, LauncherText.get("lan_advanced"), v -> showAdvancedSheet());
-		}
-		this.createButton = action(view, 2, LauncherText.get("lan_create_game"), v -> create());
-		this.createButton.setEnabled(false);
+		place(content, this.summary, rx, rtop, rw, th);
+		settings(content, rx, rtop + th + gap, rw, (b.contentH + b.fullExtra()) - rtop - th - gap);
+		summaryFrame(rw, th);
 		this.mapDetails = null;
 		this.activity.setPage(view, LauncherActivity.PAGE_LAN);
 		if (chosen != null) {
@@ -597,32 +622,77 @@ final class LanPage extends LauncherViews {
 	}
 
 	private void fillMapSummary(final GameCatalog.MapDetails details) {
-		this.summary.removeAllViews();
+		this.summaryInfo.removeAllViews();
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final float frame = b.pageInset;
-		final float rw = b.contentW - (t ? 700 : 430) - (t ? 36 : 10);
-		final float ms = t ? 320 : 150;
-		final float th = t ? ms + (2 * frame) + 190 : ms + (2 * frame) + 4;
-		final FrameLayout panel = framed(this.summary, 0, 0, rw, th);
+		final float rw = b.contentW - listW() - (t ? 36 : 10);
+		final float ms = t ? 440 : 150;
+		final FrameLayout panel = this.summaryInfo;
 		final ImageView minimap = new ImageView(this.activity);
 		minimap.setScaleType(ImageView.ScaleType.FIT_XY);
 		minimap.setBackground(minimapFrame(t ? 8 : 4));
 		minimap.setImageBitmap(details.minimap != null ? GameCatalog.bitmap(details.minimap)
 				: this.activity.art.bitmap(SkinArt.MINIMAP_UNKNOWN));
-		place(panel, minimap, frame + (t ? 8 : 2), frame + (t ? 8 : 2), ms, ms);
-		final float ix = frame + (t ? 8 : 2) + ms + (t ? 36 : 14);
-		final float iw = rw - ix - frame;
-		place(panel, text(LauncherKit.glueText(details.name), t ? 40 : 22, this.activity.art.text()), ix, frame, iw, -1);
-		final float fs = t ? 28 : 16;
+		if (!t) {
+			// As in Custom Game: the picture at the left, name and facts after it, Play at the right.
+			final float picture = PHONE_MAP_H - (2 * frame);
+			final float factsX = frame + picture + 14;
+			final float textW = rw - frame - phoneButtonsW() - 12 - factsX;
+			place(panel, minimap, frame, frame, picture, picture);
+			place(panel, fitWidth(text(LauncherKit.glueText(details.name), 28, this.activity.art.text()), 0.6f),
+					factsX, frame - 2, textW, -1);
+			final String line = LauncherKit.glueText(details.suggested) + " \u00b7 " + details.size + " \u00b7 "
+					+ details.tileset;
+			place(panel, fitWidth(text(line, 20, this.activity.art.text()), 0.6f), factsX, frame + 44, textW, -1);
+			return;
+		}
+		// The frame holds the map's data only: the picture, its facts and the description beside them.
+		final float x0 = frame + 8;
+		place(panel, minimap, x0, frame + 8, ms, ms);
+		final float ix = x0 + ms + 36;
+		final float iw = rw - frame - ix;
+		place(panel, text(LauncherKit.glueText(details.name), 40, this.activity.art.text()), ix, frame, iw, -1);
+		final float fs = 30;
 		final String[][] facts = { { LauncherText.get("lan_players"), LauncherKit.glueText(details.suggested).toString() },
 			{ LanText.mapSize(), details.size }, { LauncherText.get("lan_tileset"), details.tileset } };
 		for (int i = 0; i < facts.length; i++) {
-			fact(panel, facts[i][0], facts[i][1], ix, frame + (t ? 66 : 34) + (i * fs * 1.5f), iw, fs);
+			fact(panel, facts[i][0], facts[i][1], ix, frame + 66 + (i * fs * 1.5f), iw, fs);
 		}
-		if (t) {
-			place(panel, lines(LauncherKit.glueText(details.description), 26, this.activity.art.text2(), 4), frame + 8,
-					frame + ms + 40, rw - (2 * frame) - 16, 150);
+		final float descY = frame + 66 + (facts.length * fs * 1.5f) + 36;
+		place(panel, lines(LauncherKit.glueText(details.description), 28, this.activity.art.text2(), 6), ix, descY, iw,
+				(frame + 8 + ms) - descY);
+	}
+
+	/** The phone's map frame height, as Custom Game's. */
+	private static final float PHONE_MAP_H = 120;
+
+	/** The phone's square Play button with the gap before it. */
+	private float phoneButtonsW() {
+		return 12 + (PHONE_MAP_H - (2 * this.activity.board.pageInset));
+	}
+
+	/**
+	 * Create's map frame: the tablet's holds the map's picture and facts only (filled in once known), Create Game is in
+	 * the button row; the phone has them as in Custom Game, a green square Play at the frame's right.
+	 */
+	private void summaryFrame(final float rw, final float th) {
+		final LauncherBoard b = this.activity.board;
+		final boolean t = b.tablet;
+		final float frame = b.pageInset;
+		final FrameLayout panel = framed(this.summary, 0, 0, rw, th);
+		this.summaryInfo = new FrameLayout(this.activity);
+		place(panel, this.summaryInfo, 0, 0, rw, th);
+		if (!t) {
+			final float play = th - (2 * frame);
+			final float playX = rw - frame - play;
+			this.createButton = button("", play, 22, v -> create());
+			this.createButton.setTone(LauncherKit.GlueButton.TONE_CONFIRM);
+			this.createButton.setGlyph(LauncherKit.GlueButton.GLYPH_PLAY);
+			this.createButton.setMain(true);
+			this.createButton.setEnabled(false);
+			this.createButton.setContentDescription(LauncherText.get("lan_create_game"));
+			place(panel, this.createButton, playX, frame, play, play);
 		}
 	}
 
@@ -646,23 +716,25 @@ final class LanPage extends LauncherViews {
 		final String[] speeds = LanText.speeds();
 		final String[] observerModes = LanText.observerModes();
 		if (t) {
+			// The rows spread over the frame's height.
+			final float k = Math.min(1.5f, Math.max(1, (h - (2 * frame)) / 600f));
 			place(panel, text(LauncherText.get("lan_game_settings"), 30, this.activity.art.gold()), frame + 8, frame - 4, 600, -1);
 			final float fx = frame + 330;
 			final float fw = w - (2 * frame) - 340;
-			place(panel, text(LauncherText.get("lan_game_name"), 28, this.activity.art.text()), frame + 8, frame + 66, 300, -1);
-			place(panel, name, fx, frame + 48, fw, 80);
-			place(panel, text(LauncherText.get("lan_game_speed"), 28, this.activity.art.text()), frame + 8, frame + 166, 300, -1);
-			place(panel, dropdown(speeds, this.speed, true, 80, 28, c -> this.speed = c), fx, frame + 146, 420, 80);
-			place(panel, text(LauncherText.get("lan_observers"), 28, this.activity.art.text()), frame + 8, frame + 258, 300, -1);
+			place(panel, text(LauncherText.get("lan_game_name"), 28, this.activity.art.text()), frame + 8, frame + (66 * k), 300, -1);
+			place(panel, name, fx, frame + (48 * k), fw, 80);
+			place(panel, text(LauncherText.get("lan_game_speed"), 28, this.activity.art.text()), frame + 8, frame + (166 * k), 300, -1);
+			place(panel, dropdown(speeds, this.speed, true, 80, 28, c -> this.speed = c), fx, frame + (146 * k), 420, 80);
+			place(panel, text(LauncherText.get("lan_observers"), 28, this.activity.art.text()), frame + 8, frame + (258 * k), 300, -1);
 			place(panel, dropdown(observerModes, this.observers, true, 80, 28, c -> this.observers = c), fx,
-					frame + 238, 420, 80);
-			place(panel, text(glue("ADVANCED_OPTIONS"), 28, this.activity.art.gold()), frame + 8, frame + 340, 600, -1);
+					frame + (238 * k), 420, 80);
+			place(panel, text(glueLabel("ADVANCED_OPTIONS"), 28, this.activity.art.gold()), frame + 8, frame + (340 * k), 600, -1);
 			final String[] labels = { LauncherText.get("lan_option_lock_teams"), LauncherText.get("lan_option_teams_together"), LauncherText.get("lan_option_full_shared_control"), LauncherText.get("lan_option_random_races") };
 			final float colw = (w - (2 * frame) - 16) / 2;
 			for (int i = 0; i < labels.length; i++) {
 				final int option = i;
 				place(panel, checkLine(labels[i], this.options[i], 66, 26, on -> this.options[option] = on),
-						frame + 8 + ((i % 2) * colw), frame + 392 + ((i / 2) * 66), colw - 10, 66);
+						frame + 8 + ((i % 2) * colw), frame + (392 * k) + ((i / 2) * 66 * k), colw - 10, 66);
 			}
 		}
 		else {
@@ -673,23 +745,15 @@ final class LanPage extends LauncherViews {
 			place(panel, text(LauncherText.get("lan_observers"), 18, this.activity.art.gold()), frame + 372, frame + 72, 110, -1);
 			place(panel, dropdown(observerModes, this.observers, true, 56, 20, c -> this.observers = c), frame + 480,
 					frame + 54, w - (2 * frame) - 490, 56);
+			place(panel, text(glueLabel("ADVANCED_OPTIONS"), 20, this.activity.art.gold()), frame + 6, frame + 130, 600, -1);
+			final String[] labels = { LauncherText.get("lan_option_lock_teams"), LauncherText.get("lan_option_teams_together"), LauncherText.get("lan_option_full_shared_control"), LauncherText.get("lan_option_random_races") };
+			final float colw = (w - (2 * frame) - 12) / 2;
+			for (int i = 0; i < labels.length; i++) {
+				final int option = i;
+				place(panel, checkLine(labels[i], this.options[i], 56, 20, on -> this.options[option] = on),
+						frame + 6 + ((i % 2) * colw), frame + 168 + ((i / 2) * 60), colw - 10, 56);
+			}
 		}
-	}
-
-	private void showAdvancedSheet() {
-		final FrameLayout box = this.activity.dialogs.dialogBox(1120, 560);
-		if (box == null) {
-			return;
-		}
-		place(box, text(glue("ADVANCED_OPTIONS"), 32, this.activity.art.gold()), 40, 26, 1000, -1);
-		final String[] labels = { LauncherText.get("lan_option_lock_teams"), LauncherText.get("lan_option_teams_together"), LauncherText.get("lan_option_full_shared_control"), LauncherText.get("lan_option_random_races") };
-		for (int i = 0; i < labels.length; i++) {
-			final int option = i;
-			place(box, checkLine(labels[i], this.options[i], 90, 28, on -> this.options[option] = on), 40, 90 + (i * 90),
-					1000, 90);
-		}
-		place(box, button(glueLabel("OK"), 96, 28, v -> this.activity.dialogs.closeDialog()), 1120 - 28 - 40 - 300,
-				560 - 28 - 30 - 96, 300, 96);
 	}
 
 	private void create() {
@@ -711,6 +775,7 @@ final class LanPage extends LauncherViews {
 			settings.mapFile = shared.file;
 			settings.map = shared.info;
 			settings.maxSlots = shared.playerSlots;
+			settings.playerMask = shared.playerMask;
 			settings.syncWarning = shared.usesSync;
 			settings.issue = shared.issue;
 			settings.gameName = this.gameName;
@@ -801,8 +866,8 @@ final class LanPage extends LauncherViews {
 
 	// ---------------------------------------------------------- exclusivity
 
-	/** A game was refused because this device is in a LAN lobby. */
-	void showBlocked(final LaunchGuard.Blocked blocked) {
+	/** A game was refused because this device is in a LAN lobby; leaving the lobby goes on with {@code proceed}, the start that was asked for. */
+	void showBlocked(final LaunchGuard.Blocked blocked, final Runnable proceed) {
 		if (blocked.lanSession == null) {
 			this.activity.dialogs.showMessage(getString(R.string.game_not_started), "");
 			return;
@@ -810,6 +875,6 @@ final class LanPage extends LauncherViews {
 		final boolean hosting = blocked.hosting();
 		this.activity.dialogs.showQuestion(LanText.blockTitle(), LanText.blockText(hosting),
 				new CharSequence[] { glueLabel("CANCEL"), LauncherText.get("lan_leave_lobby"), LauncherText.get("lan_back_to_lobby") },
-				new Runnable[] { null, () -> this.activity.lobbyPage.leave(), () -> showLan() });
+				new Runnable[] { null, () -> this.activity.lobbyPage.leave(proceed), () -> showLan() });
 	}
 }

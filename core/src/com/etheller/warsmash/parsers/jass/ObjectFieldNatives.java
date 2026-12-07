@@ -22,6 +22,8 @@ import com.etheller.interpreter.ast.value.visitor.StringJassValueVisitor;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.AbilityDataUI;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderItem;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderUnit;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderUnitType;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.ItemUI;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CItem;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
@@ -107,18 +109,19 @@ final class ObjectFieldNatives {
 	private static final List<String> ITEM_ARMOR_TYPES = Arrays.asList("flesh", "metal", "wood", "ethereal", "stone");
 
 	private static void tintItemField(final String code, final int channel) {
-		ITEM_INT_GET.put(id(code), (n, i) -> {
-			final RenderItem peer = n.viewer.getRenderPeer(i);
-			return peer == null ? 255 : Math.round(peer.getInstance().vertexColor[channel] * 255f);
-		});
+		ITEM_INT_GET.put(id(code), (n, i) -> i.getTint(channel));
 		ITEM_INT_SET.put(id(code), (n, i, v) -> {
-			final RenderItem peer = n.viewer.getRenderPeer(i);
-			if (peer == null) {
-				return false;
-			}
-			final float[] color = peer.getInstance().vertexColor.clone();
-			color[channel] = Math.max(0, Math.min(255, v)) / 255f;
-			peer.getInstance().setVertexColor(color[0], color[1], color[2], color[3]);
+			i.setTint(channel, v);
+			final float red = i.getTint(0) / 255f;
+			final float green = i.getTint(1) / 255f;
+			final float blue = i.getTint(2) / 255f;
+			final float alpha = i.getTint(3) / 255f;
+			n.render.post(RenderSide.WORLD, () -> {
+				final RenderItem peer = n.viewer.getRenderPeer(i);
+				if (peer != null) {
+					peer.getInstance().setVertexColor(red, green, blue, alpha);
+				}
+			});
 			return true;
 		});
 	}
@@ -276,6 +279,60 @@ final class ObjectFieldNatives {
 			u.setTotalDefense(v);
 			return true;
 		});
+		UNIT_REAL_GET.put(id("usca"), (n, u) -> {
+			final Float scale = u.getScalingOverride();
+			if (scale != null) {
+				return scale;
+			}
+			final RenderUnitType typeData = n.viewer.getUnitTypeData(u.getTypeId());
+			return typeData == null ? 1f : typeData.getScalingValue();
+		});
+		UNIT_REAL_SET.put(id("usca"), (n, u, v) -> {
+			u.setScalingOverride(v);
+			n.render.post(RenderSide.WORLD, () -> {
+				final RenderUnit peer = n.viewer.getRenderPeer(u);
+				if (peer != null) {
+					peer.instance.setUniformScale(v);
+				}
+			});
+			return true;
+		});
+		UNIT_REAL_GET.put(id("uwal"), (n, u) -> {
+			final Float speed = u.getAnimationWalkSpeedOverride();
+			if (speed != null) {
+				return speed;
+			}
+			final RenderUnitType typeData = n.viewer.getUnitTypeData(u.getTypeId());
+			return typeData == null ? 0f : typeData.getAnimationWalkSpeed();
+		});
+		UNIT_REAL_SET.put(id("uwal"), (n, u, v) -> {
+			u.setAnimationWalkSpeedOverride(v);
+			n.render.post(RenderSide.WORLD, () -> {
+				final RenderUnit peer = n.viewer.getRenderPeer(u);
+				if (peer != null) {
+					peer.setAnimationWalkSpeed(v);
+				}
+			});
+			return true;
+		});
+		UNIT_REAL_GET.put(id("urun"), (n, u) -> {
+			final Float speed = u.getAnimationRunSpeedOverride();
+			if (speed != null) {
+				return speed;
+			}
+			final RenderUnitType typeData = n.viewer.getUnitTypeData(u.getTypeId());
+			return typeData == null ? 0f : typeData.getAnimationRunSpeed();
+		});
+		UNIT_REAL_SET.put(id("urun"), (n, u, v) -> {
+			u.setAnimationRunSpeedOverride(v);
+			n.render.post(RenderSide.WORLD, () -> {
+				final RenderUnit peer = n.viewer.getRenderPeer(u);
+				if (peer != null) {
+					peer.setAnimationRunSpeed(v);
+				}
+			});
+			return true;
+		});
 		UNIT_REAL_GET.put(id("usir"), (n, u) -> u.getCurrentSightRadius(n.simulation));
 		UNIT_REAL_GET.put(id("upri"), (n, u) -> u.getUnitType().getPriority());
 		UNIT_REAL_GET.put(id("udtm"), (n, u) -> u.getUnitType().getDeathTime());
@@ -302,6 +359,21 @@ final class ObjectFieldNatives {
 		UNIT_BOOL_GET.put(id("uhom"), (n, u) -> u.isHideOnMinimap());
 		UNIT_BOOL_SET.put(id("uhom"), (n, u, v) -> {
 			u.setHideOnMinimap(v);
+			return true;
+		});
+		UNIT_BOOL_GET.put(id("uhhb"), (n, u) -> u.isHideHeroBar());
+		UNIT_BOOL_SET.put(id("uhhb"), (n, u, v) -> {
+			u.setHideHeroBar(v);
+			return true;
+		});
+		UNIT_BOOL_GET.put(id("uhhm"), (n, u) -> u.isHideHeroMinimap());
+		UNIT_BOOL_SET.put(id("uhhm"), (n, u, v) -> {
+			u.setHideHeroMinimap(v);
+			return true;
+		});
+		UNIT_BOOL_GET.put(id("uhhd"), (n, u) -> u.isHideHeroDeathMsg());
+		UNIT_BOOL_SET.put(id("uhhd"), (n, u, v) -> {
+			u.setHideHeroDeathMsg(v);
 			return true;
 		});
 
@@ -364,16 +436,15 @@ final class ObjectFieldNatives {
 		tintItemField("iclg", 1);
 		tintItemField("iclb", 2);
 		tintItemField("ical", 3);
-		ITEM_REAL_GET.put(id("isca"), (n, i) -> {
-			final RenderItem peer = n.viewer.getRenderPeer(i);
-			return peer == null ? 1f : peer.getInstance().localScale.x;
-		});
+		ITEM_REAL_GET.put(id("isca"), (n, i) -> i.getModelScale());
 		ITEM_REAL_SET.put(id("isca"), (n, i, v) -> {
-			final RenderItem peer = n.viewer.getRenderPeer(i);
-			if (peer == null) {
-				return false;
-			}
-			peer.getInstance().setUniformScale(v);
+			i.setModelScale(v);
+			n.render.post(RenderSide.WORLD, () -> {
+				final RenderItem peer = n.viewer.getRenderPeer(i);
+				if (peer != null) {
+					peer.getInstance().setUniformScale(v);
+				}
+			});
 			return true;
 		});
 		ITEM_BOOL_GET.put(id("idrp"), (n, i) -> i.isDropOnDeath());
@@ -421,10 +492,13 @@ final class ObjectFieldNatives {
 	private final War3MapViewer viewer;
 	private final CSimulation simulation;
 
+	private final RenderSide render;
+
 	private ObjectFieldNatives(final JassProgram program, final War3MapViewer viewer) {
 		this.program = program;
 		this.viewer = viewer;
 		this.simulation = viewer.simulation;
+		this.render = RenderSide.of(viewer);
 	}
 
 	static void register(final JassProgram program, final War3MapViewer viewer) {

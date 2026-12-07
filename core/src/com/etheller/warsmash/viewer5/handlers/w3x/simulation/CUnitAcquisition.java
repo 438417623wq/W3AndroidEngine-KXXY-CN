@@ -189,7 +189,7 @@ final class CUnitAcquisition {
 				return;
 			}
 			for (final CAbility ability : self.abilities) {
-				if (ability.isDisabled() || ((passes == 2) && (CCreepCastAbility.castsFirst(ability) != (pass == 0)))) {
+				if (ability.isDisabled() || ((passes == 2) && (CCreepCastAbility.castsFirst(game, self, ability) != (pass == 0)))) {
 					continue;
 				}
 				if (think && (ability instanceof CCreepCastAbility)
@@ -270,14 +270,16 @@ final class CUnitAcquisition {
 			CWidget.tempRect.width += halfSize * 2;
 			CWidget.tempRect.height += halfSize * 2;
 			if (self.priorityAttackTargets != null) {
-				game.getWorldCollision().enumUnitsInRect(CWidget.tempRect,
-						autoAttackTargetFinderEnum.reset(game, self, disableMove, self.priorityAttackTargets, attackRangeOnly));
+				game.getWorldCollision().enumUnitsInRectReadOnly(CWidget.tempRect,
+						autoAttackTargetFinderEnum.reset(game, self, disableMove, self.priorityAttackTargets, attackRangeOnly),
+						CUnitAggro.passiveOwners(game, game.getPlayer(self.playerIndex)));
 				if (autoAttackTargetFinderEnum.attackNearest()) {
 					return true;
 				}
 			}
-			game.getWorldCollision().enumUnitsInRect(CWidget.tempRect,
-					autoAttackTargetFinderEnum.reset(game, self, disableMove, null, attackRangeOnly));
+			game.getWorldCollision().enumUnitsInRectReadOnly(CWidget.tempRect,
+					autoAttackTargetFinderEnum.reset(game, self, disableMove, null, attackRangeOnly),
+					CUnitAggro.passiveOwners(game, game.getPlayer(self.playerIndex)));
 			return autoAttackTargetFinderEnum.attackNearest();
 		}
 		return false;
@@ -300,8 +302,9 @@ final class CUnitAcquisition {
 		CWidget.tempRect.y -= halfSize;
 		CWidget.tempRect.width += halfSize * 2;
 		CWidget.tempRect.height += halfSize * 2;
-		game.getWorldCollision().enumUnitsInRect(CWidget.tempRect,
-				autoAttackTargetFinderEnum.reset(game, self, disableMove, self.priorityAttackTargets, false));
+		game.getWorldCollision().enumUnitsInRectReadOnly(CWidget.tempRect,
+				autoAttackTargetFinderEnum.reset(game, self, disableMove, self.priorityAttackTargets, false),
+				CUnitAggro.passiveOwners(game, game.getPlayer(self.playerIndex)));
 		return autoAttackTargetFinderEnum.attackNearest();
 	}
 
@@ -643,8 +646,8 @@ final class CUnitAcquisition {
 	/**
 	 * Measured on 1.29 (enemies that stand still until the unit looks): an idle unit picking a target in its
 	 * acquisition range takes, before any nearer one, a unit that is attacking it or one of its allies (a Neutral
-	 * Hostile creep does not), then the nearest other unit that can fight; a hero, a unit it could hit from where it
-	 * stands or one that could hit it has no lead. Workers and units that cannot fight (paused) come after these, and
+	 * Hostile creep does not) while the one it attacks can be reached within the unit's acquisition range, then the
+	 * nearest other unit that can fight; a hero, a unit it could hit from where it stands or one that could hit it has no lead. Workers and units that cannot fight (paused) come after these, and
 	 * buildings last, a tower that can hit it before other buildings.
 	 */
 	static int acquireRank(final CSimulation game, final CUnit source, final CUnit target) {
@@ -670,8 +673,10 @@ final class CUnitAcquisition {
 			return false;
 		}
 		final CUnit attacked = behavior.visit(BehaviorTargetUnitVisitor.INSTANCE);
-		return (attacked != null) && ((attacked == unit)
-				|| game.getPlayer(unit.getPlayerIndex()).hasAlliance(attacked.getPlayerIndex(), CAllianceType.PASSIVE));
+		return (attacked != null)
+				&& ((attacked == unit) || game.getPlayer(unit.getPlayerIndex())
+						.hasAlliance(attacked.getPlayerIndex(), CAllianceType.PASSIVE))
+				&& unit.canReach(attacked, unit.acquisitionRange);
 	}
 
 	static boolean canAttackFromHere(final CUnit self, final CSimulation game, final CUnit target) {
@@ -684,5 +689,6 @@ final class CUnitAcquisition {
 			}
 		}
 		return false;
-	}
+	}
+
 }

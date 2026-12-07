@@ -8,6 +8,7 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import com.etheller.warsmash.input.touch.EdgeScroll;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.handlers.mdx.MdxModel;
 import com.etheller.warsmash.viewer5.handlers.mdx.Sequence;
@@ -41,6 +42,9 @@ public final class GameCameraManager extends CameraManager {
 	public final CameraPanControls cameraPanControls;
 	private Rectangle cameraBounds;
 	private int currentPreset = 0;
+	/** Where between the presets a pinch has left the zoom; whole while the wheel or keys choose a preset. */
+	private float zoomPosition = 0;
+	private final CameraSetup blendedSetup = new CameraSetup(0, 0, 0, 0, 0, 0, 0, 0);
 	private float fov;
 	/**
 	 * The far clipping distance the view has now. Measured on 1.29: a setup or field applied over a time brings it to
@@ -85,6 +89,8 @@ public final class GameCameraManager extends CameraManager {
 	private float smoothingFactor;
 	private float smoothVelocityX;
 	private float smoothVelocityY;
+	private float touchScrollRight;
+	private float touchScrollUp;
 	private RenderUnit orientUnit;
 	private float orientXOffset;
 	private float orientYOffset;
@@ -551,12 +557,32 @@ public final class GameCameraManager extends CameraManager {
 			return this.customSetup;
 		}
 		if (this.cameraPanControls.insertDown && !this.cameraPanControls.deleteDown) {
-			return this.presetCamerasInsert[this.currentPreset];
+			return presetSetup(this.presetCamerasInsert);
 		}
 		if (!this.cameraPanControls.insertDown && this.cameraPanControls.deleteDown) {
-			return this.presetCamerasDelete[this.currentPreset];
+			return presetSetup(this.presetCamerasDelete);
 		}
-		return this.presetCameras[this.currentPreset];
+		return presetSetup(this.presetCameras);
+	}
+
+	private CameraSetup presetSetup(final CameraSetup[] setups) {
+		final int lower = (int) Math.floor(this.zoomPosition);
+		final float part = this.zoomPosition - lower;
+		if (part == 0) {
+			return setups[lower];
+		}
+		final CameraSetup from = setups[lower];
+		final CameraSetup to = setups[lower + 1];
+		final CameraSetup blend = this.blendedSetup;
+		blend.setAoa(from.getAoa() + ((to.getAoa() - from.getAoa()) * part));
+		blend.setFov(from.getFov() + ((to.getFov() - from.getFov()) * part));
+		blend.setRotation(from.getRotation() + ((to.getRotation() - from.getRotation()) * part));
+		blend.setRoll(from.getRoll() + ((to.getRoll() - from.getRoll()) * part));
+		blend.setDistance(from.getDistance() + ((to.getDistance() - from.getDistance()) * part));
+		blend.setFarZ(from.getFarZ() + ((to.getFarZ() - from.getFarZ()) * part));
+		blend.setNearZ(from.getNearZ() + ((to.getNearZ() - from.getNearZ()) * part));
+		blend.setHeight(from.getHeight() + ((to.getHeight() - from.getHeight()) * part));
+		return blend;
 	}
 
 	/**
@@ -820,18 +846,37 @@ public final class GameCameraManager extends CameraManager {
 		this.projectionHeightScale = scale;
 	}
 
-	public void applyVelocity(final float deltaTime, boolean up, boolean down, boolean left, boolean right) {
+	/**
+	 * A finger dragging near the screen edge scrolls the next {@link #applyVelocity} frame, from -1 to 1 of the camera's
+	 * speed; it has to be given again every frame, so a drag that ends or a screen that closes stops it.
+	 */
+	public void touchScroll(final float right, final float up) {
+		this.touchScrollRight = right;
+		this.touchScrollUp = up;
+	}
+
+	public void applyVelocity(float deltaTime, boolean up, boolean down, boolean left, boolean right) {
+		final float touchRight = this.touchScrollRight;
+		final float touchUp = this.touchScrollUp;
+		this.touchScrollRight = 0;
+		this.touchScrollUp = 0;
+		if ((touchRight != 0) || (touchUp != 0)) {
+			deltaTime = Math.min(deltaTime, EdgeScroll.MAX_DT);
+		}
 		if (this.targetControllerUnit == null) {
-			final float velocityX;
-			final float velocityY;
-			final float scrollFactor = this.cameraPanControls.up || this.cameraPanControls.down
-					|| this.cameraPanControls.left || this.cameraPanControls.right
-							? GameOptions.get().getKeyboardScrollFactor()
-							: GameOptions.get().getMouseScrollFactor();
-			up |= this.cameraPanControls.up;
-			down |= this.cameraPanControls.down;
-			left |= this.cameraPanControls.left;
-			right |= this.cameraPanControls.right;
+			float velocityX;
+			float velocityY;
+			final boolean keyUp = this.cameraPanControls.movesUp();
+			final boolean keyDown = this.cameraPanControls.movesDown();
+			final boolean keyLeft = this.cameraPanControls.movesLeft();
+			final boolean keyRight = this.cameraPanControls.movesRight();
+			final float scrollFactor = keyUp || keyDown || keyLeft || keyRight
+					? GameOptions.get().getKeyboardScrollFactor()
+					: GameOptions.get().getMouseScrollFactor();
+			up |= keyUp;
+			down |= keyDown;
+			left |= keyLeft;
+			right |= keyRight;
 			if (up) {
 				if (down) {
 					velocityY = 0;
@@ -864,6 +909,11 @@ public final class GameCameraManager extends CameraManager {
 			else {
 				velocityX = 0;
 			}
+			if ((touchRight != 0) || (touchUp != 0)) {
+				velocityX += touchRight * this.cameraRates.strafe;
+				velocityY += touchUp * this.cameraRates.forward;
+				clearPan();
+			}
 			float moveX = velocityX;
 			float moveY = velocityY;
 			if (this.smoothingFactor > 0) {
@@ -880,6 +930,7 @@ public final class GameCameraManager extends CameraManager {
 			}
 			this.target.add(moveX * scrollFactor * deltaTime, moveY * scrollFactor * deltaTime, 0);
 		}
+		this.cameraPanControls.endFrame();
 		clampTargetToBounds();
 	}
 
@@ -906,31 +957,39 @@ public final class GameCameraManager extends CameraManager {
 	}
 
 	public void scrolled(final int amount) {
-		this.currentPreset -= amount;
+		this.currentPreset = Math.round(this.zoomPosition) - amount;
 		if (this.currentPreset < 0) {
 			this.currentPreset = 0;
 		}
 		if (this.currentPreset >= this.presets.length) {
 			this.currentPreset = this.presets.length - 1;
 		}
+		this.zoomPosition = this.currentPreset;
+		clearCustomSetup();
+	}
+
+	/** A pinch: the zoom moves by a part of a preset step and rests between presets where the fingers stop. */
+	public void zoomed(final float amount) {
+		this.zoomPosition = Math.max(0, Math.min(this.presets.length - 1, this.zoomPosition - amount));
+		this.currentPreset = Math.round(this.zoomPosition);
 		clearCustomSetup();
 	}
 
 	public boolean keyDown(final int keycode) {
 		if (keycode == Input.Keys.LEFT) {
-			this.cameraPanControls.left = true;
+			this.cameraPanControls.pressLeft();
 			return true;
 		}
 		else if (keycode == Input.Keys.RIGHT) {
-			this.cameraPanControls.right = true;
+			this.cameraPanControls.pressRight();
 			return true;
 		}
 		else if (keycode == Input.Keys.DOWN) {
-			this.cameraPanControls.down = true;
+			this.cameraPanControls.pressDown();
 			return true;
 		}
 		else if (keycode == Input.Keys.UP) {
-			this.cameraPanControls.up = true;
+			this.cameraPanControls.pressUp();
 			return true;
 		}
 		else if (keycode == Input.Keys.INSERT) {

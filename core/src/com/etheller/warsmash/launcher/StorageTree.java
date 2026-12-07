@@ -33,6 +33,22 @@ public final class StorageTree {
 		}
 	}
 
+	/** Where a Downloads folder known by a MediaStore row is: the storage-relative folder it is in and its own name. */
+	public static final class Location {
+		public final String relativePath;
+		public final String name;
+
+		public Location(final String relativePath, final String name) {
+			this.relativePath = relativePath;
+			this.name = name;
+		}
+	}
+
+	/** Tells where a Downloads document id that names a MediaStore row ("msd:12", "msf:12") is, or null when it cannot be told. */
+	public interface DownloadsIndex {
+		Location locate(String documentId);
+	}
+
 	private StorageTree() {
 	}
 
@@ -44,6 +60,12 @@ public final class StorageTree {
 	 */
 	public static Result resolve(final String authority, final String documentId, final File primaryRoot,
 			final File downloadsRoot) {
+		return resolve(authority, documentId, primaryRoot, downloadsRoot, null);
+	}
+
+	/** @param index where the MediaStore rows of the Downloads provider are; null when the platform has none */
+	public static Result resolve(final String authority, final String documentId, final File primaryRoot,
+			final File downloadsRoot, final DownloadsIndex index) {
 		if ((authority == null) || (documentId == null) || documentId.isEmpty()) {
 			return failure(Problem.INVALID);
 		}
@@ -51,7 +73,7 @@ public final class StorageTree {
 			return resolveStorage(documentId, primaryRoot);
 		}
 		if (AUTHORITY_DOWNLOADS.equals(authority)) {
-			return resolveDownloads(documentId, downloadsRoot);
+			return resolveDownloads(documentId, downloadsRoot, primaryRoot, index);
 		}
 		return failure(Problem.UNKNOWN_PROVIDER);
 	}
@@ -82,7 +104,8 @@ public final class StorageTree {
 		return success(relative.isEmpty() ? base : new File(base, relative));
 	}
 
-	private static Result resolveDownloads(final String documentId, final File downloadsRoot) {
+	private static Result resolveDownloads(final String documentId, final File downloadsRoot,
+			final File primaryRoot, final DownloadsIndex index) {
 		if ("downloads".equals(documentId)) {
 			return success(downloadsRoot);
 		}
@@ -92,6 +115,20 @@ public final class StorageTree {
 				return failure(Problem.INVALID);
 			}
 			return success(new File(path));
+		}
+		if ((documentId.startsWith("msd:") || documentId.startsWith("msf:")) && (index != null)) {
+			// Android 10 hands a folder (msd) or a file (msf) of the Download directory out as a MediaStore row.
+			final Location where = index.locate(documentId);
+			if ((where == null) || (where.name == null) || where.name.isEmpty() || (where.name.indexOf('/') >= 0)
+					|| (where.name.indexOf('\\') >= 0) || !safe(where.name)) {
+				return failure(Problem.NO_PATH);
+			}
+			final String relative = where.relativePath == null ? "" : where.relativePath;
+			if (!safe(relative) || relative.startsWith("/")) {
+				return failure(Problem.INVALID);
+			}
+			final File parent = relative.isEmpty() ? primaryRoot : new File(primaryRoot, relative);
+			return success(new File(parent, where.name));
 		}
 		// "msf:123", "123": a row of the downloads database; it stands for a download, not for a place.
 		return failure(Problem.NO_PATH);

@@ -48,6 +48,7 @@ import com.etheller.warsmash.launcher.LauncherKeys;
 import com.etheller.warsmash.launcher.LauncherText;
 import com.etheller.warsmash.launcher.ProjectInfo;
 import com.etheller.warsmash.launcher.SkinArt;
+import com.etheller.warsmash.launcher.SkinChoice;
 import com.etheller.warsmash.launcher.UpdateCheck;
 
 /**
@@ -195,10 +196,8 @@ final class UpdatePrompt {
 				return null;
 			}
 			final String chosen = this.activity.getSharedPreferences(LauncherKeys.PREFERENCES, Context.MODE_PRIVATE)
-					.getString(LauncherKeys.KEY_SKIN, SkinArt.CLASSIC_SKIN);
-			final String skin = SkinArt.REFORGED_SKIN.equals(chosen) && SkinCache.hasReforged(this.activity)
-					? SkinArt.REFORGED_SKIN
-					: SkinArt.CLASSIC_SKIN;
+					.getString(LauncherKeys.KEY_SKIN, null);
+			final String skin = SkinChoice.resolve(chosen, SkinCache.hasReforged(this.activity));
 			final SkinCache cache = SkinCache.forConfiguration(this.activity, AndroidLauncher.loadWarsmashIni(ini), skin);
 			return (cache != null) && cache.isCurrent() ? new SkinCache.Art(cache) : null;
 		}

@@ -10,13 +10,13 @@ public class BuffUI {
 	private final List<EffectAttachmentUI> specialArt;
 	private final List<EffectAttachmentUI> effectArt;
 	private final List<EffectAttachmentUIMissile> missileArt;
-	private final List<War3ID> lightningEffects;
+	private final List<String> lightningEffects;
 	private final String effectSound;
 	private final String effectSoundLooped;
 
 	public BuffUI(final IconUI onIconUI, final List<EffectAttachmentUI> targetArt,
 			final List<EffectAttachmentUI> specialArt, final List<EffectAttachmentUI> effectArt,
-			final List<EffectAttachmentUIMissile> missileArt, final List<War3ID> lightningEffects,
+			final List<EffectAttachmentUIMissile> missileArt, final List<String> lightningEffects,
 			final String effectSound, final String effectSoundLooped) {
 		this.onIconUI = onIconUI;
 		this.targetArt = targetArt;
@@ -72,7 +72,7 @@ public class BuffUI {
 		return missileArt;
 	}
 
-	public List<War3ID> getLightningEffects() {
+	public List<String> getLightningEffects() {
 		return this.lightningEffects;
 	}
 

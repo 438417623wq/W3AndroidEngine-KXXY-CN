@@ -13,11 +13,21 @@ final class CUnitVisibilityState {
 	// black mask set later.
 	long seenByPlayers = 0;
 	int ultravisionSources = 0;
+	// Decided when the unit is made: a mobile unit of a player who is not a human sees no farther than it acquires
+	// targets.
+	boolean sightCapped;
 	boolean hideMinimapIcon;
 	// The unit's own Hide Minimap Display field (BlzSetUnitBooleanField): 0 follows the unit type, 1 hides, 2 shows.
 	byte hideOnMinimapField;
+	// The same for the hero fields Hide Hero Interface Icon, Hide Hero Minimap Display and Hide Hero Death Message.
+	byte hideHeroBarField;
+	byte hideHeroMinimapField;
+	byte hideHeroDeathMsgField;
 	long unselectablePlayers = 0;
 	long untargetablePlayers = 0;
 	@SavedTransient
 	CUnitVisionStamp visionStamp;
+	// The same for the full radius a capped unit shows to players it shares vision with.
+	@SavedTransient
+	CUnitVisionStamp sharedVisionStamp;
 }

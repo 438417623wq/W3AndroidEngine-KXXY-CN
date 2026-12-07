@@ -24,6 +24,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.upgrade.CUpgradeEff
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.upgrade.CUpgradeEffectAttackRange;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.upgrade.CUpgradeEffectAttackSpeed;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.upgrade.CUpgradeEffectAttackSpillDistance;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.upgrade.CUpgradeEffectAttackSpillRadius;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.upgrade.CUpgradeEffectAttackTargetCount;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.upgrade.CUpgradeEffectAuraData;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.upgrade.CUpgradeEffectDefenseUpgradeBonus;
@@ -216,7 +217,7 @@ public class CUpgradeData {
 					case "rtma":
 						upgradeEffects.add(
 								new CUpgradeEffectTechMaxAllowed(upgradeType.getFieldAsInteger(effectBaseMetaKey, 0),
-										War3ID.fromString(upgradeType.getFieldAsString(effectCodeMetaKey, 0))));
+										War3ID.fromFieldValue(upgradeType.getFieldAsString(effectCodeMetaKey, 0))));
 						break;
 					case "rarm":
 						upgradeEffects.add(new CUpgradeEffectDefenseUpgradeBonus());
@@ -244,6 +245,11 @@ public class CUpgradeData {
 						break;
 					case "rasd":
 						upgradeEffects.add(new CUpgradeEffectAttackSpillDistance(
+								upgradeType.getFieldAsInteger(effectBaseMetaKey, 0),
+								upgradeType.getFieldAsInteger(effectModMetaKey, 0)));
+						break;
+					case "rasr":
+						upgradeEffects.add(new CUpgradeEffectAttackSpillRadius(
 								upgradeType.getFieldAsInteger(effectBaseMetaKey, 0),
 								upgradeType.getFieldAsInteger(effectModMetaKey, 0)));
 						break;
@@ -304,8 +310,9 @@ public class CUpgradeData {
 
 			final boolean transferWithUnitOwnership = upgradeType.getFieldAsBoolean(TRANSFER_WITH_UNIT_OWNERSHIP, 0);
 
-			final List<CUpgradeType.UpgradeLevel> upgradeLevels = new ArrayList<>();
-			for (int i = 0; i < levelCount; i++) {
+			final int storedLevels = storedLevelCount(upgradeType, levelCount);
+			final List<CUpgradeType.UpgradeLevel> upgradeLevels = new ArrayList<>(storedLevels);
+			for (int i = 0; i < storedLevels; i++) {
 				String suffix = "";
 				if (i > 0) {
 					suffix = Integer.toString(i);
@@ -324,6 +331,54 @@ public class CUpgradeData {
 			this.idToType.put(typeId, upgradeTypeInstance);
 		}
 		return upgradeTypeInstance;
+	}
+
+	/**
+	 * Maps use upgrades of up to millions of levels as counters (DotA's maxlevel 9999999), while only the first few
+	 * levels have their own Requires / Requiresamount / Name entries. Every level after those reads the same data, so
+	 * one entry past them stands for the rest.
+	 */
+	private static int storedLevelCount(final GameObject upgradeType, final int levelCount) {
+		int ownLevels = upgradeType.getFieldAsList(NAME).size();
+		for (final String key : upgradeType.keySet()) {
+			final int level = requirementsKeyLevel(key);
+			if (level >= ownLevels) {
+				ownLevels = level + 1;
+			}
+		}
+		return Math.max(0, Math.min(levelCount, ownLevels + 1));
+	}
+
+	/**
+	 * @return the level index of a Requires / Requiresamount key ("Requires" 0, "Requires2" 2), or -1 for another key
+	 */
+	private static int requirementsKeyLevel(final String key) {
+		int prefix;
+		if (key.regionMatches(true, 0, REQUIREMENTS_LEVELS, 0, REQUIREMENTS_LEVELS.length())) {
+			prefix = REQUIREMENTS_LEVELS.length();
+		}
+		else if (key.regionMatches(true, 0, REQUIREMENTS, 0, REQUIREMENTS.length())) {
+			prefix = REQUIREMENTS.length();
+		}
+		else {
+			return -1;
+		}
+		final int digits = key.length() - prefix;
+		if (digits == 0) {
+			return 0;
+		}
+		if (digits > 9) {
+			return -1;
+		}
+		int level = 0;
+		for (int i = prefix; i < key.length(); i++) {
+			final char c = key.charAt(i);
+			if ((c < '0') || (c > '9')) {
+				return -1;
+			}
+			level = (level * 10) + (c - '0');
+		}
+		return level;
 	}
 
 }

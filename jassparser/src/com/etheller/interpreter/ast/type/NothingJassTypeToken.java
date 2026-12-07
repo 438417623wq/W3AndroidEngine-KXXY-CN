@@ -7,6 +7,11 @@ public class NothingJassTypeToken implements JassTypeToken {
 	public static final NothingJassTypeToken INSTANCE = new NothingJassTypeToken();
 
 	@Override
+	public String typeName() {
+		return "nothing";
+	}
+
+	@Override
 	public JassType resolve(final Scope globalScope) {
 		return JassType.NOTHING;
 	}

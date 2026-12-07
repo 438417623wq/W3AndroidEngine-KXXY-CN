@@ -60,6 +60,11 @@ public final class DataFolderCheck {
 	 * folder counts only when the files the engine opens first can be read.
 	 */
 	public static Kind detect(final File folder) {
+		// A pointer names the player's CASC game, which is what the folder stands for.
+		final File pointed = GamePointer.location(folder);
+		if (pointed != null) {
+			return detect(pointed);
+		}
 		if ((folder == null) || !folder.isDirectory() || !folder.canRead()) {
 			return Kind.NONE;
 		}
@@ -86,7 +91,8 @@ public final class DataFolderCheck {
 	 * The first file the engine opens to mount an installed game that is missing, by the exact names it opens them
 	 * (the lookups above ignore case, a phone's storage does not); null when all are there.
 	 */
-	public static String missingCascFile(final File folder) {
+	public static String missingCascFile(final File chosen) {
+		final File folder = GamePointer.resolve(chosen);
 		if (!new File(folder, ".build.info").isFile()) {
 			return ".build.info";
 		}
@@ -209,16 +215,14 @@ public final class DataFolderCheck {
 		return detect(new File(path)) != Kind.NONE;
 	}
 
-	public static String dataSourcesSection(final Kind kind, final File dataFolder, final File... extraFolders) {
+	public static String dataSourcesSection(final Kind kind, final File chosenFolder, final File... extraFolders) {
+		final File dataFolder = GamePointer.resolve(chosenFolder);
 		final List<String> lines = new ArrayList<>();
 		int index = 0;
 		lines.add("Type00=" + (kind == Kind.CASC ? "CASC" : "Folder"));
 		lines.add("Path00=\"" + dataFolder.getAbsolutePath() + "\"");
 		if (kind == Kind.CASC) {
 			lines.add("Prefixes00=" + cascPrefixes(dataFolder));
-			if (usesOldCascFormat(dataFolder)) {
-				lines.add("OldFormat00=1");
-			}
 		}
 		final List<File> folders = new ArrayList<>();
 		if (kind == Kind.LOCAL_FILES) {
@@ -288,6 +292,9 @@ public final class DataFolderCheck {
 			}
 			if (version.isEmpty()) {
 				version = markerVersion(new File(folder, PACKER_MARKER));
+				if (PatchNotesVersion.isUnknown(version)) {
+					version = PatchNotesVersion.ofFolder(folder);
+				}
 			}
 			if (version.isEmpty() && (new File(folder, "filealiases.json").isFile()
 					|| new File(folder, "webui").isDirectory())) {
@@ -324,11 +331,6 @@ public final class DataFolderCheck {
 	/** The data packer that made an extracted folder, from its marker file; empty for other folders. */
 	public static String packerTool(final File folder) {
 		return markerField(new File(folder, PACKER_MARKER), "tool");
-	}
-
-	/** The file whose reading made the folder count as game data. */
-	public static String checkedFile(final Kind kind) {
-		return kind == Kind.CASC ? ".build.info" : "units/UnitData.slk";
 	}
 
 	/**
@@ -416,24 +418,13 @@ public final class DataFolderCheck {
 	}
 
 	/**
-	 * The language the engine reads an installed game in: the only one it holds, else the one of this computer's
-	 * language, else the first the install lists; English when the tags name none.
+	 * The language the engine reads an installed game in: the only one it holds, else English when the install lists
+	 * it, else the first it lists; English when the tags name none. The language of the device plays no part.
 	 */
 	public static String cascLocale(final File folder) {
 		final List<String> locales = cascLocales(folder);
-		if (locales.isEmpty()) {
+		if (locales.isEmpty() || locales.contains("enUS")) {
 			return "enUS";
-		}
-		final Locale system = Locale.getDefault();
-		for (final String locale : locales) {
-			if (locale.equals(system.getLanguage() + system.getCountry())) {
-				return locale;
-			}
-		}
-		for (final String locale : locales) {
-			if (locale.startsWith(system.getLanguage())) {
-				return locale;
-			}
 		}
 		return locales.get(0);
 	}
@@ -465,7 +456,8 @@ public final class DataFolderCheck {
 	}
 
 	/** A field of the build info's row the game runs on (the active one; the first when none is marked). */
-	private static String buildInfoField(final File folder, final String prefix) {
+	private static String buildInfoField(final File chosen, final String prefix) {
+		final File folder = GamePointer.resolve(chosen);
 		try (BufferedReader reader = new BufferedReader(
 				new InputStreamReader(new FileInputStream(new File(folder, ".build.info")), StandardCharsets.UTF_8))) {
 			final String header = reader.readLine();
@@ -504,24 +496,11 @@ public final class DataFolderCheck {
 	}
 
 	/**
-	 * Whether an installed game keeps its file table in the older TVFS layout, which 1.30 and 1.31 use and 1.32 and
-	 * Reforged no longer do. A build info without a readable version is taken as the newer layout.
-	 */
-	public static boolean usesOldCascFormat(final File folder) {
-		return isOldCascFormat(buildInfoField(folder, "Version!"));
-	}
-
-	/**
 	 * Whether the engine cannot run an installed game: 1.30 opens with the older layout but its Classic files lie in
 	 * MPQ archives of the install ("war3.mpq"), not in the "war3.w3mod" the engine reads.
 	 */
 	public static boolean isUnsupportedCasc(final File folder) {
 		return isUnsupportedCascVersion(buildInfoField(folder, "Version!"));
-	}
-
-	static boolean isOldCascFormat(final String version) {
-		final int[] numbers = versionNumbers(version);
-		return (numbers != null) && ((numbers[0] < 1) || ((numbers[0] == 1) && (numbers[1] < 32)));
 	}
 
 	static boolean isUnsupportedCascVersion(final String version) {

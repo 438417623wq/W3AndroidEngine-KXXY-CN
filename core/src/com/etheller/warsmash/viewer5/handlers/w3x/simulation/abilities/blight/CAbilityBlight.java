@@ -34,15 +34,8 @@ public class CAbilityBlight extends AbstractCAbilityPassiveNoOrders {
 		this.startTick = game.getGameTurnTick();
 		this.currentRadius = 0;
 		if (!isDisabled()) {
-			// Measured: buildings that exist when the map starts (melee start, preplaced) have their whole blight at
-			// once; only ones created later grow it.
-			if (this.startTick == 0) {
-				this.currentRadius = this.areaOfEffect;
-			}
-			else {
-				// Measured on a Necropolis: the first blight is the corner nearest to the building.
-				this.currentRadius = INITIAL_RADIUS;
-			}
+			// Measured on a Necropolis: the first blight is the corner nearest to the building.
+			this.currentRadius = INITIAL_RADIUS;
 			game.setBlight(unit.getX(), unit.getY(), this.currentRadius, this.createsBlight);
 		}
 	}

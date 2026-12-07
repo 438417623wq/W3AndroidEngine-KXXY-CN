@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.badlogic.gdx.utils.viewport.Viewport;
+import com.etheller.interpreter.ast.util.EventLists;
 import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.interpreter.ast.scope.trigger.RemovableTriggerEvent;
 import com.etheller.interpreter.ast.scope.trigger.Trigger;
@@ -190,7 +191,7 @@ public class CScriptDialog extends AllocatedHandle {
 	public void onButtonClick(final CScriptDialogButton cScriptDialogButton) {
 		setVisible(false);
 		// The triggers run as they are queued and may register or remove events of this dialog meanwhile.
-		for (final Trigger trigger : new ArrayList<>(this.eventTriggers)) {
+		for (final Trigger trigger : EventLists.firing(this.eventTriggers)) {
 			final CommonTriggerExecutionScope scope = CommonTriggerExecutionScope
 					.triggerDialogScope(JassGameEventsWar3.EVENT_DIALOG_CLICK, trigger, this, cScriptDialogButton);
 			this.globalScope.queueTrigger(null, null, trigger, scope, scope);

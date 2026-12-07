@@ -46,6 +46,7 @@ import com.etheller.warsmash.units.custom.WTS;
 import com.etheller.warsmash.util.ArgbImage;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
+import com.etheller.warsmash.parsers.jass.ai.AITrace;
 import com.etheller.warsmash.viewer5.handlers.w3x.replay.BugShot;
 import com.etheller.warsmash.viewer5.handlers.w3x.replay.GameMarks;
 import com.etheller.warsmash.viewer5.handlers.w3x.replay.GameReplays;
@@ -578,6 +579,34 @@ public class GameCatalog {
 		}
 	}
 
+	/**
+	 * The achievements the game data lists (the Reforged data do), else the list the engine carries; without those of
+	 * The Frozen Throne in the first game's edition. Waits for the data, so it is not for the interface thread.
+	 */
+	public AchievementDefs achievementDefs() {
+		try {
+			return this.worker.submit(() -> {
+				final DataSource data = data();
+				AchievementDefs defs = AchievementDefs.load(data);
+				if (defs == null) {
+					defs = AchievementDefs.load(GraphicsSettings.gameData(data, this.ini, GraphicsSet.REFORGED));
+				}
+				if (defs == null) {
+					defs = AchievementDefs.classic();
+				}
+				return defs != null && LauncherKeys.EDITION_ROC.equals(this.edition) ? defs.withoutExpansion() : defs;
+			}).get();
+		}
+		catch (final InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return null;
+		}
+		catch (final java.util.concurrent.ExecutionException | java.util.concurrent.RejectedExecutionException e) {
+			LauncherLog.w("Unable to read the achievements of the game data", e);
+			return null;
+		}
+	}
+
 	private CampaignCatalog campaignCatalog(final String edition) throws IOException {
 		final DataSource data = data();
 		final int version = LauncherKeys.editionGameVersion(edition, WarsmashConstants.GAME_VERSION);
@@ -764,6 +793,8 @@ public class GameCatalog {
 		public final File file;
 		public final net.warsmash.lan.protocol.LanData.MapInfo info;
 		public final int playerSlots;
+		/** The slots that are the map's players, bit by bit; 0 offers every slot. */
+		public final int playerMask;
 		public final boolean usesSync;
 		/** Why the engine cannot play the map; the map is then not offered, only told. */
 		public final MapIssue issue;
@@ -771,10 +802,11 @@ public class GameCatalog {
 		private final String notShared;
 
 		LanMap(final File file, final net.warsmash.lan.protocol.LanData.MapInfo info, final int playerSlots,
-				final boolean usesSync, final MapIssue issue) {
+				final int playerMask, final boolean usesSync, final MapIssue issue) {
 			this.file = file;
 			this.info = info;
 			this.playerSlots = playerSlots;
+			this.playerMask = playerMask;
 			this.usesSync = usesSync;
 			this.issue = issue;
 			this.notShared = null;
@@ -784,6 +816,7 @@ public class GameCatalog {
 			this.file = null;
 			this.info = null;
 			this.playerSlots = 0;
+			this.playerMask = 0;
 			this.usesSync = false;
 			this.issue = MapIssue.NONE;
 			this.notShared = notShared;
@@ -805,7 +838,7 @@ public class GameCatalog {
 		run(() -> {
 			final MapIssue named = MapIssue.ofName(path);
 			if (named != MapIssue.NONE) {
-				return new LanMap(null, null, 0, false, named);
+				return new LanMap(null, null, 0, 0, false, named);
 			}
 			final File file = data().getFile(path);
 			if (file.length() > net.warsmash.lan.maps.MapRules.MAX_SIZE) {
@@ -823,7 +856,8 @@ public class GameCatalog {
 			final War3Map map = War3MapViewer.beginLoadingMap(data(), path);
 			try {
 				final War3MapW3i w3i = map.readMapInformation();
-				final int players = w3i.getPlayers().size();
+				final int[] layout = com.etheller.warsmash.lan.LanGameStart.playerLayout(w3i);
+				final int players = layout[0] > 0 ? layout[0] : w3i.getPlayers().size();
 				info.title = trigStr(Warcraft3MapObjectData.loadWTS(map), w3i.getName());
 				final int[] playable = w3i.getPlayableSize();
 				info.playableWidth = Math.max(0, Math.min(65535, playable[0]));
@@ -836,7 +870,7 @@ public class GameCatalog {
 						break;
 					}
 				}
-				return new LanMap(file, info, Math.max(1, Math.min(players, 24)), sync, MapIssue.of(map));
+				return new LanMap(file, info, Math.max(1, Math.min(players, 24)), layout[1], sync, MapIssue.of(map));
 			}
 			finally {
 				map.close();
@@ -852,13 +886,21 @@ public class GameCatalog {
 		return new net.warsmash.lan.maps.LanMapIndex.VirtualMaps() {
 			@Override
 			public List<String> pathsNamed(final String fileName) {
-				final List<MapEntry> listed = GameCatalog.this.maps;
 				final List<String> paths = new ArrayList<>();
-				if (listed != null) {
-					for (final MapEntry entry : listed) {
-						if (fileName(entry.path).equalsIgnoreCase(fileName)) {
-							paths.add(entry.path);
-						}
+				for (final String path : listedMaps()) {
+					if (fileName(path).equalsIgnoreCase(fileName)) {
+						paths.add(path);
+					}
+				}
+				return paths;
+			}
+
+			@Override
+			public List<String> pathsOfSize(final long size) {
+				final List<String> paths = new ArrayList<>();
+				for (final String path : listedMaps()) {
+					if (MapListCache.isOwnMap(path) && ownSize(path) == size) {
+						paths.add(path);
 					}
 				}
 				return paths;
@@ -887,6 +929,48 @@ public class GameCatalog {
 				return (header == null ? GameCatalog.this.dataKey : header).hashCode();
 			}
 		};
+	}
+
+	/**
+	 * Every map file of the game data, straight from the data sources: a LAN search must not depend on the custom
+	 * list having been opened (or on the map being readable enough to be listed).
+	 */
+	private List<String> listedMaps() {
+		if (this.closed) {
+			return Collections.emptyList();
+		}
+		try {
+			return this.worker.submit(() -> {
+				final List<String> paths = new ArrayList<>();
+				final Set<String> seen = new HashSet<>();
+				for (final String path : MapListContainer.listedMaps(data())) {
+					if (seen.add(path.replace((char) 92, '/').toLowerCase(java.util.Locale.ROOT))) {
+						paths.add(path);
+					}
+				}
+				return paths;
+			}).get();
+		}
+		catch (final InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return Collections.emptyList();
+		}
+		catch (final java.util.concurrent.ExecutionException | java.util.concurrent.RejectedExecutionException e) {
+			return Collections.emptyList();
+		}
+	}
+
+	private long ownSize(final String path) {
+		try {
+			return this.worker.submit(() -> data().getFile(path).length()).get();
+		}
+		catch (final InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return -1;
+		}
+		catch (final java.util.concurrent.ExecutionException | java.util.concurrent.RejectedExecutionException e) {
+			return -1;
+		}
 	}
 
 	/** The checksum of the game data, which the players of a LAN game compare. */
@@ -1157,6 +1241,10 @@ public class GameCatalog {
 			final File shot = new File(replayFolder(), BugShot.FILE);
 			if (shot.isFile() && ((GameMarks.count(marks[0]) + GameMarks.count(marks[1])) > 0)) {
 				request.screenshot = shot;
+				final File trace = new File(replayFolder(), AITrace.FILE_NAME);
+				if (trace.isFile()) {
+					request.aiTrace = trace;
+				}
 			}
 			request.save = newestSave(profileFolder(), 4);
 			return ProblemReport.write(request, folder, zone);

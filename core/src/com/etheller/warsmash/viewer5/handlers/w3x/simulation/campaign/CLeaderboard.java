@@ -25,16 +25,15 @@ public final class CLeaderboard extends AllocatedHandle implements SavedAddedFie
 	private boolean labelColorSet;
 	private boolean valueColorSet;
 	private int sizeByItemCount;
-	private Runnable changeListener;
+	private volatile int version;
 
-	public void setChangeListener(final Runnable changeListener) {
-		this.changeListener = changeListener;
+	/** Goes up with every change; the interface, which draws on its own thread, lays the board out again when it moves. */
+	public int getVersion() {
+		return this.version;
 	}
 
 	private void changed() {
-		if (this.changeListener != null) {
-			this.changeListener.run();
-		}
+		this.version++;
 	}
 
 	public List<Item> getItems() {

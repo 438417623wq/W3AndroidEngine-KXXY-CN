@@ -134,6 +134,8 @@ public class MdxModel extends com.etheller.warsmash.viewer5.Model<MdxHandler> {
 	public List<Bone> bones = new ArrayList<>();
 	/** The points that bound the top of the mesh over each sequence, as {@link ModelTop} works them out. */
 	float[][] standingPoints;
+	/** The posed reach of each sequence, in {@link ModelTop}: what the stands of a form are bounded by. */
+	float[][] standReach;
 	public List<Light> lights = new ArrayList<>();
 	public List<Helper> helpers = new ArrayList<>();
 	public List<Attachment> attachments = new ArrayList<>();

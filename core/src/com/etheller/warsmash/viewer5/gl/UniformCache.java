@@ -1,5 +1,7 @@
 package com.etheller.warsmash.viewer5.gl;
 
+import com.etheller.warsmash.util.RenderMathUtils;
+
 import java.util.Arrays;
 
 /**
@@ -117,7 +119,7 @@ public final class UniformCache {
 				return false;
 			}
 		}
-		System.arraycopy(values, offset, slot, 0, length);
+		RenderMathUtils.copy(values, offset, slot, 0, length);
 		return true;
 	}
 

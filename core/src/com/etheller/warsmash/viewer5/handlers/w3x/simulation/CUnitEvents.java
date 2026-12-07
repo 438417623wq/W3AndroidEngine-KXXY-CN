@@ -1,6 +1,5 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation;
 
-import java.util.ArrayList;
 import java.util.List;
 import com.etheller.warsmash.parsers.jass.scope.CommonTriggerExecutionScope;
 import com.etheller.warsmash.util.War3ID;
@@ -40,7 +39,7 @@ final class CUnitEvents {
 	static void fireAcquiredTargetEvents(final CUnit self, final CSimulation simulation, final CUnit target) {
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_ACQUIRED_TARGET);
 		if (eventList != null) {
-			for (final CWidgetEvent event : eventList) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitAcquiredTargetScope(
 						JassGameEventsWar3.EVENT_UNIT_ACQUIRED_TARGET, event.getTrigger(), self, target,
 						simulation.getPlayer(self.playerIndex)));
@@ -51,7 +50,7 @@ final class CUnitEvents {
 	static void fireAttackedEvents(final CUnit self, final CSimulation simulation, final CUnit attacker) {
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_ATTACKED);
 		if (eventList != null) {
-			for (final CWidgetEvent event : eventList) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitAttackedScope(JassGameEventsWar3.EVENT_UNIT_ATTACKED,
 						event.getTrigger(), self, attacker, simulation.getPlayer(self.playerIndex)));
 			}
@@ -121,7 +120,7 @@ final class CUnitEvents {
 			final CAbility ability) {
 		final List<CWidgetEvent> eventList = self.getEventList(eventId);
 		if (eventList != null) {
-			for (final CWidgetEvent event : eventList) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitSpellNoTargetScope(eventId, event.getTrigger(),
 						ability, self, ability.getAlias()));
 			}
@@ -134,7 +133,7 @@ final class CUnitEvents {
 			final CAbility ability, final AbilityPointTarget target) {
 		final List<CWidgetEvent> eventList = self.getEventList(eventId);
 		if (eventList != null) {
-			for (final CWidgetEvent event : eventList) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitSpellPointScope(eventId, event.getTrigger(), ability,
 						self, target, ability.getAlias()));
 			}
@@ -148,7 +147,7 @@ final class CUnitEvents {
 			final CAbility ability, final CUnit target) {
 		final List<CWidgetEvent> eventList = self.getEventList(eventId);
 		if (eventList != null) {
-			for (final CWidgetEvent event : eventList) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitSpellTargetUnitScope(eventId, event.getTrigger(),
 						ability, self, target, ability.getAlias()));
 			}
@@ -162,7 +161,7 @@ final class CUnitEvents {
 			final CAbility ability, final CItem target) {
 		final List<CWidgetEvent> eventList = self.getEventList(eventId);
 		if (eventList != null) {
-			for (final CWidgetEvent event : eventList) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitSpellTargetItemScope(eventId, event.getTrigger(),
 						ability, self, target, ability.getAlias()));
 			}
@@ -176,7 +175,7 @@ final class CUnitEvents {
 			final CAbility ability, final CDestructable target) {
 		final List<CWidgetEvent> eventList = self.getEventList(eventId);
 		if (eventList != null) {
-			for (final CWidgetEvent event : eventList) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitSpellTargetDestructableScope(eventId,
 						event.getTrigger(), ability, self, target, ability.getAlias()));
 			}
@@ -472,7 +471,7 @@ final class CUnitEvents {
 				.unitTrainScope(eventType, trigger, unit, trainedUnitType, player), playerEventType);
 		final List<CWidgetEvent> eventList = self.getEventList(unitEventType);
 		if (eventList != null) {
-			for (final CWidgetEvent event : new ArrayList<>(eventList)) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitTrainScope(unitEventType, event.getTrigger(), self,
 						trainedUnitType, player));
 			}
@@ -486,7 +485,7 @@ final class CUnitEvents {
 				.unitResearchFinishScope(eventType, trigger, unit, researched, player), playerEventType);
 		final List<CWidgetEvent> eventList = self.getEventList(unitEventType);
 		if (eventList != null) {
-			for (final CWidgetEvent event : new ArrayList<>(eventList)) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitResearchFinishScope(unitEventType,
 						event.getTrigger(), self, researched, player));
 			}
@@ -504,7 +503,7 @@ final class CUnitEvents {
 				.heroReviveScope(eventType, trigger, unit, player), playerEventType);
 		final List<CWidgetEvent> eventList = hero.getEventList(unitEventType);
 		if (eventList != null) {
-			for (final CWidgetEvent event : new ArrayList<>(eventList)) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(hero, CommonTriggerExecutionScope.heroReviveScope(unitEventType, event.getTrigger(), hero,
 						player));
 			}
@@ -521,7 +520,7 @@ final class CUnitEvents {
 				.heroRevivableScope(eventType, trigger, unit, player), JassGameEventsWar3.EVENT_PLAYER_HERO_REVIVABLE);
 		final List<CWidgetEvent> eventList = hero.getEventList(JassGameEventsWar3.EVENT_UNIT_HERO_REVIVABLE);
 		if (eventList != null) {
-			for (final CWidgetEvent event : new ArrayList<>(eventList)) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(hero, CommonTriggerExecutionScope.heroRevivableScope(
 						JassGameEventsWar3.EVENT_UNIT_HERO_REVIVABLE, event.getTrigger(), hero, player));
 			}
@@ -534,7 +533,7 @@ final class CUnitEvents {
 		player.fireSimpleUnitEvents(self, playerEventType, game);
 		final List<CWidgetEvent> eventList = self.getEventList(unitEventType);
 		if (eventList != null) {
-			for (final CWidgetEvent event : new ArrayList<>(eventList)) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.simpleUnitScope(unitEventType, event.getTrigger(), self,
 						player));
 			}

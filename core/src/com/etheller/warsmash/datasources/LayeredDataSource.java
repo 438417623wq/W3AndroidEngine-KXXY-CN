@@ -181,6 +181,11 @@ public final class LayeredDataSource implements DataSource {
 	}
 
 	@Override
+	public String originOf(final String filepath) {
+		return this.data.originOf(resolve(filepath));
+	}
+
+	@Override
 	public File getFile(final String filepath) throws IOException {
 		return this.data.getFile(resolve(filepath));
 	}

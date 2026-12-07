@@ -13,6 +13,7 @@ import com.etheller.warsmash.lan.LanSessions;
 import com.etheller.warsmash.launcher.LaunchRequest;
 import com.etheller.warsmash.launcher.MapIssue;
 import com.etheller.warsmash.launcher.SkinArt;
+import com.etheller.warsmash.launcher.SkinChoice;
 import com.etheller.warsmash.launcher.lan.LanLauncherModel;
 import com.etheller.warsmash.launcher.lan.LanPortraitId;
 
@@ -77,9 +78,8 @@ final class AndroidLanEnv implements LanLauncherModel.Env {
 	@Override
 	public boolean reforgedSkin() {
 		final String skin = this.context.getSharedPreferences(com.etheller.warsmash.launcher.LauncherKeys.PREFERENCES,
-				Context.MODE_PRIVATE).getString(com.etheller.warsmash.launcher.LauncherKeys.KEY_SKIN,
-						SkinArt.CLASSIC_SKIN);
-		return SkinArt.REFORGED_SKIN.equals(skin) && SkinCache.hasReforged(this.context);
+				Context.MODE_PRIVATE).getString(com.etheller.warsmash.launcher.LauncherKeys.KEY_SKIN, null);
+		return SkinArt.REFORGED_SKIN.equals(SkinChoice.resolve(skin, SkinCache.hasReforged(this.context)));
 	}
 
 	@Override

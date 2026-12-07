@@ -851,6 +851,7 @@ public abstract class AbilityBuilderGsonBuilder {
 
 				.registerSubtype(ABConditionIsOnCooldown.class, "isOnCooldown")
 				.registerSubtype(ABConditionIsDisabled.class, "isDisabled")
+				.registerSubtype(ABConditionHasAbilityProjectileArt.class, "hasAbilityProjectileArt")
 				.registerSubtype(ABConditionIsAutoCastCurrentlyActive.class, "isAutoCastCurrentlyActive")
 				.registerSubtype(ABConditionWasAutoCastPreviouslyActive.class, "wasAutoCastPreviouslyActive")
 				.registerSubtype(ABConditionDoesAbilityHaveUniqueFlag.class, "doesAbilityHaveUniqueFlag")
@@ -868,6 +869,9 @@ public abstract class AbilityBuilderGsonBuilder {
 				.registerSubtype(ABConditionDoesUnitHaveBuff.class, "doesUnitHaveBuff")
 				.registerSubtype(ABConditionDoesUnitHaveBuffMatchingCondition.class, "doesUnitHaveBuffMatchingCondition")
 				.registerSubtype(ABConditionIsUnitMaxHp.class, "isUnitMaxHp")
+				.registerSubtype(ABConditionIsUnitLifeMissingAtLeast.class, "isUnitLifeMissingAtLeast")
+				.registerSubtype(ABConditionIsNoOtherInjuredAllyFree.class, "isNoOtherInjuredAllyFree")
+				.registerSubtype(ABConditionIsUnitTargetedByOtherCaster.class, "isUnitTargetedByOtherCaster")
 				.registerSubtype(ABConditionIsUnitMaxMp.class, "isUnitMaxMp")
 				.registerSubtype(ABConditionIsUnitBuilding.class, "isUnitBuilding")
 				.registerSubtype(ABConditionIsUnitPaused.class, "isUnitPaused")

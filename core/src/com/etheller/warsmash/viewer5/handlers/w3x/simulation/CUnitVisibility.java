@@ -6,7 +6,9 @@ import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid.Moveme
 import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CAreaTargetVisibility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CTargetType;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.CUnitAttack;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceType;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CMapControl;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.vision.CPlayerFogOfWar;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CFogState;
@@ -275,13 +277,61 @@ final class CUnitVisibility {
 		return self.unitType.getSightRadiusNight();
 	}
 
-	static void updateFogOfWar(final CUnit self, final CSimulation game) {
-		updateFogOfWar(self, game, game.getPlayer(self.playerIndex).getFogOfWar());
+	/**
+	 * How far past its acquisition range a capped unit still sees; the sight cells are 128 wide, so any value from 4
+	 * to 53 gives the same cells for every unit type.
+	 */
+	private static final float SIGHT_CAP_SLACK = 32;
+
+	// A building with only a melee attack (the Night Elf Tree of Life) keeps its full sight; the cap is the one measured for
+	// towers, which shoot.
+	private static final int MELEE_ATTACK_RANGE = 128;
+
+	static void initSightCap(final CUnit self, final CSimulation game) {
+		final CUnitType type = self.unitType;
+		self.visibility.sightCapped = (game.getPlayer(self.playerIndex).getController() != CMapControl.USER)
+				&& (type.getDefaultAcquisitionRange() > 0) && (!type.isBuilding() || hasRangedAttack(type));
 	}
 
-	static void updateFogOfWar(final CUnit self, final CSimulation game, final CPlayerFogOfWar fogOfWar) {
+	private static boolean hasRangedAttack(final CUnitType type) {
+		for (final CUnitAttack attack : type.getAttacks()) {
+			if (attack.getRange() > MELEE_ATTACK_RANGE) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * What the unit's own player sees: a capped unit sees no farther than it acquires targets (plus a little).
+	 */
+	private static float getOwnSightRadius(final CUnit self, final CSimulation game) {
+		final float sightRadius = getCurrentSightRadius(self, game);
+		if (self.visibility.sightCapped) {
+			return Math.min(sightRadius, self.unitType.getDefaultAcquisitionRange() + SIGHT_CAP_SLACK);
+		}
+		return sightRadius;
+	}
+
+	static boolean seesLessThanSharedSight(final CUnit self, final CSimulation game) {
+		return self.visibility.sightCapped && (getOwnSightRadius(self, game) < getCurrentSightRadius(self, game));
+	}
+
+	static void updateFogOfWar(final CUnit self, final CSimulation game) {
+		updateFogOfWar(self, game, game.getPlayer(self.playerIndex).getFogOfWar(), false);
+	}
+
+	/**
+	 * What a player the owner shares vision with sees of the unit: the full radius, even for a capped unit.
+	 */
+	static void updateFogOfWarShared(final CUnit self, final CSimulation game, final CPlayerFogOfWar fogOfWar) {
+		updateFogOfWar(self, game, fogOfWar, true);
+	}
+
+	private static void updateFogOfWar(final CUnit self, final CSimulation game, final CPlayerFogOfWar fogOfWar,
+			final boolean shared) {
 		if (!self.isDead() && !self.hidden) {
-			final float sightRadius = getCurrentSightRadius(self, game);
+			final float sightRadius = shared ? getCurrentSightRadius(self, game) : getOwnSightRadius(self, game);
 			if (sightRadius > 0) {
 				final boolean flying = self.getMovementType() == MovementType.FLY;
 				final float myX = self.getX();
@@ -290,10 +340,16 @@ final class CUnitVisibility {
 				final int sightCells = CPlayerFogOfWar.getSightCells(sightRadius);
 				CUnitVisionStamp stamp = null;
 				if (sightCells <= CUnitVisionStamp.MAX_SIGHT_CELLS) {
-					stamp = self.visibility.visionStamp;
+					final boolean ownStamp = !shared || !self.visibility.sightCapped;
+					stamp = ownStamp ? self.visibility.visionStamp : self.visibility.sharedVisionStamp;
 					if (stamp == null) {
 						stamp = new CUnitVisionStamp();
-						self.visibility.visionStamp = stamp;
+						if (ownStamp) {
+							self.visibility.visionStamp = stamp;
+						}
+						else {
+							self.visibility.sharedVisionStamp = stamp;
+						}
 					}
 				}
 				scanSight(game, game.getPathingGrid(), fogOfWar, myX, myY, sightCells, flying, myZ,

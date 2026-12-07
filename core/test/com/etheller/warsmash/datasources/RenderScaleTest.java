@@ -48,7 +48,19 @@ class RenderScaleTest {
 		assertEquals(1, GraphicsSettings.renderScaleChoice(80));
 		assertEquals(0, LauncherOptions.frameCapChoice(0));
 		assertEquals(1, LauncherOptions.frameCapChoice(30));
-		assertEquals(2, LauncherOptions.frameCapChoice(120));
 		assertEquals(0, LauncherOptions.frameCapChoice(20));
+		assertEquals(90, LauncherOptions.FRAME_CAPS[LauncherOptions.frameCapChoice(100)]);
+		assertEquals(120, LauncherOptions.FRAME_CAPS[LauncherOptions.frameCapChoice(240)]);
+	}
+
+	@Test
+	void capsOfEarlierVersionsKeepTheirChoice() {
+		for (final int stored : new int[] { 0, 30, 60 }) {
+			assertEquals(stored, LauncherOptions.FRAME_CAPS[LauncherOptions.frameCapChoice(stored)]);
+		}
+		assertEquals(LauncherOptions.FRAME_CAPS.length, LauncherOptions.FRAME_CAP_NAMES.length);
+		for (int i = 1; i < LauncherOptions.FRAME_CAPS.length; i++) {
+			assertEquals(true, LauncherOptions.FRAME_CAPS[i] > LauncherOptions.FRAME_CAPS[i - 1]);
+		}
 	}
 }

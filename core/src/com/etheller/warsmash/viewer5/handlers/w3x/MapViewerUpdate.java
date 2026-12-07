@@ -281,6 +281,8 @@ final class MapViewerUpdate {
 			for (final Scene scene : scenes) {
 				if (!fullScreenCinematic && (scene != worldScene) && (scene != viewer.skyScene)) {
 					scene.startFrame();
+					PerfStats.count(PerfStats.Count.UI_SCENES, 1);
+					PerfStats.count(PerfStats.Count.UI_INSTANCES, scene.instances.size());
 					if (viewer.debugDepth > 8) {
 						scene.renderOpaque();
 					}

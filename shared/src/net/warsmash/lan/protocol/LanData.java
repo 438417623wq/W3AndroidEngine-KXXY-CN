@@ -48,7 +48,7 @@ public final class LanData {
 		public static SlotInfo read(final ByteReader r) throws LanProtocolException {
 			final SlotInfo s = new SlotInfo();
 			s.index = r.u8(LanProtocol.MAX_SLOTS - 1);
-			s.kind = r.u8(LanProtocol.SLOT_COMPUTER);
+			s.kind = r.u8(LanProtocol.SLOT_UNUSED);
 			s.participantId = r.u8();
 			s.name = r.name(LanProtocol.MAX_PLAYER_NAME);
 			s.computerLevel = r.u8(2);

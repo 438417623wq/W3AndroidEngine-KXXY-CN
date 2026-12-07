@@ -38,8 +38,8 @@ final class CustomGamePage extends LauncherViews {
 	private final CustomGame lobby = new CustomGame();
 
 	private FrameLayout customRight;
+	/** The tablet's Start game; on the phone Play stands in the map's frame and is made with it. */
 	private LauncherKit.GlueButton customStart;
-	private View customAdvanced;
 
 	CustomGamePage(final LauncherActivity activity) {
 		super(activity);
@@ -73,13 +73,15 @@ final class CustomGamePage extends LauncherViews {
 		final boolean t = b.tablet;
 		this.lobby.advanced = advancedOptions();
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_CUSTOM);
-		final FrameLayout content = content(view, 0);
+		// The list spans the whole free height; the tablet's right side keeps Start game's row below it.
+		final float fullH = b.contentH + b.fullExtra();
+		final FrameLayout content = content(view, b.fullExtra());
 		final float listW = t ? 620 : 420;
 		final float rowH = t ? 112 : 96;
 		final float frame = b.pageInset;
-		final FrameLayout listPanel = framed(content, 0, 0, listW, b.contentH);
+		final FrameLayout listPanel = framed(content, 0, 0, listW, fullH);
 		final float rowW = listW - (2 * frame);
-		final LinearLayout rows = scrollList(listPanel, frame, frame, rowW, b.contentH - (2 * frame));
+		final LinearLayout rows = scrollList(listPanel, frame, frame, rowW, fullH - (2 * frame));
 		final String chosen = chosenMap();
 		rows.addView(importRow(rowW, rowH), new LinearLayout.LayoutParams(MATCH, px(rowH)));
 		final List<MapListCache.Skipped> skipped = this.activity.catalog.skippedMaps();
@@ -120,15 +122,14 @@ final class CustomGamePage extends LauncherViews {
 		}
 		final float rightX = t ? 656 : 430;
 		this.customRight = new FrameLayout(this.activity);
-		place(content, this.customRight, rightX, 0, b.contentW - rightX, b.contentH);
-		action(view, 0, glueLabel("CANCEL"), v -> this.activity.homePage.showHome());
-		this.customAdvanced = t ? null
-				: action(view, 1, getString(R.string.game_advanced), v -> showAdvancedSheet());
-		if (this.customAdvanced != null) {
-			this.customAdvanced.setEnabled(false);
+		place(content, this.customRight, rightX, 0, b.contentW - rightX, t ? b.contentH : fullH);
+		if (t) {
+			this.customStart = action(view, 2, glueLabel("KEY_START_GAME"), v -> startCustom());
+			this.customStart.setEnabled(false);
 		}
-		this.customStart = action(view, 2, glueLabel("KEY_START_GAME"), v -> startCustom());
-		this.customStart.setEnabled(false);
+		else {
+			this.customStart = null;
+		}
 		this.activity.setPage(view, LauncherActivity.PAGE_CUSTOM);
 		if (chosen != null) {
 			loadMapDetails(chosen);
@@ -223,9 +224,8 @@ final class CustomGamePage extends LauncherViews {
 
 	private void loadMapDetails(final String path) {
 		this.mapDetails = null;
-		this.customStart.setEnabled(false);
-		if (this.customAdvanced != null) {
-			this.customAdvanced.setEnabled(false);
+		if (this.customStart != null) {
+			this.customStart.setEnabled(false);
 		}
 		this.customRight.removeAllViews();
 		place(this.customRight, text(getString(R.string.game_loading_list), this.activity.board.body,
@@ -244,10 +244,11 @@ final class CustomGamePage extends LauncherViews {
 			}
 			this.mapDetails = details;
 			this.lobby.chooseSlots(details);
+			this.lobby.restoreSlots(details,
+					this.activity.preferences.getString(CustomGame.slotsKey(details.path), null));
 			fillMapDetails(details);
-			this.customStart.setEnabled(true);
-			if (this.customAdvanced != null) {
-				this.customAdvanced.setEnabled(true);
+			if (this.customStart != null) {
+				this.customStart.setEnabled(true);
 			}
 		});
 	}
@@ -293,13 +294,30 @@ final class CustomGamePage extends LauncherViews {
 			addAdvanced(right, 1044, 0, 500, 620);
 		}
 		else {
-			place(map, text(mapTitle(details), 28, this.activity.art.text()), factsX, frame - 2, factsW, -1);
+			// Advanced and Play stand at the frame's right, where the texts leave room: Play is a green square.
+			final float play = picture;
+			final float playX = mapW - frame - play;
+			final float advancedW = 170;
+			final float advancedX = playX - 12 - advancedW;
+			final float textW = advancedX - 12 - factsX;
+			place(map, fitWidth(text(mapTitle(details), 28, this.activity.art.text()), 0.6f), factsX, frame - 2, textW,
+					-1);
 			final String line = LauncherKit.glueText(details.suggested) + " · " + details.size + " · " + details.tileset;
-			place(map, text(line, 20, this.activity.art.text()), factsX, frame + 44, factsW, -1);
+			place(map, fitWidth(text(line, 20, this.activity.art.text()), 0.6f), factsX, frame + 44, textW, -1);
+			final float advancedH = 56;
+			final LauncherKit.GlueButton advanced = button(getString(R.string.game_advanced), advancedH, 22,
+					v -> showAdvancedSheet());
+			place(map, advanced, advancedX, frame + ((picture - advancedH) / 2), advancedW, advancedH);
+			final LauncherKit.GlueButton start = button("", play, 22, v -> startCustom());
+			start.setTone(LauncherKit.GlueButton.TONE_CONFIRM);
+			start.setGlyph(LauncherKit.GlueButton.GLYPH_PLAY);
+			start.setMain(true);
+			start.setContentDescription(LauncherKit.glueText(glue("KEY_START_GAME")).toString());
+			place(map, start, playX, frame, play, play);
 		}
 		final float slotsY = t ? 656 : 130;
 		final float slotsW = t ? 1544 : 738;
-		final float slotsH = b.contentH - slotsY;
+		final float slotsH = (t ? b.contentH : b.contentH + b.fullExtra()) - slotsY;
 		final FrameLayout slots = framed(right, 0, slotsY, slotsW, slotsH);
 		final float rowW = slotsW - (2 * frame);
 		final float headerH = t ? 56 : 0;
@@ -505,7 +523,8 @@ final class CustomGamePage extends LauncherViews {
 			this.activity.dialogs.showMessage(getString(R.string.game_not_started), issueText(details.issue, false));
 			return;
 		}
-		this.activity.preferences.edit().putInt(KEY_LAUNCH_RACE, this.lobby.playerRace()).apply();
+		this.activity.preferences.edit().putInt(KEY_LAUNCH_RACE, this.lobby.playerRace())
+				.putString(CustomGame.slotsKey(details.path), this.lobby.slotsState()).apply();
 		this.activity.launchGame(this.lobby.request(details), LauncherActivity.PAGE_CUSTOM);
 	}
 }

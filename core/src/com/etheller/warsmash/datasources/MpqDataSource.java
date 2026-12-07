@@ -108,6 +108,18 @@ public class MpqDataSource implements DataSource {
 	}
 
 	@Override
+	public String originOf(final String filepath) {
+		try {
+			final ArchivedFile file = this.archive.lookupHash2(new HashLookup(archivePath(filepath)));
+			return Long.toHexString(file.fileOffset) + "-" + Integer.toHexString(file.fileSize) + "-"
+					+ Integer.toHexString(file.compressedSize) + "-" + Integer.toHexString(file.flags);
+		}
+		catch (final MPQException exc) {
+			return null;
+		}
+	}
+
+	@Override
 	public ByteBuffer read(final String path) throws IOException {
 		ArchivedFile file = null;
 		try {

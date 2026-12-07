@@ -2,7 +2,6 @@ package com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item;
 
 import com.etheller.warsmash.units.GameObject;
 import com.etheller.warsmash.util.War3ID;
-import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
@@ -15,7 +14,6 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CAreaTargetV
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CEffectType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.unit.NonStackingStatBuff;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.unit.NonStackingStatBuffType;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.AbilityActivationReceiver;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.BooleanAbilityTargetCheckReceiver;
 
 /**
@@ -54,17 +52,33 @@ public class CAbilityItemAreaBuff extends AbstractCAbilityItemInstantUse {
 	}
 
 	@Override
+	protected boolean hasSpellForm() {
+		return true;
+	}
+
+	@Override
 	public boolean checkBeforeQueue(final CSimulation game, final CUnit caster, final int playerIndex,
 			final int orderId, final boolean autoOrder, final AbilityTarget target) {
-		if (orderId != this.orderId) {
+		if ((orderId != this.orderId) || isSpellCast()) {
 			return true;
 		}
+		useNow(game, caster, () -> {
+			buffAround(game, caster);
+			game.unitSoundEffectEvent(caster, getAlias());
+		});
+		return false;
+	}
+
+	@Override
+	protected void applySpellEffect(final CSimulation game, final CUnit caster) {
+		buffAround(game, caster);
+	}
+
+	private void buffAround(final CSimulation game, final CUnit caster) {
 		game.createTemporarySpellEffectOnUnit(caster, getAlias(), CEffectType.CASTER);
 		if (this.areaOfEffect <= 0) {
 			applyBuff(game, caster);
-			game.unitSoundEffectEvent(caster, getAlias());
-			caster.beginCooldown(game, getCooldownKey(), getCooldown());
-			return false;
+			return;
 		}
 		game.getWorldCollision().enumUnitsInRange(caster.getX(), caster.getY(), this.areaOfEffect, (enumUnit) -> {
 			if (enumUnit.canBeAreaTargetedBy(game, caster, CAreaTargetVisibility.ANY, getTargetsAllowed(),
@@ -82,9 +96,6 @@ public class CAbilityItemAreaBuff extends AbstractCAbilityItemInstantUse {
 			}
 			return false;
 		});
-		game.unitSoundEffectEvent(caster, getAlias());
-		caster.beginCooldown(game, getCooldownKey(), getCooldown());
-		return false;
 	}
 
 	private void applyBuff(final CSimulation game, final CUnit unit) {
@@ -97,19 +108,6 @@ public class CAbilityItemAreaBuff extends AbstractCAbilityItemInstantUse {
 		unit.add(game, new CBuffItemStat(game.getHandleIdAllocator().createId(), this.buffId,
 				getDurationForTarget(unit),
 				new NonStackingStatBuff(this.statType, this.buffId.asStringValue(), this.statValue)));
-	}
-
-	@Override
-	protected void innerCheckCanUse(final CSimulation game, final CUnit unit, final int playerIndex, final int orderId,
-			final AbilityActivationReceiver receiver) {
-		final float cooldownRemaining = getCooldownRemaining(game, unit);
-		if (cooldownRemaining > 0) {
-			receiver.cooldownNotYetReady(cooldownRemaining,
-					unit.getCooldownLengthDisplayTicks(game, getCooldownKey()) * WarsmashConstants.SIMULATION_STEP_TIME);
-		}
-		else {
-			receiver.useOk();
-		}
 	}
 
 	@Override

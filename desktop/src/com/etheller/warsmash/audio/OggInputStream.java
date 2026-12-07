@@ -25,6 +25,7 @@ package com.etheller.warsmash.audio;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.utils.GdxRuntimeException;
@@ -45,6 +46,8 @@ import com.jcraft.jorbis.Info;
  */
 public class OggInputStream extends InputStream {
 	private final static int BUFFER_SIZE = 512;
+	/** Holds the PCM of one page; most pages need far less than a megabyte, and a longer one grows it. */
+	private final static int INITIAL_OUT_BUFFER = 1 << 16;
 
 	/** The conversion buffer size */
 	private int convsize = BUFFER_SIZE * 4;
@@ -113,7 +116,7 @@ public class OggInputStream extends InputStream {
 	public OggInputStream(final InputStream input, final OggInputStream previousStream) {
 		if (previousStream == null) {
 			this.convbuffer = new byte[this.convsize];
-			this.outBuffer = new byte[4096 * 500];
+			this.outBuffer = new byte[INITIAL_OUT_BUFFER];
 		}
 		else {
 			this.convbuffer = previousStream.convbuffer;
@@ -402,14 +405,11 @@ public class OggInputStream extends InputStream {
 
 									final int bytesToWrite = 2 * this.oggInfo.channels * bout;
 									if ((this.outIndex + bytesToWrite) > this.outBuffer.length) {
-										throw new GdxRuntimeException("Ogg block too big to be buffered: "
-												+ bytesToWrite + ", " + (this.outBuffer.length - this.outIndex));
+										this.outBuffer = Arrays.copyOf(this.outBuffer,
+												Math.max(this.outIndex + bytesToWrite, this.outBuffer.length * 2));
 									}
-									else {
-										System.arraycopy(this.convbuffer, 0, this.outBuffer, this.outIndex,
-												bytesToWrite);
-										this.outIndex += bytesToWrite;
-									}
+									System.arraycopy(this.convbuffer, 0, this.outBuffer, this.outIndex, bytesToWrite);
+									this.outIndex += bytesToWrite;
 
 									wrote = true;
 									this.dspState.synthesis_read(bout); // tell libvorbis how

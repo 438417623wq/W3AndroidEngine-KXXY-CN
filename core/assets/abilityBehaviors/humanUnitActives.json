@@ -628,7 +628,49 @@
 				},
 				"reason": "ALREADY_AT_FULL_HEALTH"
 		}],
-		"onEndCasting": [{
+		"extraAutoTargetConditions": [{
+				"type": "or",
+				"conditions": [{
+						"type": "not",
+						"condition": {
+							"type": "isUnitEqual",
+							"unit1": {
+								"type": "getAbilityTargetedUnit"
+							},
+							"unit2": {
+								"type": "getCastingUnit"
+							}
+						}
+					},{
+						"type": "isNoOtherInjuredAllyFree",
+						"range": {
+							"type": "rawFloat",
+							"value": 600
+						},
+						"missingAtLeast": {
+							"type": "rawFloat",
+							"value": 1
+						}
+				}]
+			},{
+				"type": "isUnitLifeMissingAtLeast",
+				"unit": {
+					"type": "getAbilityTargetedUnit"
+				},
+				"amount": {
+					"type": "rawFloat",
+					"value": 1
+				}
+			},{
+				"type": "not",
+				"condition": {
+					"type": "isUnitTargetedByOtherCaster",
+					"unit": {
+						"type": "getAbilityTargetedUnit"
+					}
+				}
+		}],
+"onEndCasting": [{
 			"type": "checkAbilityEffectReaction",
 			"target": {
 				"type": "getAbilityTargetedUnit"

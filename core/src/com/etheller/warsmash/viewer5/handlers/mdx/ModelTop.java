@@ -250,26 +250,43 @@ public final class ModelTop {
 			model.standingPoints = cache;
 		}
 		if (cache[sequence] == null) {
-			final EnumSet<SecondaryTag> form = form(sequences.get(sequence));
-			final float[] common = new float[UPWARD.length * 4];
-			for (int d = 0; d < UPWARD.length; d++) {
-				common[(d * 4) + 3] = Float.POSITIVE_INFINITY;
-			}
-			boolean stands = false;
-			for (int i = 0; i < sequences.size(); i++) {
-				final Sequence stand = sequences.get(i);
-				if ((stand.getPrimaryTags().size() == 1) && stand.getPrimaryTags().contains(PrimaryTag.STAND)
-						&& stand.getSecondaryTags().equals(form)) {
-					stands = true;
-					keepLeast(common, reach(model, i));
-				}
-			}
-			if (!stands) {
-				keepLeast(common, reach(model, sequence));
-			}
-			cache[sequence] = distinctPoints(common);
+			cache[sequence] = standingPointsOf(model, sequences, sequence);
 		}
 		return cache[sequence].length == 0 ? null : cache[sequence];
+	}
+
+	private static float[] standingPointsOf(final MdxModel model, final List<Sequence> sequences, final int sequence) {
+		final EnumSet<SecondaryTag> form = form(sequences.get(sequence));
+		final float[] common = new float[UPWARD.length * 4];
+		for (int d = 0; d < UPWARD.length; d++) {
+			common[(d * 4) + 3] = Float.POSITIVE_INFINITY;
+		}
+		boolean stands = false;
+		for (int i = 0; i < sequences.size(); i++) {
+			final Sequence stand = sequences.get(i);
+			if ((stand.getPrimaryTags().size() == 1) && stand.getPrimaryTags().contains(PrimaryTag.STAND)
+					&& stand.getSecondaryTags().equals(form)) {
+				stands = true;
+				keepLeast(common, reachOf(model, i));
+			}
+		}
+		if (!stands) {
+			keepLeast(common, reachOf(model, sequence));
+		}
+		return distinctPoints(common);
+	}
+
+	/** {@link #reach} of a sequence, kept: the forms of a model share their stands, and each is posed once. */
+	private static float[] reachOf(final MdxModel model, final int sequence) {
+		float[][] reaches = model.standReach;
+		if ((reaches == null) || (reaches.length != model.getSequences().size())) {
+			reaches = new float[model.getSequences().size()][];
+			model.standReach = reaches;
+		}
+		if (reaches[sequence] == null) {
+			reaches[sequence] = reach(model, sequence);
+		}
+		return reaches[sequence];
 	}
 
 	private static void keepLeast(final float[] common, final float[] reach) {

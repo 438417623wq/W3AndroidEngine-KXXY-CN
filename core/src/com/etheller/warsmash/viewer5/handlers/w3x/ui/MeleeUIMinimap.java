@@ -383,7 +383,7 @@ public class MeleeUIMinimap {
 		} else if (landmarkKind == RenderUnit.LANDMARK_NEUTRAL_BUILDING) {
 			minimapIcon = this.specialIcons[1];
 			dimensions = 21;
-		} else if (simUnit.isHero()) {
+		} else if (simUnit.isHero() && !simUnit.isHideHeroMinimap()) {
 			if (!player.hasAlliance(fakePlayerIndex, CAllianceType.PASSIVE)) {
 				green = 0.2f;
 				blue = 0.2f;

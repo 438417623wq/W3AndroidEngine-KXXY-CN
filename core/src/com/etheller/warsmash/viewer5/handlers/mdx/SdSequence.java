@@ -382,7 +382,7 @@ public final class SdSequence<TYPE> {
 	}
 
 	private static float[] unpack(final float[] packed, final int index, final float[] key) {
-		System.arraycopy(packed, index * key.length, key, 0, key.length);
+		RenderMathUtils.copy(packed, index * key.length, key, 0, key.length);
 		return key;
 	}
 

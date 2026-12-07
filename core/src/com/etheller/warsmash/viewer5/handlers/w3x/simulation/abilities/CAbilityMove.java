@@ -147,11 +147,23 @@ public class CAbilityMove extends AbstractCAbility {
 
 	@Override
 	public void onAdd(final CSimulation game, final CUnit unit) {
-		unit.setMoveBehavior(new CBehaviorMove(unit));
-		unit.setFollowBehavior(new CBehaviorFollow(unit));
-		unit.setPatrolBehavior(new CBehaviorPatrol(unit));
-		unit.setHoldPositionBehavior(new CBehaviorHoldPosition(unit));
-		unit.setBoardTransportBehavior(new CBehaviorBoardTransport(unit));
+		// A change of form takes the move ability off and puts it back; the order the unit is on (an attack that walks
+		// up to its target) still holds the behaviors it was started with, so a unit that has them keeps them.
+		if (unit.getMoveBehavior() == null) {
+			unit.setMoveBehavior(new CBehaviorMove(unit));
+		}
+		if (unit.getFollowBehavior() == null) {
+			unit.setFollowBehavior(new CBehaviorFollow(unit));
+		}
+		if (unit.getPatrolBehavior() == null) {
+			unit.setPatrolBehavior(new CBehaviorPatrol(unit));
+		}
+		if (unit.getHoldPositionBehavior() == null) {
+			unit.setHoldPositionBehavior(new CBehaviorHoldPosition(unit));
+		}
+		if (unit.getBoardTransportBehavior() == null) {
+			unit.setBoardTransportBehavior(new CBehaviorBoardTransport(unit));
+		}
 		if ((unit.getAttackBehavior() != null) && (unit.getAttackMoveBehavior() == null)) {
 			unit.setAttackMoveBehavior(new CBehaviorAttackMove(unit));
 		}

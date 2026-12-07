@@ -539,6 +539,36 @@ final class Gui {
 		image(this.art.image(name), x, y, w, h, 1);
 	}
 
+	/**
+	 * A picture of a frame drawn only outside its opening, which is given as fractions of the picture (left, top, right,
+	 * bottom): four bands round it, so that the frame's soft inner shadow never lies on what is framed.
+	 */
+	void imageOutside(final TextureRegion region, final float x, final float y, final float w, final float h,
+			final float openLeft, final float openTop, final float openRight, final float openBottom) {
+		if (region == null) {
+			return;
+		}
+		band(region, x, y, w, h, 0, 0, 1, openTop);
+		band(region, x, y, w, h, 0, openBottom, 1, 1);
+		band(region, x, y, w, h, 0, openTop, openLeft, openBottom);
+		band(region, x, y, w, h, openRight, openTop, 1, openBottom);
+	}
+
+	/** The part of a picture between two fractions of it, drawn in the same part of the place. */
+	private void band(final TextureRegion region, final float x, final float y, final float w, final float h,
+			final float fx0, final float fy0, final float fx1, final float fy1) {
+		if ((fx1 <= fx0) || (fy1 <= fy0)) {
+			return;
+		}
+		// The launcher's regions are flipped: the top of the picture is V2.
+		final float u0 = region.getU() + ((region.getU2() - region.getU()) * fx0);
+		final float u1 = region.getU() + ((region.getU2() - region.getU()) * fx1);
+		final float v0 = region.getV2() + ((region.getV() - region.getV2()) * fy0);
+		final float v1 = region.getV2() + ((region.getV() - region.getV2()) * fy1);
+		this.batch.draw(region.getTexture(), x + (w * fx0), y + (h * fy0), w * (fx1 - fx0), h * (fy1 - fy0), u0, v0, u1,
+				v1);
+	}
+
 	void image(final String name, final float x, final float y, final float w, final float h, final float alpha) {
 		image(this.art.image(name), x, y, w, h, alpha);
 	}
@@ -563,6 +593,73 @@ final class Gui {
 				Math.round(originY + top), Math.round(shownW), Math.round(shownH));
 		part.flip(false, true);
 		this.batch.draw(part, x, y, w, h);
+	}
+
+	/** A picture drawn through a colour, which darkens it or tints it. */
+	void tinted(final TextureRegion region, final float x, final float y, final float w, final float h,
+			final float red, final float green, final float blue, final float alpha) {
+		if (region == null) {
+			return;
+		}
+		this.batch.setColor(Math.min(1, red), Math.min(1, green), Math.min(1, blue), alpha);
+		this.batch.draw(region, x, y, w, h);
+		this.batch.setColor(Color.WHITE);
+	}
+
+	/** A part of a picture, in the picture's own pixels, drawn into a place. */
+	void part(final TextureRegion region, final float sx, final float sy, final float sw, final float sh,
+			final float x, final float y, final float w, final float h, final float alpha) {
+		if ((region == null) || (sw < 1) || (sh < 1)) {
+			return;
+		}
+		// The launcher's regions are flipped, so their own x and y are of the far corner.
+		final float originX = Math.min(region.getU(), region.getU2()) * region.getTexture().getWidth();
+		final float originY = Math.min(region.getV(), region.getV2()) * region.getTexture().getHeight();
+		final TextureRegion piece = new TextureRegion(region.getTexture(), Math.round(originX + sx),
+				Math.round(originY + sy), Math.round(sw), Math.round(sh));
+		piece.flip(false, true);
+		this.batch.setColor(1, 1, 1, alpha);
+		this.batch.draw(piece, x, y, w, h);
+		this.batch.setColor(Color.WHITE);
+	}
+
+	/** A part of a picture drawn turned a quarter, so that a strip of a frame runs down a side. */
+	void partTurned(final TextureRegion region, final float sx, final float sy, final float sw, final float sh,
+			final float x, final float y, final float length, final float thickness, final float alpha) {
+		if ((region == null) || (sw < 1) || (sh < 1)) {
+			return;
+		}
+		final float originX = Math.min(region.getU(), region.getU2()) * region.getTexture().getWidth();
+		final float originY = Math.min(region.getV(), region.getV2()) * region.getTexture().getHeight();
+		final TextureRegion piece = new TextureRegion(region.getTexture(), Math.round(originX + sx),
+				Math.round(originY + sy), Math.round(sw), Math.round(sh));
+		piece.flip(false, true);
+		this.batch.setColor(1, 1, 1, alpha);
+		// The strip is laid along the top, then turned about the place's corner so that it runs down.
+		this.batch.draw(piece, x + thickness, y, 0, 0, length, thickness, 1, 1, 90);
+		this.batch.setColor(Color.WHITE);
+	}
+
+	/** A straight line of a thickness. */
+	void line(final float x1, final float y1, final float x2, final float y2, final float thickness, final int argb) {
+		final float dx = x2 - x1;
+		final float dy = y2 - y1;
+		final float length = (float) Math.sqrt((dx * dx) + (dy * dy));
+		setColor(argb, 1);
+		this.batch.draw(this.whiteRegion, x1, y1 - (thickness / 2), 0, thickness / 2, length, thickness, 1, 1,
+				(float) Math.toDegrees(Math.atan2(dy, dx)));
+		this.batch.setColor(Color.WHITE);
+	}
+
+	/** How tall wrapped text is, as {@link #lines} sets it. */
+	float linesHeight(final String value, final float w, final float size) {
+		if ((value == null) || value.isEmpty()) {
+			return 0;
+		}
+		final String plain = GlueText.plain(value);
+		final BitmapFont font = sized(size, plain);
+		this.layout.setText(font, plain, Color.WHITE, w, Align.left, true);
+		return this.layout.height;
 	}
 
 	/** A picture as large as fits, centred. */
@@ -831,6 +928,30 @@ final class Gui {
 			tip(GlueText.plain(label));
 		}
 		return (state & CLICK) != 0;
+	}
+
+	/**
+	 * A text link: the label underlined in the colour, brighter while the mouse is over it or holds it; true when
+	 * clicked. The box is the touch target, the label is centred in it.
+	 */
+	boolean link(final Object id, final String label, final float x, final float y, final float w, final float h,
+			final float size, final int argb) {
+		final int state = hit(id, x, y, w, h);
+		final int colour = (state & (HOVER | HELD)) != 0 ? brightened(argb) : argb;
+		text(label, x, y, w, h, size, colour, Align.center);
+		final float textWidth = Math.min(w, width(label, size));
+		final float thick = Math.max(2, size * 0.06f);
+		fill(x + ((w - textWidth) / 2), y + (h / 2) + (size * 0.5f), textWidth, thick, colour);
+		return (state & CLICK) != 0;
+	}
+
+	/** The colour with two fifths of the way to white added, its alpha kept. */
+	static int brightened(final int argb) {
+		final int r = (argb >> 16) & 0xFF;
+		final int g = (argb >> 8) & 0xFF;
+		final int b = argb & 0xFF;
+		return (argb & 0xFF000000) | ((r + (((255 - r) * 2) / 5)) << 16) | ((g + (((255 - g) * 2) / 5)) << 8)
+				| (b + (((255 - b) * 2) / 5));
 	}
 
 	void drawButton(final float x, final float y, final float w, final float h, final int tone) {
@@ -1354,11 +1475,40 @@ final class Gui {
 		return best;
 	}
 
+	/** A tip's line broken at spaces into lines no wider than the limit, so that a narrow window shows all of it. */
+	private void wrapTip(final String line, final float size, final float limit, final List<String> into) {
+		if (width(line, size) <= limit) {
+			into.add(line);
+			return;
+		}
+		final StringBuilder current = new StringBuilder();
+		for (final String word : line.split(" ")) {
+			final String joined = current.length() == 0 ? word : current + " " + word;
+			if ((current.length() > 0) && (width(joined, size) > limit)) {
+				into.add(current.toString());
+				current.setLength(0);
+				current.append(word);
+			}
+			else {
+				current.setLength(0);
+				current.append(joined);
+			}
+		}
+		if (current.length() > 0) {
+			into.add(current.toString());
+		}
+	}
+
 	private void drawTooltip(final String text) {
 		final float size = this.b.tablet ? 30 : 22;
 		final float pad = size * 0.5f;
 		// A tip of several lines, such as what each gesture of a control scheme does, keeps one line per line.
-		final String[] lines = text.split("\n");
+		final float limit = (this.b.width * 0.75f) - (2 * pad);
+		final List<String> wrapped = new ArrayList<>();
+		for (final String line : text.split("\n")) {
+			wrapTip(line, size, limit, wrapped);
+		}
+		final String[] lines = wrapped.toArray(new String[0]);
 		float widest = 0;
 		for (final String line : lines) {
 			widest = Math.max(widest, width(line, size));

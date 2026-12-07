@@ -11,6 +11,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityCategory;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityVisitor;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.generic.AbstractGenericAliasedAbility;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.inventory.CAbilityInventory;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityPointTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTargetVisitor;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior;
@@ -147,7 +148,7 @@ public class CAbilityNeutralBuilding extends AbstractGenericAliasedAbility {
 	}
 
 	private boolean canSelectUnit(final CSimulation game, final CUnit shop, final CUnit unit) {
-		if ((unit == null) || !shop.canReach(unit, this.activationRadius) || unit.isDead()
+		if ((unit == null) || !shop.canReach(unit, this.activationRadius) || !isUsablePatron(unit)
 				|| (this.onlySelectAllies && !unit.isUnitAlly(game.getPlayer(shop.getPlayerIndex())))) {
 			return false;
 		}
@@ -158,7 +159,7 @@ public class CAbilityNeutralBuilding extends AbstractGenericAliasedAbility {
 		case INTERACTION_TYPE_ANY_NON_BUILDING:
 			return !unit.isBuilding();
 		case INTERACTION_TYPE_ANY_UNIT_W_INVENTORY:
-			return unit.getInventoryData() != null;
+			return canCarryItems(game, unit);
 		}
 		return false;
 	}
@@ -274,6 +275,28 @@ public class CAbilityNeutralBuilding extends AbstractGenericAliasedAbility {
 	}
 
 	/**
+	 * Measured on 1.29: a purchase goes to the unit the shop picked, and is refused once that unit is dead or hidden,
+	 * until the shop looks for patrons again.
+	 */
+	public CUnit getPatron(final int playerIndex) {
+		final CUnit selected = getSelectedPlayerUnit(playerIndex);
+		return ((selected != null) && isUsablePatron(selected)) ? selected : null;
+	}
+
+	private static boolean isUsablePatron(final CUnit unit) {
+		return !unit.isDead() && !unit.isHidden() && !unit.isRemovedFromGame();
+	}
+
+	/**
+	 * Measured on 1.29: a Footman has an inventory ability whose requirement is not met (UnitInventorySize reads 0), and
+	 * a shop that wants a unit with an inventory does not pick it.
+	 */
+	public static boolean canCarryItems(final CSimulation game, final CUnit unit) {
+		final CAbilityInventory inventory = unit.getInventoryData();
+		return (inventory != null) && inventory.isRequirementsMet(game, unit) && (inventory.getItemCapacity() > 0);
+	}
+
+	/**
 	 * Other players can only buy from a neutral building while one of their units is near it; the owner of a
 	 * shop does not need one.
 	 */
@@ -282,7 +305,7 @@ public class CAbilityNeutralBuilding extends AbstractGenericAliasedAbility {
 			return true;
 		}
 		final CAbilityNeutralBuilding neutralBuildingData = shop.getNeutralBuildingData();
-		return (neutralBuildingData == null) || (neutralBuildingData.getSelectedPlayerUnit(playerIndex) != null);
+		return (neutralBuildingData == null) || (neutralBuildingData.getPatron(playerIndex) != null);
 	}
 
 	/** How near a shop a unit has to stand to buy there, when the shop's own data does not say. */

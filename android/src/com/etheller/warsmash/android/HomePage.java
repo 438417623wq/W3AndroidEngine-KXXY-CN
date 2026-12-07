@@ -33,6 +33,8 @@ import com.etheller.warsmash.launcher.SkinArt;
  * tablet the footer.
  */
 final class HomePage extends LauncherViews {
+	/** The size of the icon under the profile's name, in parts of the chip's height. */
+	private static final float NAME_ICON = 0.4f;
 	HomePage(final LauncherActivity activity) {
 		super(activity);
 	}
@@ -96,12 +98,7 @@ final class HomePage extends LauncherViews {
 		logo.setContentDescription(getString(home ? R.string.launcher_logo_edition : R.string.launcher_logo_home));
 		onTap(logo, false, v -> {
 			if (home) {
-				final String edition = roc ? LauncherKeys.EDITION_TFT : LauncherKeys.EDITION_ROC;
-				this.activity.preferences.edit().putString(KEY_EDITION, edition).apply();
-				// The campaigns follow the edition in game data that list them per edition.
-				this.activity.catalog.setEdition(edition);
-				this.activity.campaigns = null;
-				this.activity.profilePage.editionChanged();
+				chooseEdition(roc ? LauncherKeys.EDITION_TFT : LauncherKeys.EDITION_ROC);
 			}
 			showHome();
 		});
@@ -112,29 +109,81 @@ final class HomePage extends LauncherViews {
 			shade.setBackground(gradient(true, new int[] { Color.BLACK, Color.BLACK, Color.TRANSPARENT },
 					new float[] { 0, 0.82f, 1 }));
 			place(view, shade, 0, 0, b.railW - 6, b.logoY + b.logoH + 30);
+		}
+		// The logo heads the button column; the phone's rail has none.
+		if (b.logoH > 0) {
 			place(view, logo, b.logoX, b.logoY, b.logoW, b.logoH);
 		}
 
 		for (int i = 0; i < LauncherActivity.RAIL.length; i++) {
 			final int entry = i;
-			final boolean open = true;
+			// The pressed entry of the shown page closes it again: the same button opens and closes a section.
 			addHolder(view, glue(LauncherActivity.RAIL[i]),
 					b.holderY + (i * b.holderPitch), i == selected,
-					open ? v -> this.activity.openEntry(entry) : null, entry == LauncherActivity.RAIL_LAN);
+					i == selected ? v -> showHome() : v -> this.activity.openEntry(entry),
+					entry == LauncherActivity.RAIL_LAN);
 		}
 		if (b.quitY >= 0) {
 			addHolder(view, glue("KEY_QUIT"), b.quitY, false, v -> this.activity.dialogs.showExit());
 			addFooter(view);
 		}
-		addProfile(view);
+		// On the phone a section takes the profile's room; the tablet keeps the profile on every page.
+		if (home || !b.compactTop) {
+			addProfile(view);
+		}
 		if (home) {
 			addBuildBadge(view);
-		}
-		if (!b.tablet) {
-			// On the phone the logo sits in the top bar, over everything.
-			place(view, logo, b.logoX, b.logoY, b.logoW, b.logoH);
+			if (!b.tablet) {
+				addEditionIcons(view, roc);
+			}
 		}
 		return view;
+	}
+
+	private void chooseEdition(final String edition) {
+		this.activity.preferences.edit().putString(KEY_EDITION, edition).apply();
+		// The campaigns follow the edition in game data that list them per edition.
+		this.activity.catalog.setEdition(edition);
+		this.activity.campaigns = null;
+		this.activity.profilePage.editionChanged();
+	}
+
+	/**
+	 * The phone's edition switch, as the original main menu has it: one picture in the bottom-right corner of the
+	 * edition a tap switches to: Arthas while Reign of Chaos is shown, the orc while The Frozen Throne is.
+	 */
+	private void addEditionIcons(final FrameLayout parent, final boolean roc) {
+		final LauncherBoard b = this.activity.board;
+		final float size = 96;
+		final int shown = roc ? 1 : 0;
+		final Bitmap up = this.activity.art.bitmap(SkinArt.editionIcon(shown, 0));
+		if (up == null) {
+			return;
+		}
+		final ImageView icon = new ImageView(this.activity);
+		icon.setScaleType(ImageView.ScaleType.FIT_XY);
+		final android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+		final Bitmap down = this.activity.art.bitmap(SkinArt.editionIcon(shown, 1));
+		if (down != null) {
+			states.addState(new int[] { android.R.attr.state_pressed },
+					new android.graphics.drawable.BitmapDrawable(this.activity.getResources(), down));
+		}
+		states.addState(new int[0], new android.graphics.drawable.BitmapDrawable(this.activity.getResources(), up));
+		icon.setImageDrawable(states);
+		icon.setContentDescription(roc ? "The Frozen Throne" : "Reign of Chaos");
+		onTap(icon, false, v -> {
+			chooseEdition(roc ? LauncherKeys.EDITION_TFT : LauncherKeys.EDITION_ROC);
+			showHome();
+		});
+		place(parent, icon, b.width - 16 - size, b.height - 44 - size, size, size);
+		// The same version line the tablet footer shows, right-aligned under the icon.
+		final TextView version = text(buildLine() + dataVersion(), 20, LauncherKit.CAPTION);
+		version.setSingleLine(true);
+		version.setEllipsize(android.text.TextUtils.TruncateAt.START);
+		version.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+		// No panel behind the line: it is black on the bright Frozen Throne backdrop and white on the dark Reign of Chaos one.
+		version.setTextColor(roc ? Color.WHITE : Color.BLACK);
+		place(parent, version, b.width - 16 - 560, b.height - 40, 560, 34);
 	}
 
 	/** Without a recorded first frame: dark until the live scene shows, the generic screen when none will. */
@@ -143,9 +192,9 @@ final class HomePage extends LauncherViews {
 				: pageBackground();
 	}
 
-	/** Behind the other pages: the generic loading screen (Reforged: its home screen) under a scrim. */
+	/** Behind the other pages: the generic loading screen (Reforged: its menu scene) under a scrim. */
 	private Drawable pageBackground() {
-		final Bitmap generic = this.activity.art.bitmap(SkinArt.BACKGROUND);
+		final Bitmap generic = this.activity.art.pageBackground();
 		if (generic != null) {
 			return new LauncherKit.CoverDrawable(generic, 0.5f, Color.argb(0x73, 0, 0, 0));
 		}
@@ -295,17 +344,109 @@ final class HomePage extends LauncherViews {
 		portrait.setScaleType(ImageView.ScaleType.FIT_XY);
 		final String profile = this.activity.profiles.current();
 		portrait.setImageBitmap(this.activity.profilePage.portraitBitmap(this.activity.profiles.portrait(profile)));
-		chip.addView(portrait, new LinearLayout.LayoutParams(px(b.chipH), px(b.chipH)));
-		final TextView name = text(this.activity.profiles.any() ? profile : glue("PLAYER"), b.name,
+		final TextView name = text(this.activity.profiles.any() ? profile : glueLabel("PLAYER"), b.name,
 				this.activity.art.text());
-		final LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
-				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-		nameParams.leftMargin = px(b.tablet ? 28 : 18);
-		chip.addView(name, nameParams);
-		final float right = b.tablet ? b.width - 40 : b.logoX - 20;
-		onTap(chip, false, v -> this.activity.profilePage.showProfile(null));
+		final float right = b.chipRight();
+		// The icon the profile chose stands after its name.
+		final com.etheller.warsmash.launcher.PlayerIcons.Icon chosen = this.activity.profiles.any()
+				? com.etheller.warsmash.launcher.PlayerIcons.byKey(this.activity.profiles.icon(profile)) : null;
+		final android.graphics.Bitmap iconArt = this.activity.profilePage.iconArt(chosen);
+		// Without a chosen icon the chip shows the one the profile's wins give (the tier of its last reading).
+		// The tile is built at the size it is laid out at: its picture has a fixed size inside the frame.
+		final View icon = !this.activity.profiles.any() ? null
+				: iconArt != null ? this.activity.profilePage.iconTile(iconArt, b.chipH * NAME_ICON, false, false)
+						: this.activity.profilePage.levelIcon(Math.max(1, this.activity.profiles.iconTier(profile)),
+								b.chipH * NAME_ICON);
+		// New achievements ring the portrait, as the game rings a button with something new in it.
+		final boolean fresh = this.activity.profiles.any() && (this.activity.profiles.unseen(profile) > 0);
+		final View portraitView;
+		if (fresh) {
+			final FrameLayout ringed = new FrameLayout(this.activity);
+			ringed.addView(portrait, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			ringed.addView(new ProfileViews.AutocastRing(this.activity), new FrameLayout.LayoutParams(
+					ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+			portraitView = ringed;
+		}
+		else {
+			portraitView = portrait;
+		}
+		onTap(chip, false, v -> this.activity.profilePage.showProfile());
 		chip.setContentDescription(profile);
-		place(parent, chip, b.chipX, b.chipY, Math.min(b.tablet ? 1400 : 900, right - b.chipX), b.chipH);
+		if (!b.compactTop) {
+			chip.addView(portraitView, new LinearLayout.LayoutParams(px(b.chipH), px(b.chipH)));
+			final LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			nameParams.leftMargin = px(28);
+			chip.addView(nameBlock(name, icon, profile, Gravity.START), nameParams);
+			place(parent, chip, b.chipX, b.chipY, Math.min(1400, right - b.chipX), b.chipH);
+			return;
+		}
+		// On the phone the portrait stands at the right edge and the name before it.
+		name.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+		chip.addView(nameBlock(name, icon, profile, Gravity.END),
+				new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+		final LinearLayout.LayoutParams portraitParams = new LinearLayout.LayoutParams(px(b.chipH), px(b.chipH));
+		portraitParams.leftMargin = px(18);
+		chip.addView(portraitView, portraitParams);
+		place(parent, chip, b.chipX, b.chipY, right - b.chipX, b.chipH);
+	}
+
+	/** The name with the profile's level and icon under it. */
+	private LinearLayout nameBlock(final TextView name, final View icon, final String profile, final int gravity) {
+		final LauncherBoard b = this.activity.board;
+		final LinearLayout block = new LinearLayout(this.activity);
+		block.setOrientation(LinearLayout.VERTICAL);
+		block.setGravity(gravity);
+		block.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+				ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+		final int level = this.activity.profiles.any() ? profileLevel(profile) : 0;
+		if ((level > 0) || (icon != null)) {
+			final LinearLayout line = new LinearLayout(this.activity);
+			line.setOrientation(LinearLayout.HORIZONTAL);
+			line.setGravity(Gravity.CENTER_VERTICAL | gravity);
+			// The icon stands on the portrait's side of the level: before it on the tablet, after it on the phone.
+			final boolean iconFirst = gravity == Gravity.START;
+			if ((level > 0) && !iconFirst) {
+				line.addView(text(glueLabel("LEVEL") + " " + level, b.name * 0.58f, this.activity.art.gold()));
+			}
+			if (icon != null) {
+				final LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(px(b.chipH * NAME_ICON),
+						px(b.chipH * NAME_ICON));
+				if (iconFirst) {
+					iconParams.rightMargin = px(14);
+				}
+				else {
+					iconParams.leftMargin = px(14);
+				}
+				line.addView(icon, iconParams);
+			}
+			if ((level > 0) && iconFirst) {
+				line.addView(text(glueLabel("LEVEL") + " " + level, b.name * 0.58f, this.activity.art.gold()));
+			}
+			// As wide as the level and the icon need: a short name must not narrow them.
+			block.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT));
+		}
+		return block;
+	}
+
+	/** The level the profile's saved progress holds, or 0 before its first game. */
+	private int profileLevel(final String profile) {
+		try {
+			final java.io.File file = new java.io.File(this.activity.profiles.folder(profile),
+					com.etheller.warsmash.launcher.ProfileProgress.FILE);
+			if (!file.isFile()) {
+				return 0;
+			}
+			final com.etheller.warsmash.launcher.ProfileProgress progress = com.etheller.warsmash.launcher.ProfileProgress
+					.fromJson(new String(java.nio.file.Files.readAllBytes(file.toPath()),
+							java.nio.charset.StandardCharsets.UTF_8), true);
+			return progress == null ? 0 : progress.level.level;
+		}
+		catch (final java.io.IOException | RuntimeException e) {
+			return 0;
+		}
 	}
 
 	/** The tablet footer: which game art the data holds, the music box and the versions. */
@@ -408,11 +549,10 @@ final class HomePage extends LauncherViews {
 			place(parent, badge, 48, 1694, 560, 68);
 		}
 		else {
-			// Under the logo, which is the top corner nothing else of Home's phone layout uses; the address needs more
-			// than the logo's width.
+			// Under the profile, which stands at the right edge; the address needs a width of its own.
 			badge.setGravity(Gravity.END);
-			final float left = b.logoX + b.logoW - BADGE_W;
-			place(parent, badge, left, b.logoY + b.logoH - 6, (b.logoX + b.logoW) - left, 52);
+			final float left = b.chipRight() - BADGE_W;
+			place(parent, badge, left, b.chipY + b.chipH + 6, b.chipRight() - left, 52);
 		}
 	}
 

@@ -65,11 +65,22 @@ final class LauncherDialogs extends LauncherViews {
 		final int[] origin = new int[2];
 		this.activity.root.getLocationInWindow(origin);
 		final float top = (at[1] - origin[1]) / this.activity.scale;
-		final float w = anchor.getWidth() / this.activity.scale;
-		final float x = Math.max(8, Math.min((at[0] - origin[0]) / this.activity.scale, b.width - 8 - w));
 		final float anchorH = anchor.getHeight() / this.activity.scale;
 		final float itemH = b.tablet ? Math.max(88, anchorH * 0.8f) : 96;
 		final float edge = b.tablet ? 14 : 8;
+		final float padLeft = b.tablet ? 16 : 10;
+		final float padRight = 8;
+		final TextView[] rows = new TextView[items.length];
+		float widest = 0;
+		for (int i = 0; i < items.length; i++) {
+			rows[i] = text(LauncherKit.glueText(items[i]), textSize,
+					colors != null ? colors[i] : i == selected ? this.activity.art.gold() : this.activity.art.text());
+			widest = Math.max(widest, rows[i].getPaint().measureText(rows[i].getText().toString()) / this.activity.scale);
+		}
+		// A narrow button opens a menu wide enough for its longest item, so no choice is cut short.
+		final float w = Math.min(b.width - 16, Math.max(anchor.getWidth() / this.activity.scale,
+				widest + padLeft + padRight + (2 * edge) + 4));
+		final float x = Math.max(8, Math.min((at[0] - origin[0]) / this.activity.scale, b.width - 8 - w));
 		// A long menu scrolls within the screen.
 		final float h = Math.min((items.length * itemH) + (2 * edge), b.height - 16);
 		float y = top + anchorH;
@@ -91,10 +102,9 @@ final class LauncherDialogs extends LauncherViews {
 		list.setClickable(true);
 		for (int i = 0; i < items.length; i++) {
 			final int choice = i;
-			final TextView item = text(LauncherKit.glueText(items[i]), textSize,
-					colors != null ? colors[i] : i == selected ? this.activity.art.gold() : this.activity.art.text());
+			final TextView item = rows[i];
 			item.setGravity(Gravity.CENTER_VERTICAL);
-			item.setPadding(px(b.tablet ? 16 : 10), 0, px(8), 0);
+			item.setPadding(px(padLeft), 0, px(padRight), 0);
 			markRow(item, i == selected);
 			onTap(item, false, v -> {
 				closeDialog();

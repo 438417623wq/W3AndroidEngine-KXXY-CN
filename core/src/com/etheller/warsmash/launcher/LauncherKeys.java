@@ -7,7 +7,10 @@ public final class LauncherKeys {
 	public static final String EDITION_ROC = "roc";
 	public static final String EDITION_TFT = "tft";
 	public static final String KEY_MUSIC = "music";
+	/** The skin the player chose; absent until they choose, and then the skin follows the game data. */
 	public static final String KEY_SKIN = "skin";
+	/** The skin the launcher showed last, for a game started without the launcher (desktop). */
+	public static final String KEY_SKIN_SHOWN = "skinShown";
 	public static final String KEY_ANIMATED = "animatedBackground";
 	/** Whether the launcher looks for a newer engine release when it starts (on by default), and the one skipped. */
 	public static final String KEY_UPDATE_CHECK = "updateCheck";
@@ -29,6 +32,8 @@ public final class LauncherKeys {
 	public static final String KEY_DIFFICULTY = "difficulty";
 	public static final String KEY_MAP = "customMap";
 	public static final String KEY_OPTIONS = "customOptions";
+	/** The slot settings of a custom game, kept per map: this prefix, a colon and the map's path. */
+	public static final String KEY_SLOTS = "customSlots";
 	public static final String KEY_SAVE = "save";
 	public static final String KEY_REPLAY = "replay";
 	public static final String KEY_RETURN_PAGE = "returnPage";

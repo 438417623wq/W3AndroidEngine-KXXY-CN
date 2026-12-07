@@ -16,7 +16,7 @@
 
 package com.etheller.warsmash.audio;
 
-import java.io.ByteArrayOutputStream;
+import java.io.BufferedInputStream;
 import java.io.InputStream;
 
 import com.badlogic.gdx.files.FileHandle;
@@ -62,11 +62,16 @@ public class Ogg {
 		}
 	}
 
-	static OggPcm decode(final InputStream stream) {
+	static OggPcm decode(final InputStream source) {
+		final BufferedInputStream stream = new BufferedInputStream(source);
+		final OggPcm other = AudioContent.decodeOther(stream, AudioContent.OGG);
+		if (other != null) {
+			return other;
+		}
 		OggInputStream input = null;
 		try {
 			input = new OggInputStream(stream);
-			final ByteArrayOutputStream output = new ByteArrayOutputStream(4096);
+			final OggPcm.Collector output = new OggPcm.Collector(Math.max(4096, (int) Math.min(input.getLength() * 8L, 1 << 24)));
 			final byte[] buffer = new byte[2048];
 			while (!input.atEnd()) {
 				final int length = input.read(buffer);
@@ -75,7 +80,7 @@ public class Ogg {
 				}
 				output.write(buffer, 0, length);
 			}
-			return new OggPcm(output.toByteArray(), input.getChannels(), input.getSampleRate());
+			return output.toPcm(input.getChannels(), input.getSampleRate());
 		}
 		finally {
 			StreamUtils.closeQuietly(input);

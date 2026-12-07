@@ -16,7 +16,8 @@
 
 package com.etheller.warsmash.audio;
 
-import java.io.ByteArrayOutputStream;
+import java.io.BufferedInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 
 import com.badlogic.gdx.files.FileHandle;
@@ -118,9 +119,24 @@ public class Mp3 {
 		}
 	}
 
-	static OggPcm decode(final InputStream stream) {
+	/** The decoded size of a stream: an MP3 of the usual bit rates grows about twelve times. */
+	private static int expectedPcmBytes(final InputStream stream) {
+		try {
+			return (int) Math.max(4096, Math.min(stream.available() * 12L, 1 << 24));
+		}
+		catch (final IOException ex) {
+			return 4096;
+		}
+	}
+
+	static OggPcm decode(final InputStream source) {
+		final BufferedInputStream stream = new BufferedInputStream(source);
+		final OggPcm other = AudioContent.decodeOther(stream, AudioContent.MP3);
+		if (other != null) {
+			return other;
+		}
 		// Note: This uses a slightly modified version of JLayer.
-		final ByteArrayOutputStream output = new ByteArrayOutputStream(4096);
+		final OggPcm.Collector output = new OggPcm.Collector(expectedPcmBytes(stream));
 		final Bitstream bitstream = new Bitstream(stream);
 		final MP3Decoder decoder = new MP3Decoder();
 		try {
@@ -147,7 +163,7 @@ public class Mp3 {
 				output.write(outputBuffer.getBuffer(), 0, outputBuffer.reset());
 			}
 			bitstream.close();
-			return new OggPcm(output.toByteArray(), channels, sampleRate);
+			return output.toPcm(channels, sampleRate);
 		}
 		catch (final Throwable ex) {
 			throw new GdxRuntimeException("Error reading audio data.", ex);

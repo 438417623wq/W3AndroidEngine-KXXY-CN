@@ -12,23 +12,18 @@ import java.util.List;
 import java.util.Set;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector3;
-import com.etheller.warsmash.common.FetchDataTypeName;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.parsers.w3x.War3Map;
 import com.etheller.warsmash.parsers.w3x.objectdata.Warcraft3MapObjectData;
 import com.etheller.warsmash.units.DataTable;
 import com.etheller.warsmash.units.Element;
-import com.etheller.warsmash.units.ObjectData;
 import com.etheller.warsmash.units.StandardObjectData;
 import com.etheller.warsmash.units.custom.WTS;
-import com.etheller.warsmash.units.manager.MutableObjectData.WorldEditorDataType;
 import com.etheller.warsmash.util.ImageUtils;
 import com.etheller.warsmash.util.Log;
-import com.etheller.warsmash.util.MappedData;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.util.WorldEditStrings;
 import com.etheller.warsmash.viewer5.FogSettings;
-import com.etheller.warsmash.viewer5.GenericResource;
 import com.etheller.warsmash.viewer5.Texture;
 import com.etheller.warsmash.viewer5.gl.Extensions;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer.SelectionCircleSize;
@@ -49,54 +44,12 @@ final class MapViewerLoading {
 	}
 
 	static void loadSLKs(final War3MapViewer viewer, final WorldEditStrings worldEditStrings) throws IOException {
-		final GenericResource terrain = viewer.loadMapGeneric("TerrainArt\\Terrain.slk", FetchDataTypeName.SLK,
-				War3MapViewer.stringDataCallback);
-		final GenericResource cliffTypes = viewer.loadMapGeneric("TerrainArt\\CliffTypes.slk", FetchDataTypeName.SLK,
-				War3MapViewer.stringDataCallback);
-		final GenericResource water = viewer.loadMapGeneric("TerrainArt\\Water.slk", FetchDataTypeName.SLK,
-				War3MapViewer.stringDataCallback);
-
-		// == when loaded, which is always in our system ==
-		viewer.terrainData.load(terrain.data.toString());
-		viewer.cliffTypesData.load(cliffTypes.data.toString());
-		viewer.waterData.load(water.data.toString());
-		// emit terrain loaded??
-
-		final GenericResource doodads = viewer.loadMapGeneric("Doodads\\Doodads.slk", FetchDataTypeName.SLK,
-				War3MapViewer.stringDataCallback);
-		final GenericResource doodadMetaData = viewer.loadMapGeneric("Doodads\\DoodadMetaData.slk", FetchDataTypeName.SLK,
-				War3MapViewer.stringDataCallback);
-		final GenericResource destructableData = viewer.loadMapGeneric("Units\\DestructableData.slk", FetchDataTypeName.SLK,
-				War3MapViewer.stringDataCallback);
-		final GenericResource destructableMetaData = viewer.loadMapGeneric("Units\\DestructableMetaData.slk",
-				FetchDataTypeName.SLK, War3MapViewer.stringDataCallback);
-
-		// == when loaded, which is always in our system ==
 		viewer.doodadsAndDestructiblesLoaded = true;
-		viewer.doodadsData.load(doodads.data.toString());
-		viewer.doodadMetaData.load(doodadMetaData.data.toString());
-		viewer.doodadsData.load(destructableData.data.toString());
-		viewer.destructableMetaData.load(destructableData.data.toString());
-		// emit doodads loaded
-
-		final GenericResource unitData = viewer.loadMapGeneric("Units\\UnitData.slk", FetchDataTypeName.SLK,
-				War3MapViewer.stringDataCallback);
-		final GenericResource unitUi = viewer.loadMapGeneric("Units\\unitUI.slk", FetchDataTypeName.SLK, War3MapViewer.stringDataCallback);
-		final GenericResource itemData = viewer.loadMapGeneric("Units\\ItemData.slk", FetchDataTypeName.SLK,
-				War3MapViewer.stringDataCallback);
-		final GenericResource unitMetaData = viewer.loadMapGeneric("Units\\UnitMetaData.slk", FetchDataTypeName.SLK,
-				War3MapViewer.stringDataCallback);
 
 		loadLightningData(viewer, worldEditStrings);
 		loadWeatherData(viewer, worldEditStrings);
 
-		// == when loaded, which is always in our system ==
 		viewer.unitsAndItemsLoaded = true;
-		viewer.unitsData.load(unitData.data.toString());
-		viewer.unitsData.load(unitUi.data.toString());
-		viewer.unitsData.load(itemData.data.toString());
-		viewer.unitMetaData.load(unitMetaData.data.toString());
-		// emit loaded
 
 		viewer.unitAckSoundsTable = new DataTable(worldEditStrings);
 		try (InputStream terrainSlkStream = viewer.dataSource.getResourceAsStream("UI\\SoundInfo\\UnitAckSounds.slk")) {
@@ -223,7 +176,7 @@ final class MapViewerLoading {
 		final LightningEffectModelHandler lightningEffectModelHandler = new LightningEffectModelHandler();
 		lightningEffectModelHandler.load(viewer);
 		for (final String key : viewer.lightningDataTable.keySet()) {
-			final War3ID typeId = War3ID.fromString(key);
+			final String typeId = key;
 			final Element element = viewer.lightningDataTable.get(key);
 			final String textureFilePath = ImageUtils.tableTexturePath(element.getField("Dir"), element.getField("file"));
 			final float avgSegLen = element.getFieldFloatValue("AvgSegLen");
@@ -256,6 +209,10 @@ final class MapViewerLoading {
 		}
 		viewer.weatherTypes = new HashMap<>();
 		for (final String key : weatherTable.keySet()) {
+			if (key.length() != 4) {
+				// Scripts name a weather effect by rawcode, so a longer row name from a map's own data cannot be used.
+				continue;
+			}
 			viewer.weatherTypes.put(War3ID.fromString(key), new WeatherType(key, weatherTable.get(key)));
 		}
 	}
@@ -373,13 +330,6 @@ final class MapViewerLoading {
 				}
 			}
 		}
-	}
-
-	static void applyModificationFile(final War3MapViewer viewer, final MappedData doodadsData2, final MappedData doodadMetaData2,
-			final ObjectData destructibles, final WorldEditorDataType dataType) {
-		// TODO condense ported MappedData from Ghostwolf and MutableObjectData from
-		// Retera
-
 	}
 
 }

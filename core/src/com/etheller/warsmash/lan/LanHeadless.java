@@ -248,6 +248,7 @@ public final class LanHeadless {
 			hc.options.observers = LanProtocol.OBSERVERS_REFEREES;
 			hc.map = details.info;
 			hc.maxSlots = details.playerSlots;
+			hc.playerMask = details.playerMask;
 			final String hostPort = System.getProperty("warsmash.lan.host");
 			hc.port = hostPort.isEmpty() ? LanProtocol.DEFAULT_PORT : Integer.parseInt(hostPort);
 			this.session.setAnnounce("1".equals(System.getProperty("warsmash.lan.announce")));

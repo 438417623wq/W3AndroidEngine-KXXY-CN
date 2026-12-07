@@ -12,6 +12,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttack;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttackListener;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttackMove;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.CUnitAttack;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.data.CUnitRace;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
@@ -126,6 +127,26 @@ final class CUnitAggro {
 		}
 	}
 
+	/**
+	 * Measured on 1.29: a unit that comes back (Revive, Resurrection, Reincarnation, Animate Dead) stays where it
+	 * is; what its last fight remembered of its post is dropped, and the post is taken again where it stands idle.
+	 * A creep keeps the spot of its camp.
+	 */
+	static void resetFightAfterRevival(final CUnit self) {
+		self.aggro.postFight = false;
+		self.aggro.postFightFromArea = false;
+		self.aggro.guardEngaged = false;
+		self.aggro.guardAwayTick = -1;
+		self.aggro.guardReturn = CUnit.GUARD_RETURN_NONE;
+		self.aggro.pendingAttackBackSource = null;
+		self.aggro.pendingAttackBackFromArea = false;
+		self.aggro.pendingSpellAnswerSource = null;
+		self.aggro.fightFromHelpCall = false;
+		if (!self.aggro.guarding) {
+			self.aggro.postSet = false;
+		}
+	}
+
 	static double distanceFromGuardSpot(final CUnit self) {
 		return StrictMath.sqrt(self.distanceSquaredNoCollision(self.aggro.guardX, self.aggro.guardY));
 	}
@@ -142,6 +163,15 @@ final class CUnitAggro {
 	static boolean isReturningFromLostTarget(final CUnit self) {
 		return (self.aggro.guardReturn == CUnit.GUARD_RETURN_LOST) && (self.orders.currentBehavior == self.moveBehavior)
 				&& (self.moveBehavior.getRangedBehavior() == null);
+	}
+
+	/**
+	 * Measured on 1.29: a unit walking an attack-move that is hit by an enemy turns on it, whatever its acquisition
+	 * range, as an idle unit does.
+	 */
+	static boolean isAttackMoving(final CUnit self) {
+		final CBehaviorAttackMove attackMove = self.getAttackMoveBehavior();
+		return (attackMove != null) && attackMove.isCurrentOrder();
 	}
 
 	static boolean isIdleForAttack(final CUnit self) {
@@ -166,6 +196,7 @@ final class CUnitAggro {
 
 	static void noteHit(final CUnit self, final CSimulation simulation, final CUnit source) {
 		if ((self.getHeroData() != null) && simulation.castsSpellsByItself(self.getPlayerIndex())
+				&& !simulation.isCampaignAiPlayer(self.getPlayerIndex())
 				&& CCreepCastAbility.hasHitCastSpell(self) && (simulation.getSeededRandom().nextFloat() < HIT_CAST_CHANCE)) {
 			self.aggro.hitCastSource = source;
 			self.aggro.hitCastTick = simulation.getGameTurnTick();
@@ -233,7 +264,8 @@ final class CUnitAggro {
 		self.aggro.pendingAttackBackFromArea = false;
 		final boolean critter = isCritter(self);
 		if (source.isDead() || source.isHidden() || source.isRemovedFromGame()
-				|| !(isIdleForAttack(self) || isReturningFromLostTarget(self) || (critter && isFleeing(self)))) {
+				|| !(isIdleForAttack(self) || isReturningFromLostTarget(self) || isAttackMoving(self)
+				|| (critter && isFleeing(self)))) {
 			return;
 		}
 		final CUnit attacker = source;
@@ -427,10 +459,10 @@ final class CUnitAggro {
 		final CUnit[] nearest = { attacker };
 		final double[] nearestDistance = { reach };
 		CUnit.callForHelpRect.set(self.getX() - reach, self.getY() - reach, reach * 2, reach * 2);
-		simulation.getWorldCollision().enumUnitsInRect(CUnit.callForHelpRect, (unit) -> {
-			if ((unit == self) || (unit == attacker) || unit.isDead() || unit.isHidden() || !unit.isAutoTargetable()
-					|| unit.isInvulnerable() || unit.isUnitType(CUnitTypeJass.SLEEPING)
-					|| owner.hasAlliance(unit.getPlayerIndex(), CAllianceType.PASSIVE)) {
+		simulation.getWorldCollision().enumUnitsInRectReadOnly(CUnit.callForHelpRect, (unit) -> {
+			if ((unit == self) || (unit == attacker) || owner.hasAlliance(unit.getPlayerIndex(), CAllianceType.PASSIVE)
+					|| unit.isDead() || unit.isHidden() || !unit.isAutoTargetable() || unit.isInvulnerable()
+					|| unit.isUnitType(CUnitTypeJass.SLEEPING)) {
 				return false;
 			}
 			final double unitDistance = self.distance(unit);
@@ -445,8 +477,20 @@ final class CUnitAggro {
 				}
 			}
 			return false;
-		});
+		}, passiveOwners(simulation, owner));
 		return nearest[0];
+	}
+
+	/** Bit n set for each player n (below the world's owner bits) that the owner is passive toward. */
+	static int passiveOwners(final CSimulation simulation, final CPlayer owner) {
+		int mask = 0;
+		for (int i = 0, n = Math.min(simulation.getGameData().getMaxPlayers(),
+				CWorldCollision.MAX_OWNER_MASK_BIT); i < n; i++) {
+			if (owner.hasAlliance(i, CAllianceType.PASSIVE)) {
+				mask |= 1 << i;
+			}
+		}
+		return mask;
 	}
 
 	/**
@@ -514,6 +558,23 @@ final class CUnitAggro {
 				neighbour.answerAlert(simulation, target);
 			}
 		}
+	}
+
+	/**
+	 * Measured on 1.29: a creep that dies to a hit brings its camp along as one that survives it does, the camp mates
+	 * acquiring the killer within the step; a killer that is gone by then wakes nobody.
+	 */
+	static void alertCampOfKilled(final CUnit self, final CSimulation simulation, final CUnit source,
+			final float damage) {
+		if ((source == null) || (source == self) || (damage <= 0) || (attackBackAttack(self, simulation, source) == null)) {
+			return;
+		}
+		// The camp answers at the step's end, so a killer a script removes in that step wakes nobody.
+		simulation.runAfterStep(() -> {
+			if (!source.isDead() && !source.isHidden() && !source.isRemovedFromGame()) {
+				alertCreeps(self, simulation, source);
+			}
+		});
 	}
 
 	static boolean answerAlert(final CUnit self, final CSimulation simulation, final CUnit target) {

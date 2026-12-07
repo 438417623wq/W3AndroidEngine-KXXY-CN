@@ -14,7 +14,6 @@ import com.etheller.warsmash.parsers.w3x.objectdata.Warcraft3MapRuntimeObjectDat
 import com.etheller.warsmash.parsers.w3x.w3i.War3MapW3i;
 import com.etheller.warsmash.units.Element;
 import com.etheller.warsmash.units.GameObject;
-import com.etheller.warsmash.units.manager.MutableObjectData.WorldEditorDataType;
 import com.etheller.warsmash.util.ArgbImage;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.War3ID;
@@ -52,11 +51,6 @@ final class MapViewerDoodads {
 	static void queueDoodadsAndDestructibles(final War3MapViewer viewer,
 			final Warcraft3MapRuntimeObjectData modifications, final War3MapW3i w3iFile, final MapLoader loader)
 			throws IOException {
-		MapViewerLoading.applyModificationFile(viewer, viewer.doodadsData, viewer.doodadMetaData, modifications.getDoodads(),
-				WorldEditorDataType.DOODADS);
-		MapViewerLoading.applyModificationFile(viewer, viewer.doodadsData, viewer.destructableMetaData, modifications.getDestructibles(),
-				WorldEditorDataType.DESTRUCTIBLES);
-
 		final War3MapDoo doo = viewer.mapMpq.readDoodads(w3iFile);
 
 		final List<com.etheller.warsmash.parsers.w3x.doo.Doodad> placed = new ArrayList<>();

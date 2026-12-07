@@ -97,6 +97,9 @@ public class CUnitType {
 	private final boolean canFlee;
 	private boolean canSleep;
 	private boolean hideOnMinimap;
+	private boolean hideHeroBar;
+	private boolean hideHeroMinimap;
+	private boolean hideHeroDeathMsg;
 	private int orientationInterpolation;
 	private int stockMax;
 	private int stockReplenishInterval;
@@ -548,6 +551,33 @@ public class CUnitType {
 
 	public void setHideOnMinimap(final boolean hideOnMinimap) {
 		this.hideOnMinimap = hideOnMinimap;
+	}
+
+	/** Hero - Hide Hero Interface Icon (hideHeroBar): the hero has no button in the hero bar. */
+	public boolean isHideHeroBar() {
+		return this.hideHeroBar;
+	}
+
+	public void setHideHeroBar(final boolean hideHeroBar) {
+		this.hideHeroBar = hideHeroBar;
+	}
+
+	/** Hero - Hide Hero Minimap Display (hideHeroMinimap): the minimap shows the hero as a unit, not a hero. */
+	public boolean isHideHeroMinimap() {
+		return this.hideHeroMinimap;
+	}
+
+	public void setHideHeroMinimap(final boolean hideHeroMinimap) {
+		this.hideHeroMinimap = hideHeroMinimap;
+	}
+
+	/** Hero - Hide Hero Death Message (hideHeroDeathMsg): the hero's death gives no "has fallen" message. */
+	public boolean isHideHeroDeathMsg() {
+		return this.hideHeroDeathMsg;
+	}
+
+	public void setHideHeroDeathMsg(final boolean hideHeroDeathMsg) {
+		this.hideHeroDeathMsg = hideHeroDeathMsg;
 	}
 
 	/** The row of the drawn facing's turn table (orientInterp). */

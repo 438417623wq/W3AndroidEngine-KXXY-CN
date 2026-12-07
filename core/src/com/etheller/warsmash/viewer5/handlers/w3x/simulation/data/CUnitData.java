@@ -226,6 +226,9 @@ public class CUnitData {
 	private static final String CAN_FLEE = "canFlee"; // replaced from 'ufle'
 	private static final String CAN_SLEEP = "canSleep";
 	private static final String HIDE_ON_MINIMAP = "hideOnMinimap"; // replaced from 'uhom'
+	private static final String HIDE_HERO_BAR = "hideHeroBar"; // replaced from 'uhhb'
+	private static final String HIDE_HERO_MINIMAP = "hideHeroMinimap"; // replaced from 'uhhm'
+	private static final String HIDE_HERO_DEATH_MSG = "hideHeroDeathMsg"; // replaced from 'uhhd'
 	private static final String STOCK_MAX = "stockMax"; // replaced from 'usma'
 	private static final String STOCK_REPLENISH_INTERVAL = "stockRegen"; // replaced from 'usrg'
 	private static final String STOCK_START_DELAY = "stockStart"; // replaced from 'usst'
@@ -802,7 +805,10 @@ public class CUnitData {
 				goldBountyAwardedSides, lumberBountyAwardedBase, lumberBountyAwardedDice, lumberBountyAwardedSides,
 				neutralBuildingShowMinimapIcon, tilesets, special);
 		unitTypeInstance.setCanSleep(unitType.getFieldAsBoolean(CAN_SLEEP, 0));
-		unitTypeInstance.setHideOnMinimap(hideOnMinimap(unitType));
+		unitTypeInstance.setHideOnMinimap(unitType.getFieldAsBoolean(HIDE_ON_MINIMAP, 0));
+		unitTypeInstance.setHideHeroBar(unitType.getFieldAsBoolean(HIDE_HERO_BAR, 0));
+		unitTypeInstance.setHideHeroMinimap(unitType.getFieldAsBoolean(HIDE_HERO_MINIMAP, 0));
+		unitTypeInstance.setHideHeroDeathMsg(unitType.getFieldAsBoolean(HIDE_HERO_DEATH_MSG, 0));
 		unitTypeInstance.setOrientationInterpolation(unitType.getFieldAsInteger(ORIENTATION_INTERPOLATION, 0));
 		unitTypeInstance.setStock(stockMaxOf(unitType),
 				unitType.getFieldAsInteger(STOCK_REPLENISH_INTERVAL, 0),
@@ -1217,6 +1223,9 @@ public class CUnitData {
 	}
 
 	public CUnitType getUnitTypeByJassLegacyName(final String jassLegacyName) {
+		if (jassLegacyName == null) {
+			return null;
+		}
 		final War3ID typeId = this.jassLegacyNameToUnitId.get(jassLegacyName);
 		if (typeId == null) {
 			if (this.jassLegacyNameMisses.contains(jassLegacyName)) {
@@ -1240,18 +1249,6 @@ public class CUnitData {
 			return null;
 		}
 		return getUnitType(typeId);
-	}
-
-	/**
-	 * Object editor changes and a map's own UnitUI.slk land in the UnitUI table, while the Reforged data also lists the
-	 * field in UnitSkin.txt, which a plain lookup finds first and so hid every map's setting.
-	 */
-	private static boolean hideOnMinimap(final GameObject unitType) {
-		final String unitUi = unitType.getFieldOfTable("UnitUI", HIDE_ON_MINIMAP);
-		if ((unitUi != null) && !unitUi.isEmpty()) {
-			return SafeParse.parseInt(unitUi.trim(), 0) != 0;
-		}
-		return unitType.getFieldAsBoolean(HIDE_ON_MINIMAP, 0);
 	}
 
 	private CUnitType getUnitTypeInstanceLightweight(final War3ID typeId, final GameObject unitType) {

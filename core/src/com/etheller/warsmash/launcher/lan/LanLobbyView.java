@@ -35,8 +35,13 @@ public final class LanLobbyView {
 		public int computerLevel;
 		public boolean ready;
 		public int pingMs;
-		/** The profile portrait the player chose (its number in the skin's portraits), or -1 when none is known. */
+		/**
+		 * The portrait the player chose as this skin shows it: its number in the skin's portraits (for the other
+		 * skin's, the one it is paired with), or -1 when none is known.
+		 */
 		public int portrait = -1;
+		/** The picture of the very portrait the player chose, which this device may lack; see LanPortraitId.pick. */
+		public String portraitFile;
 		/** Plays with a keyboard and mouse (the mark after the name). */
 		public boolean keyboardAndMouse;
 		/** The percent of the map this human has received or sent, or -1 when the map is not in transfer. */
@@ -45,8 +50,9 @@ public final class LanLobbyView {
 		public boolean mapSending;
 		/** Race, team, color and handicap can be changed by this player. */
 		public boolean editable;
-		/** The host can open the slot's menu (Open, Closed, Computer, Kick). */
+		/** The host can open the slot's menu (Open, Closed, Computer): an open, closed or computer slot. */
 		public boolean hostMenu;
+		/** Another person's seat that the host may take back; a seat a person holds has no menu of its own. */
 		public boolean kickable;
 	}
 
@@ -60,6 +66,8 @@ public final class LanLobbyView {
 		public int pingMs;
 		/** As {@link Row#portrait}. */
 		public int portrait = -1;
+		/** As {@link Row#portraitFile}. */
+		public String portraitFile;
 		/** The host can remove this watcher. */
 		public boolean kickable;
 	}
@@ -100,12 +108,21 @@ public final class LanLobbyView {
 		view.myId = myId;
 		view.iAmHost = (myId != LanProtocol.NO_PARTICIPANT) && (state.ownerId == myId);
 		view.canWatch = state.options.observers != LanProtocol.OBSERVERS_NONE;
+		int offered = 0;
 		for (final LanData.SlotInfo s : state.slots) {
+			if (s.kind != LanProtocol.SLOT_UNUSED) {
+				offered++;
+			}
+		}
+		for (final LanData.SlotInfo s : state.slots) {
+			if (s.kind == LanProtocol.SLOT_UNUSED) {
+				continue;
+			}
 			final Row row = new Row();
 			row.slot = s.index;
 			row.race = s.race;
 			// A team is a number up to the slot count, whatever a host that made the lobby before a map change left.
-			row.team = Math.min(s.team, Math.max(0, state.slots.size() - 1));
+			row.team = Math.min(s.team, Math.max(0, offered - 1));
 			row.color = s.color;
 			row.handicap = s.handicap;
 			switch (s.kind) {
@@ -115,15 +132,16 @@ public final class LanLobbyView {
 				row.name = s.name;
 				row.host = s.participantId == state.ownerId;
 				row.you = s.participantId == myId;
-				row.ready = s.ready;
+				// The host is ready by being the host.
+				row.ready = s.ready || row.host;
 				row.pingMs = s.pingMs;
 				row.keyboardAndMouse = s.controlScheme == LanProtocol.CONTROL_KBM;
 				row.portrait = portrait(state, s.participantId, reforgedSkin);
+				row.portraitFile = LanPortraitId.file(state.portraits.get(s.participantId), reforgedSkin);
 				row.editable = row.you;
-				row.hostMenu = view.iAmHost && !row.you;
-				row.kickable = row.hostMenu;
+				row.kickable = view.iAmHost && !row.you;
 				view.humans++;
-				if (s.ready) {
+				if (row.ready) {
 					view.readyHumans++;
 				}
 				if (row.you) {
@@ -167,6 +185,7 @@ public final class LanLobbyView {
 			w.keyboardAndMouse = o.controlScheme == LanProtocol.CONTROL_KBM;
 			w.pingMs = o.pingMs;
 			w.portrait = portrait(state, o.participantId, reforgedSkin);
+			w.portraitFile = LanPortraitId.file(state.portraits.get(o.participantId), reforgedSkin);
 			w.kickable = view.iAmHost && !w.you;
 			view.watchers.add(w);
 			if (w.you) {
@@ -182,18 +201,16 @@ public final class LanLobbyView {
 
 	/** What the host's main button does now. */
 	public enum HostAction {
-		READY, NOT_READY, START
+		/** Start Game, greyed until every other person who plays is ready. */
+		WAIT, START
 	}
 
-	/** Start once everyone is ready; until then the button is the host's own ready mark, like a guest's. */
+	/** The host is ready by being the host, so its button only starts the game, and only when the others are ready. */
 	public HostAction hostAction() {
-		if (canStart()) {
-			return HostAction.START;
-		}
-		return (this.mine != null) && this.mine.ready ? HostAction.NOT_READY : HostAction.READY;
+		return canStart() ? HostAction.START : HostAction.WAIT;
 	}
 
-	/** The host may start: every person who plays is ready (the host's own mark counts), and someone plays. */
+	/** The host may start: every person who plays is ready (the host always is), and someone plays. */
 	public boolean canStart() {
 		return this.iAmHost && (this.humans > 0) && (this.readyHumans == this.humans);
 	}

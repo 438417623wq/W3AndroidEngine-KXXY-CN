@@ -44,6 +44,20 @@ public class DataSourceFileHandle extends FileHandle {
 	}
 
 	/**
+	 * Names the file for something that keeps it past this data source (a copy on the disk, a file read ahead): the
+	 * same path of another map, or of other game data, is another key unless the file is the same.
+	 */
+	public String storageKey() {
+		final String origin = this.dataSource.originOf(path());
+		return origin == null ? path() : path() + "~" + origin;
+	}
+
+	/** {@link #storageKey()} of any file; the path alone for a file that is not read from a data source. */
+	public static String storageKey(final FileHandle file) {
+		return file instanceof DataSourceFileHandle ? ((DataSourceFileHandle) file).storageKey() : file.path();
+	}
+
+	/**
 	 * The file as {@link DataSource#opener} gives it, looked up now: it may be opened and read on another thread, and
 	 * is null where the data source reads only on the thread that uses it.
 	 */

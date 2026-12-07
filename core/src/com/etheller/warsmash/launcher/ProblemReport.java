@@ -42,10 +42,12 @@ public final class ProblemReport {
 	public static final String INFO = "report.txt";
 	public static final String REPLAY = "replay.wsr";
 	public static final String MARKS = "marks.txt";
+	public static final String AI_TRACE = "ai-trace.txt";
 	public static final String UNRECORDED_MARKS = "marks-unrecorded.txt";
 	public static final String SCREENSHOT = "screenshot.jpg";
 	public static final String SESSION_FOLDER = "sessions/";
 	public static final String CRASH_FOLDER = "crash/";
+	public static final String SCRIPT_FOLDER = "script/";
 	public static final String MAP_FOLDER = "map/";
 	public static final String SAVE_FOLDER = "save/";
 	private static final String PREFIX = "bug-report-";
@@ -72,10 +74,14 @@ public final class ProblemReport {
 		public File unrecordedMarks;
 		/** The screenshot of the moment marked last. */
 		public File screenshot;
+		/** What the game's computer players did up to the moment marked last. */
+		public File aiTrace;
 		/** The session logs, newest first. */
 		public final List<File> sessionLogs = new ArrayList<>();
 		/** The crash logs, newest first. */
 		public final List<File> crashLogs = new ArrayList<>();
+		/** The logs of the map scripts' errors, newest first; the newest goes in. */
+		public final List<File> scriptLogs = new ArrayList<>();
 		public File map;
 		public File save;
 	}
@@ -178,6 +184,13 @@ public final class ProblemReport {
 		if (crashes == 0) {
 			leftOut.add("Crash logs: none were written");
 		}
+		for (final File script : request.scriptLogs) {
+			if (script.isFile()) {
+				zip.text(SCRIPT_FOLDER + safeName(script.getName()), tail(read(script), CRASH_LIMIT),
+						"Script log " + script.getName());
+				break;
+			}
+		}
 		final List<File> sessions = new ArrayList<>();
 		for (final File session : request.sessionLogs) {
 			if (session.isFile()) {
@@ -197,6 +210,9 @@ public final class ProblemReport {
 		}
 		if ((request.unrecordedMarks != null) && request.unrecordedMarks.isFile()) {
 			zip.text(UNRECORDED_MARKS, read(request.unrecordedMarks), "Marked moments of a game without a replay");
+		}
+		if ((request.aiTrace != null) && request.aiTrace.isFile()) {
+			zip.text(AI_TRACE, read(request.aiTrace), "AI trace of the last marked moment");
 		}
 		if ((request.screenshot != null) && request.screenshot.isFile()) {
 			zip.file(SCREENSHOT, request.screenshot, "Screenshot of the last marked moment");

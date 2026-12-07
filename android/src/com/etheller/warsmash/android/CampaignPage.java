@@ -28,11 +28,13 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.etheller.warsmash.launcher.ProfileData;
 import com.etheller.warsmash.launcher.CampaignChoice;
 import com.etheller.warsmash.launcher.CampaignResult;
 import com.etheller.warsmash.launcher.GameResult;
 import com.etheller.warsmash.launcher.LauncherBoard;
 import com.etheller.warsmash.launcher.MapIssue;
+import com.etheller.warsmash.launcher.ProgressDelta;
 import com.etheller.warsmash.launcher.ResultMotion;
 import com.etheller.warsmash.launcher.SkinArt;
 import com.etheller.warsmash.viewer5.FogSettings;
@@ -341,8 +343,8 @@ final class CampaignPage extends LauncherViews {
 	}
 
 	/**
-	 * The Custom Campaigns page: the imported campaigns as the campaign page lists the game's, always in front of
-	 * Arthas's scene, with Import Campaign in the bottom row; the rail leads back as from the campaign page.
+	 * The Custom Campaigns page: the imported campaigns as the campaign page lists the game's, in front of the chosen
+	 * campaign's scene (Arthas's when none is chosen), with Import Campaign in the bottom row; the rail leads back as from the campaign page.
 	 */
 	void showCustomCampaigns() {
 		if (!campaignsReady(LauncherActivity.PAGE_CUSTOM_CAMPAIGNS)) {
@@ -352,9 +354,15 @@ final class CampaignPage extends LauncherViews {
 		final CampaignCatalog.Entry chosen = CampaignChoice.chosenCustomCampaign(this.activity.campaigns,
 				this.activity.preferences.getString(KEY_CUSTOM_CAMPAIGN, null));
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_CUSTOM_CAMPAIGNS, false);
-		final CampaignCatalog.Entry human = this.activity.campaigns.catalog.entryOfSection("Human");
-		sceneBehind(view, "roc_human", human != null ? human.getData().getBackground() : "HumanBackdrop",
-				human != null ? human.getData().getBackgroundFogSettings() : null);
+		if (chosen != null) {
+			// The page stands in front of the scene of the campaign chosen, as that campaign's own pages do.
+			sceneBehind(view, chosen);
+		}
+		else {
+			final CampaignCatalog.Entry human = this.activity.campaigns.catalog.entryOfSection("Human");
+			sceneBehind(view, "roc_human", human != null ? human.getData().getBackground() : "HumanBackdrop",
+					human != null ? human.getData().getBackgroundFogSettings() : null);
+		}
 		final FrameLayout content = content(view, 0);
 		final float rowH = campaignRowH();
 		final LinearLayout rows = scrollList(content, campaignListX(), 0, campaignListW(), b.contentH);
@@ -396,6 +404,16 @@ final class CampaignPage extends LauncherViews {
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final boolean reforged = this.activity.art.reforged() && this.activity.art.has(SkinArt.CHAPTER_OPEN);
+		// What the mission added is worked out before the result goes on, so that its notices are kept for a straight go-on too.
+		if (this.activity.returnDeltaBusy()) {
+			final int generation = loadingPage(rail(entry), LauncherActivity.PAGE_MISSIONS);
+			this.activity.returnDeltaThen(() -> {
+				if ((generation == this.activity.generation) && (this.activity.shown == LauncherActivity.PAGE_MISSIONS)) {
+					showMissions();
+				}
+			});
+			return;
+		}
 		if (CampaignResult.goesStraightOn(this.activity.campaignResult)) {
 			// A cinematic's victory goes on to the next mission with no result between, as the original does.
 			continueAfter(entry, this.activity.campaignResult);
@@ -484,7 +502,6 @@ final class CampaignPage extends LauncherViews {
 		if (chosenRow != null) {
 			reveal(chosenRow);
 		}
-		action(view, 0, glueLabel("BACK", getString(R.string.launcher_back)), v -> showCampaignList());
 		this.activity.setPage(view, LauncherActivity.PAGE_MISSIONS);
 	}
 
@@ -494,7 +511,7 @@ final class CampaignPage extends LauncherViews {
 		final boolean t = b.tablet;
 		final float nameSize = t ? 72 : 40;
 		final float headerSize = t ? 40 : 24;
-		final float nameY = t ? b.contentH - 20 - (nameSize * 1.2f) : 380;
+		final float nameY = t ? b.contentH - 20 - (nameSize * 1.2f) : b.contentH + campaignExtra() - 202;
 		final float nameW = campaignListX() - (t ? 60 : 24);
 		final TextView header = text(glueLabel(data.getHeader(), ""), headerSize, this.activity.art.gold());
 		header.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -738,11 +755,8 @@ final class CampaignPage extends LauncherViews {
 			place(view, mark, l.difficultyIconX, l.difficultyIconY, l.difficultyIcon, l.difficultyIcon);
 			fading.add(mark);
 		}
+		fading.addAll(addGainBar(view, entry, result, true));
 		animateResult(view, banner, titleView, px(l.h), fading);
-		action(view, 0, glueLabel("BACK", getString(R.string.launcher_back)), v -> {
-			this.activity.campaignResult = null;
-			showMissions();
-		});
 		this.activity.setPage(view, LauncherActivity.PAGE_MISSIONS);
 	}
 
@@ -792,11 +806,34 @@ final class CampaignPage extends LauncherViews {
 		final String label = CampaignResult.buttonLabel(result);
 		place(content, button(glueLabel(label), l.buttonH, b.buttonText,
 				v -> continueAfter(entry, result)), l.buttonX, l.buttonY, l.buttonW, l.buttonH);
-		action(view, 0, glueLabel("BACK", getString(R.string.launcher_back)), v -> {
-			this.activity.campaignResult = null;
-			showMissions();
-		});
+		addGainBar(view, entry, result, false);
 		this.activity.setPage(view, LauncherActivity.PAGE_MISSIONS);
+	}
+
+	/**
+	 * The bar of what the mission added to the profile, in the zone of the result page that is left free (given in the
+	 * design units of the screen). Empty when nothing is known of it.
+	 */
+	private List<View> addGainBar(final FrameLayout view, final CampaignCatalog.Entry entry, final GameResult result,
+			final boolean reforged) {
+		final ProgressDelta delta = this.activity.returnDelta();
+		final ProfileData data = this.activity.returnData();
+		if ((delta == null) || (data == null)) {
+			return new ArrayList<>();
+		}
+		final boolean t = this.activity.board.tablet;
+		final float x = t ? 640 : 386;
+		// The Reforged banner ends above the bar, so on the phone too the bar runs to the screen's edge, as on the tablet
+		// (35 units short of it); the classic panel stands beside the bar and ends it.
+		final float w = t ? 2285 : (reforged ? this.activity.board.width - 34 : 940) - 386;
+		final StringBuilder tip = new StringBuilder(missionName(entry, result));
+		final String[] difficulty = CampaignResult.difficulty(result.difficulty);
+		if (difficulty != null) {
+			tip.append('\n').append(glueLabel(difficulty[1]));
+		}
+		tip.append('\n').append(result.playTime());
+		return new ResultGainBar(this.activity).add(view, delta, data, x, t ? 1630 : 640, w, t ? 210 : 75,
+				tip.toString());
 	}
 
 	/** A thin line in the skin's line colour that fades out at both ends, as the classic section headers end. */

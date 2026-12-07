@@ -26,6 +26,7 @@ public abstract class CAbstractRangedBehavior implements CRangedBehavior {
 	private boolean wasWithinPropWindow = false;
 	private boolean wasInRange = false;
 	private boolean disableMove = false;
+	private boolean disableCollision = false;
 	private CBehaviorMove moveBehavior;
 	private boolean turningToCast = false;
 	/** Null in games saved before casts started on the 1.29 turn ticks; those start on the step the turn ends. */
@@ -43,6 +44,7 @@ public abstract class CAbstractRangedBehavior implements CRangedBehavior {
 		this.wasWithinPropWindow = false;
 		this.wasInRange = false;
 		cancelCastTurn(game);
+		this.disableCollision = disableCollision;
 		CBehaviorMove moveBehavior;
 		if (!this.unit.isMovementDisabled()) {
 			moveBehavior = this.unit.getMoveBehavior().reset(this.target, this, disableCollision);
@@ -57,9 +59,25 @@ public abstract class CAbstractRangedBehavior implements CRangedBehavior {
 			}
 			this.wasInRange = false;
 			resetBeforeMoving(game);
-			return this.unit.getMoveBehavior();
+			return this.moveBehavior;
 		}
 		return this;
+	}
+
+	/**
+	 * The behavior that walks this one to its target, or null when the unit cannot walk any more (its move ability was
+	 * taken away): the order then ends where the unit stands. A move ability put back in the meantime came with a new
+	 * behavior that knows nothing of this order, so it is given the order's target first.
+	 */
+	private CBehaviorMove walkBehavior() {
+		final CBehaviorMove current = this.unit.getMoveBehavior();
+		if (current == null) {
+			return null;
+		}
+		if (current != this.moveBehavior) {
+			this.moveBehavior = current.reset(this.target, this, this.disableCollision);
+		}
+		return this.moveBehavior;
 	}
 
 	protected abstract CBehavior update(CSimulation simulation, boolean withinFacingWindow);
@@ -92,10 +110,14 @@ public abstract class CAbstractRangedBehavior implements CRangedBehavior {
 			if (holdsBeforeMoving(simulation)) {
 				return this;
 			}
+			final CBehaviorMove walk = walkBehavior();
+			if (walk == null) {
+				return this.unit.pollNextOrderBehavior(simulation);
+			}
 			this.wasInRange = false;
 			cancelCastTurn(simulation);
 			resetBeforeMoving(simulation);
-			return this.unit.getMoveBehavior();
+			return walk;
 		}
 		this.wasInRange = true;
 		if (isFacingLocked()) {

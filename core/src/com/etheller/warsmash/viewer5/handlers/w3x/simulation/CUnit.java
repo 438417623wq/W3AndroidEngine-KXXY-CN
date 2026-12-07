@@ -20,6 +20,7 @@ import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedDefault;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedTransient;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 import com.etheller.warsmash.parsers.jass.triggers.UnitGroup;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.creeps.CCreepCastAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.orc.blademaster.CBuffWhirlWindCaster;
@@ -133,6 +134,9 @@ public class CUnit extends CWidget {
 	float handicap = 1f;
 	/** Vertex color {r, g, b, a} the game gave the unit (abilities, scripts), or null for its type's tint. */
 	private float[] vertexColor;
+	private Float scalingOverride;
+	private Float animationWalkSpeedOverride;
+	private Float animationRunSpeedOverride;
 	/** Team color a script gave the unit with SetUnitColor, or -1 while it shows its owner's color. */
 	@SavedDefault("-1")
 	private int teamColorOverride = -1;
@@ -292,6 +296,7 @@ public class CUnit extends CWidget {
 	transient Set<CRegion> priorContainingRegions = new LinkedHashSet<>();
 	transient boolean regionEventsDeferred;
 	transient boolean regionEventsLate;
+	transient boolean regionEventsSnapshot;
 	transient float deadScriptLife = Float.NaN;
 	transient List<PendingRegionEvent> pendingRegionEvents;
 
@@ -685,6 +690,31 @@ public class CUnit extends CWidget {
 		this.vertexColor = vertexColor;
 	}
 
+	/** The model scale the game gave the unit, or null while it has its type's. */
+	public Float getScalingOverride() {
+		return this.scalingOverride;
+	}
+
+	public void setScalingOverride(final Float scalingOverride) {
+		this.scalingOverride = scalingOverride;
+	}
+
+	public Float getAnimationWalkSpeedOverride() {
+		return this.animationWalkSpeedOverride;
+	}
+
+	public void setAnimationWalkSpeedOverride(final Float animationWalkSpeedOverride) {
+		this.animationWalkSpeedOverride = animationWalkSpeedOverride;
+	}
+
+	public Float getAnimationRunSpeedOverride() {
+		return this.animationRunSpeedOverride;
+	}
+
+	public void setAnimationRunSpeedOverride(final Float animationRunSpeedOverride) {
+		this.animationRunSpeedOverride = animationRunSpeedOverride;
+	}
+
 	public int getTeamColorOverride() {
 		return this.teamColorOverride;
 	}
@@ -694,6 +724,7 @@ public class CUnit extends CWidget {
 	}
 
 	public War3ID getTypeId() {
+		SimThreadGuard.assertSim();
 		return this.typeId;
 	}
 
@@ -701,6 +732,7 @@ public class CUnit extends CWidget {
 	 * @return facing in DEGREES
 	 */
 	public float getFacing() {
+		SimThreadGuard.assertSim();
 		return this.facing;
 	}
 
@@ -718,14 +750,17 @@ public class CUnit extends CWidget {
 	}
 
 	public float getMana() {
+		SimThreadGuard.assertSim();
 		return this.stats.mana;
 	}
 
 	public int getMaximumMana() {
+		SimThreadGuard.assertSim();
 		return this.stats.maximumMana;
 	}
 
 	public int getMaximumLife() {
+		SimThreadGuard.assertSim();
 		return this.stats.maximumLife;
 	}
 
@@ -969,6 +1004,7 @@ public class CUnit extends CWidget {
 
 	@Override
 	public float getFlyHeight() {
+		SimThreadGuard.assertSim();
 		return this.placement.flyHeight;
 	}
 
@@ -1014,6 +1050,7 @@ public class CUnit extends CWidget {
 	}
 
 	public int getPlayerIndex() {
+		SimThreadGuard.assertSim();
 		return this.playerIndex;
 	}
 
@@ -1022,6 +1059,8 @@ public class CUnit extends CWidget {
 			keepShownTeamColor(simulation, playerIndex);
 		}
 		this.playerIndex = playerIndex;
+		initSightCap(simulation);
+		simulation.getWorldCollision().ownerChanged();
 		if (changeColor) {
 			simulation.changeUnitColor(this, playerIndex);
 		}
@@ -1085,6 +1124,7 @@ public class CUnit extends CWidget {
 	}
 
 	public CUnitType getUnitType() {
+		SimThreadGuard.assertSim();
 		return this.unitType;
 	}
 
@@ -1140,6 +1180,11 @@ public class CUnit extends CWidget {
 	}
 
 	/** The enter events of a unit that is being created wait for the next tick, see {@code setLateCreationRegionEvents}. */
+	void setRegionEventsSnapshot(final boolean snapshot) {
+		this.regionEventsDeferred = snapshot;
+		this.regionEventsSnapshot = snapshot;
+	}
+
 	void setRegionEventsLate(final boolean late) {
 		this.regionEventsDeferred = late;
 		this.regionEventsLate = late;
@@ -1827,9 +1872,21 @@ public class CUnit extends CWidget {
 		this.computeUnitState(null, StateModBuffType.PAUSED);
 	}
 
+	/** Pausing a unit ends the channel of a spell it is held in (measured on 1.29: the cast ends with its end event). */
+	private void interruptChannel(final CSimulation game) {
+		if (isDead() || (this.orders.currentBehavior == null) || !this.orders.currentBehavior.isChanneling()) {
+			return;
+		}
+		order(game, new COrderNoTarget(this.playerIndex, 0, OrderIds.stop, false), false);
+		this.orders.lastStartedOrder = null;
+	}
+
 	/** PauseUnit from a script: a pause that stops an unpaused unit also separates it from units it overlaps. */
 	public void pauseByScript(final boolean paused, final CSimulation game) {
 		final boolean wasPaused = this.paused;
+		if (paused && !wasPaused) {
+			interruptChannel(game);
+		}
 		setPaused(paused);
 		if (paused && !wasPaused && this.paused) {
 			CUnitPlacement.separateFromOverlapping(this, game);
@@ -1874,6 +1931,7 @@ public class CUnit extends CWidget {
 	}
 
 	public boolean isPaused() {
+		SimThreadGuard.assertSim();
 		return this.paused;
 	}
 
@@ -1882,6 +1940,7 @@ public class CUnit extends CWidget {
 	}
 
 	public boolean isHidden() {
+		SimThreadGuard.assertSim();
 		return this.hidden;
 	}
 
@@ -2001,6 +2060,9 @@ public class CUnit extends CWidget {
 		if (isDead() && !wasDead) {
 			CUnitDeath.kill(this, simulation, null);
 		}
+		else if (wasDead && !isDead()) {
+			CUnitAggro.resetFightAfterRevival(this);
+		}
 		this.stateNotifier.lifeChanged();
 	}
 
@@ -2029,6 +2091,16 @@ public class CUnit extends CWidget {
 
 	public float getBuildQueueTimeRemaining(final CSimulation simulation) {
 		return CUnitProduction.getBuildQueueTimeRemaining(this, simulation);
+	}
+
+	/** The seconds the item at a queue place takes from start to end, for the interface to add up a wait. */
+	public float getBuildQueueItemTime(final CSimulation simulation, final int index) {
+		return CUnitProduction.buildQueueItemTime(this, simulation, index);
+	}
+
+	/** The game turn this unit last died on, which a revival leaves as it was. */
+	public int getDeathTurnTick() {
+		return this.death.deathTurnTick;
 	}
 
 	public void cancelBuildQueueItem(final CSimulation game, final int cancelIndex) {
@@ -2350,6 +2422,7 @@ public class CUnit extends CWidget {
 	}
 
 	public boolean isBuilding() {
+		SimThreadGuard.assertSim();
 		return this.structure;
 	}
 
@@ -2838,7 +2911,15 @@ public class CUnit extends CWidget {
 	}
 
 	public void updateFogOfWar(final CSimulation game, final CPlayerFogOfWar fogOfWar) {
-		CUnitVisibility.updateFogOfWar(this, game, fogOfWar);
+		CUnitVisibility.updateFogOfWarShared(this, game, fogOfWar);
+	}
+
+	void initSightCap(final CSimulation game) {
+		CUnitVisibility.initSightCap(this, game);
+	}
+
+	boolean seesLessThanSharedSight(final CSimulation game) {
+		return CUnitVisibility.seesLessThanSharedSight(this, game);
 	}
 
 	public void setExplodesOnDeath(final boolean explodesOnDeath) {
@@ -3160,6 +3241,10 @@ public class CUnit extends CWidget {
 		return ((this.visibility.unselectablePlayers & (1 << toPlayerIndex)) == 0);
 	}
 
+	public boolean isUntargetableBy(final int fromPlayerIndex) {
+		return ((this.visibility.untargetablePlayers & (1 << fromPlayerIndex)) != 0);
+	}
+
 	public boolean isUnenumerable() {
 		return this.unenumerable;
 	}
@@ -3176,6 +3261,36 @@ public class CUnit extends CWidget {
 
 	public void setHideOnMinimap(final boolean hideOnMinimap) {
 		this.visibility.hideOnMinimapField = hideOnMinimap ? (byte) 1 : (byte) 2;
+	}
+
+	/** Hide Hero Interface Icon: the hero has no button in the hero bar. */
+	public boolean isHideHeroBar() {
+		final byte field = this.visibility.hideHeroBarField;
+		return field == 0 ? this.unitType.isHideHeroBar() : (field == 1);
+	}
+
+	public void setHideHeroBar(final boolean hideHeroBar) {
+		this.visibility.hideHeroBarField = hideHeroBar ? (byte) 1 : (byte) 2;
+	}
+
+	/** Hide Hero Minimap Display: the minimap draws the hero as a unit, without the hero icon. */
+	public boolean isHideHeroMinimap() {
+		final byte field = this.visibility.hideHeroMinimapField;
+		return field == 0 ? this.unitType.isHideHeroMinimap() : (field == 1);
+	}
+
+	public void setHideHeroMinimap(final boolean hideHeroMinimap) {
+		this.visibility.hideHeroMinimapField = hideHeroMinimap ? (byte) 1 : (byte) 2;
+	}
+
+	/** Hide Hero Death Message: the hero's death gives no message to its owner and allies. */
+	public boolean isHideHeroDeathMsg() {
+		final byte field = this.visibility.hideHeroDeathMsgField;
+		return field == 0 ? this.unitType.isHideHeroDeathMsg() : (field == 1);
+	}
+
+	public void setHideHeroDeathMsg(final boolean hideHeroDeathMsg) {
+		this.visibility.hideHeroDeathMsgField = hideHeroDeathMsg ? (byte) 1 : (byte) 2;
 	}
 
 	/** UnitSetUsesAltIcon: the minimap shows the map's alternate icon (SetAltMinimapIcon) for this unit. */

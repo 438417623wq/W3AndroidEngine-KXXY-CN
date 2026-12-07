@@ -25,6 +25,7 @@ import com.badlogic.gdx.utils.viewport.Viewport;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.datasources.GameLanguage;
 import com.etheller.warsmash.fdfparser.FrameDefinitionVisitor;
+import com.etheller.warsmash.viewer5.handlers.mdx.ReplaceableIds;
 import com.etheller.warsmash.parsers.fdf.datamodel.AnchorDefinition;
 import com.etheller.warsmash.parsers.fdf.datamodel.BackdropCornerFlags;
 import com.etheller.warsmash.parsers.fdf.datamodel.ControlStyle;
@@ -102,6 +103,7 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 	public static final float SCRIPT_SPRITE_DEPTH = 0.7f;
 	private static final boolean PIN_FAIL_IS_FATAL = false;
 	private final DataSource dataSource;
+	private final java.util.Map<Texture, Float> textureOpacities = new java.util.IdentityHashMap<>();
 	private final Element skin;
 	private DataTable localizedHotkeys;
 	private final Viewport viewport;
@@ -201,10 +203,11 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 			final float minWorldHeight = ((ExtendViewport) this.viewport).getMinWorldHeight();
 			if (this.wideRoot) {
 				final float worldWidth = Math.max(minWorldWidth, this.viewport.getWorldWidth());
-				this.renderBounds.set((minWorldWidth - worldWidth) / 2, 0, worldWidth, minWorldHeight);
+				this.renderBounds.set((minWorldWidth - worldWidth) / 2, 0, worldWidth,
+						Math.min(minWorldHeight, this.viewport.getWorldHeight()));
 			}
 			else {
-				this.renderBounds.set(0, 0, minWorldWidth, minWorldHeight);
+				this.renderBounds.set(0, 0, minWorldWidth, Math.min(minWorldHeight, this.viewport.getWorldHeight()));
 			}
 		}
 		else {
@@ -2157,8 +2160,45 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 		return (nonFdfY / viewport.getWorldHeight()) * 0.6f;
 	}
 
+	/** The swatch of a player colour; colours the data has no texture for wrap, see ReplaceableIds. */
+	public Texture loadTeamColorTexture(final int colorIndex) {
+		return loadTexture(ReplaceableIds.getTeamTexturePath(this.dataSource, 1, colorIndex));
+	}
+
 	public Texture loadTexture(final String path) {
 		return loadTexture(path, true);
+	}
+
+	/**
+	 * The mean opacity, 0 to 1, of a texture this interface has loaded, read from the file's own pixels (the texture
+	 * lives on the graphics card); 1 for one that did not come from a file here.
+	 */
+	public float textureOpacity(final Texture texture) {
+		if (texture == null) {
+			return 1f;
+		}
+		final Float known = this.textureOpacities.get(texture);
+		if (known != null) {
+			return known;
+		}
+		float opacity = 1f;
+		for (final java.util.Map.Entry<String, Texture> entry : this.pathToTexture.entrySet()) {
+			if (entry.getValue() == texture) {
+				try {
+					final String path = entry.getKey();
+					final int dot = path.lastIndexOf('.');
+					final ImageUtils.RgbaImage image = ImageUtils.getAnyExtensionRgbaImage(this.dataSource,
+							(dot == -1 ? path : path.substring(0, dot)) + ".blp", "texture", false, 64);
+					opacity = ImageUtils.meanOpacity(image.getPixels(), image.getWidth() * image.getHeight());
+				}
+				catch (final java.io.IOException | RuntimeException ignored) {
+					opacity = 1f;
+				}
+				break;
+			}
+		}
+		this.textureOpacities.put(texture, opacity);
+		return opacity;
 	}
 
 	/**
@@ -2351,6 +2391,12 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 
 	public String getTrigStr(final String value) {
 		return WTS.resolve(this.mapStrings, value);
+	}
+
+	/** A script's string as text to show: a null string (never assigned, or set to null) shows as an empty line. */
+	public String getDisplayedTrigStr(final String value) {
+		final String text = getTrigStr(value);
+		return text == null ? "" : text;
 	}
 
 	public GlyphLayout getGlyphLayout() {

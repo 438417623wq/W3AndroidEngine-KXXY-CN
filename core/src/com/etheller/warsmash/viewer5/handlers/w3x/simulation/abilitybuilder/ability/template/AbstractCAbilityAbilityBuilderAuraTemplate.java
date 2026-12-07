@@ -29,6 +29,7 @@ public abstract class AbstractCAbilityAbilityBuilderAuraTemplate extends Ability
 	private static final int LEAVE_GROUP_TICKS = CTimer.wholeSteps(3);
 	private static final int ENTER_GROUP_TICKS = CTimer.wholeSteps(0.4);
 	private static final int RESET_GROUP_TICKS = LEAVE_GROUP_TICKS * 2;
+	private static final int FIRST_ENTER_TICK = CTimer.wholeSteps(0.5f) - 1;
 	private static final Rectangle recycleRect = new Rectangle();
 
 	protected List<CAbilityTypeAbilityBuilderLevelData> levelData;
@@ -37,6 +38,8 @@ public abstract class AbstractCAbilityAbilityBuilderAuraTemplate extends Ability
 	protected Set<CUnit> auraGroup;
 	private int lastSeenLevel = 0;
 	private int loopTick = 0;
+	private int enterFromTick = 0;
+	private boolean entering = true;
 	private final AuraCheckClock checkClock = new AuraCheckClock();
 	private boolean expiringAfterDeath = false;
 	private boolean removalExpiry = false;
@@ -76,6 +79,11 @@ public abstract class AbstractCAbilityAbilityBuilderAuraTemplate extends Ability
 		this.auraGroup = new LinkedHashSet<>();
 		this.localStore.put(ABLocalStoreKeys.AURAGROUP, this.auraGroup);
 		this.lastSeenLevel = getLevel();
+		// Measured on 1.29: an aura given to a unit takes its first units half a second later, its leave checks
+		// still count from the add.
+		this.enterFromTick = FIRST_ENTER_TICK;
+		this.entering = false;
+		this.loopTick = 0;
 		onAuraStarted(game, unit);
 	}
 
@@ -131,6 +139,11 @@ public abstract class AbstractCAbilityAbilityBuilderAuraTemplate extends Ability
 		}
 		if (clockState == AuraCheckClock.RESUME) {
 			this.loopTick = 0;
+			this.enterFromTick = 0;
+			this.entering = true;
+		}
+		if (!this.entering && (this.loopTick >= this.enterFromTick)) {
+			this.entering = true;
 		}
 		// Every unit of the aura follows a level change before any joins at the new level, so that each one holds the
 		// effects of the level it is later removed at.
@@ -148,7 +161,7 @@ public abstract class AbstractCAbilityAbilityBuilderAuraTemplate extends Ability
 				}
 			}
 		}
-		if ((this.loopTick % ENTER_GROUP_TICKS) == 0) {
+		if (this.entering && (Math.floorMod(this.loopTick - this.enterFromTick, ENTER_GROUP_TICKS) == 0)) {
 			recycleRect.set(unit.getX() - this.range, unit.getY() - this.range, this.range * 2, this.range * 2);
 			game.getWorldCollision().enumUnitsInRect(recycleRect, new CUnitEnumFunction() {
 				@Override

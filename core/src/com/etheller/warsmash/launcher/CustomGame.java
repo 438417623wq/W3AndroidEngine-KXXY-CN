@@ -14,6 +14,7 @@ public final class CustomGame {
 	public static final int SLOT_OPEN = 0;
 	public static final int SLOT_COMPUTER_NEWBIE = 2;
 	public static final int SLOT_COMPUTER_NORMAL = 3;
+	public static final int SLOT_COMPUTER_INSANE = 4;
 	/** Race item indexes as the lobby and the map information count them: 0 is random. */
 	public static final String[][] RACES = { { "RANDOM" }, { "HUMAN" }, { "ORC" }, { "UNDEAD" }, { "NIGHT_ELF" } };
 	/** Advanced options in the order of the launch contract's names; Lock Teams is on in a new lobby. */
@@ -127,6 +128,80 @@ public final class CustomGame {
 		for (int i = 0; i < count; i++) {
 			resolveColor(details, i);
 		}
+	}
+
+	/** The prefs key under which the slot settings of a map are remembered. */
+	public static String slotsKey(final String mapPath) {
+		return LauncherKeys.KEY_SLOTS + ":" + mapPath;
+	}
+
+	/** The slot settings as the launcher stores them for the map: types, races, teams and colours, slot by slot. */
+	public String slotsState() {
+		final StringBuilder state = new StringBuilder();
+		for (int i = 0; i < this.slotTypes.length; i++) {
+			state.append(i > 0 ? ";" : "").append(this.slotTypes[i]).append(',').append(this.slotRaces[i]).append(',')
+					.append(this.slotTeams[i]).append(',').append(this.slotColors[i]);
+		}
+		return state.toString();
+	}
+
+	/**
+	 * Puts the settings a game of this map was started with back over the first setup, as the original keeps its
+	 * lobby between games. Nothing changes when they do not fit the map (another slot count, a hidden or fixed slot).
+	 *
+	 * @return whether they were restored
+	 */
+	public boolean restoreSlots(final GameCatalog.MapDetails details, final String stored) {
+		final int count = this.slotTypes.length;
+		if ((stored == null) || fixedSlots(details)) {
+			return false;
+		}
+		final String[] slots = stored.split(";");
+		if (slots.length != count) {
+			return false;
+		}
+		final int[] types = new int[count];
+		final int[] races = new int[count];
+		final int[] teams = new int[count];
+		final int[] colors = new int[count];
+		int you = 0;
+		for (int i = 0; i < count; i++) {
+			final String[] fields = slots[i].split(",");
+			if (fields.length != 4) {
+				return false;
+			}
+			try {
+				types[i] = Integer.parseInt(fields[0]);
+				races[i] = Integer.parseInt(fields[1]);
+				teams[i] = Integer.parseInt(fields[2]);
+				colors[i] = Integer.parseInt(fields[3]);
+			}
+			catch (final NumberFormatException e) {
+				return false;
+			}
+			final boolean hidden = this.slotTypes[i] == SLOT_HIDDEN;
+			final boolean userSlot = details.slots.get(i).type == 1;
+			if ((types[i] == SLOT_HIDDEN) != hidden || (types[i] < SLOT_HIDDEN) || (types[i] > SLOT_COMPUTER_INSANE)
+					|| (races[i] < 0) || (races[i] >= RACES.length) || (teams[i] < -1) || (teams[i] >= PLAYER_COLORS.length)
+					|| (colors[i] < -1) || (colors[i] >= PLAYER_COLORS.length)
+					|| ((types[i] == SLOT_YOU) && !userSlot)) {
+				return false;
+			}
+			if (types[i] == SLOT_YOU) {
+				you++;
+			}
+		}
+		if (you != 1) {
+			return false;
+		}
+		this.slotTypes = types;
+		this.slotRaces = races;
+		this.slotTeams = teams;
+		this.slotColors = colors;
+		for (int i = 0; i < count; i++) {
+			resolveColor(details, i);
+		}
+		return true;
 	}
 
 	/** Whether a slot is played by somebody: the player or a computer; open, closed and hidden slots hold no colour. */

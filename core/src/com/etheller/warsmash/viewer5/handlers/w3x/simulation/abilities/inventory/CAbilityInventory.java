@@ -135,16 +135,27 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 			}
 		}
 		else if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
-			final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
-			final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
-			if (itemsHeldAbilitiesForSlot.isEmpty()) {
+			final int slot = itemUseSlot(game, orderId);
+			if (slot < 0) {
 				return false;
 			}
+			final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 			if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 				final CAbility cAbility = itemsHeldAbilitiesForSlot.get(0);
 				int forwardedOrderId = orderId;
 				if (cAbility instanceof SingleOrderAbility) {
 					forwardedOrderId = ((SingleOrderAbility) cAbility).getBaseOrderId();
+				}
+				// An order that did not come from the command card (a script, a replay) is not checked before it gets
+				// here; an item still cooling down or short of mana does nothing and spends nothing.
+				final ExternStringMsgAbilityActivationReceiver activation = new ExternStringMsgAbilityActivationReceiver();
+				cAbility.checkCanUse(game, caster, playerIndex, forwardedOrderId, false, activation.reset());
+				if (!activation.isUseOk()) {
+					final String errorKey = activation.getExternStringKey();
+					if ((errorKey != null) && !errorKey.isEmpty()) {
+						game.getCommandErrorListener().showInterfaceError(playerIndex, errorKey);
+					}
+					return false;
 				}
 				final boolean checkResult = cAbility.checkBeforeQueue(game, caster, playerIndex, forwardedOrderId,
 						false, target);
@@ -293,7 +304,11 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		if ((orderId < OrderIds.itemUseFirst(nineSlots(game))) || (orderId > OrderIds.itemUseLast(nineSlots(game)))) {
 			return null;
 		}
-		for (final CAbility ability : getAbilitiesInSlot(orderId - OrderIds.itemUseFirst(nineSlots(game)))) {
+		final int slot = itemUseSlot(game, orderId);
+		if (slot < 0) {
+			return null;
+		}
+		for (final CAbility ability : getAbilitiesInSlot(slot)) {
 			if (ability instanceof CAbilityItemSpellBook) {
 				return (CAbilityItemSpellBook) ability;
 			}
@@ -330,7 +345,10 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 	public CBehavior begin(final CSimulation game, final CUnit caster, final int playerIndex, final int orderId,
 			final boolean autoOrder, final CWidget target) {
 		if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
-			final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
+			final int slot = itemUseSlot(game, orderId);
+			if (slot < 0) {
+				return caster.pollNextOrderBehavior(game);
+			}
 			final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 			if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 				final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
@@ -365,7 +383,10 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 	public CBehavior begin(final CSimulation game, final CUnit caster, final int playerIndex, final int orderId,
 			final boolean autoOrder, final AbilityPointTarget point) {
 		if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
-			final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
+			final int slot = itemUseSlot(game, orderId);
+			if (slot < 0) {
+				return caster.pollNextOrderBehavior(game);
+			}
 			final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 			if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 				final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
@@ -385,7 +406,10 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 	public CBehavior beginNoTarget(final CSimulation game, final CUnit caster, final int playerIndex, final int orderId,
 			final boolean autoOrder) {
 		if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
-			final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
+			final int slot = itemUseSlot(game, orderId);
+			if (slot < 0) {
+				return caster.pollNextOrderBehavior(game);
+			}
 			final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 			if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 				final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
@@ -460,7 +484,11 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 			}
 			else {
 				if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
-					final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
+					final int slot = itemUseSlot(game, orderId);
+					if (slot < 0) {
+						receiver.orderIdNotAccepted();
+						return;
+					}
 					final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 					if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 						final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
@@ -515,7 +543,11 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 			final AbilityTargetCheckReceiver<AbilityPointTarget> receiver) {
 		if (orderId != OrderIds.dropitem) {
 			if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
-				final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
+				final int slot = itemUseSlot(game, orderId);
+				if (slot < 0) {
+					receiver.orderIdNotAccepted();
+					return;
+				}
 				final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 				if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 					final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
@@ -542,7 +574,11 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 	public void checkCanTargetNoTarget(final CSimulation game, final CUnit unit, final int playerIndex,
 			final int orderId, final boolean autoOrder, final AbilityTargetCheckReceiver<Void> receiver) {
 		if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
-			final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
+			final int slot = itemUseSlot(game, orderId);
+			if (slot < 0) {
+				receiver.orderIdNotAccepted();
+				return;
+			}
 			final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 			if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 				final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
@@ -570,8 +606,8 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		}
 		if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
 			if (this.canUseItems) {
-				final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
-				if (getAbilitiesInSlot(slot).isEmpty()) {
+				final int slot = itemUseSlot(game, orderId);
+				if ((slot < 0) || (getAbilitiesInSlot(slot).size() < 1)) {
 					receiver.notAnActiveAbility();
 				}
 				else {
@@ -842,7 +878,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		}
 	}
 
-	/** The cooldown an item's ability runs on the unit: the item's group for the ability builder kind, its code otherwise. */
+	/** The cooldown an item's ability runs on the unit: the item's group when it has one, its code otherwise. */
 	public static War3ID cooldownKey(final CItem item, final CAbility ability) {
 		if (ability instanceof AbilityBuilderAbility) {
 			if (item.getItemType().isIgnoreCooldown()) {
@@ -851,7 +887,11 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 			final War3ID group = item.getItemType().getCooldownGroup();
 			return (group != null) ? group : ability.getCode();
 		}
-		return (ability instanceof CAbilitySpellBase) ? ability.getCode() : null;
+		if (ability instanceof CAbilitySpellBase) {
+			final War3ID group = item.getItemType().isIgnoreCooldown() ? null : item.getItemType().getCooldownGroup();
+			return (group != null) ? group : ability.getCode();
+		}
+		return null;
 	}
 
 	private static void applyCarriedCooldowns(final CSimulation simulation, final CUnit hero, final CItem item) {
@@ -1098,6 +1138,18 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		return item;
 	}
 
+
+	/** The slot an item-use order names, or -1 when this inventory has no such slot. */
+	private int itemUseSlot(final CSimulation game, final int orderId) {
+		final int slot = orderId - OrderIds.itemUseFirst(nineSlots(game));
+		return ((slot >= 0) && (slot < this.itemsHeld.length)) ? slot : -1;
+	}
+
+	/** Item slot orders are for the unit that holds the item; the rest of a selected group does not take them. */
+	@Override
+	public boolean isUniqueCast() {
+		return true;
+	}
 
 	private static boolean nineSlots(final CSimulation game) {
 		return game.getGameData().isUseNineItemInventory();

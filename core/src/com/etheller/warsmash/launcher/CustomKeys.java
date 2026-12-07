@@ -33,6 +33,7 @@ public final class CustomKeys {
 	private static final String KEY_COLOUR = "|cffffcc00";
 
 	private final Map<String, Map<String, String>> sections = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+	private static volatile File earlier;
 	private boolean grid;
 
 	public CustomKeys(final boolean grid) {
@@ -44,22 +45,40 @@ public final class CustomKeys {
 	 * automated runs never take the player's own keys.
 	 */
 	public static File playerFile() {
+		return playerFile(Gdx.files.local(FILE).file());
+	}
+
+	/**
+	 * @param ownFolderFile the file in the application's own storage, which the keys are kept in unless the platform
+	 *                      named a folder for the player's files; there they lie beside the profiles
+	 */
+	public static File playerFile(final File ownFolderFile) {
 		final String preferences = System.getProperty("warsmash.prefs");
 		if ((preferences != null) && !preferences.isEmpty()) {
 			return new File(preferences, FILE);
 		}
-		return Gdx.files.local(FILE).file();
+		final File root = StorageRoot.root();
+		return root == null ? ownFolderFile : new File(root, FILE);
+	}
+
+	/**
+	 * The file an earlier version kept the keys in, read while the file in the player's folder is not there and the
+	 * copy could not be made; null when the keys were copied or never were in the application's own storage.
+	 */
+	public static void setEarlierFile(final File file) {
+		earlier = file;
 	}
 
 	/** The player's file, or no keys of their own when there is none. */
 	public static CustomKeys read(final File file, final boolean grid) {
 		final CustomKeys keys = new CustomKeys(grid);
-		if ((file != null) && file.isFile()) {
-			try (InputStream in = new FileInputStream(file)) {
+		final File source = (file != null) && !file.isFile() && (earlier != null) && earlier.isFile() ? earlier : file;
+		if ((source != null) && source.isFile()) {
+			try (InputStream in = new FileInputStream(source)) {
 				keys.read(in);
 			}
 			catch (final IOException e) {
-				LauncherLog.w("Unable to read " + file, e);
+				LauncherLog.w("Unable to read " + source, e);
 			}
 		}
 		return keys;

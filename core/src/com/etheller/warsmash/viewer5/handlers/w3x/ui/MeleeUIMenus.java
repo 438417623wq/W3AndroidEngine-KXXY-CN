@@ -82,16 +82,19 @@ final class MeleeUIMenus {
 
 		this.ui.questsButton = (SimpleButtonFrame) this.ui.rootFrame.getFrameByName("UpperButtonBarQuestsButton", 0);
 		this.ui.questDialog = new MeleeQuestDialog(this.ui.rootFrame, this.ui.uiViewport,
-				this.ui.war3MapViewer.simulation.getQuestLog());
+				this.ui.war3MapViewer.simulation.getQuestLog(), this.ui.war3MapViewer::whileSimulationHeld);
 		this.ui.questsButton.setOnClick(this::toggleQuestDialog);
 		this.menuButton = (SimpleButtonFrame) this.ui.rootFrame.getFrameByName("UpperButtonBarMenuButton", 0);
 		this.alliesButton = (SimpleButtonFrame) this.ui.rootFrame.getFrameByName("UpperButtonBarAlliesButton", 0);
 		this.ui.allianceDialog = new MeleeAllianceDialog(this.ui.rootFrame, this.ui.uiViewport,
 				this.ui.war3MapViewer.simulation, this.ui.localPlayer, this.ui.war3MapViewer.isCampaignGame(),
 				this.ui.unitOrderListener);
+		this.ui.allianceDialog.setSimulationHold(this.ui.war3MapViewer::whileSimulationHeld,
+				this.ui.war3MapViewer::isSimulationThreaded);
 		this.ui.scoreScreen = new MeleeScoreScreen(this.ui.rootFrame, this.ui.uiViewport,
 				this.ui.war3MapViewer.simulation, this.ui.war3MapViewer.getAllObjectData(),
 				this.ui.war3MapViewer.getLocalPlayerIndex(), this.ui::quitMission);
+		this.ui.scoreScreen.setSimulationHold(this.ui.war3MapViewer::whileSimulationHeld);
 		if (this.ui.war3MapViewer.getGameTurnManager() instanceof com.etheller.warsmash.lan.LockstepTurnManager) {
 			final com.etheller.warsmash.lan.LanPlay play = ((com.etheller.warsmash.lan.LockstepTurnManager) this.ui.war3MapViewer
 					.getGameTurnManager()).play();
@@ -287,11 +290,15 @@ final class MeleeUIMenus {
 					}
 				}, () -> {
 					this.ui.musicPlayer.optionsChanged();
+					this.ui.multiboard.reloadArenaChoice();
 					// The world is redrawn at the new scale from the next frame.
 					final RenderScaleStore store = RenderScaleStore.Holder.get();
 					if (store != null) {
 						this.ui.war3MapViewer.setRenderScale(store.percent() / 100f);
 					}
+				}, () -> {
+					this.closeMenuAction.run();
+					this.ui.openTouchLayoutEditor();
 				}, this.ui.war3MapViewer.getGameData());
 		this.ui.openMenuAction = () -> this.menuButton.onClick(Input.Buttons.LEFT);
 		this.closeMenuAction = () -> returnButton.onClick(Input.Buttons.LEFT);
@@ -453,12 +460,30 @@ final class MeleeUIMenus {
 		return (GlueTextButtonFrame) made;
 	}
 
+	private boolean timeIndicatorShifted;
+
 	void createTimeIndicator() {
 		// Create the Time Indicator (clock)
 		this.ui.timeIndicator = (SpriteFrame) this.ui.rootFrame.createFrame("TimeOfDayIndicator", this.ui.rootFrame, 0,
 				0);
 		this.ui.timeIndicator.setSequence(0); // play the stand
 		this.ui.timeIndicator.setAnimationSpeed(0.0f); // do not advance automatically
+	}
+
+	/**
+	 * The clock's model is made for the top of the whole 4:3 design, so a larger interface, which shows only the lower
+	 * part of its design, moves it down by what is not shown.
+	 */
+	void anchorTimeIndicator() {
+		final float hidden = Math.min(0, this.ui.uiViewport.getWorldHeight() - this.ui.uiViewport.getMinWorldHeight());
+		if ((this.ui.timeIndicator == null) || ((hidden == 0) && !this.timeIndicatorShifted)) {
+			return;
+		}
+		this.timeIndicatorShifted = hidden != 0;
+		this.ui.timeIndicator.clearFramePointAssignments();
+		this.ui.timeIndicator
+				.addSetPoint(new SetPoint(FramePoint.BOTTOMLEFT, this.ui.consoleUI, FramePoint.BOTTOMLEFT, 0, hidden));
+		this.ui.timeIndicator.positionBounds(this.ui.rootFrame, this.ui.uiViewport);
 	}
 
 	private void updateEscMenuCurrentPanel(final UIFrame escMenuBackdrop, final UIFrame escMenuMainPanel,

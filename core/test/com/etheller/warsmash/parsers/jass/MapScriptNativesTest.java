@@ -54,4 +54,25 @@ class MapScriptNativesTest {
 		assertEquals("Native Nope does not exist",
 				MapScriptNatives.refusal(natives("GetUnitName"), natives("Nope"), Collections.emptySet()));
 	}
+
+	@Test
+	void declaringTheNativesOfAMapPlatformIsAccepted() {
+		assertNull(MapScriptNatives.refusal(natives("GetUnitName"),
+				natives("DzFrameHideInterface", "EXGetUnitReal", "JNObjectUserInit", "BitAnd", "IsHostPlayer"),
+				Collections.emptySet()));
+	}
+
+	@Test
+	void aNativeThatOnlyLooksLikeAPlatformOneIsRefused() {
+		assertEquals("Native Dzone does not exist",
+				MapScriptNatives.refusal(natives("GetUnitName"), natives("Dzone"), Collections.emptySet()));
+		assertEquals("Native Dz does not exist",
+				MapScriptNatives.refusal(natives("GetUnitName"), natives("Dz"), Collections.emptySet()));
+	}
+
+	@Test
+	void aPlatformNativeTheGameAlreadyHasIsStillDeclaredTwice() {
+		assertEquals("Native BitAnd is declared twice",
+				MapScriptNatives.refusal(natives("BitAnd"), natives("BitAnd"), Collections.emptySet()));
+	}
 }

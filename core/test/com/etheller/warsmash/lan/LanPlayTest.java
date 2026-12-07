@@ -264,6 +264,14 @@ class LanPlayTest {
 	}
 
 	@Test
+	void aLeavingThatTheGameAnnouncesItselfIsNotToldTwice() {
+		final LanPlay play = play(setup(1, false), 1);
+		play.onPresence(2, LanProtocol.PRESENCE_LEFT, true);
+		assertNull(play.pollMessage());
+		assertEquals(LanProtocol.PRESENCE_LEFT, play.presenceOf(2));
+	}
+
+	@Test
 	void aMendedLinkTakesBackALostHostThatTheGameHasNotActedOn() {
 		final LanPlay play = play(setup(1, false), 2);
 		play.onDisconnected("closed by host");

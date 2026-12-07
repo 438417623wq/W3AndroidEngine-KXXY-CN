@@ -40,7 +40,7 @@ class NoRenderControllerTest {
 		assertNull(controller.spawnTextTag(null, TextTagConfigType.GOLD, 5));
 		assertSame(SimulationRenderComponentModel.DO_NOTHING,
 				controller.spawnPersistentSpellEffectOnUnit(null, alias, CEffectType.TARGET));
-		assertSame(SimulationRenderComponentLightning.DO_NOTHING, controller.createLightning(null, alias, null, null));
+		assertSame(SimulationRenderComponentLightning.DO_NOTHING, controller.createLightning(null, "CLPB", null, null));
 		assertSame(SimulationRenderComponent.DO_NOTHING, controller.loopAbilitySoundEffect(null, alias));
 		assertEquals(List.of(), this.calls);
 	}
@@ -66,7 +66,7 @@ class NoRenderControllerTest {
 		controller.setPresenting(true);
 		controller.spawnProjectileArt(null, null, alias);
 		controller.spawnDamageSound(null, "MetalHeavyBash", "Flesh");
-		controller.createLightning(null, alias, null, null);
+		controller.createLightning(null, "CLPB", null, null);
 		controller.setPresenting(false);
 		controller.spawnGainLevelEffect(null);
 		assertEquals(List.of("spawnProjectileArt", "spawnDamageSound", "createLightning"), this.calls);

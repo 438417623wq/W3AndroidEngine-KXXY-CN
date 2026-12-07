@@ -110,7 +110,7 @@ final class TimerNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					if (triggerScope instanceof CommonTriggerExecutionScope) {
 						return new HandleJassValue(timerType,
-								((CommonTriggerExecutionScope) triggerScope).getExpiringTimer());
+								CommonTriggerExecutionScope.of(triggerScope).getExpiringTimer());
 					}
 					else {
 						return new HandleJassValue(timerType, null);

@@ -92,6 +92,10 @@ final class TriggerNatives extends CommonNatives {
 						return eventType.getNullValue();
 					}
 					final String varName = arguments.get(1).visit(StringJassValueVisitor.getInstance());
+					// The original ends the game on a null variable name; here the event is not made.
+					if (varName == null) {
+						return eventType.getNullValue();
+					}
 					final CLimitOp limitOp = arguments.get(2).visit(ObjectJassValueVisitor.<CLimitOp>getInstance());
 					final Double limitval = arguments.get(3).visit(RealJassValueVisitor.getInstance());
 					final RemovableTriggerEvent event = globalScope.registerVariableEvent(trigger, varName, limitOp,
@@ -461,47 +465,47 @@ final class TriggerNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("GetFilterUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getFilterUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getFilterUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetEnumUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getEnumUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getEnumUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetFilterDestructable",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(destructableType,
-							((CommonTriggerExecutionScope) triggerScope).getFilterDestructable());
+							CommonTriggerExecutionScope.of(triggerScope).getFilterDestructable());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetEnumDestructable",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(destructableType,
-							((CommonTriggerExecutionScope) triggerScope).getEnumDestructable());
+							CommonTriggerExecutionScope.of(triggerScope).getEnumDestructable());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetFilterItem",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(itemType,
-							((CommonTriggerExecutionScope) triggerScope).getFilterItem());
+							CommonTriggerExecutionScope.of(triggerScope).getFilterItem());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetEnumItem",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(itemType,
-							((CommonTriggerExecutionScope) triggerScope).getEnumItem());
+							CommonTriggerExecutionScope.of(triggerScope).getEnumItem());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetEventUnitState",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitstateType,
-							((CommonTriggerExecutionScope) triggerScope).getEventUnitState());
+							CommonTriggerExecutionScope.of(triggerScope).getEventUnitState());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetEventPlayerState",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(type("playerstate"), triggerScope instanceof CommonTriggerExecutionScope
-							? ((CommonTriggerExecutionScope) triggerScope).getEventPlayerState() : null);
+							? CommonTriggerExecutionScope.of(triggerScope).getEventPlayerState() : null);
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetEventGameState",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(gamestateType,
-							((CommonTriggerExecutionScope) triggerScope).getEventGameState());
+							CommonTriggerExecutionScope.of(triggerScope).getEventGameState());
 				});
 		// Measured on 1.29: EVENT_GAME_VICTORY can be registered, but neither a player removed with a victory nor
 		// anything else in a single player game fires it, so there is never a winning player.
@@ -512,82 +516,82 @@ final class TriggerNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("GetTriggeringRegion",
 				(arguments, globalScope, triggerScope) -> {
 					return newHandle(regionType,
-							((CommonTriggerExecutionScope) triggerScope).getTriggeringRegion());
+							CommonTriggerExecutionScope.of(triggerScope).getTriggeringRegion());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetEnteringUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getEnteringUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getEnteringUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetLeavingUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getLeavingUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getLeavingUnit());
 				});
 		final HandleJassType trackableType = type("trackable");
 		jassProgramVisitor.getJassNativeManager().createNative("GetTriggeringTrackable",
 				(arguments, globalScope, triggerScope) -> new HandleJassValue(trackableType,
-						((CommonTriggerExecutionScope) triggerScope).getTriggeringTrackable()));
+						CommonTriggerExecutionScope.of(triggerScope).getTriggeringTrackable()));
 		jassProgramVisitor.getJassNativeManager().createNative("GetChangingUnit",
 				(arguments, globalScope, triggerScope) -> new HandleJassValue(unitType,
-						((CommonTriggerExecutionScope) triggerScope).getChangingUnit()));
+						CommonTriggerExecutionScope.of(triggerScope).getChangingUnit()));
 		jassProgramVisitor.getJassNativeManager().createNative("GetChangingUnitPrevOwner",
 				(arguments, globalScope, triggerScope) -> new HandleJassValue(playerType,
-						((CommonTriggerExecutionScope) triggerScope).getChangingUnitPrevOwner()));
+						CommonTriggerExecutionScope.of(triggerScope).getChangingUnitPrevOwner()));
 		jassProgramVisitor.getJassNativeManager().createNative("GetTriggerWidget",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(widgetType,
-							((CommonTriggerExecutionScope) triggerScope).getTriggerWidget());
+							CommonTriggerExecutionScope.of(triggerScope).getTriggerWidget());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetDyingUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getDyingUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getDyingUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetAttacker",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getAttacker());
+							CommonTriggerExecutionScope.of(triggerScope).getAttacker());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetKillingUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getKillingUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getKillingUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetEventDamageSource",
 				(arguments, globalScope, triggerScope) -> {
-					final CUnit damageSource = ((CommonTriggerExecutionScope) triggerScope).getDamageSource();
+					final CUnit damageSource = CommonTriggerExecutionScope.of(triggerScope).getDamageSource();
 					// Damage from a missile whose attacker was removed while it flew has no source.
 					return new HandleJassValue(unitType,
 							(damageSource != null) && damageSource.isRemovedFromGame() ? null : damageSource);
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetEventDamage",
 				(arguments, globalScope, triggerScope) -> {
-					return RealJassValue.of(((CommonTriggerExecutionScope) triggerScope).getDamageTaken());
+					return RealJassValue.of(CommonTriggerExecutionScope.of(triggerScope).getDamageTaken());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetCancelledStructure",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getCancelledStructure());
+							CommonTriggerExecutionScope.of(triggerScope).getCancelledStructure());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetConstructingStructure",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getConstructingStructure());
+							CommonTriggerExecutionScope.of(triggerScope).getConstructingStructure());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetTriggerUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getTriggeringUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getTriggeringUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetTriggerPlayer",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(playerType,
-							((CommonTriggerExecutionScope) triggerScope).getTriggeringPlayer());
+							CommonTriggerExecutionScope.of(triggerScope).getTriggeringPlayer());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetTriggerDestructable",
 				(arguments, globalScope, triggerScope) -> {
-					final CWidget triggerWidget = ((CommonTriggerExecutionScope) triggerScope).getTriggerWidget();
+					final CWidget triggerWidget = CommonTriggerExecutionScope.of(triggerScope).getTriggerWidget();
 					if (triggerWidget instanceof CDestructable) {
 						return new HandleJassValue(destructableType, triggerWidget);
 					}
@@ -598,33 +602,33 @@ final class TriggerNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("GetOrderedUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getOrderedUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getOrderedUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetManipulatedItem",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(itemType,
-							((CommonTriggerExecutionScope) triggerScope).getManipulatedItem());
+							CommonTriggerExecutionScope.of(triggerScope).getManipulatedItem());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetManipulatingUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getManipulatingUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getManipulatingUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetIssuedOrderId",
 				(arguments, globalScope, triggerScope) -> {
-					return IntegerJassValue.of(((CommonTriggerExecutionScope) triggerScope).getIssuedOrderId());
+					return IntegerJassValue.of(CommonTriggerExecutionScope.of(triggerScope).getIssuedOrderId());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetOrderPointX",
 				(arguments, globalScope, triggerScope) -> {
-					return RealJassValue.of(((CommonTriggerExecutionScope) triggerScope).getOrderPointX());
+					return RealJassValue.of(CommonTriggerExecutionScope.of(triggerScope).getOrderPointX());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetOrderPointY",
 				(arguments, globalScope, triggerScope) -> {
-					return RealJassValue.of(((CommonTriggerExecutionScope) triggerScope).getOrderPointY());
+					return RealJassValue.of(CommonTriggerExecutionScope.of(triggerScope).getOrderPointY());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetOrderPointLoc",
 				(arguments, globalScope, triggerScope) -> {
-					final CommonTriggerExecutionScope commonTriggerExecutionScope = (CommonTriggerExecutionScope) triggerScope;
+					final CommonTriggerExecutionScope commonTriggerExecutionScope = CommonTriggerExecutionScope.of(triggerScope);
 					final LocationJass jassLocation = new LocationJass(commonTriggerExecutionScope.getOrderPointX(),
 							commonTriggerExecutionScope.getOrderPointY(),
 							this.simulation.getHandleIdAllocator().createHandleId());
@@ -633,22 +637,22 @@ final class TriggerNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("GetOrderTarget",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(widgetType,
-							((CommonTriggerExecutionScope) triggerScope).getOrderTarget());
+							CommonTriggerExecutionScope.of(triggerScope).getOrderTarget());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetOrderTargetDestructable",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(destructableType,
-							((CommonTriggerExecutionScope) triggerScope).getOrderTargetDestructable());
+							CommonTriggerExecutionScope.of(triggerScope).getOrderTargetDestructable());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetOrderTargetItem",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(itemType,
-							((CommonTriggerExecutionScope) triggerScope).getOrderTargetItem());
+							CommonTriggerExecutionScope.of(triggerScope).getOrderTargetItem());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetOrderTargetUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getOrderTargetUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getOrderTargetUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetEventTargetUnit",
 				(arguments, globalScope, triggerScope) -> {
@@ -656,7 +660,7 @@ final class TriggerNatives extends CommonNatives {
 						return unitType.getNullValue();
 					}
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getEventTargetUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getEventTargetUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetSpellAbilityUnit",
 				(arguments, globalScope, triggerScope) -> {
@@ -664,38 +668,38 @@ final class TriggerNatives extends CommonNatives {
 						return unitType.getNullValue();
 					}
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getSpellAbilityUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getSpellAbilityUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetSpellTargetUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getSpellTargetUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getSpellTargetUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetSpellAbility",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(type("ability"), triggerScope instanceof CommonTriggerExecutionScope
-							? ((CommonTriggerExecutionScope) triggerScope).getSpellAbility() : null);
+							? CommonTriggerExecutionScope.of(triggerScope).getSpellAbility() : null);
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetSpellTargetItem",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(type("item"), triggerScope instanceof CommonTriggerExecutionScope
-							? ((CommonTriggerExecutionScope) triggerScope).getSpellTargetItem() : null);
+							? CommonTriggerExecutionScope.of(triggerScope).getSpellTargetItem() : null);
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetSpellTargetDestructable",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(type("destructable"),
 							triggerScope instanceof CommonTriggerExecutionScope
-									? ((CommonTriggerExecutionScope) triggerScope).getSpellTargetDestructable() : null);
+									? CommonTriggerExecutionScope.of(triggerScope).getSpellTargetDestructable() : null);
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetDecayingUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType, triggerScope instanceof CommonTriggerExecutionScope
-							? ((CommonTriggerExecutionScope) triggerScope).getDecayingUnit() : null);
+							? CommonTriggerExecutionScope.of(triggerScope).getDecayingUnit() : null);
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetDetectedUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType, triggerScope instanceof CommonTriggerExecutionScope
-							? ((CommonTriggerExecutionScope) triggerScope).getDetectedUnit() : null);
+							? CommonTriggerExecutionScope.of(triggerScope).getDetectedUnit() : null);
 				});
 		// 1.29 never fires the detection events, so no scope carries a detecting player
 		jassProgramVisitor.getJassNativeManager().createNative("GetEventDetectingPlayer",
@@ -703,7 +707,7 @@ final class TriggerNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("GetSpellTargetPoint",
 				(arguments, globalScope, triggerScope) -> {
 					final AbilityPointTarget spellTargetPoint = spellTargetPoint(
-							(CommonTriggerExecutionScope) triggerScope);
+							CommonTriggerExecutionScope.of(triggerScope));
 					final LocationJass jassLocation = new LocationJass(spellTargetPoint.x, spellTargetPoint.y,
 							this.simulation.getHandleIdAllocator().createHandleId());
 					return new HandleJassValue(locationType, jassLocation);
@@ -711,124 +715,124 @@ final class TriggerNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("GetSpellTargetX",
 				(arguments, globalScope, triggerScope) -> {
 					final AbilityPointTarget spellTargetPoint = spellTargetPoint(
-							(CommonTriggerExecutionScope) triggerScope);
+							CommonTriggerExecutionScope.of(triggerScope));
 					return RealJassValue.of(spellTargetPoint.x);
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetSpellTargetY",
 				(arguments, globalScope, triggerScope) -> {
 					final AbilityPointTarget spellTargetPoint = spellTargetPoint(
-							(CommonTriggerExecutionScope) triggerScope);
+							CommonTriggerExecutionScope.of(triggerScope));
 					return RealJassValue.of(spellTargetPoint.y);
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetSpellTargetLoc",
 				(arguments, globalScope, triggerScope) -> {
 					final AbilityPointTarget spellTargetPoint = spellTargetPoint(
-							(CommonTriggerExecutionScope) triggerScope);
+							CommonTriggerExecutionScope.of(triggerScope));
 					return new HandleJassValue(locationType, new LocationJass(spellTargetPoint.x,
 							spellTargetPoint.y, this.simulation.getHandleIdAllocator().createHandleId()));
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetSpellAbilityId",
 				(arguments, globalScope, triggerScope) -> {
-					final War3ID spellAbilityId = ((CommonTriggerExecutionScope) triggerScope).getSpellAbilityId();
+					final War3ID spellAbilityId = CommonTriggerExecutionScope.of(triggerScope).getSpellAbilityId();
 					return IntegerJassValue.of(spellAbilityId == null ? 0 : spellAbilityId.getValue());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetConstructedStructure",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getConstructedStructure());
+							CommonTriggerExecutionScope.of(triggerScope).getConstructedStructure());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetResearchingUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getResearchingUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getResearchingUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetResearched",
 				(arguments, globalScope, triggerScope) -> {
-					return IntegerJassValue.of(((CommonTriggerExecutionScope) triggerScope).getResearched());
+					return IntegerJassValue.of(CommonTriggerExecutionScope.of(triggerScope).getResearched());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetSellingUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getSellingUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getSellingUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetSoldUnit",
 				(arguments, globalScope, triggerScope) -> {
-					return new HandleJassValue(unitType, ((CommonTriggerExecutionScope) triggerScope).getSoldUnit());
+					return new HandleJassValue(unitType, CommonTriggerExecutionScope.of(triggerScope).getSoldUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetBuyingUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getBuyingUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getBuyingUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetSoldItem",
 				(arguments, globalScope, triggerScope) -> {
-					return new HandleJassValue(itemType, ((CommonTriggerExecutionScope) triggerScope).getSoldItem());
+					return new HandleJassValue(itemType, CommonTriggerExecutionScope.of(triggerScope).getSoldItem());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetLevelingUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getLevelingUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getLevelingUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetLearningUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getLearningUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getLearningUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetLearnedSkill",
 				(arguments, globalScope, triggerScope) -> {
-					return IntegerJassValue.of(((CommonTriggerExecutionScope) triggerScope).getLearnedSkill());
+					return IntegerJassValue.of(CommonTriggerExecutionScope.of(triggerScope).getLearnedSkill());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetLearnedSkillLevel",
 				(arguments, globalScope, triggerScope) -> {
-					return IntegerJassValue.of(((CommonTriggerExecutionScope) triggerScope).getLearnedSkillLevel());
+					return IntegerJassValue.of(CommonTriggerExecutionScope.of(triggerScope).getLearnedSkillLevel());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetLoadedUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getLoadedUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getLoadedUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetTransportUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getTransportUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getTransportUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetRescuer",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getRescuer());
+							CommonTriggerExecutionScope.of(triggerScope).getRescuer());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetRevivableUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getRevivableUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getRevivableUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetTrainedUnit",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(unitType,
-							((CommonTriggerExecutionScope) triggerScope).getTrainedUnit());
+							CommonTriggerExecutionScope.of(triggerScope).getTrainedUnit());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetTrainedUnitType",
 				(arguments, globalScope, triggerScope) -> {
-					return IntegerJassValue.of(((CommonTriggerExecutionScope) triggerScope).getTrainedUnitType());
+					return IntegerJassValue.of(CommonTriggerExecutionScope.of(triggerScope).getTrainedUnitType());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetSpellAbilityOrderId",
 				(arguments, globalScope, triggerScope) -> {
 					return IntegerJassValue
-							.of(((CommonTriggerExecutionScope) triggerScope).getSpellAbilityOrderId());
+							.of(CommonTriggerExecutionScope.of(triggerScope).getSpellAbilityOrderId());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetSpellAbilityOrderButton",
 				(arguments, globalScope, triggerScope) -> {
 					return IntegerJassValue
-							.of(((CommonTriggerExecutionScope) triggerScope).getSpellAbilityOrderId());
+							.of(CommonTriggerExecutionScope.of(triggerScope).getSpellAbilityOrderId());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetSpellTargetType",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(orderbuttontypeType,
-							((CommonTriggerExecutionScope) triggerScope).getSpellAbilityTargetType());
+							CommonTriggerExecutionScope.of(triggerScope).getSpellAbilityTargetType());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetTriggerCastId",
 				(arguments, globalScope, triggerScope) -> {
-					return IntegerJassValue.of(((CommonTriggerExecutionScope) triggerScope).getTriggerCastId());
+					return IntegerJassValue.of(CommonTriggerExecutionScope.of(triggerScope).getTriggerCastId());
 				});
 	}
 
@@ -937,7 +941,7 @@ final class TriggerNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("GetTriggerEventId",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(eventidType, (triggerScope instanceof CommonTriggerExecutionScope)
-							? ((CommonTriggerExecutionScope) triggerScope).getTriggerEventId() : null);
+							? CommonTriggerExecutionScope.of(triggerScope).getTriggerEventId() : null);
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetTriggerEvalCount",
 				(arguments, globalScope, triggerScope) -> {

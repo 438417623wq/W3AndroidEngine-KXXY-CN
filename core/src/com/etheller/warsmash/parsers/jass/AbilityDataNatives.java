@@ -243,7 +243,7 @@ final class AbilityDataNatives extends CommonNatives {
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetEnumFilePath",
 				(arguments, globalScope, triggerScope) -> {
-					return new StringJassValue(((CommonTriggerExecutionScope) triggerScope).getEnumFilePath());
+					return new StringJassValue(CommonTriggerExecutionScope.of(triggerScope).getEnumFilePath());
 				});
 		// Ability Builder from jass natives:
 		jassProgramVisitor.getJassNativeManager().createNative("IntExpr",
@@ -353,7 +353,7 @@ final class AbilityDataNatives extends CommonNatives {
 						if (data.equals("-") || data.isEmpty()) {
 							return JassType.INTEGER.getNullValue();
 						}
-						return IntegerJassValue.of(War3ID.fromString(data).getValue());
+						return IntegerJassValue.of(War3ID.fromFieldValue(data).getValue());
 					}
 					return JassType.INTEGER.getNullValue();
 				});
@@ -826,7 +826,7 @@ final class AbilityDataNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("GetTriggerLocalStore",
 				(arguments, globalScope, triggerScope) -> {
 					return new HandleJassValue(localstoreType,
-							((CommonTriggerExecutionScope) triggerScope).getTriggerLocalStore());
+							CommonTriggerExecutionScope.of(triggerScope).getTriggerLocalStore());
 				});
 	}
 
@@ -1220,7 +1220,7 @@ final class AbilityDataNatives extends CommonNatives {
 					final int index = arguments.get(2).visit(IntegerJassValueVisitor.getInstance());
 					if (gameObject != null) {
 						return IntegerJassValue
-								.of(War3ID.fromString(gameObject.getFieldAsString(key, index)).getValue());
+								.of(War3ID.fromFieldValue(gameObject.getFieldAsString(key, index)).getValue());
 					}
 					return JassType.INTEGER.getNullValue();
 				});
@@ -1597,7 +1597,7 @@ final class AbilityDataNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("String2DamageType",
 				(arguments, globalScope, triggerScope) -> {
 					final String key = nullable(arguments, 0, StringJassValueVisitor.getInstance());
-					return new HandleJassValue(damagetypeType, CDamageType.valueOf(key));
+					return enumByName(damagetypeType, CDamageType.class, key);
 				});
 		// code api
 		jassProgramVisitor.getJassNativeManager().createNative("StartThread",

@@ -181,7 +181,7 @@ final class CUnitDamage {
 		final CDamageEvent damagingEvent = new CDamageEvent(self, source, true, (flags != null) && flags.isAttack(),
 				(flags != null) && flags.isRanged(), damage, attackType, damageType, weaponSoundType);
 		if (eventList != null) {
-			for (final CWidgetEvent event : new ArrayList<>(eventList)) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitDamageScope(JassGameEventsWar3.EVENT_UNIT_DAMAGING,
 						event.getTrigger(), damagingEvent, null));
 			}
@@ -208,7 +208,7 @@ final class CUnitDamage {
 		final CDamageEvent damagedEvent = new CDamageEvent(self, source, false, false, false, 0f, CAttackType.SPELLS,
 				CDamageType.MAGIC, "WHOKNOWS");
 		if (eventList != null) {
-			for (final CWidgetEvent event : new ArrayList<>(eventList)) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitDamageScope(JassGameEventsWar3.EVENT_UNIT_DAMAGED,
 						event.getTrigger(), damagedEvent, null));
 			}
@@ -306,7 +306,7 @@ final class CUnitDamage {
 						(flags != null) && flags.isAttack(), (flags != null) && flags.isRanged(), trueDamage,
 						attackType, damageType, weaponSoundType);
 				if (eventList != null) {
-					for (final CWidgetEvent event : new ArrayList<>(eventList)) {
+					for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 						event.fire(self, CommonTriggerExecutionScope.unitDamageScope(
 								JassGameEventsWar3.EVENT_UNIT_DAMAGED, event.getTrigger(), damagedEvent, null));
 					}
@@ -352,10 +352,12 @@ final class CUnitDamage {
 					self.setExplodesOnDeath(true);
 				}
 				CUnitDeath.kill(self, simulation, source);
+				CUnitAggro.alertCampOfKilled(self, simulation, source, damage + bonusDamage);
 			}
 		} else {
 			// 1.29: a hit for 0 (Life Drain's first) draws no answer or run.
 			if (((damage + bonusDamage) > 0) && (self.isIdleForAttack() || CUnitAggro.isReturningFromLostTarget(self)
+					|| CUnitAggro.isAttackMoving(self)
 					|| CUnitAggro.isStunnedAwake(self) || (self.isFleeing() && self.isCritter()))) {
 				self.queueAttackBack(simulation, source, true, false);
 				// Measured: the shards of a Blizzard and the flames of a Flame Strike are answered by an attack on

@@ -218,7 +218,7 @@ public class ParseUtils {
 
 	public static String readString(final LittleEndianDataInputStream stream, final byte[] recycleByteArray)
 			throws IOException {
-		stream.read(recycleByteArray);
+		stream.readFully(recycleByteArray);
 		int i;
 		for (i = 0; (i < recycleByteArray.length) && (recycleByteArray[i] != 0); i++) {
 		}

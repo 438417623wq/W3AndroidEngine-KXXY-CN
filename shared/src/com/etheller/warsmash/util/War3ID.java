@@ -25,8 +25,14 @@ public final class War3ID implements Comparable<War3ID> {
 		return new War3ID(RawcodeUtils.toInt(idString));
 	}
 
-	/** An object data field holds longer text than an id: the original reads its first four characters. */
+	/**
+	 * An object data field holds longer text than an id: the original reads its first four characters. An empty
+	 * field is no id.
+	 */
 	public static War3ID fromFieldValue(final String value) {
+		if ((value == null) || value.isEmpty()) {
+			return NONE;
+		}
 		return fromString((value.length() > 4) ? value.substring(0, 4) : value);
 	}
 

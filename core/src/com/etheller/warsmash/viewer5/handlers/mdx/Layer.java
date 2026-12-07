@@ -2,6 +2,7 @@ package com.etheller.warsmash.viewer5.handlers.mdx;
 
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
+import com.etheller.warsmash.viewer5.gl.DrawState;
 import com.hiveworkshop.rms.parsers.mdlx.AnimationMap;
 import com.hiveworkshop.rms.parsers.mdlx.MdlxLayer;
 
@@ -92,33 +93,20 @@ public class Layer extends AnimatedObject {
 		final GL20 gl = this.model.viewer.gl;
 
 		if (this.blended) {
-			gl.glEnable(GL20.GL_BLEND);
-			gl.glBlendFunc(this.blendSrc, this.blendDst);
+			DrawState.blend(gl, true);
+			DrawState.blendFunc(gl, this.blendSrc, this.blendDst);
 		}
 		else {
-			gl.glDisable(GL20.GL_BLEND);
+			DrawState.blend(gl, false);
 		}
 
-		if (this.twoSided != 0) {
-			gl.glDisable(GL20.GL_CULL_FACE);
-		}
-		else {
-			gl.glEnable(GL20.GL_CULL_FACE);
-		}
+		bindFixedState(gl);
+	}
 
-		if (this.noDepthTest != 0) {
-			gl.glDisable(GL20.GL_DEPTH_TEST);
-		}
-		else {
-			gl.glEnable(GL20.GL_DEPTH_TEST);
-		}
-
-		if (this.noDepthSet != 0) {
-			gl.glDepthMask(false);
-		}
-		else {
-			gl.glDepthMask(this.depthMaskValue);
-		}
+	private void bindFixedState(final GL20 gl) {
+		DrawState.cullFace(gl, this.twoSided == 0);
+		DrawState.depthTest(gl, this.noDepthTest == 0);
+		DrawState.depthMask(gl, (this.noDepthSet == 0) && this.depthMaskValue);
 	}
 
 	public void bindBlended(final ShaderProgram shader) {
@@ -136,34 +124,15 @@ public class Layer extends AnimatedObject {
 	private void bindBlendedState() {
 		final GL20 gl = this.model.viewer.gl;
 
-		gl.glEnable(GL20.GL_BLEND);
+		DrawState.blend(gl, true);
 		if ((this.blendSrc == 0) && (this.blendDst == 0)) {
-			gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+			DrawState.blendFunc(gl, GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
 		}
 		else {
-			gl.glBlendFunc(this.blendSrc, this.blendDst);
+			DrawState.blendFunc(gl, this.blendSrc, this.blendDst);
 		}
 
-		if (this.twoSided != 0) {
-			gl.glDisable(GL20.GL_CULL_FACE);
-		}
-		else {
-			gl.glEnable(GL20.GL_CULL_FACE);
-		}
-
-		if (this.noDepthTest != 0) {
-			gl.glDisable(GL20.GL_DEPTH_TEST);
-		}
-		else {
-			gl.glEnable(GL20.GL_DEPTH_TEST);
-		}
-
-		if (this.noDepthSet != 0) {
-			gl.glDepthMask(false);
-		}
-		else {
-			gl.glDepthMask(this.depthMaskValue);
-		}
+		bindFixedState(gl);
 	}
 
 	public int getAlpha(final float[] out, final int sequence, final int frame, final int counter) {

@@ -39,6 +39,9 @@ public class OrderIdUtils {
 	}
 
 	public static int getOrderId(final String orderIdString) {
+		if (orderIdString == null) {
+			return 0;
+		}
 		final Integer orderId = stringToOrderId.get(orderIdString.toLowerCase(Locale.ROOT));
 		if (orderId == null) {
 			return 0;

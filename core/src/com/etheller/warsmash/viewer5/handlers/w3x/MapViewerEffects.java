@@ -3,6 +3,7 @@ package com.etheller.warsmash.viewer5.handlers.w3x;
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import com.badlogic.gdx.math.Rectangle;
@@ -26,6 +27,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderDestructable;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderImage;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderLightningEffect;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderSpellEffect;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderItem;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderWeatherEffect;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderWidget;
@@ -107,12 +109,12 @@ final class MapViewerEffects {
 		}
 	}
 
-	static SimulationRenderComponentLightning createLightning(final War3MapViewer viewer, final War3ID lightningId,
+	static SimulationRenderComponentLightning createLightning(final War3MapViewer viewer, final String lightningId,
 			final RenderUnit renderPeerSource, final RenderWidget renderPeerTarget) {
 		return createLightning(viewer, lightningId, renderPeerSource, renderPeerTarget, null);
 	}
 
-	static SimulationRenderComponentLightning createLightning(final War3MapViewer viewer, final War3ID lightningId,
+	static SimulationRenderComponentLightning createLightning(final War3MapViewer viewer, final String lightningId,
 			final RenderUnit renderPeerSource, final RenderWidget renderPeerTarget, final Float duration) {
 		final LightningEffectModel lightningEffectModel = viewer.lightningTypeToModel.get(lightningId);
 		if ((lightningEffectModel != null) && (renderPeerSource != null) && (renderPeerTarget != null)) {
@@ -150,7 +152,7 @@ final class MapViewerEffects {
 		return SimulationRenderComponentLightning.DO_NOTHING;
 	}
 
-	static SimulationRenderComponentLightningMovable createLightning(final War3MapViewer viewer, final War3ID lightningId, final float x1,
+	static SimulationRenderComponentLightningMovable createLightning(final War3MapViewer viewer, final String lightningId, final float x1,
 			final float y1, final float z1, final float x2, final float y2, final float z2) {
 		return createLightning(viewer, lightningId, x1, y1, z1, x2, y2, z2, false);
 	}
@@ -158,7 +160,7 @@ final class MapViewerEffects {
 	/**
 	 * With checkVisibility the lightning is not drawn while both its ends are in the black mask; fog hides nothing.
 	 */
-	static SimulationRenderComponentLightningMovable createLightning(final War3MapViewer viewer, final War3ID lightningId, final float x1,
+	static SimulationRenderComponentLightningMovable createLightning(final War3MapViewer viewer, final String lightningId, final float x1,
 			final float y1, final float z1, final float x2, final float y2, final float z2,
 			final boolean checkVisibility) {
 		final LightningEffectModel lightningEffectModel = viewer.lightningTypeToModel.get(lightningId);
@@ -368,15 +370,8 @@ final class MapViewerEffects {
 		return effectAttachmentUI;
 	}
 
-	/**
-	 * Puts an effect on the unit's attachment point that best fits the names, or where the unit stands, turned as it
-	 * faces, when it has none.
-	 *
-	 * @return the yaw the effect is given, 0 on a point
-	 */
-	private static float attachToUnit(final RenderUnit renderUnit, final MdxComplexInstance modelInstance,
-			final List<String> attachPointNames) {
-		final MdxModel model = (MdxModel) renderUnit.instance.model;
+	/** The attachment point of the model that best fits the names, -1 when none does. */
+	private static int bestAttachment(final MdxModel model, final List<String> attachPointNames) {
 		model.finishPending();
 		int index = -1;
 		int bestFitAttachmentNameLength = Integer.MAX_VALUE;
@@ -394,23 +389,72 @@ final class MapViewerEffects {
 				bestFitAttachmentNameLength = attachmentNameLength;
 			}
 		}
-		if (index != -1) {
-			final MdxNode attachment = renderUnit.instance.getAttachment(index);
-			modelInstance.setParent(attachment);
-			modelInstance.setLocation(0, 0, 0);
-			return 0;
+		return index;
+	}
+
+	/**
+	 * Puts an effect on the widget's attachment point that best fits the names. A widget whose model has no such point
+	 * shows no effect: the script still gets its handle, but nothing is drawn.
+	 *
+	 * @return whether the effect sits on a point
+	 */
+	private static boolean attachToWidget(final MdxComplexInstance widgetInstance, final MdxComplexInstance modelInstance,
+			final List<String> attachPointNames) {
+		final int index = bestAttachment((MdxModel) widgetInstance.model, attachPointNames);
+		if (index == -1) {
+			return false;
 		}
-		// TODO This is not consistent with War3, is it? Should look nice though.
-		modelInstance.setParent(null);
-		modelInstance.setLocation(renderUnit.location);
-		final float yaw = (float) Math.toRadians(renderUnit.getSimulationUnit().getFacing());
-		modelInstance.localRotation.setFromAxisRad(0, 0, 1, yaw);
-		return yaw;
+		modelInstance.setParent(widgetInstance.getAttachment(index));
+		modelInstance.setLocation(0, 0, 0);
+		return true;
+	}
+
+	/**
+	 * Puts the effect on the widget's point once the widget's model is built (its points are in it); the effect goes with
+	 * the widget until then, instead of the model being built in this frame (units that come with auras, many at once from
+	 * a script). Without such a point the effect is not drawn.
+	 */
+	private static void attachWhenBuilt(final RenderSpellEffect effect, final MdxComplexInstance modelInstance,
+			final MdxComplexInstance widgetInstance, final List<String> attachPointNames) {
+		if (widgetInstance.isWaiting()) {
+			modelInstance.setParent(widgetInstance);
+			modelInstance.setLocation(0, 0, 0);
+			final Runnable before = widgetInstance.modelLoadedObserver;
+			widgetInstance.modelLoadedObserver = () -> {
+				if (before != null) {
+					before.run();
+				}
+				if ((modelInstance.scene != null) && !attachToWidget(widgetInstance, modelInstance, attachPointNames)) {
+					drawNothing(effect, modelInstance);
+				}
+			};
+		}
+		else if (!attachToWidget(widgetInstance, modelInstance, attachPointNames)) {
+			drawNothing(effect, modelInstance);
+		}
+	}
+
+	/** Takes an effect that has no point to sit on off the scene; once its own model is built when it is still being read. */
+	private static void drawNothing(final RenderSpellEffect effect, final MdxComplexInstance modelInstance) {
+		if (modelInstance.isWaiting()) {
+			final Runnable before = modelInstance.modelLoadedObserver;
+			modelInstance.modelLoadedObserver = () -> {
+				if (before != null) {
+					before.run();
+				}
+				effect.release();
+			};
+		}
+		else {
+			effect.release();
+		}
 	}
 
 	static RenderSpellEffect addSpecialEffectTarget(final War3MapViewer viewer, final String modelName, final CWidget targetWidget,
 			final String attachPointName) {
-		return addSpecialEffectTarget(viewer, modelName, targetWidget, Arrays.asList(attachPointName.split("\\s+")));
+		// A script that never assigned the attachment point passes null, which names none, as the empty text does.
+		return addSpecialEffectTarget(viewer, modelName, targetWidget,
+				attachPointName == null ? Collections.<String>emptyList() : Arrays.asList(attachPointName.split("\\s+")));
 	}
 
 	static RenderSpellEffect addSpecialEffectTarget(final War3MapViewer viewer, final String modelName, final CWidget targetWidget,
@@ -438,45 +482,47 @@ final class MapViewerEffects {
 			final MdxModel spawnedEffectModel = loadWaitingModelMdx(viewer, modelName);
 			if (spawnedEffectModel != null) {
 				final MdxComplexInstance modelInstance = (MdxComplexInstance) spawnedEffectModel.addWaitingInstance();
-				float yaw = 0;
 				if (renderUnit != null) {
 					modelInstance.setTeamColor(renderUnit.playerIndex);
-					final MdxComplexInstance unitInstance = renderUnit.instance;
-					if (unitInstance.isWaiting()) {
-						// The attachment points are in the unit's model, which is still being read: the effect goes
-						// with the unit until then and onto its point when the model is built, instead of the model
-						// being built in this frame (units that come with auras, many at once from a script).
-						modelInstance.setParent(unitInstance);
-						modelInstance.setLocation(0, 0, 0);
-						final List<String> points = attachPointNames;
-						final Runnable before = unitInstance.modelLoadedObserver;
-						unitInstance.modelLoadedObserver = () -> {
-							if (before != null) {
-								before.run();
-							}
-							if (modelInstance.scene != null) {
-								attachToUnit(renderUnit, modelInstance, points);
-							}
-						};
-					} else {
-						yaw = attachToUnit(renderUnit, modelInstance, attachPointNames);
-					}
-				} else {
-					modelInstance.setLocation(0, 0, 0);
 				}
+				modelInstance.setLocation(0, 0, 0);
 				modelInstance.setScene(viewer.worldScene);
 				final EnumSet<SecondaryTag> requiredAnimationNamesForAttachments = renderUnit == null
 						? SequenceUtils.EMPTY
 						: renderUnit.getTypeData().getRequiredAnimationNamesForAttachments();
 				final RenderSpellEffect renderAttackInstant = new RenderSpellEffect(modelInstance, viewer,
-						yaw, RenderSpellEffect.DEFAULT_ANIMATION_QUEUE, requiredAnimationNamesForAttachments);
+						0, RenderSpellEffect.DEFAULT_ANIMATION_QUEUE, requiredAnimationNamesForAttachments);
 				renderAttackInstant.setOrigin(modelName, targetWidget, attachPointNames, 0, 0, 0);
+				if (renderUnit != null) {
+					attachWhenBuilt(renderAttackInstant, modelInstance, renderUnit.instance, attachPointNames);
+				}
 				viewer.projectiles.add(renderAttackInstant);
 				return renderAttackInstant;
 			}
 		} else if (targetWidget instanceof CItem) {
-			// TODO this is stupid api, who would do this?
-			throw new UnsupportedOperationException("API for addSpecialEffectTarget() on item is NYI");
+			if (attachPointNames.isEmpty() || ((attachPointNames.size() == 1) && attachPointNames.get(0).isEmpty())) {
+				attachPointNames = War3MapViewer.ORIGIN_STRING_LIST;
+			}
+			final RenderItem renderItem = viewer.itemToRenderPeer.get(targetWidget);
+			if (renderItem == null) {
+				// An item that left the game has no model to put an effect on.
+				return null;
+			}
+			final MdxModel spawnedEffectModel = loadWaitingModelMdx(viewer, modelName);
+			if (spawnedEffectModel == null) {
+				return null;
+			}
+			final MdxComplexInstance modelInstance = (MdxComplexInstance) spawnedEffectModel.addWaitingInstance();
+			modelInstance.setLocation(0, 0, 0);
+			modelInstance.setScene(viewer.worldScene);
+			final RenderSpellEffect renderAttackInstant = new RenderSpellEffect(modelInstance, viewer, 0,
+					RenderSpellEffect.DEFAULT_ANIMATION_QUEUE, SequenceUtils.EMPTY);
+			renderAttackInstant.setOrigin(modelName, targetWidget, attachPointNames, 0, 0, 0);
+			// An effect on an item is never drawn, wherever the item is or whatever point is asked for; the script still
+			// gets its handle.
+			drawNothing(renderAttackInstant, modelInstance);
+			viewer.projectiles.add(renderAttackInstant);
+			return renderAttackInstant;
 		} else if (targetWidget instanceof CDestructable) {
 			if (attachPointNames.isEmpty() || ((attachPointNames.size() == 1) && attachPointNames.get(0).isEmpty())) {
 				attachPointNames = War3MapViewer.ORIGIN_STRING_LIST;
@@ -500,44 +546,14 @@ final class MapViewerEffects {
 			final MdxModel spawnedEffectModel = loadWaitingModelMdx(viewer, modelName);
 			if (spawnedEffectModel != null) {
 				final MdxComplexInstance modelInstance = (MdxComplexInstance) spawnedEffectModel.addWaitingInstance();
-				if (renderDest != null) {
-					{
-						final MdxModel model = (MdxModel) renderDest.instance.model;
-						// its attachment points are in the built model
-						model.finishPending();
-						int index = -1;
-						int bestFitAttachmentNameLength = Integer.MAX_VALUE;
-						for (int i = 0; i < model.attachments.size(); i++) {
-							final Attachment attachment = model.attachments.get(i);
-							boolean match = true;
-							for (final String attachmentPointNameToken : attachPointNames) {
-								if (!attachment.getName().contains(attachmentPointNameToken)) {
-									match = false;
-								}
-							}
-							final int attachmentNameLength = attachment.getName().length();
-							if (match && (attachmentNameLength < bestFitAttachmentNameLength)) {
-								index = i;
-								bestFitAttachmentNameLength = attachmentNameLength;
-							}
-						}
-						if (index != -1) {
-							modelInstance.detach();
-							final MdxNode attachment = renderDest.getInstance().getAttachment(index);
-							modelInstance.setParent(attachment);
-							modelInstance.setLocation(0, 0, 0);
-						} else {
-							// TODO This is not consistent with War3, is it? Should look nice though.
-							modelInstance.setLocation(renderDest.getX(), renderDest.getY(), 0);
-						}
-					}
-				} else {
-					modelInstance.setLocation(0, 0, 0);
-				}
+				modelInstance.setLocation(0, 0, 0);
 				modelInstance.setScene(viewer.worldScene);
 				final RenderSpellEffect renderAttackInstant = new RenderSpellEffect(modelInstance, viewer,
 						0, RenderSpellEffect.DEFAULT_ANIMATION_QUEUE, SequenceUtils.EMPTY);
 				renderAttackInstant.setOrigin(modelName, targetWidget, attachPointNames, 0, 0, 0);
+				if (renderDest != null) {
+					attachWhenBuilt(renderAttackInstant, modelInstance, renderDest.getInstance(), attachPointNames);
+				}
 				viewer.projectiles.add(renderAttackInstant);
 				return renderAttackInstant;
 			}

@@ -1,5 +1,6 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation;
 
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -28,6 +29,7 @@ import com.etheller.interpreter.ast.scope.HandleIdSource;
 import com.etheller.interpreter.ast.scope.TriggerExecutionScope;
 import com.etheller.interpreter.ast.scope.trigger.RemovableTriggerEvent;
 import com.etheller.interpreter.ast.scope.trigger.Trigger;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedAddedFields;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedFormerly;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedDefault;
 import com.etheller.interpreter.ast.scope.variableevent.CLimitOp;
@@ -127,7 +129,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.SimulationRend
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.TextTagConfigType;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.command.CommandErrorListener;
 
-public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
+public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, SavedAddedFields {
 	private boolean scriptOrder;
 	private boolean scriptTargetOrder;
 	private boolean scriptPointOrder;
@@ -139,6 +141,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 	private final CUpgradeData upgradeData;
 	private final List<CUnit> units;
 	private final List<CUnit> newUnits;
+	private static final int MAP_START_TICKS = 3;
 	private boolean started;
 	private int startUnitCount;
 	private final Map<War3ID, int[]> startTypeLastIndices = new HashMap<>();
@@ -227,6 +230,8 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 	private static final int BUILDING_PLACE_SEARCH_RINGS = 17;
 	private static final float BUILDING_PLACE_SEARCH_REACH = 1077f;
 	private Rectangle playableMapArea;
+	private Rectangle entireMapBounds;
+	private float[] defaultCameraBounds;
 	private static final long COMBAT_SEED_SALT = 0x2545F4914F6CDD1DL;
 	private static final String MISSILE_SPEED = "Missilespeed";
 	private static final double SPELL_MISSILE_AT_ONCE_FLIGHT = 0.0995;
@@ -235,6 +240,8 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 	private boolean fogEnabled = true;
 	private boolean cheatRevealMap = false;
 	private float cheatBuildSpeed = 1.0f;
+	private boolean cheatUsed;
+	private boolean saveLoaded;
 	private final List<Runnable> postUpdateCallbacks = new ArrayList<>();
 	private final Set<Integer> queuedRequirementUpdates = new HashSet<>();
 	private final List<Runnable> runningPostUpdateCallbacks = new ArrayList<>();
@@ -284,6 +291,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 		this.newProjectiles = new ArrayList<>();
 		this.handleIdAllocator = new HandleIdAllocator();
 		this.terrainData = terrainData;
+		this.entireMapBounds = entireMapBounds;
 		this.worldCollision = new CWorldCollision(entireMapBounds, this.gameplayConstants.getMaxCollisionRadius());
 		this.regionManager = new CRegionManager(entireMapBounds, pathingGrid);
 		// Created on first use; all of them share one node grid.
@@ -300,7 +308,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 		final List<CBasePlayer> configAskedPlayers = new ArrayList<>();
 		for (int i = 0; i < this.gameData.getMaxPlayers(); i++) {
 			final CBasePlayer configPlayer = config.getPlayer(i);
-			final War3MapConfigStartLoc startLoc = config.getStartLoc(configPlayer.getStartLocationIndex());
+			final War3MapConfigStartLoc startLoc = config.findStartLoc(configPlayer.getStartLocationIndex());
 			CRace defaultRace = null;
 			final boolean randomRace = configPlayer.isRacePrefSet(this.gameData.getRaceManager().getRandomRacePreference())
 					|| (config.isMapFlagSet(CMapFlag.MAP_RANDOM_RACES) && configPlayer.isRaceSelectable());
@@ -326,7 +334,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 						.get(seededRandom.nextInt(this.gameData.getRaceManager().getEntryCount()));
 				defaultRace = this.gameData.getRaceManager().getRace(raceEntry.getRaceId());
 			}
-			final CPlayer newPlayer = new CPlayer(defaultRace, new float[] { startLoc.getX(), startLoc.getY() },
+			final CPlayer newPlayer = new CPlayer(defaultRace, new float[] { (startLoc == null) ? 0 : startLoc.getX(), (startLoc == null) ? 0 : startLoc.getY() },
 					configPlayer, new CPlayerFogOfWar(pathingGrid));
 			newPlayer.setAIDifficulty(configPlayer.getAIDifficulty());
 			// Measured: only the players who take part start with the map's food ceiling, the rest keep 100.
@@ -723,6 +731,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 		final CUnit createdUnit = this.simulationRenderController.createUnit(this, typeId, playerIndex, x, y, facing);
 		if (createdUnit != null) {
 			createdUnit.setCreationOrder(++this.unitCreationCount);
+			createdUnit.initSightCap(this);
 			takeShadowPoolIds(createdUnit);
 			if (this.unitData.hasUberSplat(typeId)) {
 				createdUnit.setUbersplatPoolIds(this.handleIdAllocator.createImageId(),
@@ -834,6 +843,24 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 
 	public void setPlayableMapArea(final Rectangle playableMapArea) {
 		this.playableMapArea = playableMapArea;
+	}
+
+	/** The map's playable area, fixed once the map has loaded; scripts read it here, not from the terrain. */
+	public Rectangle getPlayableMapArea() {
+		return this.playableMapArea;
+	}
+
+	public Rectangle getEntireMapBounds() {
+		return this.entireMapBounds;
+	}
+
+	/** The camera bounds the map file names (minX, minY, maxX, maxY ...); null when none were given. */
+	public void setDefaultCameraBounds(final float[] bounds) {
+		this.defaultCameraBounds = bounds == null ? null : bounds.clone();
+	}
+
+	public float[] getDefaultCameraBounds() {
+		return this.defaultCameraBounds;
 	}
 
 	/**
@@ -964,7 +991,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 				newUnit.setRegionEventsLate(true);
 			}
 			else if (nextStepEnter) {
-				newUnit.setRegionEventsDeferred(true);
+				newUnit.setRegionEventsSnapshot(true);
 			}
 			if (keepPlace) {
 				newUnit.setPoint(x, y, this.worldCollision, this.regionManager);
@@ -979,7 +1006,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 				newUnit.setRegionEventsLate(false);
 			}
 			else if (nextStepEnter) {
-				newUnit.setRegionEventsDeferred(false);
+				newUnit.setRegionEventsSnapshot(false);
 			}
 			if (silentEnter) {
 				this.regionManager.setSilentEnterUnit(null);
@@ -1007,6 +1034,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 	}
 
 	public CUnit getUnit(final int handleId) {
+		SimThreadGuard.assertSim();
 		return this.handleIdToUnit.get(handleId);
 	}
 
@@ -1219,12 +1247,12 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 		this.newProjectiles.add(effect);
 	}
 
-	public SimulationRenderComponentLightning createLightning(final CUnit source, final War3ID lightningId,
+	public SimulationRenderComponentLightning createLightning(final CUnit source, final String lightningId,
 			final CUnit target) {
 		return this.simulationRenderController.createLightning(this, lightningId, source, target);
 	}
 
-	public SimulationRenderComponentLightning createLightning(final CUnit source, final War3ID lightningId,
+	public SimulationRenderComponentLightning createLightning(final CUnit source, final String lightningId,
 			final CUnit target, final Float duration) {
 		return this.simulationRenderController.createLightning(this, lightningId, source, target, duration);
 	}
@@ -1367,7 +1395,25 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 						}
 					}
 					receiver.getFogOfWar().addOwnVisionOf(giver.getFogOfWar());
+					addCappedSightOf(giver, receiver);
 				}
+			}
+		}
+	}
+
+	/**
+	 * The own fog of a giver holds what its capped units see within their cap; the receiver gets their full radius.
+	 */
+	private void addCappedSightOf(final CPlayer giver, final CPlayer receiver) {
+		final int giverIndex = giver.getId();
+		for (final CUnit unit : this.units) {
+			if ((unit.getPlayerIndex() == giverIndex) && unit.seesLessThanSharedSight(this)) {
+				unit.updateFogOfWar(this, receiver.getFogOfWar());
+			}
+		}
+		for (final CUnit unit : this.newUnits) {
+			if ((unit.getPlayerIndex() == giverIndex) && unit.seesLessThanSharedSight(this)) {
+				unit.updateFogOfWar(this, receiver.getFogOfWar());
 			}
 		}
 	}
@@ -1536,7 +1582,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 		// The map's own units are made by the script that runs in the first step; a script that is still going after 
 		// a few steps does not count as the start of the map any more.
 		final boolean scriptsDone = this.globalScope.runThreads();
-		if (scriptsDone || (this.gameTurnTick >= 3)) {
+		if (scriptsDone || (this.gameTurnTick >= MAP_START_TICKS)) {
 			this.started = true;
 		}
 		PerfStats.stepEnd(PerfStats.Step.JASS);
@@ -1669,6 +1715,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 	}
 
 	public float getGameTimeOfDay() {
+		SimThreadGuard.assertSim();
 		if ((this.falseTimeOfDay != null) && this.falseTimeOfDay.isInitialized()) {
 			return this.falseTimeOfDay.getTimeOfDay();
 		}
@@ -1731,7 +1778,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 	}
 
 	private void checkTimeOfDayEvents(final float timeOfDayBefore, final float timeOfDayAfter) {
-		for (final TimeOfDayEvent timeOfDayEvent : this.timeOfDayVariableEvents) {
+		for (final TimeOfDayEvent timeOfDayEvent : CEventLists.firing(this.timeOfDayVariableEvents)) {
 			if (!timeOfDayEvent.isMatching(timeOfDayBefore) && timeOfDayEvent.isMatching(timeOfDayAfter)) {
 				timeOfDayEvent.fire();
 			}
@@ -1750,6 +1797,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 	}
 
 	public int getGameTurnTick() {
+		SimThreadGuard.assertSim();
 		return this.gameTurnTick;
 	}
 
@@ -1775,6 +1823,22 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 			this.combatRandom = new Random(combatSeed(this.seededRandom));
 		}
 		return this.combatRandom;
+	}
+
+	/**
+	 * The loading game is read in place, so a field the save lacks holds what the new game made of it. Where that is
+	 * not what the old game had, it is worked out again from what the save did bring.
+	 */
+	@Override
+	public void initAddedFields(final Set<String> fieldNames) {
+		if (fieldNames.contains("combatRandom")) {
+			// The new game seeded a stream of its own; the save's game had none, and takes it from its main stream.
+			this.combatRandom = null;
+		}
+		if (fieldNames.contains("started") && (this.gameTurnTick >= MAP_START_TICKS)) {
+			// The map's own units are made in the first steps only, which the loaded game is past.
+			this.started = true;
+		}
 	}
 
 	/** The combat stream as it is, null while a loaded old save has not used it yet. */
@@ -1874,14 +1938,31 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 
 	/**
 	 * Measured on 1.29: units of Neutral Hostile and of a computer player that runs no AI script cast their spells by
-	 * themselves while they fight (a scripted Blademaster casts Mirror Image as soon as an enemy comes at him).
+	 * themselves while they fight (a scripted Blademaster casts Mirror Image as soon as an enemy comes at him). The
+	 * heroes of a campaign AI player do the same (Thunder Clap, Storm Bolt, Blizzard, Flame Strike, Banish, Holy Light
+	 * and the others) although the script only sends the wave.
 	 */
 	public boolean castsSpellsByItself(final int playerIndex) {
 		if (isNeutralAggressive(playerIndex)) {
 			return true;
 		}
 		final CPlayer player = getPlayer(playerIndex);
-		return (player != null) && (player.getController() == CMapControl.COMPUTER) && (player.getAiScript() == null);
+		if ((player == null) || (player.getController() != CMapControl.COMPUTER)) {
+			return false;
+		}
+		return !isMeleeAiPlayer(player);
+	}
+
+	/** Whether the player runs a campaign AI script; its heroes cast a wider set of spells than creeps do. */
+	public boolean isCampaignAiPlayer(final int playerIndex) {
+		final CPlayer player = getPlayer(playerIndex);
+		return (player != null) && (player.getController() == CMapControl.COMPUTER) && (player.getAiScript() != null)
+				&& player.getAiScript().getController().isCampaign();
+	}
+
+	private static boolean isMeleeAiPlayer(final CPlayer player) {
+		final JassAIEnvironment aiScript = player.getAiScript();
+		return (aiScript != null) && !aiScript.getController().isCampaign();
 	}
 
 	public CHarmfulAreas getHarmfulAreas() {
@@ -1946,6 +2027,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 
 	@Override
 	public CPlayer getPlayer(final int index) {
+		SimThreadGuard.assertSim();
 		return this.players.get(index);
 	}
 
@@ -2194,6 +2276,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 	}
 
 	public CWidget getWidget(final int handleId) {
+		SimThreadGuard.assertSim();
 		final CUnit unit = this.handleIdToUnit.get(handleId);
 		if (unit != null) {
 			return unit;
@@ -2331,7 +2414,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 	public void fireGameEvent(final JassGameEventsWar3 gameEvent) {
 		final List<Trigger> triggers = this.gameEventTriggers.get(gameEvent);
 		if (triggers != null) {
-			for (final Trigger trigger : new ArrayList<>(triggers)) {
+			for (final Trigger trigger : CEventLists.firing(triggers)) {
 				final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(trigger,
 						TriggerExecutionScope.EMPTY);
 				trigger.fire(this.globalScope, scope, scope);
@@ -2371,7 +2454,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 			final CUnit spellAbilityUnit) {
 		final List<CGlobalEvent> eventList = getEventList(eventId);
 		if (eventList != null) {
-			for (final CGlobalEvent event : eventList) {
+			for (final CGlobalEvent event : CEventLists.firing(eventList)) {
 				event.fire(spellAbilityUnit, CommonTriggerExecutionScope.unitSpellNoTargetScope(eventId,
 						event.getTrigger(), spellAbility, spellAbilityUnit, spellAbility.getAlias()));
 			}
@@ -2382,7 +2465,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 			final CUnit spellAbilityUnit, final AbilityPointTarget abilityPointTarget) {
 		final List<CGlobalEvent> eventList = getEventList(eventId);
 		if (eventList != null) {
-			for (final CGlobalEvent event : eventList) {
+			for (final CGlobalEvent event : CEventLists.firing(eventList)) {
 				event.fire(spellAbilityUnit,
 						CommonTriggerExecutionScope.unitSpellPointScope(eventId, event.getTrigger(), spellAbility,
 								spellAbilityUnit, abilityPointTarget, spellAbility.getAlias()));
@@ -2394,7 +2477,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 			final CUnit spellAbilityUnit, final CUnit unitTarget) {
 		final List<CGlobalEvent> eventList = getEventList(eventId);
 		if (eventList != null) {
-			for (final CGlobalEvent event : eventList) {
+			for (final CGlobalEvent event : CEventLists.firing(eventList)) {
 				event.fire(spellAbilityUnit, CommonTriggerExecutionScope.unitSpellTargetUnitScope(eventId,
 						event.getTrigger(), spellAbility, spellAbilityUnit, unitTarget, spellAbility.getAlias()));
 			}
@@ -2405,7 +2488,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 			final CUnit spellAbilityUnit, final CItem itemTarget) {
 		final List<CGlobalEvent> eventList = getEventList(eventId);
 		if (eventList != null) {
-			for (final CGlobalEvent event : eventList) {
+			for (final CGlobalEvent event : CEventLists.firing(eventList)) {
 				event.fire(spellAbilityUnit, CommonTriggerExecutionScope.unitSpellTargetItemScope(eventId,
 						event.getTrigger(), spellAbility, spellAbilityUnit, itemTarget, spellAbility.getAlias()));
 			}
@@ -2416,7 +2499,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 			final CUnit spellAbilityUnit, final CDestructable destTarget) {
 		final List<CGlobalEvent> eventList = getEventList(eventId);
 		if (eventList != null) {
-			for (final CGlobalEvent event : eventList) {
+			for (final CGlobalEvent event : CEventLists.firing(eventList)) {
 				event.fire(spellAbilityUnit, CommonTriggerExecutionScope.unitSpellTargetDestructableScope(eventId,
 						event.getTrigger(), spellAbility, spellAbilityUnit, destTarget, spellAbility.getAlias()));
 			}
@@ -2554,7 +2637,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 		private void fire() {
 			final CommonTriggerExecutionScope scope = CommonTriggerExecutionScope.gameStateLimitScope(getTrigger(),
 					this.gameState);
-			this.globalScope.queueTrigger(null, null, getTrigger(), scope, scope);
+			getTrigger().fire(this.globalScope, scope, scope);
 		}
 	}
 
@@ -2586,12 +2669,23 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 	}
 
 	/**
-	 * Measured on 1.29: an integer game state's events fire at once each time the state is set to a value they match,
-	 * also when it matched before (the time of day fires only when it comes to match).
+	 * Measured on 1.29: an integer game state's events fire at once each time the state is set to another value they
+	 * match, also when it matched before; setting the value it has fires nothing. The triggers that are enabled when
+	 * it is set all run, also one that an earlier trigger destroys or disables meanwhile, and one registered meanwhile
+	 * waits for the next change.
 	 */
 	private void fireGameStateEvents(final CGameState gameState, final int value) {
-		for (final GameStateVariableEvent event : new ArrayList<>(this.gameStateVariableEvents)) {
-			if ((event.gameState == gameState) && event.isMatching(value)) {
+		List<GameStateVariableEvent> due = null;
+		for (final GameStateVariableEvent event : this.gameStateVariableEvents) {
+			if ((event.gameState == gameState) && event.isMatching(value) && event.getTrigger().isEnabled()) {
+				if (due == null) {
+					due = new ArrayList<>();
+				}
+				due.add(event);
+			}
+		}
+		if (due != null) {
+			for (final GameStateVariableEvent event : due) {
 				event.fire();
 			}
 		}
@@ -2719,8 +2813,11 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 	}
 
 	public void setDivineInterventionGameState(final int value) {
+		final boolean changed = this.divineInterventionGameState != value;
 		this.divineInterventionGameState = value;
-		fireGameStateEvents(CGameState.DIVINE_INTERVENTION, value);
+		if (changed) {
+			fireGameStateEvents(CGameState.DIVINE_INTERVENTION, value);
+		}
 	}
 
 	public int getDisconnectedGameState() {
@@ -2728,8 +2825,11 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 	}
 
 	public void setDisconnectedGameState(final int value) {
+		final boolean changed = this.disconnectedGameState != value;
 		this.disconnectedGameState = value;
-		fireGameStateEvents(CGameState.DISCONNECTED, value);
+		if (changed) {
+			fireGameStateEvents(CGameState.DISCONNECTED, value);
+		}
 	}
 
 	public void setTimeOfDaySuspended(final boolean flag) {
@@ -2937,6 +3037,27 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 		return this.cheatBuildSpeed;
 	}
 
+	/**
+	 * A chat cheat took effect at some time in the game. Nothing in the game reads this: it is the profile's record
+	 * of the game, kept in saves so a game continued from one still has it.
+	 */
+	public void markCheatUsed() {
+		this.cheatUsed = true;
+	}
+
+	public boolean isCheatUsed() {
+		return this.cheatUsed;
+	}
+
+	/** The game was continued from a save the player loaded; like {@link #markCheatUsed()}, read by nothing in it. */
+	public void markSaveLoaded() {
+		this.saveLoaded = true;
+	}
+
+	public boolean isSaveLoaded() {
+		return this.saveLoaded;
+	}
+
 	@Override
 	public byte getFogStateFromSettings(final byte mask) {
 		if (this.cheatRevealMap) {
@@ -2995,6 +3116,11 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource {
 				this.simulationRenderController.changeUnitPlayerColor(unit, previousColor, newColor);
 			}
 		}
+	}
+
+	/** Runs the callback at the end of the current step, after every script and unit update of it. */
+	public void runAfterStep(final Runnable callback) {
+		this.postUpdateCallbacks.add(callback);
 	}
 
 	// Deaths and trained units each ask for this, so a fight queued it many times a step; a second run in the same

@@ -9,6 +9,7 @@ import com.etheller.warsmash.util.PerfStats;
 import com.etheller.warsmash.viewer5.*;
 import com.etheller.warsmash.viewer5.gl.ANGLEInstancedArrays;
 import com.etheller.warsmash.viewer5.gl.ClientBuffer;
+import com.etheller.warsmash.viewer5.gl.DrawState;
 import com.etheller.warsmash.viewer5.gl.WebGL;
 import com.etheller.warsmash.viewer5.handlers.mdx.*;
 
@@ -202,6 +203,7 @@ public class LightningEffectBatch extends RenderBatch {
 		final int count = this.count;
 
 		if (count != 0) {
+			EmitterGroup.endSession();
 			final LightningEffectModel model = (LightningEffectModel) this.model;
 			Texture texture = model.texture;
 			final ModelViewer viewer = model.viewer;
@@ -248,6 +250,8 @@ public class LightningEffectBatch extends RenderBatch {
 			gl.glDisable(GL20.GL_DEPTH_TEST);
 
 			gl.glDepthMask(false);
+			// the states above are not set through the model drawing's record of them
+			DrawState.forget();
 
 			PerfStats.draw();
 			gl.glDrawElements(GL20.GL_TRIANGLES, count * 12, GL20.GL_UNSIGNED_SHORT, 0);

@@ -26,7 +26,12 @@ public enum MapIssue {
 	MISSING("map_issue_missing", "map_tag_missing", "Map not in the game data"),
 	/** A replay recorded by a version whose simulation plays the game differently; it is never played. */
 	REPLAY_VERSION("map_issue_replay_version", "map_tag_replay_version",
-			"The replay was recorded with another version and is not supported in this version.");
+			"The replay was recorded with another version and is not supported in this version."),
+	/** A map made for multiplayer ended the game by itself when it found it was played alone. */
+	NO_SINGLE_PLAYER("map_issue_no_single_player", "map_tag_no_single_player", "This map does not support single player."),
+	/** A script built on tricks that only Warcraft III 1.26 to 1.28 compiles; the original refuses it too. */
+	OLD_SCRIPT("map_issue_old_script", "map_tag_old_script",
+			"This map uses script tricks from older Warcraft III versions (1.26-1.28) and cannot run.");
 
 	/** The string of the full sentence. */
 	public final String message;
@@ -74,7 +79,7 @@ public enum MapIssue {
 		if (CampaignMission.isModelEntry(path)) {
 			return NONE;
 		}
-		if (!data.has(path)) {
+		if (!War3Map.hasMap(data, path)) {
 			return MISSING;
 		}
 		return ofName(path);
@@ -104,7 +109,7 @@ public enum MapIssue {
 		if (named != NONE) {
 			return named;
 		}
-		if (missingCounts && !MapFiles.isAbsolute(path) && !data.has(path) && !new File(path).exists()) {
+		if (missingCounts && !MapFiles.isAbsolute(path) && !War3Map.hasMap(data, path) && !new File(path).exists()) {
 			return MISSING;
 		}
 		final War3Map map;

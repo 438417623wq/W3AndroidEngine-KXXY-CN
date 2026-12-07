@@ -19,6 +19,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.queue.CAb
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.CAbilitySpell;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityDisableType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.AbstractCAbility;
@@ -146,7 +147,7 @@ final class AbilityNatives extends CommonNatives {
 						return IntegerJassValue.of(shown);
 					}
 					final int newLevel = ability.getLevel() + 1;
-					ability.setLevel(this.simulation, whichWidget, newLevel);
+					applyLevel(this.simulation, whichWidget, war3id, ability, newLevel);
 					return IntegerJassValue.of(newLevel);
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetUnitAbilityLevel",
@@ -179,16 +180,9 @@ final class AbilityNatives extends CommonNatives {
 					}
 					if (found instanceof CLevelingAbility) {
 						final int leveled = Math.max(1, level);
-						((CLevelingAbility) found).setLevel(this.simulation, whichUnit, leveled);
+						applyLevel(this.simulation, whichUnit, war3id, (CLevelingAbility) found, leveled);
 						if (found instanceof AbstractCAbility) {
 							((AbstractCAbility) found).setScriptLevel(1);
-						}
-						// A spell also loads the new level's mana cost, cooldown and effect numbers.
-						if ((found instanceof CAbilitySpell) || (found instanceof AbilityBuilderAbility)) {
-							final CAbilityType<?> leveledType = this.simulation.getAbilityData().getAbilityType(war3id);
-							if (leveledType != null) {
-								leveledType.setLevel(this.simulation, whichUnit, (CLevelingAbility) found, leveled);
-							}
 						}
 						return IntegerJassValue.of(leveled);
 					}
@@ -370,7 +364,7 @@ final class AbilityNatives extends CommonNatives {
 							.visit(ObjectJassValueVisitor.getInstance());
 					final int newLevel = arguments.get(2).visit(IntegerJassValueVisitor.getInstance());
 					if (whichAbility != null) {
-						whichAbility.setLevel(this.simulation, whichUnit, newLevel);
+						applyLevel(this.simulation, whichUnit, whichAbility.getAlias(), whichAbility, newLevel);
 						return IntegerJassValue.of(newLevel);
 					}
 					return IntegerJassValue.of(newLevel);
@@ -553,6 +547,18 @@ final class AbilityNatives extends CommonNatives {
 			return unit.getInventoryData();
 		}
 		return found;
+	}
+
+	/** Sets a leveling ability's level; a spell also loads the new level's mana cost, cooldown and effect numbers. */
+	static void applyLevel(final CSimulation simulation, final CUnit unit, final War3ID id,
+			final CLevelingAbility ability, final int level) {
+		ability.setLevel(simulation, unit, level);
+		if ((ability instanceof CAbilitySpell) || (ability instanceof AbilityBuilderAbility)) {
+			final CAbilityType<?> type = simulation.getAbilityData().getAbilityType(id);
+			if (type != null) {
+				type.setLevel(simulation, unit, ability, level);
+			}
+		}
 	}
 
 	// A leveling ability's own level, or the one past its data that IncUnitAbilityLevel can report.

@@ -24,6 +24,7 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Log;
 
+import com.etheller.interpreter.ast.util.JassLog;
 import com.etheller.warsmash.BuildInfo;
 import com.etheller.warsmash.datasources.GraphicsSettings;
 import com.etheller.warsmash.launcher.CrashReport;
@@ -40,6 +41,7 @@ final class CrashLogs {
 	/** The folder under Download the reports are copied to. */
 	static final String FOLDER = "Warsmash";
 	private static final String SHARED_FOLDER = "crash-logs";
+	private static final String SCRIPT_LOGS = "script-logs";
 	private static final long LOGCAT_MILLIS = 5000;
 	/** In a debuggable build, this file in the app's files folder makes the next game crash after a few seconds. */
 	private static final String CRASH_TEST_FILE = "crash-test";
@@ -82,6 +84,11 @@ final class CrashLogs {
 
 	static boolean enabled(final Context context) {
 		return AndroidSessionLog.enabled(context);
+	}
+
+	/** Where the errors of map scripts are logged: beside the session and crash logs, in the app's private files. */
+	static File scriptLogFolder(final Context context) {
+		return new File(context.getFilesDir(), SCRIPT_LOGS);
 	}
 
 	/** The folder the share goes from; the provider serves only this one. */
@@ -277,6 +284,7 @@ final class CrashLogs {
 			request.facts.put("Simulation thread", simulationThread);
 		}
 		request.crashLogs.addAll(all(context));
+		request.scriptLogs.addAll(JassLog.logs(scriptLogFolder(context)));
 		final String exit = ExitLogs.lastSummary(context);
 		if (exit != null) {
 			request.facts.put("Last abnormal process exit", exit);
@@ -398,6 +406,56 @@ final class CrashLogs {
 			}
 		}
 		return relative + "/" + shown;
+	}
+
+	/** The setting an earlier version kept the crash logs under, and the flag that the copies it left are cleared. */
+	private static final String LEGACY_PREF = "crashLogs";
+	private static final String LEGACY_CLEARED_PREF = "legacyCrashCopiesCleared";
+
+	/**
+	 * Once: removes the crash log copies an earlier version put into Documents/Warsmash and the setting it kept them
+	 * under; crash logs are kept in the app's private files now. Blocks while the files are removed, so not for the main
+	 * thread.
+	 */
+	static void clearLegacyCopies(final Context context, final android.content.SharedPreferences preferences) {
+		if (preferences.getBoolean(LEGACY_CLEARED_PREF, false)) {
+			return;
+		}
+		try {
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+				final ContentResolver resolver = context.getContentResolver();
+				final Uri files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+				final List<Long> ids = new ArrayList<>();
+				// The app sees only the files it made itself, which are exactly the copies to remove.
+				try (Cursor cursor = resolver.query(files, new String[] { MediaStore.MediaColumns._ID },
+						MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?",
+						new String[] { Environment.DIRECTORY_DOCUMENTS + "/" + FOLDER + "%" }, null)) {
+					while ((cursor != null) && cursor.moveToNext()) {
+						ids.add(cursor.getLong(0));
+					}
+				}
+				for (final long id : ids) {
+					resolver.delete(android.content.ContentUris.withAppendedId(files, id), null, null);
+				}
+			}
+			else {
+				final File folder = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
+				final File shown = folder == null ? null : new File(folder, FOLDER);
+				final String[] names = shown == null ? null : shown.list();
+				if (names != null) {
+					for (final String name : names) {
+						new File(shown, name).delete();
+					}
+					shown.delete();
+				}
+			}
+		}
+		catch (final RuntimeException e) {
+			// Not cleared: tried again at the next start.
+			Log.w(TAG, "The old crash log copies could not be removed", e);
+			return;
+		}
+		preferences.edit().remove(LEGACY_PREF).putBoolean(LEGACY_CLEARED_PREF, true).apply();
 	}
 
 	/** The share sheet for a file of the private folder. */

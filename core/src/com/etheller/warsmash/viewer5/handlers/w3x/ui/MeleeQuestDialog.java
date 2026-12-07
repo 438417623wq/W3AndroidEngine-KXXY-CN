@@ -2,6 +2,7 @@ package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.utils.viewport.Viewport;
@@ -61,9 +62,16 @@ public class MeleeQuestDialog {
 	private final TextAreaFrame display;
 	private final Texture undiscoveredIcon;
 	private CQuest selected;
-	private boolean changed;
+	/** Set by the script's thread, read by the interface's. */
+	private volatile boolean changed;
+	private final Consumer<Runnable> simulationHold;
 
-	public MeleeQuestDialog(final GameUI rootFrame, final Viewport uiViewport, final CQuestLog questLog) {
+	/**
+	 * @param simulationHold runs the action while the simulation makes no step: the quest log is changed by its thread
+	 */
+	public MeleeQuestDialog(final GameUI rootFrame, final Viewport uiViewport, final CQuestLog questLog,
+			final Consumer<Runnable> simulationHold) {
+		this.simulationHold = simulationHold;
 		this.rootFrame = rootFrame;
 		this.uiViewport = uiViewport;
 		this.questLog = questLog;
@@ -155,6 +163,10 @@ public class MeleeQuestDialog {
 	}
 
 	private void refresh() {
+		this.simulationHold.accept(this::refreshHeld);
+	}
+
+	private void refreshHeld() {
 		this.changed = false;
 		final List<CQuest> main = new ArrayList<>();
 		final List<CQuest> optional = new ArrayList<>();

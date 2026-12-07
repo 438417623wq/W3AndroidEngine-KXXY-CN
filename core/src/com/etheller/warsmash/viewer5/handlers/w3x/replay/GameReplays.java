@@ -6,6 +6,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.util.Locale;
 import java.util.zip.CRC32;
 
 import com.badlogic.gdx.Gdx;
@@ -15,6 +18,7 @@ import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.datasources.GraphicsSet;
 import com.etheller.warsmash.datasources.GraphicsSettings;
 import com.etheller.warsmash.launcher.MapFiles;
+import com.etheller.warsmash.parsers.w3x.War3Map;
 import com.etheller.warsmash.launcher.StorageRoot;
 import com.etheller.warsmash.units.DataTable;
 import com.etheller.warsmash.util.Log;
@@ -92,8 +96,8 @@ public final class GameReplays {
 			"UI\\SoundInfo\\MiscData.txt", "UI\\SoundInfo\\UISounds.slk", "UI\\SoundInfo\\AbilitySounds.slk",
 			"UI\\SoundInfo\\AmbienceSounds.slk", "UI\\SoundInfo\\AmbientMusic.slk",
 			"UI\\SoundInfo\\UnitCombatSounds.slk", "UI\\SoundInfo\\AnimSounds.slk" };
-	/** Once a game second. */
-	public static final int CHECKSUM_INTERVAL = 20;
+	/** Every three game seconds. */
+	public static final int CHECKSUM_INTERVAL = 60;
 
 	private GameReplays() {
 	}
@@ -398,23 +402,61 @@ public final class GameReplays {
 	/** The CRC-32 and the size of the map file. */
 	public static long[] mapChecksum(final DataSource dataSource, final String mapFile) throws IOException {
 		final CRC32 crc = new CRC32();
+		final long size = readMap(dataSource, mapFile, (buffer, length) -> crc.update(buffer, 0, length));
+		return new long[] { crc.getValue(), size };
+	}
+
+	/** The first eight bytes of the map file's SHA-1 in hex; empty when the map cannot be read. */
+	public static String mapHash(final DataSource dataSource, final String mapFile) {
+		try {
+			final MessageDigest digest = MessageDigest.getInstance("SHA-1");
+			readMap(dataSource, mapFile, (buffer, length) -> digest.update(buffer, 0, length));
+			final StringBuilder hex = new StringBuilder();
+			final byte[] bytes = digest.digest();
+			for (int i = 0; i < 8; i++) {
+				hex.append(String.format(Locale.ROOT, "%02x", bytes[i] & 0xFF));
+			}
+			return hex.toString();
+		}
+		catch (final IOException | GeneralSecurityException | RuntimeException e) {
+			return "";
+		}
+	}
+
+	private interface MapBytes {
+		void read(byte[] buffer, int length);
+	}
+
+	private static long readMap(final DataSource dataSource, final String mapFile, final MapBytes sink)
+			throws IOException {
 		long size = 0;
-		final boolean device = MapFiles.isAbsolute(mapFile) || !dataSource.has(mapFile);
-		final File file = device ? MapFiles.find(mapFile) : null;
-		if (device && (file == null)) {
+		final boolean absolute = MapFiles.isAbsolute(mapFile);
+		final boolean inData = !absolute && dataSource.has(mapFile);
+		final boolean unpackedInData = !absolute && !inData && War3Map.isUnpackedMap(dataSource, mapFile);
+		final File file = inData || unpackedInData ? null : MapFiles.find(mapFile);
+		if (!inData && !unpackedInData && (file == null)) {
 			throw new IOException("no such map");
 		}
-		try (InputStream in = device ? new FileInputStream(file) : dataSource.getResourceAsStream(mapFile)) {
+		// A map kept as separate files is read as the bytes its files stand for.
+		final War3Map separateFiles = unpackedInData ? new War3Map(dataSource, mapFile)
+				: ((file != null) && file.isDirectory() ? new War3Map(dataSource, file) : null);
+		try (InputStream in = separateFiles != null ? separateFiles.openContents()
+				: file != null ? new FileInputStream(file) : dataSource.getResourceAsStream(mapFile)) {
 			if (in == null) {
 				throw new IOException("no such map");
 			}
 			final byte[] buffer = new byte[1 << 16];
 			int read;
 			while ((read = in.read(buffer)) != -1) {
-				crc.update(buffer, 0, read);
+				sink.read(buffer, read);
 				size += read;
 			}
 		}
-		return new long[] { crc.getValue(), size };
+		finally {
+			if (separateFiles != null) {
+				separateFiles.close();
+			}
+		}
+		return size;
 	}
 }

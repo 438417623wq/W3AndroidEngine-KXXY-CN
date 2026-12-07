@@ -1,15 +1,16 @@
 package com.etheller.warsmash.android;
 
-import static com.etheller.warsmash.launcher.CustomGame.RACES;
-
-import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
+import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.view.Gravity;
 import android.view.View;
@@ -22,21 +23,20 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import com.etheller.warsmash.launcher.CampaignChoice;
+import com.etheller.warsmash.launcher.FrameGeometry;
+import com.etheller.warsmash.launcher.ProfileData;
 import com.etheller.warsmash.launcher.LauncherBoard;
 import com.etheller.warsmash.launcher.SkinArt;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CCampaignProgress;
-import com.etheller.warsmash.viewer5.handlers.w3x.ui.menu.CampaignCatalog;
-import com.etheller.warsmash.viewer5.handlers.w3x.ui.menu.CampaignMission;
 
-/** Player Profile: the profiles, their progress and statistics, and the dialogs that change them. */
-final class ProfilePage extends LauncherViews {
-	/** The campaign progress of every profile, by name, while the profile page shows; read when it opens. */
-	private java.util.Map<String, CCampaignProgress.Snapshot> profileProgress;
-	private String profileShown;
+/** Player Profile: the Summary tabs live in {@link ProfileSummaryPage}; here the profile list and its dialogs. */
+final class ProfilePage extends ProfileViews {
+	private final ProfileSummaryPage summary;
+	/** The data of every profile while the list shows; read when it opens. */
+	private java.util.Map<String, ProfileData> listData;
 
 	ProfilePage(final LauncherActivity activity) {
 		super(activity);
+		this.summary = new ProfileSummaryPage(activity);
 	}
 
 	/** A profile portrait of the skin; the first one stands in for one the game data lacks. */
@@ -56,373 +56,208 @@ final class ProfilePage extends LauncherViews {
 		return found;
 	}
 
-	/** Player Profile: the profiles on the left, the one tapped on the right; Select makes it the current one. */
-	void showProfile(final String chosen) {
+	/** Player Profile: the Summary of the current profile, which is read again each time the page is opened. */
+	void showProfile() {
+		this.summary.forget();
+		this.summary.show(ProfileSummaryPage.TAB_SUMMARY);
+	}
+
+	/** The profile's page on one of its tabs. */
+	void showTab(final int tab) {
+		this.summary.forget();
+		this.summary.show(tab);
+	}
+
+	/** Profile List: every profile; the one tapped shows what can be done with it. */
+	void showProfileList(final String chosen) {
 		final List<String> names = this.activity.profiles.names();
 		final String current = this.activity.profiles.current();
-		final String selected = chosen != null && names.contains(chosen) ? chosen
-				: (this.profileShown != null) && names.contains(this.profileShown)
-						&& (this.activity.shown == LauncherActivity.PAGE_PROFILE) ? this.profileShown : current;
-		this.profileShown = selected;
+		final String selected = (chosen != null) && names.contains(chosen) ? chosen : current;
+		if ((this.listData == null) || !this.listData.keySet().containsAll(names) || (this.activity.campaigns == null)) {
+			readList(names, selected);
+			return;
+		}
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_NONE);
-		final FrameLayout content = content(view, 0);
-		final float listW = t ? 1060 : 560;
+		final float fullH = b.contentH + b.fullExtra();
+		final FrameLayout content = content(view, b.fullExtra());
+		final FrameLayout panel = framed(content, 0, 0, b.contentW, fullH);
 		final float frame = b.pageInset;
-		final FrameLayout listPanel = framed(content, 0, 0, listW, b.contentH);
-		final float rowW = listW - (2 * frame);
+		final float rowW = b.contentW - (2 * frame);
+		final float rowH = d(150, 108);
 		final float fieldH = t ? 112 : 96;
 		final float addW = t ? 260 : 180;
 		final float gap = t ? 20 : 10;
-		final float listH = b.contentH - (2 * frame) - fieldH - gap;
-		final LinearLayout rows = scrollList(listPanel, frame, frame, rowW, listH);
-		final float rowH = t ? 150 : 96;
+		final float fieldInset = t ? 40 : 14;
+		final float fieldY = fullH - fieldInset - fieldH;
+		final float rowsTop = frame + d(96, 40);
+		final float listH = fieldY - gap - rowsTop;
+		final LinearLayout rows = scrollList(panel, frame, rowsTop, rowW, listH);
 		View selectedRow = null;
 		for (final String name : names) {
-			final View row = profileRow(name, rowW, rowH);
-			onTap(row, false, v -> showProfile(name));
-			markRow(row, name.equals(selected));
+			final View row = listRow(name, name.equals(selected), name.equals(current), rowW, rowH);
+			rows.addView(row, new LinearLayout.LayoutParams(MATCH, px(rowH)));
 			if (name.equals(selected)) {
 				selectedRow = row;
 			}
-			rows.addView(row, new LinearLayout.LayoutParams(MATCH, px(rowH)));
 		}
 		if (selectedRow != null) {
 			reveal(selectedRow);
 		}
-		// The design sets the name field a little closer to the frame than the rows.
-		final float fieldInset = t ? 40 : 14;
-		final float fieldY = b.contentH - fieldInset - fieldH;
-		final float fieldW = listW - (2 * fieldInset) - addW - gap;
 		final EditText field = nameField(t ? 34 : 24);
-		place(listPanel, field, fieldInset, fieldY, fieldW, fieldH);
+		final float fieldW = b.contentW - (2 * fieldInset) - addW - gap;
+		place(panel, field, fieldInset, fieldY, fieldW, fieldH);
 		final LauncherKit.GlueButton add = button(glueLabel("KEY_ADD"), fieldH, t ? 34 : 26, v -> {
 			final String typed = field.getText().toString();
 			if (this.activity.profiles.check(typed, null) == Profiles.NameProblem.NONE) {
 				this.activity.profiles.create(typed, firstPortrait(), false);
 				this.activity.dialogs.hideKeyboard(field);
-				showProfile(typed.trim());
+				this.listData = null;
+				showProfileList(typed.trim());
 			}
 		});
 		add.setEnabled(false);
-		place(listPanel, add, fieldInset + fieldW + gap, fieldY, addW, fieldH);
+		place(panel, add, fieldInset + fieldW + gap, fieldY, addW, fieldH);
 		watchName(field, null, add, null);
 		doneTaps(field, add);
-
-		final float rightX = t ? 1096 : 570;
-		final float rightW = b.contentW - rightX;
-		final FrameLayout panel = framed(content, rightX, 0, rightW, b.contentH);
-		final ScrollView scroll = new ScrollView(this.activity);
-		scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-		final FrameLayout details = new FrameLayout(this.activity);
-		scroll.addView(details, new FrameLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT));
-		place(panel, scroll, frame, frame, rightW - (2 * frame), b.contentH - (2 * frame));
-		fillProfileDetails(details, selected, rightW - (2 * frame));
-
-		action(view, 0, glueLabel("BACK", getString(R.string.launcher_back)), v -> this.activity.homePage.showHome());
-		final LauncherKit.GlueButton delete = action(view, 1, glueLabel("KEY_DELETE"),
-				v -> askDeleteProfile(selected));
-		delete.setTone(LauncherKit.GlueButton.TONE_DANGER);
-		delete.setEnabled(names.size() > 1);
-		final LauncherKit.GlueButton select = action(view, 2, glueLabel("KEY_SELECT"), v -> {
-			this.activity.profiles.select(selected);
-			profileChanged();
-			this.activity.homePage.showHome();
-		});
+		// The list closes with the red X in the corner; the Summary is under it.
+		final float closeSize = d(72, 44);
+		final LauncherKit.GlueButton close = rowDelete(closeSize, glueLabel("BACK"),
+				v -> showProfile());
+		place(panel, close, b.contentW - closeSize - d(40, 14), d(20, 8), closeSize, closeSize);
 		this.activity.setPage(view, LauncherActivity.PAGE_PROFILE);
-		if (this.profileProgress == null) {
-			readProfileProgress(names);
-		}
 	}
 
-	/** A profile of the list: portrait, name and how far its campaigns got. */
-	private View profileRow(final String name, final float w, final float rowH) {
-		final boolean t = this.activity.board.tablet;
-		final LinearLayout row = new LinearLayout(this.activity);
-		row.setGravity(Gravity.CENTER_VERTICAL);
-		row.setPadding(px(t ? 14 : 8), 0, px(8), 0);
-		final float icon = rowH - (t ? 28 : 16);
-		final ImageView portrait = new ImageView(this.activity);
-		portrait.setScaleType(ImageView.ScaleType.FIT_XY);
-		portrait.setImageBitmap(portraitBitmap(this.activity.profiles.portrait(name)));
-		row.addView(portrait, new LinearLayout.LayoutParams(px(icon), px(icon)));
-		final LinearLayout texts = new LinearLayout(this.activity);
-		texts.setOrientation(LinearLayout.VERTICAL);
-		texts.addView(text(name, t ? 40 : 26, this.activity.art.text()));
-		final String progress = campaignLine(name);
-		if (!progress.isEmpty()) {
-			final TextView line = text(progress, t ? 28 : 19, this.activity.art.text2());
-			final LinearLayout.LayoutParams lineParams = new LinearLayout.LayoutParams(
-					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-			lineParams.topMargin = px(t ? 10 : 4);
-			texts.addView(line, lineParams);
-		}
-		final LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0,
-				ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-		textParams.leftMargin = px(t ? 22 : 12);
-		row.addView(texts, textParams);
-		row.setContentDescription(name);
-		return row;
-	}
-
-	/** "Undead Campaign · Chapter Four": the campaign the profile plays and its furthest mission. */
-	private String campaignLine(final String name) {
-		final CCampaignProgress.Snapshot progress = this.profileProgress == null ? null : this.profileProgress.get(name);
-		if ((progress == null) || (this.activity.campaigns == null)) {
-			return "";
-		}
-		final CampaignCatalog catalog = this.activity.campaigns.catalog;
-		final CampaignCatalog.Entry entry = CampaignChoice.playedCampaign(catalog, progress);
-		if (entry == null) {
-			return "";
-		}
-		final String chapter = chapterOf(entry, progress, name);
-		return glueLabel(entry.getData().getHeader(), entry.getData().getHeader())
-				+ (chapter.isEmpty() ? "" : " · " + chapter);
-	}
-
-	/** The header of the furthest open mission of a campaign, in the profile's version of the campaign maps. */
-	private String chapterOf(final CampaignCatalog.Entry entry, final CCampaignProgress.Snapshot progress,
-			final String name) {
-		final List<CampaignMission> missions = entry.getMissions(reforgedMaps(name));
-		int furthest = -1;
-		for (int i = 0; i < missions.size(); i++) {
-			if (CampaignCatalog.isMissionOpen(entry, i, progress)) {
-				furthest = i;
-			}
-		}
-		return furthest < 0 ? ""
-				: glueLabel(missions.get(furthest).getHeader(), missions.get(furthest).getHeader()).toString();
-	}
-
-	private boolean reforgedMaps(final String name) {
-		return this.activity.campaigns.reforgedMaps(this.activity.profiles.campaignMaps(name));
-	}
-
-	private void readProfileProgress(final List<String> names) {
-		final int generation = this.activity.generation;
+	/** Reads the progress of every profile, then shows the list again. */
+	private void readList(final List<String> names, final String selected) {
+		final int generation = loadingPage(LauncherActivity.RAIL_NONE, LauncherActivity.PAGE_PROFILE);
 		final Runnable read = () -> {
-			final List<File> folders = new ArrayList<>();
-			for (final String name : names) {
-				folders.add(this.activity.profiles.folder(name));
-			}
-			this.activity.catalog.progress(folders, snapshots -> {
-				if ((snapshots == null) || (generation != this.activity.generation)
-						|| (this.activity.shown != LauncherActivity.PAGE_PROFILE)) {
-					return;
+			final Thread reader = new Thread(() -> {
+				final java.util.Map<String, ProfileData> found = new java.util.HashMap<>();
+				final com.etheller.warsmash.launcher.AchievementDefs achievements = this.activity.catalog.achievementDefs();
+				for (final String name : names) {
+					found.put(name, ProfileData.load(this.activity.profiles, name, this.activity.campaigns, achievements));
 				}
-				final java.util.Map<String, CCampaignProgress.Snapshot> found = new java.util.HashMap<>();
-				for (int i = 0; i < names.size(); i++) {
-					found.put(names.get(i), snapshots.get(i));
-				}
-				this.profileProgress = found;
-				showProfile(this.profileShown);
-			});
+				this.activity.runOnUiThread(() -> {
+					if ((generation != this.activity.generation) || (this.activity.shown != LauncherActivity.PAGE_PROFILE)) {
+						return;
+					}
+					this.listData = found;
+					showProfileList(selected);
+				});
+			}, "profile-list");
+			reader.start();
 		};
 		if (this.activity.campaigns != null) {
 			read.run();
 			return;
 		}
 		this.activity.catalog.campaigns(found -> {
-			if (found != null) {
+			if ((found != null) && (generation == this.activity.generation)
+					&& (this.activity.shown == LauncherActivity.PAGE_PROFILE)) {
 				this.activity.campaigns = found;
 				read.run();
 			}
 		});
 	}
 
-	/** The right side: portrait, name, the two buttons, then the campaigns and the statistics side by side. */
-	private void fillProfileDetails(final FrameLayout details, final String name, final float w) {
-		final boolean t = this.activity.board.tablet;
-		final float picture = t ? 240 : 120;
-		// The design sets the portrait a little further in than the panel's contents.
-		final float left = t ? 22 : 0;
-		final float top0 = t ? 16 : 0;
-		final ImageView portrait = new ImageView(this.activity);
-		portrait.setScaleType(ImageView.ScaleType.FIT_XY);
-		portrait.setImageBitmap(portraitBitmap(this.activity.profiles.portrait(name)));
-		portrait.setContentDescription(name);
-		place(details, portrait, left, top0, picture, picture);
-		final float textX = left + picture + (t ? 44 : 16);
-		place(details, text(name, t ? 60 : 32, this.activity.art.text()), textX, top0, w - textX, -1);
-		final long created = this.activity.profiles.created(name);
-		final int saved = this.activity.profiles.savedGames(name);
-		if (t) {
-			final String facts = created > 0
-					? getString(R.string.profile_created,
-							new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date(created)), saved)
-					: getString(R.string.profile_saved_games, saved);
-			place(details, text(facts, 28, this.activity.art.text2()), textX, top0 + 84, w - textX, -1);
+	/** A profile of the list: portrait, name, level, tier and creation date; the chosen one has the actions instead. */
+	private View listRow(final String name, final boolean chosen, final boolean current, final float w,
+			final float h) {
+		final ProfileData data = this.listData.get(name);
+		final FrameLayout row = new FrameLayout(this.activity);
+		final float margin = d(6, 4);
+		rowBack(row, 0, margin, w, h - (2 * margin), chosen);
+		final float portrait = h - d(40, 28);
+		final float x = d(24, 12);
+		place(row, framedPicture(portraitBitmap(this.activity.profiles.portrait(name)), portrait), x, (h - portrait) / 2,
+				portrait, portrait);
+		final float nameX = x + portrait + d(30, 18);
+		final int gold = this.activity.art.gold();
+		final float nameSize = d(46, 26);
+		final float nameW = (w * 0.38f) - nameX - d(50, 30);
+		final TextView title = fitWidth(text(name, nameSize, current ? gold : this.activity.art.text()), 0.6f);
+		title.setGravity(Gravity.CENTER_VERTICAL);
+		place(row, title, nameX, (h / 2) - d(52, 36), nameW, nameSize * 1.5f);
+		if (current) {
+			final float mark = d(40, 26);
+			final ImageView crown = picture(SkinArt.ICON_LEADER, ImageView.ScaleType.FIT_CENTER);
+			place(row, crown, nameX + Math.min(nameW, name.length() * nameSize * 0.6f) + d(12, 6),
+					(h / 2) - d(46, 31), mark, mark);
+			final View tap = new View(this.activity);
+			hint(tap, getString(R.string.profile_current));
+			place(row, tap, nameX + nameW, (h / 2) - d(52, 36), d(80, 40), d(60, 40));
 		}
-		final float buttonH = t ? 112 : 96;
-		final float buttonsX = t ? textX : 0;
-		final float buttonsY = t ? top0 + 128 : picture + 12;
-		final float changeW = t ? 340 : ((w - buttonsX) - 12) / 2;
-		final float renameW = t ? 260 : changeW;
-		place(details, button(LauncherKit.glueText(glue("CHANGE_PORTRAIT") + "…"), buttonH,
-				t ? 32 : 24, v -> showChoosePortrait(name)), buttonsX, buttonsY, changeW, buttonH);
-		place(details, button(getString(R.string.profile_rename), buttonH, t ? 32 : 24, v -> showRename(name)),
-				buttonsX + changeW + (t ? 20 : 12), buttonsY, renameW, buttonH);
-		final float top = t ? top0 + picture + 50 : buttonsY + buttonH + 20;
-		// Campaigns take a little more than half of the width, as the design's columns do.
-		final float inner = w - (2 * left) - (t ? 16 : 0);
-		final float campaignsW = t ? inner * 0.52f : (w - 16) / 2;
-		final float statisticsX = left + campaignsW + (t ? 40 : 16);
-		final float campaignsEnd = campaignColumn(details, name, left, top, campaignsW);
-		final float statisticsEnd = statisticsColumn(details, name, statisticsX, top, w - statisticsX - left);
-		final View end = new View(this.activity);
-		place(details, end, 0, Math.max(campaignsEnd, statisticsEnd), 1, 1);
+		final float levelSize = d(44, 28);
+		place(row, playerIcon(data, levelSize), nameX, (h / 2) + d(6, 2), levelSize, levelSize);
+		label(row, glue("LEVEL") + " " + data.progress.level.level, d(34, 20), this.activity.art.text2(),
+				nameX + levelSize + d(14, 8), (h / 2) + d(6, 2) + (levelSize / 2), w * 0.3f, LEFT);
+		final float badge = h * 0.78f;
+		final float badgeX = w * 0.40f;
+		place(row, badge(data.tier, badge, false), badgeX, (h - badge) / 2, badge, badge);
+		label(row, tierName(data.tier), d(40, 22), data.tier > 0 ? gold : this.activity.art.text2(),
+				badgeX + badge + d(20, 10), h / 2, w * 0.2f, LEFT);
+		if (chosen) {
+			rowActions(row, name, current, w, h);
+		}
+		else {
+			final String date = this.activity.profiles.created(name) > 0
+					? new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date(this.activity.profiles.created(name)))
+					: "-";
+			label(row, date, d(32, 20), this.activity.art.text2(), w - d(300, 150) - d(30, 14), h / 2, d(300, 150),
+					RIGHT);
+		}
+		final View hit = new View(this.activity);
+		onTap(hit, false, v -> showProfileList(name));
+		row.addView(hit, 0, new FrameLayout.LayoutParams(MATCH, MATCH));
+		row.setContentDescription(name);
+		return row;
 	}
 
-	/** The campaigns under the game they belong to; each with "Completed", its chapter or a dash. */
-	private float campaignColumn(final FrameLayout parent, final String name, final float x, final float top,
-			final float w) {
-		final boolean t = this.activity.board.tablet;
-		final float step = t ? 48 : 36;
-		final float size = t ? 28 : 18;
-		float y = top;
-		if ((this.activity.campaigns == null) || (this.profileProgress == null)) {
-			place(parent, text(getString(R.string.game_loading_list), size, this.activity.art.text2()), x, y, w, -1);
-			return y + step;
+	/** Rename, Delete and Select of the chosen row; the current profile is already selected. */
+	private void rowActions(final FrameLayout row, final String name, final boolean current, final float w,
+			final float h) {
+		final float size = h * 0.6f;
+		final float gap = d(20, 10);
+		float x = w - d(30, 14) - size;
+		if (!current) {
+			final LauncherKit.GlueButton select = button("", size, 20, v -> {
+				this.activity.profiles.select(name);
+				profileChanged();
+				this.activity.homePage.showHome();
+			});
+			select.setTone(LauncherKit.GlueButton.TONE_CONFIRM);
+			select.setIcon(this.activity.art.bitmap(this.activity.art.has(SkinArt.READY_YES) ? SkinArt.READY_YES
+					: SkinArt.CHECKBOX_CHECK));
+			final String tip = LauncherKit.glueText(glue("KEY_SELECT")).toString();
+			select.setContentDescription(tip);
+			hint(select, tip);
+			place(row, select, x, (h - size) / 2, size, size);
+			x -= size + gap;
 		}
-		final CampaignCatalog catalog = this.activity.campaigns.catalog;
-		final CCampaignProgress.Snapshot progress = this.profileProgress.get(name);
-		// The combined list runs on from Reign of Chaos into The Frozen Throne at its first expansion campaign.
-		Boolean frozenShown = null;
-		boolean frozen = !catalog.isUnified() && !catalog.isClassicList();
-		for (final CampaignCatalog.Entry entry : catalog.getEntries()) {
-			frozen |= catalog.isUnified() && entry.getSection().toLowerCase(Locale.ROOT).endsWith("ex");
-			if ((frozenShown == null) || (frozenShown != frozen)) {
-				if (y > top) {
-					y += t ? 18 : 4;
-				}
-				y = sectionHead(parent, getString(frozen ? R.string.profile_frozen : R.string.profile_reign), x, y, w);
-				frozenShown = frozen;
-			}
-			final String status;
-			final int color;
-			if (progress == null) {
-				status = getString(R.string.profile_not_started);
-				color = this.activity.art.text2();
-			}
-			else if (CampaignCatalog.isCompleted(entry, progress, reforgedMaps(name))) {
-				status = getString(R.string.profile_completed);
-				color = LauncherKit.OK;
-			}
-			else if (CampaignChoice.started(entry, progress)
-					|| (CampaignChoice.playedCampaign(catalog, progress) == entry)) {
-				status = chapterOf(entry, progress, name);
-				color = this.activity.art.text();
-			}
-			else {
-				status = getString(R.string.profile_not_started);
-				color = this.activity.art.text2();
-			}
-			final float labelW = w * (t ? 0.62f : 0.55f);
-			final float indent = t ? 16 : 0;
-			place(parent, text(CampaignChoice.shortCampaign(glueLabel(entry.getData().getHeader(), entry.getData().getHeader())),
-					size, this.activity.art.text()), x + indent, y, labelW - indent - 8, -1);
-			place(parent, text(status, size, color), x + labelW, y, w - labelW, -1);
-			y += step;
-		}
-		return y;
-	}
-
-	/** Games played, wins, the favourite race, the race with most wins and a row per race. */
-	private float statisticsColumn(final FrameLayout parent, final String name, final float x, final float top,
-			final float w) {
-		final boolean t = this.activity.board.tablet;
-		final float step = t ? 48 : 36;
-		final float size = t ? 28 : 18;
-		final float indent = t ? 16 : 0;
-		float y = sectionHead(parent, getString(R.string.profile_statistics), x, top, w);
-		final int[][] counts = this.activity.profiles.statistics(name, RACES.length);
-		int games = 0;
-		int wins = 0;
-		int favourite = -1;
-		int mostWins = -1;
-		for (int i = 0; i < counts.length; i++) {
-			games += counts[i][0];
-			wins += counts[i][1];
-			if ((counts[i][0] > 0) && ((favourite < 0) || (counts[i][0] > counts[favourite][0]))) {
-				favourite = i;
-			}
-			if ((counts[i][1] > 0) && ((mostWins < 0) || (counts[i][1] > counts[mostWins][1]))) {
-				mostWins = i;
-			}
-		}
-		final String[] races = glueList(RACES, 0);
-		final String none = getString(R.string.profile_not_started);
-		final String[][] facts = { { getString(R.string.profile_games_played), Integer.toString(games) },
-			{ getString(R.string.profile_wins),
-				wins + (games > 0 ? String.format(Locale.ROOT, " · %d %%", Math.round((wins * 100f) / games)) : "") },
-			{ getString(R.string.profile_favourite), favourite < 0 ? none : LauncherKit.glueText(races[favourite]).toString() },
-			{ getString(R.string.profile_most_wins), mostWins < 0 ? none : LauncherKit.glueText(races[mostWins]).toString() } };
-		final float labelW = w * 0.55f;
-		for (final String[] fact : facts) {
-			place(parent, text(fact[0], size, this.activity.art.text2()), x + indent, y, labelW - indent - 8, -1);
-			place(parent, text(fact[1], size, this.activity.art.text()), x + labelW, y, w - labelW, -1);
-			y += step;
-		}
-		y += t ? 24 : step * 0.3f;
-		final float symbol = t ? 40 : 28;
-		final float gamesX = x + (w * 0.55f);
-		final float winsX = x + (w * 0.8f);
-		place(parent, text(getString(R.string.profile_games), t ? 24 : size, this.activity.art.text2()), gamesX, y,
-				w * 0.25f,
-				-1);
-		place(parent, text(getString(R.string.profile_wins), t ? 24 : size, this.activity.art.text2()), winsX, y,
-				w * 0.2f, -1);
-		y += t ? 40 : step;
-		// Random first in the lobby; the table lists it last, as the design's race order has it.
-		final int[] order = { 1, 2, 3, 4, 0 };
-		for (final int race : order) {
-			final View mark;
-			if (race > 0) {
-				mark = image(SkinArt.RACE_SYMBOLS[race - 1], ImageView.ScaleType.FIT_CENTER);
-			}
-			else {
-				final TextView question = text("?", symbol * 0.8f, this.activity.art.gold());
-				question.setGravity(Gravity.CENTER);
-				mark = question;
-			}
-			place(parent, mark, x + indent, y - ((symbol - size) / 2), symbol, symbol);
-			place(parent, text(LauncherKit.glueText(races[race]), size, this.activity.art.text()),
-					x + indent + symbol + 14, y,
-					gamesX - x - indent - symbol - 20, -1);
-			place(parent, text(Integer.toString(counts[race][0]), size, this.activity.art.text()), gamesX, y, w * 0.25f,
-					-1);
-			place(parent, text(Integer.toString(counts[race][1]), size, this.activity.art.gold()), winsX, y, w * 0.2f,
-					-1);
-			y += step;
-		}
-		return y;
-	}
-
-	/** A heading of the profile's tables: gold, with a thin line under it on the tablet; returns the next line's y. */
-	private float sectionHead(final FrameLayout parent, final String title, final float x, final float y,
-			final float w) {
-		final boolean t = this.activity.board.tablet;
-		place(parent, text(title, t ? 30 : 22, this.activity.art.gold()), x, y, w, -1);
-		if (!t) {
-			return y + 38;
-		}
-		final View line = new View(this.activity);
-		line.setBackgroundColor(Color.argb(0x1F, 0xFF, 0xFF, 0xFF));
-		place(parent, line, x, y + 42, w, 2);
-		return y + 60;
+		final LauncherKit.GlueButton delete = rowDelete(size, glueLabel("KEY_DELETE"), v -> askDeleteProfile(name));
+		delete.setEnabled(this.activity.profiles.names().size() > 1);
+		hint(delete, LauncherKit.glueText(glue("KEY_DELETE")).toString());
+		place(row, delete, x, (h - size) / 2, size, size);
+		x -= size + gap;
+		final String rename = getString(R.string.profile_rename).replace("…", "");
+		final LauncherKit.GlueButton edit = editButton(size, rename, v -> showRename(name));
+		hint(edit, rename);
+		place(row, edit, x, (h - size) / 2, size, size);
 	}
 
 	/** The campaign list follows the edition, so the progress read for the other one no longer fits. */
 	void editionChanged() {
-		this.profileProgress = null;
+		this.listData = null;
+		this.summary.forget();
 	}
 
 	/** The current profile changed: its progress and saves are read again. */
 	private void profileChanged() {
 		this.activity.campaigns = null;
-		this.profileProgress = null;
+		this.listData = null;
+		this.summary.forget();
 		this.activity.loadPage.saves = null;
 	}
 
@@ -457,8 +292,16 @@ final class ProfilePage extends LauncherViews {
 	private View portraitGrid(final int[] chosen, final int columns, final float cell, final float gap,
 			final boolean oneRow) {
 		final List<ImageView> glows = new ArrayList<>();
+		final Map<ImageView, View[]> items = new HashMap<>();
 		final LinearLayout lines = new LinearLayout(this.activity);
 		lines.setOrientation(oneRow ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+		lines.setClipChildren(false);
+		// The chosen portrait's frame reaches past its cell: room above the first row and below the last for it.
+		final FrameGeometry reach = frameOfChosen();
+		final int room = px(portraitRoom(cell));
+		lines.setPadding(room, room, room, room);
+		// The frame is drawn in that room, which the padding clip would cut off.
+		lines.setClipToPadding(false);
 		final View[] chosenItem = new View[1];
 		int number = 0;
 		for (final SkinArt.PortraitGroup group : this.activity.cache.portraitGroups()) {
@@ -475,7 +318,7 @@ final class ProfilePage extends LauncherViews {
 				lines.addView(new View(this.activity), new LinearLayout.LayoutParams(px(gap * 2), 1));
 			}
 			if (!oneRow && (group.key != null)) {
-				final TextView header = text(glue(group.key), Math.max(24, cell * 0.16f),
+				final TextView header = text(glueLabel(group.key), Math.max(24, cell * 0.16f),
 						this.activity.art.gold());
 				final LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(MATCH,
 						ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -500,7 +343,7 @@ final class ProfilePage extends LauncherViews {
 				picture.setScaleType(ImageView.ScaleType.FIT_XY);
 				picture.setImageBitmap(portraitBitmap(portrait));
 				item.addView(picture, new FrameLayout.LayoutParams(MATCH, MATCH));
-				final ImageView glow = new ImageView(this.activity);
+				final ImageView glow = new FrameGlow(this.activity, reach);
 				glow.setScaleType(ImageView.ScaleType.FIT_XY);
 				glow.setImageBitmap(this.activity.art.bitmap(SkinArt.PORTRAIT_ACTIVE));
 				if (!this.activity.art.reforged()) {
@@ -513,7 +356,14 @@ final class ProfilePage extends LauncherViews {
 				if (portrait == chosen[0]) {
 					chosenItem[0] = oneRow ? item : line;
 				}
-				item.addView(glow, new FrameLayout.LayoutParams(MATCH, MATCH));
+				item.addView(glow, glowParams(cell));
+				item.setClipChildren(false);
+				line.setClipChildren(false);
+				items.put(glow, new View[] { item, line });
+				if (portrait == chosen[0]) {
+					item.setTranslationZ(2);
+					line.setTranslationZ(2);
+				}
 				glows.add(glow);
 				number++;
 				item.setContentDescription(getString(R.string.profile_portrait) + " " + number);
@@ -521,6 +371,10 @@ final class ProfilePage extends LauncherViews {
 					chosen[0] = portrait;
 					for (final ImageView other : glows) {
 						other.setVisibility(other == glow ? View.VISIBLE : View.INVISIBLE);
+						// The frame lies over the neighbours it reaches, so its picture and row are drawn last.
+						final View[] owners = items.get(other);
+						owners[0].setTranslationZ(other == glow ? 2 : 0);
+						owners[1].setTranslationZ(other == glow ? 2 : 0);
 					}
 				});
 				final LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(px(cell), px(cell));
@@ -546,6 +400,57 @@ final class ProfilePage extends LauncherViews {
 		return scroll;
 	}
 
+	private FrameGeometry frameOfChosen() {
+		return this.activity.art.reforged() ? this.activity.art.geometry(SkinArt.PORTRAIT_ACTIVE) : FrameGeometry.WHOLE;
+	}
+
+	/** How far the chosen portrait's frame reaches past its cell on every side, in design units; none for a glow. */
+	private float portraitRoom(final float cell) {
+		return cell * (frameOfChosen().fitScale() - 1) / 2;
+	}
+
+	/** The frame is drawn only outside its opening, so that its soft inner shadow never lies on the portrait. */
+	private static final class FrameGlow extends ImageView {
+		private final FrameGeometry frame;
+
+		FrameGlow(final Context context, final FrameGeometry frame) {
+			super(context);
+			this.frame = frame;
+		}
+
+		@Override
+		protected void onDraw(final Canvas canvas) {
+			if (this.frame == FrameGeometry.WHOLE) {
+				super.onDraw(canvas);
+				return;
+			}
+			canvas.save();
+			canvas.clipOutRect(Math.round(getWidth() * this.frame.fitLeft), Math.round(getHeight() * this.frame.fitTop),
+					Math.round(getWidth() * this.frame.fitRight), Math.round(getHeight() * this.frame.fitBottom));
+			super.onDraw(canvas);
+			canvas.restore();
+		}
+	}
+
+	/**
+	 * Where the chosen portrait's frame goes in its cell. Reforged's frame is drawn so large that its opening is the
+	 * cell (fitted from the art's own edge, each way): it surrounds the portrait instead of lying on it. The classic glow is the cell's own size.
+	 */
+	private FrameLayout.LayoutParams glowParams(final float cell) {
+		final FrameGeometry frame = this.activity.art.reforged() ? this.activity.art.geometry(SkinArt.PORTRAIT_ACTIVE)
+				: FrameGeometry.WHOLE;
+		if (frame == FrameGeometry.WHOLE) {
+			return new FrameLayout.LayoutParams(MATCH, MATCH);
+		}
+		final float width = cell * frame.fitScaleX();
+		final float height = cell * frame.fitScaleY();
+		final FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(px(width), px(height));
+		params.gravity = Gravity.TOP | Gravity.START;
+		params.leftMargin = px((cell / 2) - (width * frame.fitCentreX()));
+		params.topMargin = px((cell / 2) - (height * frame.fitCentreY()));
+		return params;
+	}
+
 	/** No profile yet: New Profile over Home, which only Create or Skip close. */
 	void showFirstProfile() {
 		final LauncherBoard b = this.activity.board;
@@ -565,7 +470,7 @@ final class ProfilePage extends LauncherViews {
 		final View grid;
 		final float buttonY = h - (t ? 72 : 32) - b.buttonH;
 		if (t) {
-			place(box, text(glue("NEW_PROFILE"), b.title, this.activity.art.gold()), inset, 64, inner,
+			place(box, text(glueLabel("NEW_PROFILE"), b.title, this.activity.art.gold()), inset, 64, inner,
 					-1);
 			place(box, lines(getString(R.string.profile_message), b.body, this.activity.art.text(), 2), inset, 140,
 					inner, -1);
@@ -577,7 +482,8 @@ final class ProfilePage extends LauncherViews {
 			final float cell = 220;
 			final float gridW = (columns * (cell + 20)) - 20;
 			grid = portraitGrid(portrait, columns, cell, 20, false);
-			place(box, grid, inset + ((inner - gridW) / 2), 446, gridW, buttonY - 446 - 32);
+			final float room = portraitRoom(cell);
+			place(box, grid, inset + ((inner - gridW) / 2) - room, 446, gridW + (2 * room), buttonY - 446 - 32);
 		}
 		else {
 			// On the phone the field is at the top, where the keyboard leaves it in sight.
@@ -587,7 +493,8 @@ final class ProfilePage extends LauncherViews {
 					140,
 					inner * 0.5f, -1);
 			grid = portraitGrid(portrait, 0, 176, 12, true);
-			place(box, grid, inset, 190, inner, 176 + 12);
+			final float room = portraitRoom(176);
+			place(box, grid, inset - room, 190 - room, inner + (2 * room), 176 + 12 + (2 * room));
 		}
 		final float buttonW = t ? 440 : 360;
 		final float buttonGap = t ? 32 : 24;
@@ -623,7 +530,7 @@ final class ProfilePage extends LauncherViews {
 	}
 
 	/** Choose Portrait: every portrait of the skin, the profile's own marked; OK keeps the one tapped. */
-	private void showChoosePortrait(final String name) {
+	void showChoosePortrait(final String name) {
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final int columns = 8;
@@ -643,7 +550,8 @@ final class ProfilePage extends LauncherViews {
 		final int[] portrait = { this.activity.profiles.portrait(name) };
 		final float gridW = (columns * (cell + gap)) - gap;
 		final float buttonY = h - (t ? 64 : 28) - b.buttonH;
-		place(box, portraitGrid(portrait, columns, cell, gap, false), (w - gridW) / 2, gridY, gridW,
+		final float room = portraitRoom(cell);
+		place(box, portraitGrid(portrait, columns, cell, gap, false), ((w - gridW) / 2) - room, gridY, gridW + (2 * room),
 				buttonY - gridY - (t ? 24 : 12));
 		final float buttonW = t ? 400 : 320;
 		place(box, button(glueLabel("CANCEL"), b.buttonH, b.buttonText,
@@ -652,7 +560,8 @@ final class ProfilePage extends LauncherViews {
 		place(box, button(glueLabel("OK", getString(R.string.game_ok)), b.buttonH, b.buttonText, v -> {
 			this.activity.profiles.setPortrait(name, portrait[0]);
 			this.activity.dialogs.closeDialog();
-			showProfile(name);
+			this.listData = null;
+			showProfile();
 		}), w - inset - buttonW, buttonY, buttonW, b.buttonH);
 	}
 
@@ -661,7 +570,8 @@ final class ProfilePage extends LauncherViews {
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final float w = t ? 1400 : 1080;
-		final float h = t ? 780 : 404;
+		// Short on the phone, so that the title, the field and the buttons all stay above the keyboard.
+		final float h = t ? 780 : 330;
 		final FrameLayout box = this.activity.dialogs.dialogBox(w, h);
 		if (box == null) {
 			return;
@@ -669,15 +579,15 @@ final class ProfilePage extends LauncherViews {
 		final float inset = t ? 80 : 40;
 		final float inner = w - (2 * inset);
 		place(box, text(getString(R.string.profile_rename_title), b.title, this.activity.art.gold()), inset,
-				t ? 70 : 30, inner,
+				t ? 70 : 18, inner,
 				-1);
 		final EditText field = nameField(t ? 36 : 26);
 		field.setText(name);
 		field.setSelection(name.length());
-		place(box, field, inset, t ? 180 : 90, inner, t ? 120 : 96);
+		place(box, field, inset, t ? 180 : 66, inner, t ? 120 : 84);
 		final TextView problem = text("", t ? 26 : 18, ERROR);
-		place(box, problem, inset, t ? 316 : 194, inner, -1);
-		final float buttonY = h - (t ? 72 : 28) - b.buttonH;
+		place(box, problem, inset, t ? 316 : 156, inner, -1);
+		final float buttonY = h - (t ? 72 : 20) - b.buttonH;
 		final float buttonW = t ? 400 : 320;
 		place(box, button(glueLabel("CANCEL"), b.buttonH, b.buttonText,
 				v -> this.activity.dialogs.closeDialog()),
@@ -687,8 +597,9 @@ final class ProfilePage extends LauncherViews {
 					final String typed = field.getText().toString().trim();
 					this.activity.dialogs.closeDialog();
 					if (!typed.equals(name) && this.activity.profiles.rename(name, typed)) {
-						this.profileProgress = null;
-						showProfile(typed);
+						this.listData = null;
+						this.summary.forget();
+						showProfileList(typed);
 					}
 				});
 		place(box, ok, w - inset - buttonW, buttonY, buttonW, b.buttonH);
@@ -720,9 +631,9 @@ final class ProfilePage extends LauncherViews {
 					if (current) {
 						profileChanged();
 					}
-					this.profileProgress = null;
-					this.profileShown = null;
-					showProfile(this.activity.profiles.current());
+					this.listData = null;
+					this.summary.forget();
+					showProfileList(this.activity.profiles.current());
 				} }, this.activity.art.bitmap(SkinArt.QUESTION));
 	}
 }

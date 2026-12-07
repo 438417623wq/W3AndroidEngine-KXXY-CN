@@ -78,6 +78,7 @@ import net.warsmash.uberserver.LobbyPlayerType;
  * screen, game start).
  */
 public class MenuUI {
+	private final PerfIndicator perfIndicator = new PerfIndicator();
 	private static final Vector2 screenCoordsVector = new Vector2();
 	private static final boolean ENABLE_NOT_YET_IMPLEMENTED_BUTTONS = false;
 	public static final int MAIN_PHASES = 4;
@@ -525,6 +526,14 @@ public class MenuUI {
 		this.mapStart.showMapLoadError();
 	}
 
+	public void showMapLoadError(final String reason, final MapIssue issue) {
+		this.mapStart.showMapLoadError(reason, issue);
+	}
+
+	public void showMapLoadError(final String reason) {
+		this.mapStart.showMapLoadError(reason);
+	}
+
 	/**
 	 * Whether the game starts from a map given at startup: the menu's own 3D background and side panels are then not
 	 * read until the menu is shown. Must be set before the menu is built.
@@ -831,13 +840,9 @@ public class MenuUI {
 	public void render(final SpriteBatch batch, final GlyphLayout glyphLayout) {
 		if (!this.hideUI) {
 			final BitmapFont font20 = this.rootFrame.getFont20();
-			if (WarsmashConstants.SHOW_FPS) {
-				final BitmapFont font14 = this.rootFrame.getFont14();
-				font14.setColor(Color.YELLOW);
-				final Rectangle screen = this.rootFrame.getRenderBounds();
-				font14.draw(batch, "FPS: " + Gdx.graphics.getFramesPerSecond(), screen.x + 8,
-						(screen.y + screen.height) - 8);
-			}
+			final Rectangle screen = this.rootFrame.getRenderBounds();
+			this.perfIndicator.draw(batch, this.rootFrame.getFont14(), System.nanoTime(), screen.x + 8,
+					(screen.y + screen.height) - 8);
 			if (!this.loadingScreen.render(batch, font20, glyphLayout)) {
 				this.rootFrame.render(batch, font20, glyphLayout);
 			}

@@ -332,6 +332,40 @@ class ProfileStorageTest {
 	}
 
 	@Test
+	void aProfileDeletedInTheEngineMenuStaysDeletedWhenTheListIsRestored() throws IOException {
+		final File shared = new File(this.temp, "shared");
+		final File saves = new File(shared, "Save");
+		final Profiles profiles = profiles(new MemoryStore(), new MemoryStore(), saves);
+		profiles.create("Arthas", 2, true);
+		profiles.create("Jaina", 1, false);
+		profiles.create("Kael", 1, false);
+		write(new File(saves, "Jaina/progress"), "saves");
+		ProfileMirror.write(profiles, shared);
+		// The menu removes Jaina and Kael after the copy was written; it leaves the copy and the folders as they were.
+		assertTrue(Profiles.retire(saves, "Jaina"));
+		assertTrue(Profiles.retire(saves, "Kael"));
+		assertTrue(Profiles.retired(saves, "Jaina"));
+		assertTrue(new File(saves, ".deleted-Jaina/progress").isFile());
+		final Profiles lost = profiles(new MemoryStore(), new MemoryStore(), saves);
+		ProfileMirror.restore(lost, shared);
+		assertEquals(Arrays.asList("Arthas"), lost.names());
+	}
+
+	@Test
+	void aCutPreferencesFileStillBringsBackTheProfilesThatWereNotDeleted() throws IOException {
+		final File shared = new File(this.temp, "shared");
+		final File saves = new File(shared, "Save");
+		write(new File(saves, "Thrall/progress"), "x");
+		write(new File(saves, "Anduin/progress"), "y");
+		write(new File(saves, "Jaina/progress"), "z");
+		assertTrue(Profiles.retire(saves, "Jaina"));
+		final Profiles cut = profiles(new MemoryStore(), new MemoryStore(), saves);
+		cut.create("Anduin", 1, true);
+		assertEquals(1, ProfileMirror.restore(cut, shared));
+		assertEquals(Arrays.asList("Anduin", "Thrall"), cut.names());
+	}
+
+	@Test
 	void aBrokenCopyFallsBackToTheFolders() throws IOException {
 		final File shared = new File(this.temp, "shared");
 		write(new File(shared, ProfileMirror.FILE), "not a list");
@@ -388,5 +422,130 @@ class ProfileStorageTest {
 		assertFalse(ProfileStorage.hasFiles(this.temp));
 		Files.write(new File(this.temp, "Save/Player/Sub/a.w3z").toPath(), new byte[] { 1 });
 		assertTrue(ProfileStorage.hasFiles(this.temp));
+	}
+
+	@Test
+	void saveCodesOfMapsGoWithTheProfiles() throws IOException {
+		assertFalse(ProfileStorage.hasFiles(this.temp));
+		Files.createDirectories(new File(this.temp, "CustomMapData/Map").toPath());
+		Files.write(new File(this.temp, "CustomMapData/Map/code.txt").toPath(), new byte[] { 1 });
+		assertTrue(ProfileStorage.hasFiles(this.temp));
+		final File target = new File(this.temp, "shared");
+		final ProfileStorage.Result result = ProfileStorage.copyTree(new File(this.temp, "CustomMapData"),
+				new File(target, "CustomMapData"), new File(target, "Conflicts"));
+		assertTrue(result.ok());
+		assertEquals(1, result.copied);
+		assertTrue(new File(target, "CustomMapData/Map/code.txt").isFile());
+	}
+
+	@Test
+	void oneFileIsCopiedOnceAndTheSourceStays() throws IOException {
+		final File from = new File(this.temp, "private/CustomKeys.txt");
+		from.getParentFile().mkdirs();
+		Files.write(from.toPath(), "[CmdMove]\nHotkey=G\n".getBytes(StandardCharsets.UTF_8));
+		final File to = new File(this.temp, "shared/CustomKeys.txt");
+		final File conflict = new File(this.temp, "shared/Conflicts/1/CustomKeys.txt");
+		ProfileStorage.Result result = ProfileStorage.copyOne(from, to, conflict);
+		assertTrue(result.ok());
+		assertEquals(1, result.copied);
+		assertTrue(from.isFile());
+		assertEquals(Files.readAllLines(from.toPath()), Files.readAllLines(to.toPath()));
+		result = ProfileStorage.copyOne(from, to, conflict);
+		assertEquals(0, result.copied);
+		assertEquals(1, result.skipped);
+	}
+
+	@Test
+	void aDifferentFileAtTheTargetIsNeverOverwritten() throws IOException {
+		final File from = new File(this.temp, "private/CustomKeys.txt");
+		from.getParentFile().mkdirs();
+		Files.write(from.toPath(), new byte[] { 1, 2 });
+		final File to = new File(this.temp, "shared/CustomKeys.txt");
+		to.getParentFile().mkdirs();
+		Files.write(to.toPath(), new byte[] { 9 });
+		final File conflict = new File(this.temp, "shared/Conflicts/1/CustomKeys.txt");
+		final ProfileStorage.Result result = ProfileStorage.copyOne(from, to, conflict);
+		assertTrue(result.ok());
+		assertEquals(1, result.conflicts);
+		assertEquals(1, Files.readAllBytes(to.toPath()).length);
+		assertEquals(2, Files.readAllBytes(conflict.toPath()).length);
+	}
+
+	@Test
+	void aConflictCopyThatDiffersIsNotOverwrittenAndNoFolderIsLeftEmpty() throws IOException {
+		final File from = new File(this.temp, "private/Save");
+		final File to = new File(this.temp, "shared/Save");
+		final File conflicts = new File(this.temp, "shared/Conflicts/1/Save");
+		write(new File(from, "Ann/a"), "device");
+		write(new File(to, "Ann/a"), "shared");
+		write(new File(conflicts, "Ann/a"), "older");
+		final ProfileStorage.Result result = ProfileStorage.copyTree(from, to, conflicts);
+		assertTrue(result.ok());
+		assertEquals(1, result.conflicts);
+		assertEquals("older", read(new File(conflicts, "Ann/a")));
+		assertEquals("device", read(new File(conflicts, "Ann/a.1")));
+		assertTrue(ProfileStorage.copyTree(from, to, conflicts).ok());
+		assertFalse(new File(conflicts, "Ann/a.2").exists());
+	}
+
+	@Test
+	void identicalFilesLeaveNoConflictsFolder() throws IOException {
+		final File from = new File(this.temp, "private/Save");
+		final File to = new File(this.temp, "shared/Save");
+		write(new File(from, "Ann/a"), "same");
+		write(new File(to, "Ann/a"), "same");
+		final ProfileStorage.Result result = ProfileStorage.copyTree(from, to, new File(this.temp, "shared/Conflicts/1/Save"));
+		assertTrue(result.ok());
+		assertEquals(1, result.skipped);
+		assertFalse(new File(this.temp, "shared/Conflicts/1").exists());
+		final File keys = new File(this.temp, "private/Keys.txt");
+		write(keys, "k");
+		write(new File(this.temp, "shared/Keys.txt"), "k");
+		assertEquals(1, ProfileStorage.copyOne(keys, new File(this.temp, "shared/Keys.txt"),
+				new File(this.temp, "shared/Conflicts/2/Keys.txt")).skipped);
+		assertFalse(new File(this.temp, "shared/Conflicts/2").exists());
+	}
+
+	@Test
+	void anEmptyConflictsFolderFromAnEarlierRunIsRemovedAndFilesStay() throws IOException {
+		final File conflicts = new File(this.temp, "shared/Conflicts");
+		new File(conflicts, "20261203-101010/CustomMapData").mkdirs();
+		write(new File(conflicts, "20261203-111111/Save/a"), "kept");
+		ProfileStorage.pruneEmpty(conflicts);
+		assertFalse(new File(conflicts, "20261203-101010").exists());
+		assertEquals("kept", read(new File(conflicts, "20261203-111111/Save/a")));
+	}
+
+	@Test
+	void twoCopiesAtOnceNeverFailOnAnExistingTarget() throws Exception {
+		final File from = new File(this.temp, "private/Save");
+		final File to = new File(this.temp, "shared/Save");
+		for (int i = 0; i < 20; i++) {
+			write(new File(from, "Ann/f" + i), "data" + i);
+		}
+		final ProfileStorage.Result[] results = new ProfileStorage.Result[2];
+		final Thread[] threads = new Thread[2];
+		for (int i = 0; i < 2; i++) {
+			final int index = i;
+			threads[i] = new Thread(() -> results[index] = ProfileStorage.copyTree(from, to,
+					new File(this.temp, "shared/Conflicts/1/Save")));
+			threads[i].start();
+		}
+		for (final Thread thread : threads) {
+			thread.join();
+		}
+		assertTrue(results[0].ok() && results[1].ok());
+		assertEquals(20, results[0].copied + results[1].copied);
+		assertEquals(0, results[0].conflicts + results[1].conflicts);
+		assertFalse(new File(this.temp, "shared/Conflicts").exists());
+	}
+
+	@Test
+	void nothingToCopyIsNotAFailure() {
+		final ProfileStorage.Result result = ProfileStorage.copyOne(new File(this.temp, "none.txt"),
+				new File(this.temp, "shared/none.txt"), new File(this.temp, "c/none.txt"));
+		assertTrue(result.ok());
+		assertEquals(0, result.copied);
+		assertFalse(new File(this.temp, "shared").exists());
 	}
 }

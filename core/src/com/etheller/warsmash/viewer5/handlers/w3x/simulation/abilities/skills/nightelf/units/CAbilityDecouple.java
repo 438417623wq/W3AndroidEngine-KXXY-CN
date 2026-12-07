@@ -28,8 +28,8 @@ public class CAbilityDecouple extends CAbilityNoTargetSpellBase {
 
 	@Override
 	public void populateData(final GameObject worldEditorAbility, final int level) {
-		this.riderUnitId = War3ID.fromString(worldEditorAbility.getFieldAsString(AbilityFields.DATA_A + level, 0));
-		this.mountUnitId = War3ID.fromString(worldEditorAbility.getFieldAsString(AbilityFields.DATA_B + level, 0));
+		this.riderUnitId = War3ID.fromFieldValue(worldEditorAbility.getFieldAsString(AbilityFields.DATA_A + level, 0));
+		this.mountUnitId = War3ID.fromFieldValue(worldEditorAbility.getFieldAsString(AbilityFields.DATA_B + level, 0));
 	}
 
 	@Override

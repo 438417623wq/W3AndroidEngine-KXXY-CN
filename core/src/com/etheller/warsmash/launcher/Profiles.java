@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CSaveStorage;
+import com.etheller.warsmash.viewer5.handlers.w3x.ui.menu.CampaignCatalog;
 
 /**
  * The single player profiles. Their names and the current one stay where the engine keeps them (its libGDX
@@ -28,7 +29,7 @@ public class Profiles {
 	public static final int MAX_NAME = 15;
 	private static final String STATS_FILE = "stats";
 	/** What the launcher keeps of a profile in its own preferences, by field. */
-	static final String[] FIELDS = { "id", "portrait", "created", "used", "campaignmaps" };
+	static final String[] FIELDS = { "id", "portrait", "created", "used", "campaignmaps", "icon", "unseen", "icontier" };
 
 	/** Why a typed name cannot be used. */
 	public enum NameProblem {
@@ -48,6 +49,36 @@ public class Profiles {
 		this.engine = engine;
 		this.launcher = launcher;
 		this.saves = saves;
+	}
+
+	/** The hidden prefix of the folder a deleted profile's saves are kept in; a profile name never starts with a dot. */
+	public static final String RETIRED_PREFIX = ".deleted-";
+
+	/**
+	 * Marks a profile as deleted where it cannot come back by itself: its folder of saves, if any, is renamed to a hidden
+	 * one (nothing is erased), and an empty hidden folder stands for a profile that had none. Restoring a lost list
+	 * skips marked profiles.
+	 */
+	public static boolean retire(final File saves, final String name) {
+		final String safe = CSaveStorage.safeName(name);
+		if (safe.isEmpty()) {
+			return false;
+		}
+		final File from = new File(saves, safe);
+		File to = new File(saves, RETIRED_PREFIX + safe);
+		for (int n = 2; to.exists(); n++) {
+			to = new File(saves, RETIRED_PREFIX + safe + "-" + n);
+		}
+		if (from.isDirectory()) {
+			return from.renameTo(to);
+		}
+		return to.mkdirs();
+	}
+
+	/** Whether the profile was deleted, so that a lost list must not bring it back. */
+	public static boolean retired(final File saves, final String name) {
+		final String safe = CSaveStorage.safeName(name);
+		return !safe.isEmpty() && new File(saves, RETIRED_PREFIX + safe).exists();
 	}
 
 	/** The folder of a profile's saves and progress below the engine's Save folder. */
@@ -189,6 +220,7 @@ public class Profiles {
 		}
 		writeNames(names);
 		deleteTree(folder(name));
+		retire(this.saves, name);
 		final LauncherStore.Edit editor = this.launcher.edit();
 		for (final String field : FIELDS) {
 			editor.remove(key(name, field));
@@ -207,6 +239,38 @@ public class Profiles {
 	public void setPortrait(final String name, final int portrait) {
 		this.launcher.edit().putInt(key(name, "portrait"), portrait).apply();
 		changed();
+	}
+
+	/** The key of the player icon the profile chose (see {@link PlayerIcons}), or an empty text before it chose one. */
+	public String icon(final String name) {
+		return this.launcher.getString(key(name, "icon"), "");
+	}
+
+	public void setIcon(final String name, final String icon) {
+		this.launcher.edit().putString(key(name, "icon"), icon).apply();
+		changed();
+	}
+
+	/** How many achievements the profile has not looked at yet, as the last reading of its progress found; 0 when unknown. */
+	public int unseen(final String name) {
+		return this.launcher.getInt(key(name, "unseen"), 0);
+	}
+
+	public void setUnseen(final String name, final int count) {
+		if (unseen(name) != count) {
+			this.launcher.edit().putInt(key(name, "unseen"), count).apply();
+		}
+	}
+
+	/** The tier of the icon a profile without a chosen one shows, as the last reading of its progress found; 0 when unknown. */
+	public int iconTier(final String name) {
+		return this.launcher.getInt(key(name, "icontier"), 0);
+	}
+
+	public void setIconTier(final String name, final int tier) {
+		if (iconTier(name) != tier) {
+			this.launcher.edit().putInt(key(name, "icontier"), tier).apply();
+		}
 	}
 
 	/** The version of the campaign maps the profile plays, as {@link LaunchContract#EXTRA_CAMPAIGN_MAPS} names it. */
@@ -261,6 +325,47 @@ public class Profiles {
 		catch (final IOException e) {
 			LauncherLog.w("Unable to record the game in the statistics", e);
 		}
+	}
+
+	/** Whether a game's result has a place in the match log: it reached the game and was not a replay or a loaded game. */
+	public static boolean logs(final GameResult result) {
+		return !((result == null) || (result.profile == null) || result.profile.isEmpty() || result.failed()
+				|| (result.result == null) || "exit".equals(result.result) || "crash".equals(result.result)
+				|| LaunchRequest.SOURCE_LOAD.equals(result.source) || LaunchRequest.SOURCE_REPLAY.equals(result.source));
+	}
+
+	/** {@link #recordMatch(GameResult, int, CampaignCatalog)} with the mission's key as the engine told it. */
+	public void recordMatch(final GameResult result, final int race) {
+		recordMatch(result, race, null);
+	}
+
+	/**
+	 * A game that reached the game, of any source, for the profile's match log; one that did not start, or that
+	 * closed the program, has no place there. The race is the lobby's race index, a random one as it was drawn.
+	 *
+	 * @param campaigns the campaigns that name a mission of the game's campaigns by its key, or null to log the key as the
+	 *                  engine told it (it is made again when the log is read)
+	 */
+	public void recordMatch(final GameResult result, final int race, final CampaignCatalog campaigns) {
+		if (!logs(result)) {
+			return;
+		}
+		final MatchLog.Match match = MatchLog.Match.of(result, race,
+				result.finished > 0 ? result.finished : System.currentTimeMillis());
+		if (LaunchRequest.SOURCE_CAMPAIGN.equals(result.source)) {
+			match.mapKey = CampaignKeys.canonical(campaigns, match.mapKey, result.campaign);
+		}
+		new MatchLog(folder(result.profile)).append(match);
+	}
+
+	/** The profile's games, oldest first. */
+	public List<MatchLog.Match> matches(final String name) {
+		return new MatchLog(folder(name)).read();
+	}
+
+	/** The profile's games as its progress counts them, oldest first; see {@link ProfileGame#of}. */
+	public List<ProfileGame> games(final String name, final CampaignCatalog campaigns) {
+		return ProfileGame.of(matches(name), campaigns);
 	}
 
 	/** Games and wins per race index (0 random to 4 night elf) of the custom and LAN games played. */

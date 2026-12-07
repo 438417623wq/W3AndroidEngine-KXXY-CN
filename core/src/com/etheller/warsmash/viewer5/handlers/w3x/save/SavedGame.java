@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.sound.SimSound;
 import java.util.Map;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -48,10 +49,14 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CGameCache
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CImage;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CSaveStorage;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CTrackable;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.ai.AIDifficulty;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.config.CBasePlayer;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CMapControl;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CMapFlag;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.JassGameEventsWar3;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CMapDifficulty;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CPlayerSlotState;
 
 /**
  * A saved game file: a short header the Load dialog can read alone, then the game's object graph. The map's data and
@@ -65,10 +70,10 @@ public final class SavedGame {
 	 * table lets older saves load (see SavedObjectGraph). 3 added the table of script functions to the header, 4 the
 	 * types of the saved globals, 5 the game's random seed, 6 came with the handle table (the map's destructables,
 	 * which are found again by id, are numbered differently), 7 the campaign and difficulty the game is played in, 8 the
-	 * authorship line closing the header, 10 the custom campaign file; 2 is
+	 * authorship line closing the header, 10 the custom campaign file, 11 the players' lobby setup; 2 is
 	 * still read, its script positions then need the very same scripts.
 	 */
-	private static final int FORMAT_VERSION = 10;
+	private static final int FORMAT_VERSION = 11;
 	/** The first format whose header says the campaign and difficulty of the game. */
 	public static final int CAMPAIGN_FORMAT_VERSION = 7;
 	/** The first format whose header closes with the authorship line. */
@@ -77,6 +82,8 @@ public final class SavedGame {
 	public static final int CAMPAIGN_GAME_FORMAT_VERSION = 9;
 	/** The first format whose header names the custom campaign the game is a mission of. */
 	public static final int CUSTOM_CAMPAIGN_FORMAT_VERSION = 10;
+	/** The first format whose header keeps the players' names, controllers, colors and teams, before the authorship line. */
+	public static final int PLAYER_SLOTS_FORMAT_VERSION = 11;
 	/** Every game used this seed before the seed was saved. */
 	private static final int SEED_BEFORE_FORMAT_5 = 1337;
 	private static final int OLDEST_FORMAT_VERSION = 2;
@@ -107,6 +114,11 @@ public final class SavedGame {
 		 * before format 10.
 		 */
 		public String customCampaign;
+		/**
+		 * The players as the game was set up, for the menu to start the loaded game with: its loading screen and the
+		 * interface built before the save is read show them; empty in a save before format 11.
+		 */
+		public List<PlayerSlot> playerSlots = new ArrayList<>();
 		/** The game's difficulty; null in a save before format 7. */
 		public CMapDifficulty difficulty;
 		public int formatVersion = FORMAT_VERSION;
@@ -152,6 +164,10 @@ public final class SavedGame {
 			this.positions.write(out);
 			out.writeBoolean(this.campaignGame);
 			out.writeUTF(this.customCampaign == null ? "" : this.customCampaign);
+			out.writeInt(this.playerSlots.size());
+			for (final PlayerSlot slot : this.playerSlots) {
+				slot.write(out);
+			}
 			out.writeUTF(ProjectInfo.AUTHORSHIP);
 		}
 
@@ -208,11 +224,108 @@ public final class SavedGame {
 				final String customCampaign = in.readUTF();
 				header.customCampaign = customCampaign.isEmpty() ? null : customCampaign;
 			}
+			if (version >= PLAYER_SLOTS_FORMAT_VERSION) {
+				final int slotCount = in.readInt();
+				if ((slotCount < 0) || (slotCount > MAX_SAVED_PLAYER_SLOTS)) {
+					throw new IOException("Damaged save: " + slotCount + " player slots");
+				}
+				for (int i = 0; i < slotCount; i++) {
+					header.playerSlots.add(PlayerSlot.read(in));
+				}
+			}
 			if (version >= AUTHORSHIP_FORMAT_VERSION) {
 				// Who made the build; kept for people reading the file, loading never needs it.
 				in.readUTF();
 			}
 			return header;
+		}
+	}
+
+	private static final int MAX_SAVED_PLAYER_SLOTS = 256;
+
+	/**
+	 * One player's lobby setup. Names and enums are stored by name, so that a later reordering of the enums keeps old
+	 * saves right.
+	 */
+	public static final class PlayerSlot {
+		public final int index;
+		public final String name;
+		public final CPlayerSlotState slotState;
+		public final CMapControl controller;
+		/** Null for a player without an AI difficulty. */
+		public final AIDifficulty aiDifficulty;
+		public final int color;
+		public final int team;
+		public final int racePreferences;
+		public final float handicap;
+
+		PlayerSlot(final int index, final String name, final CPlayerSlotState slotState, final CMapControl controller,
+				final AIDifficulty aiDifficulty, final int color, final int team, final int racePreferences,
+				final float handicap) {
+			this.index = index;
+			this.name = name;
+			this.slotState = slotState;
+			this.controller = controller;
+			this.aiDifficulty = aiDifficulty;
+			this.color = color;
+			this.team = team;
+			this.racePreferences = racePreferences;
+			this.handicap = handicap;
+		}
+
+		public static PlayerSlot of(final CBasePlayer player) {
+			return new PlayerSlot(player.getId(), player.getName(), player.getSlotState(), player.getController(),
+					player.getAIDifficulty(), player.getColor(), player.getTeam(),
+					player.getRacePreferences().getBitFlags(), player.getHandicap());
+		}
+
+		/** Puts the setup on a player of the menu's map configuration, over what the map's own configuration gave. */
+		public void applyTo(final CBasePlayer player) {
+			player.setName(this.name);
+			player.setSlotState(this.slotState);
+			player.setController(this.controller);
+			player.setAIDifficulty(this.aiDifficulty);
+			player.setColor(this.color);
+			player.setTeam(this.team);
+			player.getRacePreferences().setBitFlags(this.racePreferences);
+			player.setHandicap(this.handicap);
+		}
+
+		void write(final DataOutputStream out) throws IOException {
+			out.writeInt(this.index);
+			out.writeUTF(this.name);
+			out.writeUTF(this.slotState.name());
+			out.writeUTF(this.controller.name());
+			out.writeUTF(this.aiDifficulty == null ? "" : this.aiDifficulty.name());
+			out.writeInt(this.color);
+			out.writeInt(this.team);
+			out.writeInt(this.racePreferences);
+			out.writeFloat(this.handicap);
+		}
+
+		static PlayerSlot read(final DataInputStream in) throws IOException {
+			final int index = in.readInt();
+			final String name = in.readUTF();
+			final CPlayerSlotState slotState = enumNamed(CPlayerSlotState.values(), in.readUTF(),
+					CPlayerSlotState.EMPTY);
+			final CMapControl controller = enumNamed(CMapControl.values(), in.readUTF(), CMapControl.NONE);
+			final String difficulty = in.readUTF();
+			final AIDifficulty aiDifficulty = difficulty.isEmpty() ? null
+					: enumNamed(AIDifficulty.values(), difficulty, AIDifficulty.NORMAL);
+			final int color = in.readInt();
+			final int team = in.readInt();
+			final int racePreferences = in.readInt();
+			return new PlayerSlot(index, name, slotState, controller, aiDifficulty, color, team, racePreferences,
+					in.readFloat());
+		}
+
+		private static <E extends Enum<E>> E enumNamed(final E[] values, final String name, final E fallback) {
+			for (final E value : values) {
+				if (value.name().equals(name)) {
+					return value;
+				}
+			}
+			return fallback;
 		}
 	}
 
@@ -502,6 +615,9 @@ public final class SavedGame {
 				: null;
 		header.difficulty = viewer.getMapConfig() == null ? null : viewer.getMapConfig().getGameDifficulty();
 		for (int i = 0; i < simulation.getGameData().getMaxPlayers(); i++) {
+			header.playerSlots.add(PlayerSlot.of(simulation.getPlayer(i)));
+		}
+		for (int i = 0; i < simulation.getGameData().getMaxPlayers(); i++) {
 			final CPlayer player = simulation.getPlayer(i);
 			final JassAIEnvironment aiScript = player.getAiScript();
 			if (aiScript != null) {
@@ -718,6 +834,7 @@ public final class SavedGame {
 		private SavedObjectGraph.Reader reader;
 		private List<LuaContinuation> luaContinuations = Collections.emptyList();
 		private List<CSound> sounds = Collections.emptyList();
+		private List<SimSound> restoredSounds = Collections.emptyList();
 
 		public Loading(final War3MapViewer viewer, final FileHandle file, final AiScriptStarter aiStarter) {
 			this.viewer = viewer;
@@ -870,6 +987,7 @@ public final class SavedGame {
 				this.root = (Root) this.reader.root();
 				restoreHandleIds(this.reader, this.viewer.simulation, this.header.formatVersion);
 				this.sounds = this.reader.objectsOf(CSound.class);
+				this.restoredSounds = this.reader.objectsOf(SimSound.class);
 				this.luaContinuations = this.reader.objectsOf(LuaContinuation.class);
 				if (this.mapping != null) {
 					this.mapping.apply(this.reader.objectsOf(JassThread.class),
@@ -904,6 +1022,8 @@ public final class SavedGame {
 				CGameCache.restoreAll(caches);
 			}
 			this.viewer.finishLoadingSavedGame(this.placedDestructables.values());
+			this.viewer.restoreSoundVoices(this.restoredSounds);
+			this.restoredSounds = Collections.emptyList();
 		}
 
 		private void showAgain() {
@@ -936,6 +1056,9 @@ public final class SavedGame {
 			}
 			this.sounds = Collections.emptyList();
 			simulation.setSaveBasicFilename(this.file.nameWithoutExtension());
+			if (!this.viewer.isSavedGameLoadedByScript()) {
+				simulation.markSaveLoaded();
+			}
 			// Zone maps restore their saves from the player's own save folder only on a player's load; a load by the
 			// map's LoadGame (zone travel) is told apart by this flag.
 			this.viewer.getMapConfig().setMapFlag(CMapFlag.MAP_RELOADED, this.viewer.isSavedGameLoadedByScript());

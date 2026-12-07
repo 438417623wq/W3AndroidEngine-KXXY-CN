@@ -6,8 +6,11 @@ import java.util.List;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
+import com.badlogic.gdx.math.Rectangle;
+import com.etheller.warsmash.input.touch.TouchInputRouter;
+import com.etheller.warsmash.input.touch.TouchLayout;
+import com.etheller.warsmash.launcher.TouchHudLayoutStore;
 import com.etheller.warsmash.parsers.fdf.GameUI;
-import com.etheller.warsmash.parsers.fdf.datamodel.AnchorDefinition;
 import com.etheller.warsmash.parsers.fdf.datamodel.FramePoint;
 import com.etheller.warsmash.parsers.fdf.datamodel.TextJustify;
 import com.etheller.warsmash.parsers.fdf.frames.AbstractRenderableFrame;
@@ -43,6 +46,13 @@ final class MeleeUIMultiboard {
 	private static final float TITLE_GAP = 0.0057f;
 	/** Cell widths are measured in these frame units, not in fractions of the 0.8 wide 4:3 area. */
 	private static final float SCREEN_WIDTH = 1.0f;
+	/** Space kept after the widest content of a column the Hero Arena scheme has narrowed. */
+	private static final float NARROW_PADDING = 0.005f;
+	/**
+	 * The most the columns of a board under the Hero Arena scheme add up to, in frame units: a board wider than that
+	 * (a map's wide name column) would reach over the heroes' bar or take the screen's width on a small screen.
+	 */
+	static final float ARENA_MAX_GRID = 0.28f;
 
 	private final MeleeUI ui;
 	private UIFrame boardFrame;
@@ -55,31 +65,105 @@ final class MeleeUIMultiboard {
 	private int shownVersion = -1;
 	private boolean scriptMinimized;
 	private boolean localMinimized;
-	private boolean rpgHidden;
 	private float anchorRight = Float.NaN;
 	private float anchorTop = Float.NaN;
+	/** The place the game gave the board; a script that places the frame itself replaces it, and the game stops moving it. */
+	private SetPoint enginePoint;
+	private final Rectangle followedBody = new Rectangle();
+	private final Rectangle followedTitle = new Rectangle();
+	private float followedAlpha = 1f;
+	private boolean followedHidden;
+	/** The player's choice of showing the boards under the Hero Arena scheme, which hides them until it is turned on. */
+	private boolean arenaShown;
+	/**
+	 * The widest content each column of the shown board has had since the board was first laid out (a column only grows,
+	 * so the board does not jitter as a text changes), and the layout it was measured for.
+	 */
+	private float[] columnContent = new float[0];
+	private CMultiboard contentBoard;
+	private boolean narrowed;
+	private float boardWidth;
+	private boolean[] iconShownCells = new boolean[0];
 
 	MeleeUIMultiboard(final MeleeUI ui) {
 		this.ui = ui;
+		reloadArenaChoice();
+	}
+
+	/** Whether the scheme keeps the boards off the screen; only the display is held back, the boards go on changing. */
+	static boolean hiddenByScheme(final TouchLayout layout, final boolean arenaShown) {
+		return (layout == TouchLayout.HERO_ARENA) && !arenaShown;
+	}
+
+	/**
+	 * Whether the scheme shrinks the board to what it draws; the other schemes keep the widths the map sets, as the
+	 * original does.
+	 */
+	static boolean narrowedByScheme(final TouchLayout layout) {
+		return layout == TouchLayout.HERO_ARENA;
+	}
+
+	/**
+	 * Narrows the map's column widths in place to what the columns hold: a column that has never held anything and has
+	 * none after it that has loses its width, a column with content gets that content's width and the padding, never
+	 * more than the map gave.
+	 */
+	static void narrowColumns(final float[] mapWidths, final float[] contentWidths, final float padding) {
+		int last = -1;
+		for (int column = 0; column < mapWidths.length; column++) {
+			if (contentWidths[column] > 0) {
+				last = column;
+			}
+		}
+		for (int column = 0; column < mapWidths.length; column++) {
+			mapWidths[column] = column > last ? 0 : Math.min(mapWidths[column], contentWidths[column] + padding);
+		}
+	}
+
+	/**
+	 * Squeezes the columns to the given total, each by the same share, so that every column keeps its place and a
+	 * text is cut at its word instead of a column vanishing. Columns that already fit are left as they are.
+	 */
+	static void squeezeColumns(final float[] widths, final float maxTotal) {
+		float total = 0;
+		for (final float width : widths) {
+			total += width;
+		}
+		if ((total <= maxTotal) || (total <= 0)) {
+			return;
+		}
+		final float share = maxTotal / total;
+		for (int column = 0; column < widths.length; column++) {
+			widths[column] *= share;
+		}
+	}
+
+	/** Reads the player's choice again after the Options menu has changed it. */
+	void reloadArenaChoice() {
+		final TouchHudLayoutStore store = TouchHudLayoutStore.Holder.get();
+		this.arenaShown = (store != null) && store.arenaMultiboard();
 	}
 
 	boolean isShowing() {
 		return (this.boardFrame != null) && this.boardFrame.isVisible();
 	}
 
-	void setRpgHidden(final boolean hidden) {
-		if (this.rpgHidden == hidden) {
-			return;
+	/** Whether the shown board, its title bar or its body, lies over the rectangle. */
+	boolean overlaps(final Rectangle rectangle) {
+		if (!isShowing()) {
+			return false;
 		}
-		this.rpgHidden = hidden;
-		if (this.boardFrame != null) {
-			setShown(!hidden && (this.shownBoard != null));
-		}
+		return covers(this.titleBackdrop, rectangle) || covers(this.bodyBackdrop, rectangle);
+	}
+
+	private static boolean covers(final UIFrame frame, final Rectangle rectangle) {
+		return (frame instanceof AbstractRenderableFrame) && frame.isVisible()
+				&& rectangle.overlaps(((AbstractRenderableFrame) frame).getRenderBounds());
 	}
 
 	/** Called every frame with the board the simulation shows, or null. */
 	void update(final CMultiboard board) {
-		final CMultiboard shown = (board != null) && board.isDisplayed() ? board : null;
+		final CMultiboard shown = (board != null) && board.isDisplayed() && !heldBackByScheme() ? board : null;
 		if (shown == null) {
 			if (this.boardFrame != null) {
 				setShown(false);
@@ -91,18 +175,99 @@ final class MeleeUIMultiboard {
 			createFrames();
 		}
 		if ((shown != this.shownBoard) || (shown.getVersion() != this.shownVersion)) {
-			if ((shown != this.shownBoard) || (shown.isMinimized() != this.scriptMinimized)) {
-				this.scriptMinimized = shown.isMinimized();
-				this.localMinimized = this.scriptMinimized;
-			}
+			final boolean newBoard = shown != this.shownBoard;
 			this.shownBoard = shown;
-			this.shownVersion = shown.getVersion();
-			layout();
+			// a script board's rows change on the simulation thread: they are read between two steps, the version
+			// with them, so that a change after it shows up in the next frame
+			layoutHeld(() -> {
+				if (newBoard || (shown.isMinimized() != this.scriptMinimized)) {
+					this.scriptMinimized = shown.isMinimized();
+					this.localMinimized = this.scriptMinimized;
+				}
+				this.shownVersion = shown.getVersion();
+			});
 		}
-		final boolean shouldShow = !this.rpgHidden;
-		if (this.boardFrame.isVisible() != shouldShow) {
-			setShown(shouldShow);
+		if (!shownByGame()) {
+			setShown(true);
 		}
+		else if (this.narrowed != narrowNow()) {
+			layoutHeld(null);
+		}
+		followScript();
+	}
+
+	private boolean narrowNow() {
+		return this.ui.arenaSchemeOn() && narrowedByScheme(TouchInputRouter.installedRouter().touchLayout());
+	}
+
+	private boolean heldBackByScheme() {
+		return this.ui.arenaSchemeOn()
+				&& hiddenByScheme(TouchInputRouter.installedRouter().touchLayout(), this.arenaShown);
+	}
+
+	/** The frames of the board by their names exist before the board is shown, for a script to hide or place. */
+	void ensureFrames() {
+		if (this.boardFrame == null) {
+			createFrames();
+		}
+	}
+
+	/** What the game shows, whatever a script has hidden over it with the frame's name. */
+	private boolean shownByGame() {
+		return (this.boardFrame instanceof AbstractRenderableFrame)
+				? ((AbstractRenderableFrame) this.boardFrame).isShownByGame()
+				: this.boardFrame.isVisible();
+	}
+
+	private boolean scriptPlaced() {
+		return (this.boardFrame instanceof AbstractRenderableFrame)
+				&& !((AbstractRenderableFrame) this.boardFrame).isPlacedOnlyBy(this.enginePoint);
+	}
+
+	private void placeUnderTimers() {
+		if (!Float.isNaN(this.anchorRight) && !scriptPlaced()) {
+			this.enginePoint = new SetPoint(FramePoint.TOPRIGHT, this.ui.rootFrame, FramePoint.TOPRIGHT, this.anchorRight,
+					this.anchorTop);
+			this.boardFrame.addSetPoint(this.enginePoint);
+		}
+	}
+
+	/**
+	 * The cells are frames of the root, so what a script does to the board by its names does not reach them: they
+	 * follow it where it is put, with its see-through and with the hiding of its list container.
+	 */
+	private void followScript() {
+		if (!this.boardFrame.isVisible() || !(this.boardFrame instanceof AbstractRenderableFrame)
+				|| !(this.bodyBackdrop instanceof AbstractRenderableFrame)
+				|| !(this.titleBackdrop instanceof AbstractRenderableFrame)) {
+			return;
+		}
+		final UIFrame container = this.ui.rootFrame.getFrameByNameInContext("MultiboardListContainer", 0);
+		final boolean hidden = (container instanceof AbstractRenderableFrame)
+				&& ((AbstractRenderableFrame) container).isScriptHidden();
+		float alpha = ((AbstractRenderableFrame) this.boardFrame).getRenderAlpha();
+		if (container instanceof AbstractRenderableFrame) {
+			alpha *= ((AbstractRenderableFrame) container).getRenderAlpha();
+		}
+		final Rectangle body = ((AbstractRenderableFrame) this.bodyBackdrop).getRenderBounds();
+		final Rectangle title = ((AbstractRenderableFrame) this.titleBackdrop).getRenderBounds();
+		if ((alpha == this.followedAlpha) && (hidden == this.followedHidden) && body.equals(this.followedBody)
+				&& title.equals(this.followedTitle)) {
+			return;
+		}
+		this.followedAlpha = alpha;
+		this.followedHidden = hidden;
+		this.followedBody.set(body);
+		this.followedTitle.set(title);
+		for (int i = 0; i < this.cellTexts.size(); i++) {
+			final StringFrame text = this.cellTexts.get(i);
+			final TextureFrame icon = this.cellIcons.get(i);
+			text.setScriptHidden(hidden);
+			icon.setScriptHidden(hidden);
+			text.setRenderAlpha(alpha);
+			icon.setRenderAlpha(alpha);
+		}
+		positionAll();
 	}
 
 	/** Under the timer dialogs, where the leaderboard would be: a shown multiboard takes its place. */
@@ -112,8 +277,8 @@ final class MeleeUIMultiboard {
 		}
 		this.anchorRight = right;
 		this.anchorTop = top;
-		if (this.boardFrame != null) {
-			this.boardFrame.addAnchor(new AnchorDefinition(FramePoint.TOPRIGHT, right, top));
+		if ((this.boardFrame != null) && !scriptPlaced()) {
+			placeUnderTimers();
 			positionAll();
 		}
 	}
@@ -121,6 +286,11 @@ final class MeleeUIMultiboard {
 	/** The board drawn now, or null. */
 	CMultiboard getShownBoard() {
 		return isShowing() ? this.shownBoard : null;
+	}
+
+	/** The width of the board as laid out last, the minimize button and the title bar, in viewport units; the same collapsed. */
+	float getWidth() {
+		return this.boardWidth;
 	}
 
 	float getAnchorRight() {
@@ -164,14 +334,12 @@ final class MeleeUIMultiboard {
 		if (button instanceof GlueTextButtonFrame) {
 			((GlueTextButtonFrame) button).setOnClick(() -> {
 				this.localMinimized = !this.localMinimized;
-				layout();
+				layoutHeld(null);
 			});
 		}
 		this.boardFrame.setWidth(GameUI.convertX(this.ui.uiViewport, BUTTON_SIZE));
 		this.boardFrame.setHeight(GameUI.convertY(this.ui.uiViewport, BUTTON_SIZE));
-		if (!Float.isNaN(this.anchorRight)) {
-			this.boardFrame.addAnchor(new AnchorDefinition(FramePoint.TOPRIGHT, this.anchorRight, this.anchorTop));
-		}
+		placeUnderTimers();
 		this.boardFrame.setVisible(false);
 	}
 
@@ -186,8 +354,29 @@ final class MeleeUIMultiboard {
 			}
 		}
 		else {
-			layout();
+			layoutHeld(null);
 		}
+	}
+
+	/**
+	 * Lays the board out between two steps, as a script board is changed by the simulation thread; the team resources
+	 * board belongs to the interface. The action runs first, inside the hold.
+	 */
+	private void layoutHeld(final Runnable beforeLayout) {
+		final CMultiboard board = this.shownBoard;
+		if ((board == null) || this.ui.teamResources.isBoard(board)) {
+			if (beforeLayout != null) {
+				beforeLayout.run();
+			}
+			layout();
+			return;
+		}
+		this.ui.war3MapViewer.whileSimulationHeld(() -> {
+			if (beforeLayout != null) {
+				beforeLayout.run();
+			}
+			layout();
+		});
 	}
 
 	private void layout() {
@@ -208,13 +397,24 @@ final class MeleeUIMultiboard {
 				columnWidths[column] = Math.max(columnWidths[column], row.get(column).width * SCREEN_WIDTH);
 			}
 		}
+		this.narrowed = narrowNow();
+		if (this.narrowed) {
+			measureColumns(board, rows, columnCount);
+			narrowColumns(columnWidths, this.columnContent, NARROW_PADDING);
+			squeezeColumns(columnWidths, ARENA_MAX_GRID);
+		}
 		float gridWidth = 0;
 		for (final float width : columnWidths) {
 			gridWidth += width;
 		}
+		// A minimized board is only its title bar, which under the scheme is as wide as its title and no wider.
+		if (this.narrowed && (this.localMinimized || rows.isEmpty() || (columnCount == 0))) {
+			gridWidth = 0;
+		}
 		final float titleWidth = Math.max(TITLE_MIN_WIDTH, Math.max(
 				gridWidth + BODY_INSET_X + BODY_INSET_RIGHT - BUTTON_SIZE, measureTitle(board.getTitle()) + TITLE_PADDING));
 		this.titleBackdrop.setWidth(GameUI.convertX(this.ui.uiViewport, titleWidth));
+		this.boardWidth = GameUI.convertX(this.ui.uiViewport, titleWidth + TITLE_GAP + BUTTON_SIZE);
 
 		final boolean showGrid = !this.localMinimized && !rows.isEmpty() && (columnCount > 0);
 		this.bodyBackdrop.setVisible(showGrid);
@@ -227,7 +427,9 @@ final class MeleeUIMultiboard {
 			for (final List<CMultiboard.Item> row : rows) {
 				float x = BODY_INSET_X;
 				for (int column = 0; column < columnCount; column++) {
-					layoutCell(cell++, row.get(column), x, y, columnWidths[column]);
+					layoutCell(cell, row.get(column), x, y, columnWidths[column],
+							this.narrowed && this.iconShownCells[cell]);
+					cell++;
 					x += columnWidths[column];
 				}
 				y += ROW_HEIGHT;
@@ -240,8 +442,7 @@ final class MeleeUIMultiboard {
 		positionAll();
 	}
 
-	private void layoutCell(final int index, final CMultiboard.Item item, final float x, final float y,
-			final float width) {
+	private void ensureCells(final int index) {
 		final GameUI root = this.ui.rootFrame;
 		while (this.cellTexts.size() <= index) {
 			final int n = this.cellTexts.size();
@@ -261,11 +462,69 @@ final class MeleeUIMultiboard {
 				this.ui.leaveBoardLayer(previous);
 			}
 		}
+	}
+
+	/** The texture lookup finds the .dds names of the newer data too, which a plain file check does not. */
+	private boolean iconShown(final CMultiboard.Item item) {
+		return item.showIcon && (item.icon != null) && !item.icon.isEmpty()
+				&& (this.ui.rootFrame.loadTexture(item.icon) != null);
+	}
+
+	private static boolean textShown(final CMultiboard.Item item) {
+		return item.showValue && (item.value != null) && !item.value.isEmpty();
+	}
+
+	/**
+	 * Grows each column's content width by what the board's cells draw now: the icon, the gap and the text in the
+	 * cell's font, at most as wide as the map's column. A new board or a changed column count starts again.
+	 */
+	private void measureColumns(final CMultiboard board, final List<List<CMultiboard.Item>> rows,
+			final int columnCount) {
+		if ((board != this.contentBoard) || (this.columnContent.length != columnCount)) {
+			this.contentBoard = board;
+			this.columnContent = new float[columnCount];
+		}
+		final int cells = rows.size() * columnCount;
+		if (this.iconShownCells.length < cells) {
+			this.iconShownCells = new boolean[cells];
+		}
+		if (cells == 0) {
+			return;
+		}
+		ensureCells(0);
+		final GameUI root = this.ui.rootFrame;
+		final BitmapFont font = this.cellTexts.get(0).getFrameFont();
+		final float unit = GameUI.convertX(this.ui.uiViewport, 1f);
+		int cell = 0;
+		for (final List<CMultiboard.Item> row : rows) {
+			for (int column = 0; column < columnCount; column++, cell++) {
+				final CMultiboard.Item item = row.get(column);
+				final boolean icon = iconShown(item);
+				this.iconShownCells[cell] = icon;
+				final boolean text = textShown(item) && !item.value.trim().isEmpty();
+				float content = 0;
+				if (icon) {
+					content += ICON_SIZE;
+				}
+				if (text) {
+					content += (icon ? ICON_GAP : 0)
+							+ visibleWidth(root.getGlyphLayout(), font, item.value) / unit;
+				}
+				content = Math.min(content, item.width * SCREEN_WIDTH);
+				if (content > this.columnContent[column]) {
+					this.columnContent[column] = content;
+				}
+			}
+		}
+	}
+
+	private void layoutCell(final int index, final CMultiboard.Item item, final float x, final float y,
+			final float width, final boolean knownIconShown) {
+		final GameUI root = this.ui.rootFrame;
+		ensureCells(index);
 		final StringFrame text = this.cellTexts.get(index);
 		final TextureFrame icon = this.cellIcons.get(index);
-		// The texture lookup finds the .dds names of the newer data too, which a plain file check does not.
-		final boolean iconShown = item.showIcon && (item.icon != null) && !item.icon.isEmpty()
-				&& (root.loadTexture(item.icon) != null);
+		final boolean iconShown = knownIconShown || (!this.narrowed && iconShown(item));
 		float textLeft = x;
 		if (iconShown) {
 			icon.setTexture(item.icon, root);
@@ -275,10 +534,12 @@ final class MeleeUIMultiboard {
 			textLeft += ICON_SIZE + ICON_GAP;
 		}
 		icon.setVisible(iconShown);
-		final boolean textShown = item.showValue && (item.value != null) && !item.value.isEmpty();
+		final boolean textShown = textShown(item);
 		if (textShown) {
 			final float available = Math.max(0.001f, (x + width) - textLeft);
-			text.setWidth(GameUI.convertX(this.ui.uiViewport, available));
+			// A cell is one line: the cut above fits it to the column, and a frame width would wrap what is left
+			// (the trailing spaces a map pads a name with) into a second, empty line that lifts the text.
+			text.setWidth(0);
 			text.addSetPoint(new SetPoint(FramePoint.TOPLEFT, this.bodyBackdrop, FramePoint.TOPLEFT,
 					GameUI.convertX(this.ui.uiViewport, textLeft), GameUI.convertY(this.ui.uiViewport, -y)));
 			text.setColor(item.valueColor == -1 ? Color.WHITE : rgba(item.valueColor));

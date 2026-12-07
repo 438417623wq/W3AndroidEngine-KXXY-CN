@@ -28,15 +28,20 @@ public final class StringKey {
 	@Override
 	public int hashCode() {
 		if (!this.hashed) {
-			this.hash = 31 + lowerCaseHash(this.string);
+			this.hash = hashOf(this.string);
 			this.hashed = true;
 		}
 		return this.hash;
 	}
 
+	/** The hash a key made of this string has, for lookups that do not make a key. */
+	static int hashOf(final String string) {
+		return 31 + lowerCaseHash(string);
+	}
+
 	// Same value as string.toLowerCase().hashCode(), without making the lower case copy for plain ASCII keys: object
 	// data lookups hash a new key every time, and lowering those strings was a third of the game start on phones.
-	private static int lowerCaseHash(final String string) {
+	static int lowerCaseHash(final String string) {
 		int hash = 0;
 		for (int i = 0, n = string.length(); i < n; i++) {
 			char c = string.charAt(i);

@@ -199,6 +199,11 @@ public final class LanText {
 		return t("lan_game_line", map, players, maxPlayers);
 	}
 
+	/** The version of a build as a player reads it: the engine version and, when known, the commit it was built from. */
+	public static String buildLabel(final String engineVersion, final String commit) {
+		return commit == null || commit.isEmpty() ? engineVersion : engineVersion + " (" + commit + ")";
+	}
+
 	/** The line under a game of the list when something sets it apart; empty for a plain one. */
 	public static String tag(final boolean rejoin, final boolean mapFromHost, final boolean otherVersion,
 			final String hostVersion) {

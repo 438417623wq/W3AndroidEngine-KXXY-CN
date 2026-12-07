@@ -41,6 +41,18 @@ public class GlueButtonFrame extends AbstractRenderableFrame implements Clickabl
 		this.controlDisabledBackdrop = controlDisabledBackdrop;
 	}
 
+	public UIFrame getControlBackdrop() {
+		return this.controlBackdrop;
+	}
+
+	public UIFrame getControlPushedBackdrop() {
+		return this.controlPushedBackdrop;
+	}
+
+	public UIFrame getControlDisabledBackdrop() {
+		return this.controlDisabledBackdrop;
+	}
+
 	public void setControlMouseOverHighlight(final UIFrame controlMouseOverHighlight) {
 		this.controlMouseOverHighlight = controlMouseOverHighlight;
 	}

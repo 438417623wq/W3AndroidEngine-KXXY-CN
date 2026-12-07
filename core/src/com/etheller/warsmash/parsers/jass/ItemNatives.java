@@ -69,10 +69,10 @@ final class ItemNatives extends CommonNatives {
 		final JassNativeManager nm = jassProgramVisitor.getJassNativeManager();
 		for (final String prefix : new String[] { "", "Blz" }) {
 			nm.createNative(prefix + "GetEquippedItem", (arguments, globalScope, triggerScope) -> {
-				return new HandleJassValue(itemType, ((CommonTriggerExecutionScope) triggerScope).getManipulatedItem());
+				return new HandleJassValue(itemType, CommonTriggerExecutionScope.of(triggerScope).getManipulatedItem());
 			});
 			nm.createNative(prefix + "GetUnequippedItem", (arguments, globalScope, triggerScope) -> {
-				return new HandleJassValue(itemType, ((CommonTriggerExecutionScope) triggerScope).getManipulatedItem());
+				return new HandleJassValue(itemType, CommonTriggerExecutionScope.of(triggerScope).getManipulatedItem());
 			});
 			nm.createNative(prefix + "IsItemEquipped", (arguments, globalScope, triggerScope) -> {
 				final CItem item = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
@@ -249,7 +249,7 @@ final class ItemNatives extends CommonNatives {
 					final CItem whichItem = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
 					if (whichItem != null) {
 						this.simulation.removeItem(whichItem);
-						meleeUI.removedItem(whichItem);
+						RenderSide.of(war3MapViewer).post(RenderSide.WORLD, () -> meleeUI.removedItem(whichItem));
 					}
 					return null;
 				});
@@ -678,7 +678,7 @@ final class ItemNatives extends CommonNatives {
 						if (whichItem.isDead()) {
 							// Measured on 1.29: a hidden power up that is used up this way is gone, not left lying.
 							this.simulation.removeItem(whichItem);
-							meleeUI.removedItem(whichItem);
+							RenderSide.of(war3MapViewer).post(RenderSide.WORLD, () -> meleeUI.removedItem(whichItem));
 						}
 						else if (slot < 0) {
 							whichItem.setHidden(true);

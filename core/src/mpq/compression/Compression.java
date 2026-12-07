@@ -218,8 +218,13 @@ public class Compression {
 		try {
 			// a new inflater is needed for each sector as they cannot be recycled
 			Inflater zlibInflater = new Inflater();
-			zlibInflater.setInput(in.array(), in.position(), in.remaining());
-			out.position(zlibInflater.inflate(out.array()));
+			try {
+				zlibInflater.setInput(in.array(), in.position(), in.remaining());
+				out.position(zlibInflater.inflate(out.array()));
+			} finally {
+				// releases native zlib memory now instead of whenever the finalizer runs
+				zlibInflater.end();
+			}
 		} catch ( DataFormatException e ) {
 			throw new DecompressionException(in, "sector deflae exception", e);
 		}
@@ -339,8 +344,12 @@ public class Compression {
 		if( (mask & 0x02) > 0 ){			
 			try {
 				Inflater zlibInflater = new Inflater();
-				zlibInflater.setInput(block.array(), block.position(), block.remaining());
-				extra.position(zlibInflater.inflate(extra.array()));
+				try {
+					zlibInflater.setInput(block.array(), block.position(), block.remaining());
+					extra.position(zlibInflater.inflate(extra.array()));
+				} finally {
+					zlibInflater.end();
+				}
 			} catch ( DataFormatException e ) {
 				throw new DecompressionException(block, "failed ZLIB decompression", e);
 			}

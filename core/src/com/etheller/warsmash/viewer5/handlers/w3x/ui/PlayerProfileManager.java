@@ -5,6 +5,7 @@ import java.util.List;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Preferences;
+import com.etheller.warsmash.launcher.StorageRoot;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CSaveStorage;
 
 public class PlayerProfileManager {
@@ -96,5 +97,8 @@ public class PlayerProfileManager {
 	public void removeProfile(final PlayerProfile profileToRemove) {
 		this.profiles.remove(profileToRemove);
 		saveAll();
+		// The menu does not ask about the saves, so they are kept under a hidden name rather than erased; the mark
+		// keeps a restore of a lost profile list from bringing the profile back.
+		com.etheller.warsmash.launcher.Profiles.retire(StorageRoot.local("Save").file(), profileToRemove.getName());
 	}
 }

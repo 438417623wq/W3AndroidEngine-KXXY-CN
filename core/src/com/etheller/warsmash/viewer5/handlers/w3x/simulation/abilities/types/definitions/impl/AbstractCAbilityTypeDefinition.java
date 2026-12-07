@@ -48,12 +48,14 @@ public abstract class AbstractCAbilityTypeDefinition<TYPE_LEVEL_DATA extends CAb
 		return getBuffId(EFFECT, abilityEditorData, level, 0);
 	}
 
-	public static final War3ID getLightningId(final GameObject abilityEditorData, final int level) {
-		return getBuffId(LIGHTNING, abilityEditorData, -1, 0);
+	public static final String getLightningName(final GameObject abilityEditorData, final int level) {
+		return getLightningName(abilityEditorData, level, 0);
 	}
 
-	public static final War3ID getLightningId(final GameObject abilityEditorData, final int level, final int index) {
-		return getBuffId(LIGHTNING, abilityEditorData, -1, index);
+	public static final String getLightningName(final GameObject abilityEditorData, final int level, final int index) {
+		final String lightning = abilityEditorData.getFieldAsString(LIGHTNING, index);
+		// Most abilities leave this field blank: no lightning.
+		return (lightning == null) ? "" : lightning.trim();
 	}
 
 	private static final War3ID getBuffId(final String metaKey, final GameObject abilityEditorData, final int level,

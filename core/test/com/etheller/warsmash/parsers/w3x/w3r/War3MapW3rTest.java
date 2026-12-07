@@ -1,0 +1,50 @@
+package com.etheller.warsmash.parsers.w3x.w3r;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+
+import org.junit.jupiter.api.Test;
+
+import com.google.common.io.LittleEndianDataInputStream;
+
+/** A region file whose count a map protector overwrote names the problem instead of ending in a bare EOF. */
+class War3MapW3rTest {
+	private static LittleEndianDataInputStream stream(final int count, final int regions) {
+		final ByteBuffer buffer = ByteBuffer.allocate(8 + (regions * 33)).order(ByteOrder.LITTLE_ENDIAN);
+		buffer.putInt(5).putInt(count);
+		for (int i = 0; i < regions; i++) {
+			buffer.putFloat(-64).putFloat(-64).putFloat(64).putFloat(64);
+			buffer.put((byte) 'r').put((byte) 0);
+			buffer.putInt(i);
+			buffer.put("\0\0\0\0".getBytes(StandardCharsets.ISO_8859_1));
+			buffer.put((byte) 0);
+			buffer.put(new byte[4]);
+		}
+		return new LittleEndianDataInputStream(new ByteArrayInputStream(buffer.array()));
+	}
+
+	@Test
+	void anIntactFileReads() throws Exception {
+		final War3MapW3r file = new War3MapW3r(stream(2, 2));
+		assertEquals(2, file.getRegions().size());
+	}
+
+	@Test
+	void aCountBeyondTheFileNamesTheRegion() {
+		final IOException error = assertThrows(IOException.class, () -> new War3MapW3r(stream(0x4B434546, 1)));
+		assertTrue(error.getMessage().contains("region 1 of 1262699846"), error.getMessage());
+	}
+
+	@Test
+	void aNegativeCountIsRefused() {
+		final IOException error = assertThrows(IOException.class, () -> new War3MapW3r(stream(-1, 0)));
+		assertTrue(error.getMessage().contains("-1 regions"), error.getMessage());
+	}
+}

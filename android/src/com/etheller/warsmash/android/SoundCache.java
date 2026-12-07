@@ -28,7 +28,7 @@ final class SoundCache {
 	private static final long TRIM_AFTER_COPIED_BYTES = 48L * 1024 * 1024;
 	// Changed whenever what a copy holds changes (a copy is not converted the same way), so that copies made before
 	// are never used again and are deleted by the next trim.
-	private static final String COPY_PREFIX = "v2_";
+	private static final String COPY_PREFIX = "v3_";
 
 	private static final Set<String> IN_USE = ConcurrentHashMap.newKeySet();
 	private static final AtomicLong COPIED_SINCE_TRIM = new AtomicLong();
@@ -41,9 +41,14 @@ final class SoundCache {
 		return Math.max(32, Long.getLong("warsmash.soundCacheMb", DEFAULT_LIMIT_MB)) * 1024 * 1024;
 	}
 
-	/** The name of the copy of a game file, which holds the file as the current version of the app prepares it. */
-	static String copyName(final String gamePath) {
-		return COPY_PREFIX + gamePath.replaceAll("[^A-Za-z0-9._-]", "_");
+	/**
+	 * The name of the copy of a game file, which holds the file as the current version of the app prepares it.
+	 *
+	 * @param storageKey the file's path and which version of it a data source answers with, so that a map's file is
+	 *                   never taken for the game's file of the same path
+	 */
+	static String copyName(final String storageKey) {
+		return COPY_PREFIX + storageKey.replaceAll("[^A-Za-z0-9._-]", "_");
 	}
 
 	/** Marks a copy as used by this session, before it is looked for, so that no trimming removes it. */

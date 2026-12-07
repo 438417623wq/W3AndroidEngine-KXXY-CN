@@ -7,12 +7,14 @@ import net.warsmash.lan.protocol.LanProtocol;
 
 /**
  * What a map that arrives over the network must look like before it is allowed to touch the disk or the game: a
- * plain file name with a map extension, a sane size, a hash to check against and an MPQ archive at the front.
+ * plain file name with a map extension, a sane size, a hash to check against and an MPQ archive near the front.
  */
 public final class MapRules {
 	public static final int MAX_SIZE = LanData.MapInfo.MAX_SIZE;
-	/** Bytes of a file that {@link #checkHeader} needs to decide. */
-	public static final int HEADER_BYTES = 1024;
+	/** Bytes of a file that {@link #checkHeader} needs to decide: protected maps pad the archive back by a few KB. */
+	public static final int HEADER_BYTES = 1 << 20;
+	/** The identifier and the 24 bytes of the first archive header version. */
+	private static final int MPQ_HEADER_MIN = 32;
 
 	private static final String[] RESERVED = { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5",
 			"COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" };
@@ -67,26 +69,19 @@ public final class MapRules {
 	}
 
 	/**
-	 * Checks the first bytes of a map: a bare MPQ archive, or the 512 byte map header "HM3W" followed by one. The MPQ
-	 * header must announce a plausible header size. Returns null when fine, otherwise why not; {@code len} below
-	 * {@link #HEADER_BYTES} is judged as a complete small file.
+	 * Checks the first bytes of a map the way the game finds its archive: an MPQ (or MPQ user data) signature on any
+	 * 512 byte boundary, with room after it for the fixed archive header. Everything inside that header is left to
+	 * the MPQ reader, because protected maps move the archive behind padding and fill the header with junk that the
+	 * game ignores. Returns null when fine, otherwise why not; {@code len} below {@link #HEADER_BYTES} is judged as a
+	 * complete small file.
 	 */
 	public static String checkHeader(final byte[] head, final int len) {
-		if (len >= 4 && isMpq(head, 0, len)) {
-			return null;
-		}
-		if (len >= 4 && head[0] == 'H' && head[1] == 'M' && head[2] == '3' && head[3] == 'W') {
-			return isMpq(head, 512, len) ? null : "no MPQ archive after the map header";
+		for (int at = 0; at + MPQ_HEADER_MIN <= len; at += 512) {
+			if (head[at] == 'M' && head[at + 1] == 'P' && head[at + 2] == 'Q'
+					&& (head[at + 3] == 0x1A || head[at + 3] == 0x1B)) {
+				return null;
+			}
 		}
 		return "not an MPQ archive";
-	}
-
-	private static boolean isMpq(final byte[] b, final int at, final int len) {
-		if (len < at + 8 || b[at] != 'M' || b[at + 1] != 'P' || b[at + 2] != 'Q' || b[at + 3] != 0x1A) {
-			return false;
-		}
-		final long headerSize = (b[at + 4] & 0xFFL) | ((b[at + 5] & 0xFFL) << 8) | ((b[at + 6] & 0xFFL) << 16)
-				| ((b[at + 7] & 0xFFL) << 24);
-		return headerSize >= 32 && headerSize <= 4096;
 	}
 }

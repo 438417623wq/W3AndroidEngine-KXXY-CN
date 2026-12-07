@@ -1,5 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilitybuilder.core;
 
+import java.util.Map;
+
 public class ABLocalStoreKeys {
 	/** A value nothing stored yet reads as 0 / false, as GetLocalStoreReal and the other JASS getters do. */
 	public static float storedFloat(final Object stored) {
@@ -239,6 +241,27 @@ public class ABLocalStoreKeys {
 	public static final String LASTCREATEDUSL = "_lastCreatedUSL";
 	public static final String LASTSTATELISTENERADDEDUNIT = "_lastStateListenerAddedUnit";
 	
+	/**
+	 * Removes what one cast instance left in a local store: every key ending in its "#castId". The projectile keys stay,
+	 * because a projectile of the cast may still be flying when a buff of the same cast ends and its listener removes
+	 * them itself.
+	 */
+	public static void cleanUpCastInstance(final Map<String, Object> localStore, final int castId) {
+		final String suffix = "#" + castId;
+		localStore.keySet().removeIf(key -> key.endsWith(suffix) && !key.startsWith(PROJECTILEHITUNIT)
+				&& !key.startsWith(PROJECTILEHITDEST) && !key.startsWith(THISPROJECTILE)
+				&& !key.startsWith(PROJECTILECURRENTLOC));
+	}
+
+	/**
+	 * The marks a finished cast leaves that nothing reads once its end events are through, so that casts repeated for
+	 * the whole game do not pile them up or hand one to the next.
+	 */
+	public static void cleanUpEndedCast(final Map<String, Object> localStore, final int castId) {
+		localStore.remove(combineKey(ISAUTOCAST, castId));
+		localStore.remove(PREVENTENDEVENTS + castId);
+	}
+
 	public static String combineKey(String key, int castId) {
 		return key + castId;
 	}

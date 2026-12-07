@@ -1,8 +1,8 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
-import java.nio.channels.SeekableByteChannel;
 
 import com.badlogic.gdx.utils.Timer;
 import com.badlogic.gdx.utils.Timer.Task;
@@ -260,16 +260,13 @@ final class MenuBattleNet implements BattleNetUIActionListener {
 			final War3Map map) {
 		this.gamingNetworkConnection.createGame(this.battleNetUI.getGamingNetworkSessionToken(), gameName, mapPath,
 				mapPlayerSlots, gameSpeed, hostedGameVisibility, mapChecksum);
-		final SeekableByteChannel inputChannel = map.getInternalMpqContentsDataSource().getInputChannel();
-		try {
-			inputChannel.position(0);
-			final ByteBuffer mapDataBuffer = ByteBuffer.allocate(1300).clear();
+		try (InputStream contents = map.openContents()) {
+			final byte[] chunk = new byte[1300];
 			int mapSeqNo = 0;
-			while (inputChannel.read(mapDataBuffer) != -1) {
-				mapDataBuffer.flip();
+			int read;
+			while ((read = contents.read(chunk)) != -1) {
 				this.gamingNetworkConnection.uploadMapData(this.battleNetUI.getGamingNetworkSessionToken(),
-						mapSeqNo++, mapDataBuffer);
-				mapDataBuffer.clear();
+						mapSeqNo++, ByteBuffer.wrap(chunk.clone(), 0, read));
 			}
 			this.gamingNetworkConnection.mapDone(this.battleNetUI.getGamingNetworkSessionToken(), mapSeqNo);
 		}

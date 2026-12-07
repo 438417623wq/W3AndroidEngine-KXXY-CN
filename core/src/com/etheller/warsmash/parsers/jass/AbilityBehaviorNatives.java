@@ -1,11 +1,15 @@
 package com.etheller.warsmash.parsers.jass;
 
+import java.util.List;
+
+import com.etheller.interpreter.ast.function.JassFunction;
 import com.etheller.interpreter.ast.value.BooleanJassValue;
 import com.etheller.interpreter.ast.value.CodeJassValue;
 import com.etheller.interpreter.ast.value.HandleJassType;
 import com.etheller.interpreter.ast.value.HandleJassTypeConstructor;
 import com.etheller.interpreter.ast.value.HandleJassValue;
 import com.etheller.interpreter.ast.value.JassType;
+import com.etheller.interpreter.ast.value.JassValue;
 import com.etheller.interpreter.ast.value.IntegerJassValue;
 import com.etheller.interpreter.ast.value.RealJassValue;
 import com.etheller.interpreter.ast.value.StaticStructTypeJassValue;
@@ -44,8 +48,11 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.jass.CRan
  * Warsmash ability API: behaviors, ability types, icons, order buttons and usable checks.
  */
 final class AbilityBehaviorNatives extends CommonNatives {
+	private final RenderSide render;
+
 	AbilityBehaviorNatives(final CommonEnvironment environment) {
 		super(environment);
+		this.render = RenderSide.of(this.war3MapViewer);
 	}
 
 	@Override
@@ -343,14 +350,25 @@ final class AbilityBehaviorNatives extends CommonNatives {
 					final CAbilityOrderButtonJass javaValue = new CAbilityOrderButtonJass(
 							this.simulation.getHandleIdAllocator().createHandleId(), orderId);
 					javaValue.setType(type);
-					war3MapViewer.getAbilityDataUI().createRenderPeer(javaValue);
+					// A button starts with what its drawn copy starts with, so a script reads the same before it sets.
+					final OrderButtonUI fresh = new OrderButtonUI();
+					javaValue.setButtonPositionX(fresh.getButtonPositionX());
+					javaValue.setButtonPositionY(fresh.getButtonPositionY());
+					javaValue.setTip(fresh.getTip());
+					javaValue.setUberTip(fresh.getUberTip());
+					javaValue.setHotkey(fresh.getHotkey());
+					javaValue.setPreviewBuildUnitId(fresh.getPreviewBuildUnitId());
+					javaValue.setMouseTargetRadius(fresh.getMouseTargetRadius());
+					final AbilityDataUI abilityDataUI = war3MapViewer.getAbilityDataUI();
+					this.render.post(RenderSide.WORLD, () -> abilityDataUI.createRenderPeer(javaValue));
 					return new HandleJassValue(orderbuttonType, javaValue);
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("DestroyOrderButton",
 				(arguments, globalScope, triggerScope) -> {
 					final COrderButton orderCommandCard = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
-					war3MapViewer.getAbilityDataUI().removeRenderPeer(orderCommandCard);
+					final AbilityDataUI abilityDataUI = war3MapViewer.getAbilityDataUI();
+					this.render.post(RenderSide.WORLD, () -> abilityDataUI.removeRenderPeer(orderCommandCard));
 					return null;
 				});
 		orderbuttonType.setConstructorNative(new HandleJassTypeConstructor("CreateOrderButton"));
@@ -513,12 +531,17 @@ final class AbilityBehaviorNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final COrderButton orderCommandCard = arguments.get(0)
 							.visit(ObjectJassValueVisitor.getInstance());
-					final String iconPath = arguments.get(1).visit(StringJassValueVisitor.getInstance());
+					if (orderCommandCard == null) {
+						return null;
+					}
+					// a button without a path draws no icon
+					final String iconPath = nullable(arguments, 1, StringJassValueVisitor.getInstance());
 					final AbilityDataUI abilityDataUI = war3MapViewer.getAbilityDataUI();
-					final OrderButtonUI peer = abilityDataUI.getRenderPeer(orderCommandCard);
-					peer.setIcon(this.gameUI.loadTexture(iconPath));
-					peer.setIconDisabled(this.gameUI
-							.loadTexture(AbilityDataUI.disable(iconPath, abilityDataUI.getDisabledPrefix())));
+					postToButton(orderCommandCard, peer -> {
+						peer.setIcon(this.gameUI.loadTexture(iconPath));
+						peer.setIconDisabled(iconPath == null ? null : this.gameUI
+								.loadTexture(AbilityDataUI.disable(iconPath, abilityDataUI.getDisabledPrefix())));
+					});
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetOrderButtonButtonPositionX",
@@ -529,7 +552,8 @@ final class AbilityBehaviorNatives extends CommonNatives {
 						return null;
 					}
 					final int buttonPosX = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
-					war3MapViewer.getAbilityDataUI().getRenderPeer(orderCommandCard).setButtonPositionX(buttonPosX);
+					orderCommandCard.setButtonPositionX(buttonPosX);
+					postToButton(orderCommandCard, peer -> peer.setButtonPositionX(buttonPosX));
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetOrderButtonButtonPositionY",
@@ -540,7 +564,8 @@ final class AbilityBehaviorNatives extends CommonNatives {
 						return null;
 					}
 					final int buttonPosY = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
-					war3MapViewer.getAbilityDataUI().getRenderPeer(orderCommandCard).setButtonPositionY(buttonPosY);
+					orderCommandCard.setButtonPositionY(buttonPosY);
+					postToButton(orderCommandCard, peer -> peer.setButtonPositionY(buttonPosY));
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetOrderButtonToolTip",
@@ -550,8 +575,9 @@ final class AbilityBehaviorNatives extends CommonNatives {
 					if (orderCommandCard == null) {
 						return null;
 					}
-					final String tip = arguments.get(1).visit(StringJassValueVisitor.getInstance());
-					war3MapViewer.getAbilityDataUI().getRenderPeer(orderCommandCard).setTip(tip);
+					final String tip = shownText(arguments, 1);
+					orderCommandCard.setTip(tip);
+					postToButton(orderCommandCard, peer -> peer.setTip(tip));
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetOrderButtonUberTip",
@@ -561,8 +587,9 @@ final class AbilityBehaviorNatives extends CommonNatives {
 					if (orderCommandCard == null) {
 						return null;
 					}
-					final String uberTip = arguments.get(1).visit(StringJassValueVisitor.getInstance());
-					war3MapViewer.getAbilityDataUI().getRenderPeer(orderCommandCard).setUberTip(uberTip);
+					final String uberTip = shownText(arguments, 1);
+					orderCommandCard.setUberTip(uberTip);
+					postToButton(orderCommandCard, peer -> peer.setUberTip(uberTip));
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetOrderButtonHotKey",
@@ -572,9 +599,11 @@ final class AbilityBehaviorNatives extends CommonNatives {
 					if (orderCommandCard == null) {
 						return null;
 					}
-					final String hotkeyString = arguments.get(1).visit(StringJassValueVisitor.getInstance());
-					war3MapViewer.getAbilityDataUI().getRenderPeer(orderCommandCard)
-							.setHotkey(hotkeyString.charAt(0));
+					// no key, or a text without one, is no hotkey
+					final String key = nullable(arguments, 1, StringJassValueVisitor.getInstance());
+					final char hotkey = ((key == null) || key.isEmpty()) ? '\0' : key.charAt(0);
+					orderCommandCard.setHotkey(hotkey);
+					postToButton(orderCommandCard, peer -> peer.setHotkey(hotkey));
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetOrderButtonByIconUI",
@@ -585,7 +614,15 @@ final class AbilityBehaviorNatives extends CommonNatives {
 						return null;
 					}
 					final IconUI theIconUi = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
-					war3MapViewer.getAbilityDataUI().getRenderPeer(orderCommandCard).setFromIconUI(theIconUi);
+					if (theIconUi == null) {
+						return null;
+					}
+					orderCommandCard.setButtonPositionX(theIconUi.getButtonPositionX());
+					orderCommandCard.setButtonPositionY(theIconUi.getButtonPositionY());
+					orderCommandCard.setTip(theIconUi.getToolTip());
+					orderCommandCard.setUberTip(theIconUi.getUberTip());
+					orderCommandCard.setHotkey(theIconUi.getHotkey());
+					postToButton(orderCommandCard, peer -> peer.setFromIconUI(theIconUi));
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetOrderButtonPreviewBuildUnitId",
@@ -595,9 +632,9 @@ final class AbilityBehaviorNatives extends CommonNatives {
 					if (orderCommandCard == null) {
 						return null;
 					}
-					final int unitId = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
-					war3MapViewer.getAbilityDataUI().getRenderPeer(orderCommandCard)
-							.setPreviewBuildUnitId(new War3ID(unitId));
+					final War3ID unitId = new War3ID(arguments.get(1).visit(IntegerJassValueVisitor.getInstance()));
+					orderCommandCard.setPreviewBuildUnitId(unitId);
+					postToButton(orderCommandCard, peer -> peer.setPreviewBuildUnitId(unitId));
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetOrderButtonAOE",
@@ -607,9 +644,10 @@ final class AbilityBehaviorNatives extends CommonNatives {
 					if (orderCommandCard == null) {
 						return null;
 					}
-					final double radius = arguments.get(1).visit(RealJassValueVisitor.getInstance());
-					war3MapViewer.getAbilityDataUI().getRenderPeer(orderCommandCard)
-							.setMouseTargetRadius((float) radius);
+					final float radius = (float) arguments.get(1).visit(RealJassValueVisitor.getInstance())
+							.doubleValue();
+					orderCommandCard.setMouseTargetRadius(radius);
+					postToButton(orderCommandCard, peer -> peer.setMouseTargetRadius(radius));
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetOrderButtonOrderId",
@@ -718,8 +756,7 @@ final class AbilityBehaviorNatives extends CommonNatives {
 					if (orderCommandCard == null) {
 						return IntegerJassValue.ZERO;
 					}
-					return IntegerJassValue.of(
-							war3MapViewer.getAbilityDataUI().getRenderPeer(orderCommandCard).getButtonPositionX());
+					return IntegerJassValue.of(orderCommandCard.getButtonPositionX());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetOrderButtonButtonPositionY",
 				(arguments, globalScope, triggerScope) -> {
@@ -728,8 +765,7 @@ final class AbilityBehaviorNatives extends CommonNatives {
 					if (orderCommandCard == null) {
 						return IntegerJassValue.ZERO;
 					}
-					return IntegerJassValue.of(
-							war3MapViewer.getAbilityDataUI().getRenderPeer(orderCommandCard).getButtonPositionY());
+					return IntegerJassValue.of(orderCommandCard.getButtonPositionY());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetOrderButtonToolTip",
 				(arguments, globalScope, triggerScope) -> {
@@ -738,8 +774,7 @@ final class AbilityBehaviorNatives extends CommonNatives {
 					if (orderCommandCard == null) {
 						return JassType.STRING.getNullValue();
 					}
-					return StringJassValue
-							.of(war3MapViewer.getAbilityDataUI().getRenderPeer(orderCommandCard).getTip());
+					return StringJassValue.of(orderCommandCard.getTip());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetOrderButtonUberTip",
 				(arguments, globalScope, triggerScope) -> {
@@ -748,8 +783,7 @@ final class AbilityBehaviorNatives extends CommonNatives {
 					if (orderCommandCard == null) {
 						return JassType.STRING.getNullValue();
 					}
-					return StringJassValue
-							.of(war3MapViewer.getAbilityDataUI().getRenderPeer(orderCommandCard).getUberTip());
+					return StringJassValue.of(orderCommandCard.getUberTip());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetOrderButtonHotKey",
 				(arguments, globalScope, triggerScope) -> {
@@ -758,8 +792,7 @@ final class AbilityBehaviorNatives extends CommonNatives {
 					if (orderCommandCard == null) {
 						return JassType.STRING.getNullValue();
 					}
-					return StringJassValue.of(String
-							.valueOf(war3MapViewer.getAbilityDataUI().getRenderPeer(orderCommandCard).getHotkey()));
+					return StringJassValue.of(String.valueOf(orderCommandCard.getHotkey()));
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetOrderButtonPreviewBuildUnitId",
 				(arguments, globalScope, triggerScope) -> {
@@ -768,8 +801,8 @@ final class AbilityBehaviorNatives extends CommonNatives {
 					if (orderCommandCard == null) {
 						return IntegerJassValue.ZERO;
 					}
-					return IntegerJassValue.of(war3MapViewer.getAbilityDataUI().getRenderPeer(orderCommandCard)
-							.getPreviewBuildUnitId().getValue());
+					final War3ID unitId = orderCommandCard.getPreviewBuildUnitId();
+					return IntegerJassValue.of(unitId == null ? 0 : unitId.getValue());
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetOrderButtonAOE",
 				(arguments, globalScope, triggerScope) -> {
@@ -778,11 +811,26 @@ final class AbilityBehaviorNatives extends CommonNatives {
 					if (orderCommandCard == null) {
 						return RealJassValue.ZERO;
 					}
-					return RealJassValue.of(war3MapViewer.getAbilityDataUI().getRenderPeer(orderCommandCard)
-							.getMouseTargetRadius());
+					return RealJassValue.of(orderCommandCard.getMouseTargetRadius());
 				});
 	}
 
+	/** A text a script gave as null is an empty text, as it shows. */
+	private static String shownText(final List<JassValue> arguments, final int index) {
+		final String text = nullable(arguments, index, StringJassValueVisitor.getInstance());
+		return text == null ? "" : text;
+	}
+
+	/** The look of a button is drawn by the render side from its own copy, which a command updates in frame order. */
+	private void postToButton(final COrderButton button, final java.util.function.Consumer<OrderButtonUI> change) {
+		final AbilityDataUI abilityDataUI = war3MapViewer.getAbilityDataUI();
+		this.render.post(RenderSide.WORLD, () -> {
+			final OrderButtonUI peer = abilityDataUI.getRenderPeer(button);
+			if (peer != null) {
+				change.accept(peer);
+			}
+		});
+	}
 	private void registerUsableChecks() {
 		jassProgramVisitor.getJassNativeManager().createNative("FailUsableCheckOnRequirement",
 				(arguments, globalScope, triggerScope) -> {
@@ -827,7 +875,7 @@ final class AbilityBehaviorNatives extends CommonNatives {
 					if (orderCommandCard == null) {
 						return null;
 					}
-					final String message = arguments.get(1).visit(StringJassValueVisitor.getInstance());
+					final String message = shownText(arguments, 1);
 					orderCommandCard.getUsableReceiver().activationCheckFailed(message);
 					return null;
 				});
@@ -838,7 +886,7 @@ final class AbilityBehaviorNatives extends CommonNatives {
 					if (orderCommandCard == null) {
 						return null;
 					}
-					final String message = arguments.get(1).visit(StringJassValueVisitor.getInstance());
+					final String message = shownText(arguments, 1);
 					orderCommandCard.getTargetReceiver().targetCheckFailed(message);
 					return null;
 				});

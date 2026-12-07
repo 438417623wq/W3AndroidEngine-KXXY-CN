@@ -21,7 +21,16 @@ public interface CBehavior {
 	
 	CBehaviorCategory getBehaviorCategory();
 
+	/** Whether the unit is in the channel of a spell whose effect is done (it is held in the cast until the channel ends). */
 	default boolean isChanneling() {
+		return false;
+	}
+
+	/**
+	 * Whether the spell's effect is done and only the backswing of its cast is left, which any new order cuts short
+	 * without taking anything from the spell.
+	 */
+	default boolean isInBackswing() {
 		return false;
 	}
 

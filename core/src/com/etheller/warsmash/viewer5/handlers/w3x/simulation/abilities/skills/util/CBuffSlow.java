@@ -3,19 +3,21 @@ package com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.u
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.CUnitAttack;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.unit.NonStackingStatBuff;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.unit.NonStackingStatBuffType;
 
 public class CBuffSlow extends CBuffTimed {
 
-	private final float attackSpeedReductionPercent;
-	private final float moveSpeedReductionPercent;
-
-	private int appliedMovementSpeedReduction;
+	private final NonStackingStatBuff attackSpeedDebuff;
+	private final NonStackingStatBuff moveSpeedDebuff;
 
 	public CBuffSlow(final int handleId, final War3ID alias, final float duration, final float attackSpeedReductionPercent, final float moveSpeedReductionPercent) {
 		super(handleId, alias, alias, duration);
-		this.attackSpeedReductionPercent = attackSpeedReductionPercent;
-		this.moveSpeedReductionPercent = moveSpeedReductionPercent;
+		// One key with the other slows (1.29): the strongest of them counts, they do not add up.
+		this.attackSpeedDebuff = new NonStackingStatBuff(NonStackingStatBuffType.ATKSPD, "genericSlow",
+				-attackSpeedReductionPercent);
+		this.moveSpeedDebuff = new NonStackingStatBuff(NonStackingStatBuffType.MVSPDPCT, "genericSlow",
+				-moveSpeedReductionPercent);
 	}
 
 	@Override
@@ -25,23 +27,14 @@ public class CBuffSlow extends CBuffTimed {
 
 	@Override
 	protected void onBuffAdd(final CSimulation game, final CUnit unit) {
-		int speed = unit.getSpeed();
-		appliedMovementSpeedReduction = (int)StrictMath.floor(moveSpeedReductionPercent * speed);
-		unit.setSpeed(speed - appliedMovementSpeedReduction);
-
-		for(CUnitAttack attack: unit.getUnitSpecificAttacks()) {
-			attack.setAttackSpeedBonus(attack.getAttackSpeedBonus() - attackSpeedReductionPercent);
-		}
+		unit.addNonStackingStatBuff(game, this.attackSpeedDebuff);
+		unit.addNonStackingStatBuff(game, this.moveSpeedDebuff);
 	}
 
 	@Override
 	protected void onBuffRemove(final CSimulation game, final CUnit unit) {
-		unit.setSpeed(unit.getSpeed() + appliedMovementSpeedReduction);
-		appliedMovementSpeedReduction = 0;
-
-		for(CUnitAttack attack: unit.getUnitSpecificAttacks()) {
-			attack.setAttackSpeedBonus(attack.getAttackSpeedBonus() + attackSpeedReductionPercent);
-		}
+		unit.removeNonStackingStatBuff(game, this.attackSpeedDebuff);
+		unit.removeNonStackingStatBuff(game, this.moveSpeedDebuff);
 	}
 
 	@Override

@@ -20,6 +20,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -31,6 +32,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
@@ -46,6 +48,7 @@ import com.etheller.warsmash.datasources.GameLanguage;
 import com.etheller.warsmash.datasources.GraphicsSet;
 import com.etheller.warsmash.launcher.CampaignChoice;
 import com.etheller.warsmash.launcher.CustomContent;
+import com.etheller.warsmash.launcher.FrameGeometry;
 import com.etheller.warsmash.launcher.GlueText;
 import com.etheller.warsmash.launcher.LauncherImages;
 import com.etheller.warsmash.launcher.SkinArt;
@@ -118,16 +121,71 @@ final class SkinCache {
 		final String name = reforged ? REFORGED_SKIN : SkinArt.CLASSIC_SKIN;
 		final StringBuilder key = new StringBuilder().append(FORMAT).append('|')
 				.append(Integer.toHexString(SkinArt.revision(reforged))).append('|').append(name);
-		for (int i = 0; i < sources.size(); i++) {
-			final String id = String.format(Locale.ROOT, "%02d", i);
-			// The player's maps are not part of the art, so the art is not made again when they change.
-			if (CustomContent.SOURCE_TYPE.equals(sources.getField("Type" + id))) {
-				continue;
-			}
-			key.append('|').append(sources.getField("Type" + id)).append(':').append(sources.getField("Path" + id));
-		}
+		// The player's maps are not part of the art, so the art is not made again when they change.
+		key.append(CustomContent.gameSourcesKey(sources));
 		return new SkinCache(new File(new File(context.getCacheDir(), "skin"), name), key.toString(), reforged,
 				ini);
+	}
+
+	/** The pictures and fonts the windows of the game import draw with. */
+	private static final String[] SETUP_ART = { SkinArt.BACKGROUND, SkinArt.SETUP_BACKGROUND, SkinArt.LOGO_TFT, SkinArt.DIALOG_BORDER,
+			SkinArt.DIALOG_BACKGROUND, SkinArt.BUTTON_BORDER, SkinArt.BUTTON_BORDER_DOWN,
+			SkinArt.BUTTON_BORDER_DISABLED, SkinArt.BUTTON_BACKGROUND, SkinArt.BUTTON_BACKGROUND_DOWN,
+			SkinArt.BUTTON_BACKGROUND_DISABLED, SkinArt.SLIDER_BORDER, SkinArt.SLIDER_BACKGROUND, SkinArt.QUESTION,
+			SkinArt.FONT, SkinArt.FONT_GLOBAL, SkinArt.FONT_MASTER, SkinArt.FONT_BOLD };
+
+	/**
+	 * The cache of the few pictures the import windows draw with, for a game that is found but is not game data yet.
+	 * It lives apart from the launcher's own cache, which it never touches.
+	 */
+	static SkinCache forSetup(final Context context, final DataTable ini, final String skin) {
+		final Element sources = ini.get("DataSources");
+		if (sources == null) {
+			return null;
+		}
+		final boolean reforged = REFORGED_SKIN.equals(skin);
+		final String name = reforged ? REFORGED_SKIN : SkinArt.CLASSIC_SKIN;
+		final StringBuilder key = new StringBuilder().append(FORMAT).append("|setup|")
+				.append(Integer.toHexString(SkinArt.revision(reforged))).append('|').append(name);
+		key.append(CustomContent.gameSourcesKey(sources));
+		return new SkinCache(new File(new File(context.getCacheDir(), "setup-skin"), name), key.toString(),
+				reforged, ini);
+	}
+
+	/** Makes the import windows' pictures of the game in the ini, unless a run for the same game already did. */
+	void prepareSetup(final DataTable ini, final String language, final boolean[] cancelled) throws IOException {
+		if (this.key.equals(read(file(STAMP)))) {
+			return;
+		}
+		deleteTree(this.folder);
+		this.folder.mkdirs();
+		final DataSource data = WarsmashGdxMapScreen.parseDataSources(ini, language);
+		try {
+			for (final SkinArt.Item art : SkinArt.items(this.reforged)) {
+				if (cancelled[0]) {
+					return;
+				}
+				if (!Arrays.asList(SETUP_ART).contains(art.name)) {
+					continue;
+				}
+				final Item item = item(art);
+				try {
+					item.maker.make(data, file(item.name));
+				}
+				catch (final IOException | RuntimeException e) {
+					Log.w(TAG, "Setup art " + item.shown + " not prepared", e);
+				}
+			}
+		}
+		finally {
+			data.close();
+		}
+		write(file(STAMP), this.key);
+	}
+
+	/** Whether {@link #prepareSetup} made the pictures of this game. */
+	boolean setupReady() {
+		return this.key.equals(read(file(STAMP)));
 	}
 
 	/** Whether the game data has the Reforged interface, as the last preparation of either skin found it. */
@@ -165,6 +223,14 @@ final class SkinCache {
 	/** The recording this skin plays for a scene: the "_sd" one for the classic skin. */
 	String sceneName(final String scene) {
 		return SkinArt.sceneName(scene, this.reforged);
+	}
+
+	/**
+	 * Makes the next start prepare both skins again: the game data in the same folder was replaced, which the cache's
+	 * key (the folder's path) does not show.
+	 */
+	static void invalidateAll(final Context context) {
+		deleteTree(new File(context.getCacheDir(), "skin"));
 	}
 
 	/** Makes the next start prepare everything again from the game data, as Re-check asks. */
@@ -295,6 +361,8 @@ final class SkinCache {
 			});
 		case SCENE:
 			return new Item(art.name, art.shown, (data, target) -> scene(data, art.path, target));
+		case POSTER:
+			return new Item(art.name, art.shown, (data, target) -> poster(data, art.path, target));
 		case MISSIONS:
 			return new Item(art.name, art.shown, SkinCache::missionPictures);
 		default:
@@ -356,7 +424,10 @@ final class SkinCache {
 
 	private static Item image(final SkinArt.Item art, final Shape shape) {
 		return new Item(art.name, art.shown, (data, target) -> {
-			final ArgbImage image = LauncherImages.decode(data, art.path);
+			ArgbImage image = LauncherImages.decode(data, art.path);
+			if ((image == null) && (art.alternative != null)) {
+				image = LauncherImages.decode(data, art.alternative);
+			}
 			if (image == null) {
 				return false;
 			}
@@ -462,6 +533,37 @@ final class SkinCache {
 			store(in, target);
 		}
 		return true;
+	}
+
+	/** The first picture of a recording, kept as a picture of its own. */
+	private static boolean poster(final DataSource data, final String recording, final File target) throws IOException {
+		final File copy = new File(target.getParentFile(), target.getName() + ".webm");
+		try {
+			if (!copy(data, recording, copy)) {
+				return false;
+			}
+			final MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+			try {
+				retriever.setDataSource(copy.getAbsolutePath());
+				final Bitmap frame = retriever.getFrameAtTime(0);
+				if (frame == null) {
+					return false;
+				}
+				save(frame, target, Bitmap.CompressFormat.JPEG);
+				return true;
+			}
+			finally {
+				try {
+					retriever.release();
+				}
+				catch (final IOException | RuntimeException e) {
+					Log.w(TAG, "Unable to release the metadata reader", e);
+				}
+			}
+		}
+		finally {
+			copy.delete();
+		}
 	}
 
 	/** The scene recordings and a first frame of each, shown until the recording plays. */
@@ -578,6 +680,7 @@ final class SkinCache {
 	static final class Art {
 		private final SkinCache cache;
 		private final Map<String, Bitmap> bitmaps = new HashMap<>();
+		private final Map<String, FrameGeometry> geometries = new HashMap<>();
 		private final Map<String, String> strings = new HashMap<>();
 		private Typeface font;
 		private Typeface fontBold;
@@ -598,9 +701,31 @@ final class SkinCache {
 		Bitmap bitmap(final String name) {
 			if (!this.bitmaps.containsKey(name)) {
 				final File file = this.cache.file(name);
-				this.bitmaps.put(name, file.isFile() ? BitmapFactory.decodeFile(file.getAbsolutePath()) : null);
+				this.bitmaps.put(name, file.isFile() ? BitmapFactory.decodeFile(file.getAbsolutePath())
+						: FallbackArt.of(name, this.cache.reforged));
 			}
 			return this.bitmaps.get(name);
+		}
+
+		/** Where the frame of a picture of the skin lies inside it (see {@link FrameGeometry}); the whole box when none. */
+		FrameGeometry geometry(final String name) {
+			FrameGeometry found = this.geometries.get(name);
+			if (found == null) {
+				final Bitmap picture = bitmap(name);
+				found = picture == null ? FrameGeometry.WHOLE
+						: FrameGeometry.of((x, y) -> Color.alpha(picture.getPixel(x, y)), (x, y) -> {
+							final int pixel = picture.getPixel(x, y);
+							return Math.max(Color.red(pixel), Math.max(Color.green(pixel), Color.blue(pixel)));
+						}, picture.getWidth(), picture.getHeight());
+				this.geometries.put(name, found);
+			}
+			return found;
+		}
+
+		/** The picture behind the launcher's pages and the preparation: the Reforged skin's menu scene, else the generic screen. */
+		Bitmap pageBackground() {
+			final Bitmap scene = bitmap(SkinArt.setupBackground(this.cache.reforged));
+			return scene != null ? scene : bitmap(SkinArt.BACKGROUND);
 		}
 
 		/** The name of a scene's recording in this skin. */

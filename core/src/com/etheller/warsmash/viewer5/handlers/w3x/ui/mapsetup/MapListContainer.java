@@ -2,7 +2,9 @@ package com.etheller.warsmash.viewer5.handlers.w3x.ui.mapsetup;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -18,6 +20,7 @@ import com.etheller.warsmash.parsers.fdf.frames.ListBoxFrame.ListBoxSelelectionL
 import com.etheller.warsmash.launcher.GameCatalog;
 import com.etheller.warsmash.launcher.MapListCache;
 import com.etheller.warsmash.launcher.MapSections;
+import com.etheller.warsmash.parsers.w3x.War3Map;
 import com.etheller.warsmash.units.DataTable;
 import com.etheller.warsmash.util.AbstractListItemProperty;
 import com.etheller.warsmash.util.ListItemEnum;
@@ -92,7 +95,7 @@ public class MapListContainer {
 
 	private List<AbstractListItemProperty> openedMaps() {
 		final List<AbstractListItemProperty> items = new ArrayList<>();
-		for (final String file : this.dataSource.getListfile(LISTED_MAPS)) {
+		for (final String file : listedMaps(this.dataSource)) {
 			try {
 				items.add(AbstractListItemProperty.createFromType(file, ListItemEnum.ITEM_MAP, this.rootFrame,
 						this.dataSource));
@@ -158,6 +161,17 @@ public class MapListContainer {
 		final String lower = file.toLowerCase(Locale.ROOT).replace('/', '\\');
 		return (lower.endsWith(".w3x") || lower.endsWith(".w3m"))
 				&& ((!lower.contains("\\")) || lower.startsWith("maps\\")) && !isTestMap(lower);
+	}
+
+	/** The maps the list offers: the map files of the data and the maps it keeps unpacked in folders. */
+	public static Collection<String> listedMaps(final DataSource data) {
+		final Set<String> maps = new LinkedHashSet<>(data.getListfile(LISTED_MAPS));
+		for (final String folder : War3Map.unpackedMaps(data)) {
+			if (isListedMap(folder)) {
+				maps.add(folder);
+			}
+		}
+		return maps;
 	}
 
 	/** {@link #isListedMap} as a filter of listed paths. */

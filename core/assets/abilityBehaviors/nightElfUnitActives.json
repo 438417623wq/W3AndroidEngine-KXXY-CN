@@ -4,35 +4,79 @@
 		"type": "NORMAL_NOTARGET",
 		"reuseActions": {
 			"setupBuffs": [{
-					"type": "createNonStackingStatBuff",
-					"buffType": {
-						"type": "getNonStackingStatBuffTypeFromString",
-						"id": {
-							"type": "rawString",
-							"value": "ALLATKPCT"
+					"type": "if",
+					"condition": {
+						"type": "isIdEqual",
+						"id1": {
+							"type": "getCode"
+						},
+						"id2": {
+							"type": "getWar3IDFromString",
+							"id": "ANbr"
 						}
 					},
-					"stackingKey": {
-						"type": "rawString",
-						"value": "roar"
-					},
-					"value": {
-						"type": "getAbilityDataAsFloat",
-						"dataField": "A"
-					}
-				},{
-					"type": "storeValueLocally",
-					"key": {
-						"type": "rawString",
-						"value": "atkbuff"
-					},
-					"instanceValue": {
-						"type": "rawBoolean",
-						"value": "false"
-					},
-					"valueToStore": {
-						"type": "getLastCreatedNonStackingStatBuff"
-					}
+					"thenActions": [{
+							"type": "createNonStackingStatBuff",
+							"buffType": {
+								"type": "getNonStackingStatBuffTypeFromString",
+								"id": {
+									"type": "rawString",
+									"value": "ALLATK"
+								}
+							},
+							"stackingKey": {
+								"type": "rawString",
+								"value": "roar"
+							},
+							"value": {
+								"type": "getAbilityDataAsFloat",
+								"dataField": "A"
+							}
+						},{
+							"type": "storeValueLocally",
+							"key": {
+								"type": "rawString",
+								"value": "atkbuff"
+							},
+							"instanceValue": {
+								"type": "rawBoolean",
+								"value": "false"
+							},
+							"valueToStore": {
+								"type": "getLastCreatedNonStackingStatBuff"
+							}
+						}],
+					"elseActions": [{
+							"type": "createNonStackingStatBuff",
+							"buffType": {
+								"type": "getNonStackingStatBuffTypeFromString",
+								"id": {
+									"type": "rawString",
+									"value": "ALLATKPCT"
+								}
+							},
+							"stackingKey": {
+								"type": "rawString",
+								"value": "roar"
+							},
+							"value": {
+								"type": "getAbilityDataAsFloat",
+								"dataField": "A"
+							}
+						},{
+							"type": "storeValueLocally",
+							"key": {
+								"type": "rawString",
+								"value": "atkbuff"
+							},
+							"instanceValue": {
+								"type": "rawBoolean",
+								"value": "false"
+							},
+							"valueToStore": {
+								"type": "getLastCreatedNonStackingStatBuff"
+							}
+						}]
 				},{
 					"type": "createNonStackingStatBuff",
 					"buffType": {
