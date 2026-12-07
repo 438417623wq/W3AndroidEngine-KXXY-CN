@@ -6,7 +6,7 @@ package com.etheller.warsmash.input.touch;
  * fingers and the pen mean on every platform; a real mouse and keyboard keep working the same under every scheme.
  */
 public enum ControlScheme {
-	MOUSE_KEYBOARD("Mouse"), TOUCH("Touch"), RTS("RTS"), MOBA("Moba");
+	MOUSE_KEYBOARD("Mouse"), TOUCH("Touch"), RTS("RTS"), MOBA("Moba"), RPG("Rpg");
 
 	public final String iniValue;
 
@@ -17,6 +17,11 @@ public enum ControlScheme {
 	/** Whether fingers drive the game directly, which is true of every scheme but the mouse one. */
 	public boolean usesFingers() {
 		return this != MOUSE_KEYBOARD;
+	}
+
+	/** Whether raw finger events are routed to an on-screen mobile control HUD (MOBA or RPG). */
+	public boolean usesMobileControls() {
+		return (this == MOBA) || (this == RPG);
 	}
 
 	/** @return the scheme the text names, or the fallback for a missing or unknown value */

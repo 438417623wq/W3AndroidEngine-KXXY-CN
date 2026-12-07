@@ -36,6 +36,7 @@ import com.etheller.warsmash.datasources.GraphicsSettings;
 import com.etheller.warsmash.input.touch.CapturedMouse;
 import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.input.touch.PenButton;
+import com.etheller.warsmash.input.touch.RtsOverlayState;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.input.touch.TouchStyle;
 import com.etheller.warsmash.launcher.ControlTips;
@@ -278,7 +279,8 @@ final class OptionsPage extends LauncherViews {
 		}
 		radioRow(rows, R.string.options_control_scheme,
 				new String[] { getString(R.string.options_scheme_mouse), getString(R.string.options_scheme_touch),
-						getString(R.string.options_scheme_rts), getString(R.string.options_scheme_moba) },
+						getString(R.string.options_scheme_rts), getString(R.string.options_scheme_moba),
+						getString(R.string.options_scheme_rpg) },
 				null, engine.controlScheme(ControlScheme.TOUCH).ordinal(),
 				choice -> {
 					engine.setControlScheme(ControlScheme.values()[choice]);
@@ -302,6 +304,23 @@ final class OptionsPage extends LauncherViews {
 			radioRow(rows, R.string.options_moba_creep, priorities, null,
 					Math.max(0, Math.min(2, engine.number("creepPriority", 0))),
 					choice -> engine.setNumber("creepPriority", choice));
+			checkRow(rows, R.string.options_moba_haptics, engine.flag("mobileHaptics", true),
+					on -> engine.setFlag("mobileHaptics", on));
+			checkRow(rows, R.string.options_moba_invert, engine.flag("invertScreenDrag", false),
+					on -> engine.setFlag("invertScreenDrag", on));
+		}
+		if (engine.controlScheme(ControlScheme.TOUCH) == ControlScheme.RPG) {
+			final RtsOverlayState rpgState = RtsOverlayState.get();
+			final RtsOverlaySettings overlaySettings = new RtsOverlaySettings(this.activity);
+			overlaySettings.loadInto(rpgState);
+			checkRow(rows, R.string.options_rpg_quick_cast, rpgState.rpgQuickCast(), on -> {
+				rpgState.setRpgQuickCast(on);
+				overlaySettings.saveFrom(rpgState);
+			});
+			checkRow(rows, R.string.options_rpg_compact_stats, rpgState.rpgCompactStats(), on -> {
+				rpgState.setRpgCompactStats(on);
+				overlaySettings.saveFrom(rpgState);
+			});
 			checkRow(rows, R.string.options_moba_haptics, engine.flag("mobileHaptics", true),
 					on -> engine.setFlag("mobileHaptics", on));
 			checkRow(rows, R.string.options_moba_invert, engine.flag("invertScreenDrag", false),

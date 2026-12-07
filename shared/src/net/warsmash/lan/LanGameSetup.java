@@ -26,6 +26,11 @@ public final class LanGameSetup {
 	/** Opaque replay header fields filled in by the engine. */
 	public byte[] header = new byte[0];
 
+	/** The normal-speed host cadence inferred from START; the simulation step remains 50 ms in either mode. */
+	public int turnIntervalMs() {
+		return this.turnSteps * 50;
+	}
+
 	public void write(final ByteWriter w) throws LanProtocolException {
 		w.i64(this.gameId).i64(this.seed).u8(this.turnSteps).u8(this.syncLimit);
 		this.options.write(w);

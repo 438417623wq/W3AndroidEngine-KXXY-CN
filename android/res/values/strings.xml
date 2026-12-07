@@ -732,4 +732,8 @@ Android will not install the release over this copy, because it is signed with a
     <string name="options_moba_health">Lowest health</string>
     <string name="options_moba_haptics">Moba: button vibration</string>
     <string name="options_moba_invert">Moba: invert camera drag</string>
+    <string name="options_scheme_rpg">RPG</string>
+    <string name="options_rpg_note">RPG: custom mobile RPG layout with 2.63 joystick (0.02 deadzone, 3s follow buffer, cast protection), hero &amp; warehouse quick switch, full hero stats bar, quick text commands (hg/qb), 2×3 quick-cast inventory with bag switcher, item pickup button, skill paging, and multiboard avoidance.</string>
+    <string name="options_rpg_quick_cast">RPG: skill &amp; item quick cast</string>
+    <string name="options_rpg_compact_stats">RPG: compact bottom stats bar</string>
 </resources>

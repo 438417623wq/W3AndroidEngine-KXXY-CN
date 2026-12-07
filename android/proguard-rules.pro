@@ -6,6 +6,9 @@
 -keep class com.google.gson.** { *; }
 -keep class org.antlr.v4.runtime.** { *; }
 
+# EasyTier's JNI library resolves its Java class and methods by name; renaming them would break the tunnel.
+-keep class com.easytier.jni.** { *; }
+
 # libGDX backend classes are created from native code.
 -keep class com.badlogic.gdx.backends.android.** { *; }
 -keep class com.badlogic.gdx.graphics.g2d.freetype.** { *; }

@@ -55,6 +55,7 @@ final class MeleeUIMultiboard {
 	private int shownVersion = -1;
 	private boolean scriptMinimized;
 	private boolean localMinimized;
+	private boolean rpgHidden;
 	private float anchorRight = Float.NaN;
 	private float anchorTop = Float.NaN;
 
@@ -64,6 +65,16 @@ final class MeleeUIMultiboard {
 
 	boolean isShowing() {
 		return (this.boardFrame != null) && this.boardFrame.isVisible();
+	}
+
+	void setRpgHidden(final boolean hidden) {
+		if (this.rpgHidden == hidden) {
+			return;
+		}
+		this.rpgHidden = hidden;
+		if (this.boardFrame != null) {
+			setShown(!hidden && (this.shownBoard != null));
+		}
 	}
 
 	/** Called every frame with the board the simulation shows, or null. */
@@ -88,8 +99,9 @@ final class MeleeUIMultiboard {
 			this.shownVersion = shown.getVersion();
 			layout();
 		}
-		if (!this.boardFrame.isVisible()) {
-			setShown(true);
+		final boolean shouldShow = !this.rpgHidden;
+		if (this.boardFrame.isVisible() != shouldShow) {
+			setShown(shouldShow);
 		}
 	}
 

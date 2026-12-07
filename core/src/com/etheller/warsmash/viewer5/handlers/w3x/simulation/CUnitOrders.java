@@ -156,7 +156,7 @@ final class CUnitOrders {
 			self.stateNotifier.waypointsChanged();
 		} else if (queue && (self.orders.currentBehavior != self.stopBehavior)
 				&& (self.orders.currentBehavior != self.holdPositionBehavior)) {
-			if (order.getOrderId() == OrderIds.patrol) {
+			if ((order != null) && (order.getOrderId() == OrderIds.patrol)) {
 				if (self.orders.defaultBehavior == self.patrolBehavior) {
 					self.patrolBehavior.addPatrolPoint(order.getTarget(game));
 				} else {

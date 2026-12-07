@@ -118,6 +118,7 @@ final class RtsOverlay extends FrameLayout {
 
 	private final BallView ball;
 	private final FrameLayout panelHolder;
+	private RpgLayoutEditorView rpgLayoutEditor;
 	private final LinearLayout panelCard;
 	private final View panelHeader;
 	private final View panelFooter;
@@ -500,11 +501,47 @@ final class RtsOverlay extends FrameLayout {
 		else if (this.keyViews.isEmpty()) {
 			syncKeys();
 		}
+		if (scheme != ControlScheme.RPG) {
+			closeRpgLayoutEditor();
+		}
+		else {
+			clearRpgCombatZone();
+		}
 		updateKeyLayerVisibility();
 		buildPanel();
 		if (!this.panelOpen && !this.editing) {
 			scheduleCollapse();
 		}
+	}
+
+	/**
+	 * The RPG HUD fills the bottom-right corner with its combat cluster, and a ball resting there sits on top of the
+	 * skill buttons. The first time RPG is chosen the ball is walked across to the free strip on the left edge, between
+	 * the portrait block and the joystick; after that it is the player's own to place, so this never runs again while
+	 * the scheme stays RPG.
+	 */
+	private void clearRpgCombatZone() {
+		if ((this.ballX < 0.56f) || (this.ballY < 0.40f)) {
+			return;
+		}
+		final float radius = (px(BALL_DP) / 2f) / Math.max(1f, screenHeight());
+		final float top = 0.47f + radius;
+		final float bottom = 0.72f - radius;
+		final float targetX = 0.06f;
+		final float targetY = (top < bottom) ? ((top + bottom) * 0.5f) : 0.596f;
+		final float fromX = this.ballX;
+		final float fromY = this.ballY;
+		final ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+		animator.setDuration(260);
+		animator.setInterpolator(new DecelerateInterpolator());
+		animator.addUpdateListener(animation -> {
+			final float t = (float) animation.getAnimatedValue();
+			this.ballX = fromX + ((targetX - fromX) * t);
+			this.ballY = fromY + ((targetY - fromY) * t);
+			positionBall();
+		});
+		animator.start();
+		this.settings.setBall(targetX, targetY);
 	}
 
 	ControlScheme scheme() {
@@ -1346,6 +1383,8 @@ final class RtsOverlay extends FrameLayout {
 		/** The mark in the middle, which names the scheme running. */
 		private String markName() {
 			switch (RtsOverlay.this.scheme) {
+			case RPG:
+				return "rpg";
 			case MOBA:
 				return "moba";
 			case RTS:
@@ -1604,7 +1643,7 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	private boolean hitTest(final float x, final float y) {
-		if (this.editing) {
+		if (this.editing || (this.rpgLayoutEditor != null)) {
 			// While the layout is being arranged the game takes no touches at all, so dragging a key never orders a unit.
 			return true;
 		}
@@ -1728,6 +1767,9 @@ final class RtsOverlay extends FrameLayout {
 		if (this.scheme == ControlScheme.MOBA) {
 			buildMobaSettings();
 		}
+		else if (this.scheme == ControlScheme.RPG) {
+			buildRpgSettings();
+		}
 		else {
 			addGroup(group("鼠标单击", "mouse", false, mouseRow()), false);
 			this.lockBox = buildLockBox();
@@ -1761,7 +1803,7 @@ final class RtsOverlay extends FrameLayout {
 							this.state.setPanSpeed(value);
 							scheduleSave();
 						}),
-				(this.scheme == ControlScheme.MOBA) ? null
+				this.scheme.usesMobileControls() ? null
 						: sliderRow("框选长按", RtsOverlayState.MIN_BOX_HOLD_MS, RtsOverlayState.MAX_BOX_HOLD_MS,
 								this.state.boxHoldMs(), 260f, "%d ms", value -> {
 									this.state.setBoxHoldMs(Math.round(value));
@@ -1787,7 +1829,7 @@ final class RtsOverlay extends FrameLayout {
 					scheduleSave();
 				})), false);
 
-		if (this.scheme != ControlScheme.MOBA) {
+		if (!this.scheme.usesMobileControls()) {
 			addGroup(group("方案导入导出", "up", true, exportRow(),
 					note("导出的文件在 Download/Warsmash/rts，也会复制到剪贴板")), false);
 		}
@@ -1874,6 +1916,92 @@ final class RtsOverlay extends FrameLayout {
 						}))), false);
 	}
 
+	private void buildRpgSettings() {
+		final com.etheller.warsmash.viewer5.handlers.w3x.ui.GameOptions options =
+				com.etheller.warsmash.viewer5.handlers.w3x.ui.GameOptions.get();
+		final String[] priorities = { "距离最近", "血量比例最低", "当前血量最低" };
+		addGroup(group("RPG 专用操作", "rpg", false,
+				note(getContext().getString(R.string.options_rpg_note)),
+				sliderRow("轮盘底座大小", RtsOverlayState.MIN_RPG_JOYSTICK_SCALE, RtsOverlayState.MAX_RPG_JOYSTICK_SCALE,
+						this.state.rpgJoystickScale(), RtsOverlayState.DEFAULT_RPG_JOYSTICK_SCALE, "%.2f", value -> {
+							this.state.setRpgJoystickScale(value);
+							scheduleSave();
+						}),
+				sliderRow("轮盘死区", RtsOverlayState.MIN_RPG_JOYSTICK_DEADZONE, RtsOverlayState.MAX_RPG_JOYSTICK_DEADZONE,
+						this.state.rpgJoystickDeadzone(), RtsOverlayState.DEFAULT_RPG_JOYSTICK_DEADZONE, "%.2f",
+						value -> {
+							this.state.setRpgJoystickDeadzone(value);
+							scheduleSave();
+						}),
+				sliderRow("静止跟随保持", RtsOverlayState.MIN_RPG_FOLLOW_HOLD_SEC, RtsOverlayState.MAX_RPG_FOLLOW_HOLD_SEC,
+						this.state.rpgFollowHoldSec(), RtsOverlayState.DEFAULT_RPG_FOLLOW_HOLD_SEC, "%.1f 秒", value -> {
+							this.state.setRpgFollowHoldSec(value);
+							scheduleSave();
+						}),
+				toggleRow("技能与物品快捷施法", this.state.rpgQuickCast(), value -> {
+					this.state.setRpgQuickCast(value);
+					scheduleSave();
+				}),
+				toggleRow("英雄包默认折叠", this.state.rpgInventoryCollapsed(), value -> {
+					this.state.setRpgInventoryCollapsed(value);
+					scheduleSave();
+				}),
+				toggleRow("隐藏多面板（记分板）", this.state.rpgMultiboardHidden(), value -> {
+					this.state.setRpgMultiboardHidden(value);
+					scheduleSave();
+				}),
+				primaryButton("编辑布局（含自定义指令）", v -> enterRpgLayoutEditor()),
+				choicesRow("攻击目标", priorities, options.getTargetPriority(), choice ->
+						this.router.postCommand(() -> {
+							options.setTargetPriority(choice);
+							options.save();
+						})),
+				toggleRow("按键震动", options.isMobileHaptics(), value ->
+						this.router.postCommand(() -> {
+							options.setMobileHaptics(value);
+							options.save();
+						})),
+				toggleRow("反转镜头拖动", options.isInvertScreenDrag(), value ->
+						this.router.postCommand(() -> {
+							options.setInvertScreenDrag(value);
+							options.save();
+						}))), false);
+	}
+
+	private void enterRpgLayoutEditor() {
+		if (this.rpgLayoutEditor != null) {
+			return;
+		}
+		closePanel();
+		this.ball.setVisibility(GONE);
+		this.rpgLayoutEditor = new RpgLayoutEditorView(getContext(), this.state.rpgLayout(),
+				new RpgLayoutEditorView.Callback() {
+					@Override
+					public void onLayoutChanged(final com.etheller.warsmash.input.touch.RpgHudLayout layout) {
+						RtsOverlay.this.state.setRpgLayout(layout);
+						scheduleSave();
+					}
+
+					@Override
+					public void onEditorClosed(final com.etheller.warsmash.input.touch.RpgHudLayout layout) {
+						RtsOverlay.this.state.setRpgLayout(layout);
+						scheduleSave();
+						closeRpgLayoutEditor();
+						hint("RPG 布局与指令已保存");
+					}
+				});
+		addView(this.rpgLayoutEditor, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+	}
+
+	private void closeRpgLayoutEditor() {
+		if (this.rpgLayoutEditor != null) {
+			removeView(this.rpgLayoutEditor);
+			this.rpgLayoutEditor = null;
+			this.ball.setVisibility(VISIBLE);
+			scheduleCollapse();
+		}
+	}
+
 	private void chooseScheme(final ControlScheme target) {
 		if (target == this.scheme) {
 			return;
@@ -1884,7 +2012,9 @@ final class RtsOverlay extends FrameLayout {
 		this.listener.onSchemeChanged(target);
 		applyScheme(target);
 		closePanel();
-		final String name = target == ControlScheme.MOBA ? "Moba 模式" : target == ControlScheme.RTS ? "RTS 模式"
+		final String name = target == ControlScheme.RPG ? "RPG 模式"
+				: target == ControlScheme.MOBA ? "Moba 模式"
+				: target == ControlScheme.RTS ? "RTS 模式"
 				: target == ControlScheme.TOUCH ? "原生触控" : "原生键鼠";
 		hint("已切换 " + name);
 	}
@@ -2333,11 +2463,11 @@ final class RtsOverlay extends FrameLayout {
 		return box;
 	}
 
-	/** The four schemes as one control: an icon and a name for each, with the choice sliding under the one in force. */
+	/** The five schemes as one control: an icon and a name for each, with the choice sliding under the one in force. */
 	private View schemeBar() {
 		final ControlScheme[] all = ControlScheme.values();
-		final String[] names = { "原生键鼠", "原生触控", "RTS", "Moba" };
-		final String[] icons = { "mouse", "tap", "swords", "moba" };
+		final String[] names = { "键鼠", "触控", "RTS", "Moba", "RPG" };
+		final String[] icons = { "mouse", "tap", "swords", "moba", "rpg" };
 		this.schemeBar = new SegmentedBar(getContext(), names, icons, false, true,
 				index -> chooseScheme(all[index]));
 		this.schemeBar.setSelected(this.scheme.ordinal(), false);

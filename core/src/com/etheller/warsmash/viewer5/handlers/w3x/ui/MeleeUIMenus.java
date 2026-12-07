@@ -695,7 +695,7 @@ final class MeleeUIMenus {
 		}
 	}
 
-	private void toggleChatEntry() {
+	void toggleChatEntry() {
 		if (this.ui.chat.isEntryOpen()) {
 			this.ui.chat.closeEntry();
 		}

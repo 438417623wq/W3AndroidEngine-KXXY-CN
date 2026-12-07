@@ -308,10 +308,13 @@ public final class LanHost {
 	private File takenMapFile;
 	private boolean retired;
 	private int filled;
+	/** Captured at creation, or restored from START during takeover; never follows later config edits. */
+	private int turnIntervalMs;
 
 	public LanHost(final LanLoop loop, final Config config) {
 		this.loop = loop;
 		this.config = config;
+		this.turnIntervalMs = config.turnIntervalMs;
 		this.gameId = config.random.nextLong();
 		this.maps = new MapServer(loop, new MapServer.Listener() {
 			@Override
@@ -657,6 +660,11 @@ public final class LanHost {
 		}
 		else {
 			this.setup = t.setup;
+			// START is authoritative, not the replacement host's local preference or template.
+			this.turnIntervalMs = t.setup.turnIntervalMs();
+			this.config.turnSteps = t.setup.turnSteps;
+			this.config.syncLimit = t.setup.syncLimit;
+			this.config.turnIntervalMs = this.turnIntervalMs;
 			this.archive = t.archive;
 			this.checksumLog.putAll(t.checksums);
 			this.config.options = t.setup.options.copy();
@@ -899,7 +907,7 @@ public final class LanHost {
 		}
 		broadcast(new LanMessages.HostChanged(this.ownerId, this.archive.size()));
 		if (this.state == LanProtocol.STATE_IN_GAME) {
-			this.nextTurnDue = LanLoop.nowMs() + this.config.turnIntervalMs;
+			this.nextTurnDue = LanLoop.nowMs() + this.turnIntervalMs;
 			scheduleTurn();
 		}
 		else if (this.state == LanProtocol.STATE_LOADING) {
@@ -1994,7 +2002,7 @@ public final class LanHost {
 			}
 		}
 		broadcast(new LanMessages.Go());
-		this.nextTurnDue = LanLoop.nowMs() + this.config.turnIntervalMs;
+		this.nextTurnDue = LanLoop.nowMs() + this.turnIntervalMs;
 		scheduleTurn();
 	}
 
@@ -2184,10 +2192,10 @@ public final class LanHost {
 			}
 			this.stalledSince = 0;
 			// A game that stands still needs turns only for the commands that end the stop.
-			this.nextTurnDue += this.simPausedBy.isEmpty() ? this.config.turnIntervalMs
-					: Math.max(this.config.turnIntervalMs, PAUSED_TURN_MS);
-			if (now - this.nextTurnDue > 2L * this.config.turnIntervalMs) {
-				this.nextTurnDue = now + this.config.turnIntervalMs;
+			this.nextTurnDue += this.simPausedBy.isEmpty() ? this.turnIntervalMs
+					: Math.max(this.turnIntervalMs, PAUSED_TURN_MS);
+			if (now - this.nextTurnDue > 2L * this.turnIntervalMs) {
+				this.nextTurnDue = now + this.turnIntervalMs;
 			}
 		}
 		else {
@@ -2199,7 +2207,7 @@ public final class LanHost {
 				this.lagActive = true;
 				broadcast(new LanMessages.Lag(lagEntries(now)));
 			}
-			this.nextTurnDue = now + Math.min(this.config.turnIntervalMs, 20);
+			this.nextTurnDue = now + Math.min(this.turnIntervalMs, 20);
 		}
 		if (this.state == LanProtocol.STATE_IN_GAME) {
 			scheduleTurn();

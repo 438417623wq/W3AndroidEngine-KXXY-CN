@@ -478,7 +478,7 @@ public final class TouchInputRouter {
 			}
 			break;
 		default:
-			if ((session.scheme == ControlScheme.MOBA) && !isPen(event)
+			if (session.scheme.usesMobileControls() && !isPen(event)
 					&& handleMobileControlPointer(event, processor)) {
 				if (!isCurrent(session, processor)) {
 					return;

@@ -732,4 +732,8 @@
     <string name="options_moba_health">Lowest health</string>
     <string name="options_moba_haptics">Moba: button vibration</string>
     <string name="options_moba_invert">Moba: invert camera drag</string>
+    <string name="options_scheme_rpg">RPG</string>
+    <string name="options_rpg_note">RPG: 모바일 RPG 전용 배치(2.63 조이스틱, 0.02 데드존, 3초 카메라 유지, 시전 보호), 영웅/창고 전환, 하단 능력치 바, 단축 명령어(hg/qb), 2×3 빠른 시전 인벤토리, 가방 전환, 아이템 줍기 및 멀티보드 회피.</string>
+    <string name="options_rpg_quick_cast">RPG: 스킬 및 아이템 빠른 시전</string>
+    <string name="options_rpg_compact_stats">RPG: 하단 능력치 바 간소화</string>
 </resources>

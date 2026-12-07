@@ -732,4 +732,8 @@ Android не установит релиз поверх этой копии, т�
     <string name="options_moba_health">Lowest health</string>
     <string name="options_moba_haptics">Moba: button vibration</string>
     <string name="options_moba_invert">Moba: invert camera drag</string>
+    <string name="options_scheme_rpg">RPG</string>
+    <string name="options_rpg_note">RPG: мобильная раскладка для RPG с джойстиком 2.63 (мёртвая зона 0.02, слежение 3с, защита каста), переключением героя/склада, панелью характеристик, командами (hg/qb), инвентарём 2×3 с быстрым применением, сменой сумки и подбором.</string>
+    <string name="options_rpg_quick_cast">RPG: быстрое применение навыков и предметов</string>
+    <string name="options_rpg_compact_stats">RPG: компактная нижняя панель характеристик</string>
 </resources>

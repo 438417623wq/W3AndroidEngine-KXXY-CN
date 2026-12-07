@@ -280,6 +280,7 @@ resources/              engine-side scripts and interface files
 jars/                   bundled libraries
 docs/images/            images used in this file
 docs/rts-touch.md       the RTS overlay, its triggers, gestures and input plumbing
+docs/online-hall.md     online halls: one virtual LAN across phones (EasyTier), its invitation and its limits
 ```
 
 ## Status and roadmap

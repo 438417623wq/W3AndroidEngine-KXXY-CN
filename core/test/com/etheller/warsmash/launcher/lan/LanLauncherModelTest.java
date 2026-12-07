@@ -54,6 +54,7 @@ class LanLauncherModelTest {
 	private volatile boolean askedAboutNoMap;
 	private LanLauncherModel model;
 	private boolean networkAvailable = true;
+	private boolean lowLatency;
 
 	private final LanNetwork network = new DefaultLanNetwork() {
 		@Override
@@ -159,6 +160,11 @@ class LanLauncherModelTest {
 		@Override
 		public RejoinStore rejoinStore() {
 			return LanLauncherModelTest.this.keys;
+		}
+
+		@Override
+		public boolean lowLatency() {
+			return LanLauncherModelTest.this.lowLatency;
 		}
 
 		@Override
@@ -280,6 +286,51 @@ class LanLauncherModelTest {
 		assertNull(browser.get(this.model));
 		this.model.update(4);
 		assertNull(browser.get(this.model));
+	}
+
+	@Test
+	void standardCadenceIsSelectedWhenLowLatencyIsOff() throws Exception {
+		assertCreatedCadence(false, 2, 10, 100);
+	}
+
+	@Test
+	void lowLatencyCadenceIsSelectedOnceWhenTheHostIsCreated() throws Exception {
+		assertCreatedCadence(true, 1, 20, 50);
+	}
+
+	private void assertCreatedCadence(final boolean enabled, final int steps, final int limit, final int interval)
+			throws Exception {
+		this.lowLatency = enabled;
+		this.model = new LanLauncherModel(this.env);
+		assertNull(this.model.create(settings()));
+		until("the host's map", () -> this.model.lobby() != null && this.model.mapReady());
+		assertNull(this.model.session().setup(), "the lobby has no START settings yet");
+
+		// A preference changed after creation belongs to the next game, even before this one's countdown.
+		this.lowLatency = !enabled;
+		joinGuest(this.model.session().host().port());
+		until("the guest's map", () -> this.guestClient != null && this.guestClient.mapState() == LanClient.MAP_READY
+				&& this.model.lobby().humans == 2);
+		this.model.setReady(true);
+		this.guestClient.setReady(true);
+		until("both players ready", () -> this.model.lobby().canStart());
+		this.model.startGame();
+		until("START on both clients", () -> this.model.setup() != null && this.guestStart != null);
+
+		for (final LanGameSetup setup : new LanGameSetup[] { this.model.setup(), this.model.session().setup(),
+				this.guestStart, this.guest.setup() }) {
+			assertNotNull(setup);
+			assertEquals(steps, setup.turnSteps);
+			assertEquals(limit, setup.syncLimit);
+			assertEquals(interval, setup.turnIntervalMs());
+			assertEquals(1000, setup.syncLimit * setup.turnIntervalMs(), "both modes retain a one-second window");
+		}
+		// Check the scheduler's captured value without a wall-clock assertion that flakes on busy machines.
+		final java.lang.reflect.Field cadence = net.warsmash.lan.host.LanHost.class.getDeclaredField("turnIntervalMs");
+		cadence.setAccessible(true);
+		assertEquals(interval, cadence.getInt(this.model.session().host()));
+		assertEquals(steps, this.model.session().setup().turnSteps,
+				"the running game's mode follows START rather than the current preference");
 	}
 
 	@Test

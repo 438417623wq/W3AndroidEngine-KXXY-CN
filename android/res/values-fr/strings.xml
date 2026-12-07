@@ -732,4 +732,8 @@ Android n\'installera pas la version officielle par-dessus cette copie, car elle
     <string name="options_moba_health">Lowest health</string>
     <string name="options_moba_haptics">Moba: button vibration</string>
     <string name="options_moba_invert">Moba: invert camera drag</string>
+    <string name="options_scheme_rpg">RPG</string>
+    <string name="options_rpg_note">RPG : interface mobile RPG avec joystick 2.63 (zone morte 0.02, suivi 3s, protection d\'incantation), bascule héros/entrepôt, barre de stats, commandes rapides (hg/qb), inventaire 2×3 à lancement rapide, changement de sac et ramassage.</string>
+    <string name="options_rpg_quick_cast">RPG : lancement rapide des sorts et objets</string>
+    <string name="options_rpg_compact_stats">RPG : barre de stats inférieure compacte</string>
 </resources>

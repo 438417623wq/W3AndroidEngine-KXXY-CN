@@ -732,4 +732,8 @@
     <string name="options_moba_health">目前血量最低</string>
     <string name="options_moba_haptics">Moba：按鍵震動</string>
     <string name="options_moba_invert">Moba：反轉鏡頭拖動</string>
+    <string name="options_scheme_rpg">RPG 專用</string>
+    <string name="options_rpg_note">RPG 專用：專為手機遊玩魔獸 RPG 地圖設計，含 2.63 底座/0.02 死區/3秒跟隨緩衝/施法防打斷搖桿，英雄與倉庫快速切換，底部屬性欄、hg/qb 快捷指令、右側 2×3 快施物品欄、背包切換、一鍵拾取與多面板自動避讓。</string>
+    <string name="options_rpg_quick_cast">RPG：技能與物品快捷施法</string>
+    <string name="options_rpg_compact_stats">RPG：底部屬性欄精簡顯示</string>
 </resources>

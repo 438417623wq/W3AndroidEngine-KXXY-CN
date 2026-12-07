@@ -156,14 +156,28 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	final MeleeUIInfoPanel infoPanel = new MeleeUIInfoPanel(this);
 	final MeleeUITooltips tooltips = new MeleeUITooltips(this);
 	final MeleeUIInput input = new MeleeUIInput(this);
-	// Created only while MOBA owns this screen, and discarded when it closes.
+	// Created only while MOBA or RPG owns this screen, and discarded when it closes.
 	MeleeUIMoba moba;
 	MeleeUIMobile mobile;
+	MeleeUIRpg rpg;
 	private final MobaControlAdapter mobaAdapter = new MobaControlAdapter(this);
+	private final RpgControlAdapter rpgAdapter = new RpgControlAdapter(this);
 
 	@Override
 	public void controlSchemeChanged(final com.etheller.warsmash.input.touch.ControlScheme scheme) {
-		this.mobaAdapter.changeScheme(scheme);
+		// Always tear down the departing mode before activating the incoming mode so hooks and layout stay isolated.
+		if (scheme != com.etheller.warsmash.input.touch.ControlScheme.MOBA) {
+			this.mobaAdapter.changeScheme(scheme);
+		}
+		if (scheme != com.etheller.warsmash.input.touch.ControlScheme.RPG) {
+			this.rpgAdapter.changeScheme(scheme);
+		}
+		if (scheme == com.etheller.warsmash.input.touch.ControlScheme.MOBA) {
+			this.mobaAdapter.changeScheme(scheme);
+		}
+		else if (scheme == com.etheller.warsmash.input.touch.ControlScheme.RPG) {
+			this.rpgAdapter.changeScheme(scheme);
+		}
 	}
 
 	void resetMobileLayout() {
@@ -173,7 +187,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	}
 
 	private boolean mobileControlsActive() {
-		return (this.mobile != null) && this.mobile.isActive();
+		return ((this.mobile != null) && this.mobile.isActive()) || ((this.rpg != null) && this.rpg.isActive());
 	}
 	/** The mobile controls' layout (world on the whole screen) and whether they hide the console now. */
 	/** The pointer id the mouse uses for the mobile controls; touches have their own, 0 and up. */
@@ -929,8 +943,13 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 			this.mobile.update();
 			this.moba.update();
 		}
-		final boolean mobileLayout = (this.mobile != null) && GameOptions.get().isMobileControls();
-		final boolean hideConsole = (this.mobile != null) && this.mobile.hidesConsole();
+		if (this.rpg != null) {
+			this.rpg.update(deltaTime);
+		}
+		final boolean mobileLayout = ((this.mobile != null) && GameOptions.get().isMobileControls())
+				|| (this.rpg != null);
+		final boolean hideConsole = ((this.mobile != null) && this.mobile.hidesConsole())
+				|| ((this.rpg != null) && this.rpg.hidesConsole());
 		if ((mobileLayout != this.mobileLayout) || (hideConsole != this.mobileConsoleHidden)) {
 			this.mobileLayout = mobileLayout;
 			this.mobileConsoleHidden = hideConsole;
@@ -1356,6 +1375,9 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		if (this.mobile != null) {
 			this.mobile.renderWorldBars(batch);
 		}
+		if (this.rpg != null) {
+			this.rpg.renderWorldBars(batch);
+		}
 		this.timeIndicator.setSequence(this.war3MapViewer.simulation.isFalseTimeOfDay() ? 1 : 0);
 		this.timeIndicator.setFrameByRatio(this.war3MapViewer.simulation.getGameTimeOfDay()
 				/ this.war3MapViewer.simulation.getGameplayConstants().getGameDayHours());
@@ -1455,6 +1477,9 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 			this.mobile.render(batch);
 			// The mobile shop covers the minimap.
 			this.mobile.renderOverlay(batch);
+		}
+		if (this.rpg != null) {
+			this.rpg.render(batch);
 		}
 		if (WarsmashConstants.SHOW_FPS) {
 			final BitmapFont font14 = this.rootFrame.getFont14();
@@ -2019,6 +2044,10 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 				&& this.mobile.pointerDown(MOUSE_POINTER, screenX, screenY)) {
 			return true;
 		}
+		if ((this.rpg != null) && (button == Input.Buttons.LEFT)
+				&& this.rpg.pointerDown(MOUSE_POINTER, screenX, screenY)) {
+			return true;
+		}
 		this.input.sendMouseEvent(JassGameEventsWar3.EVENT_PLAYER_MOUSE_DOWN, screenX, screenY, worldScreenY, button);
 		return this.input.touchDown(screenX, screenY, worldScreenY, button);
 	}
@@ -2028,31 +2057,51 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		if ((this.mobile != null) && this.mobile.pointerUp(MOUSE_POINTER, screenX, screenY, false)) {
 			return true;
 		}
+		if ((this.rpg != null) && this.rpg.pointerUp(MOUSE_POINTER, screenX, screenY, false)) {
+			return true;
+		}
 		this.input.sendMouseEvent(JassGameEventsWar3.EVENT_PLAYER_MOUSE_UP, screenX, screenY, worldScreenY, button);
 		return this.input.touchUp(screenX, screenY, worldScreenY, button);
 	}
 
 	@Override
 	public boolean mobileControlPointer(final int pointerId, final int action, final float x, final float y) {
-		if (this.mobile == null) {
-			return false;
+		if (this.mobile != null) {
+			switch (action) {
+			case com.etheller.warsmash.input.touch.TouchTarget.POINTER_DOWN:
+				return this.mobile.pointerDown(pointerId, x, y);
+			case com.etheller.warsmash.input.touch.TouchTarget.POINTER_MOVE: {
+				final boolean taken = this.mobile.pointerMoved(pointerId, x, y);
+				// The touch router drops the gesture it had begun for a touch the controls take over.
+				this.mobile.consumeTakeover();
+				return taken;
+			}
+			case com.etheller.warsmash.input.touch.TouchTarget.POINTER_UP:
+				return this.mobile.pointerUp(pointerId, x, y, false);
+			case com.etheller.warsmash.input.touch.TouchTarget.POINTER_CANCEL:
+				return this.mobile.pointerUp(pointerId, x, y, true);
+			default:
+				return false;
+			}
 		}
-		switch (action) {
-		case com.etheller.warsmash.input.touch.TouchTarget.POINTER_DOWN:
-			return this.mobile.pointerDown(pointerId, x, y);
-		case com.etheller.warsmash.input.touch.TouchTarget.POINTER_MOVE: {
-			final boolean taken = this.mobile.pointerMoved(pointerId, x, y);
-			// The touch router drops the gesture it had begun for a touch the controls take over.
-			this.mobile.consumeTakeover();
-			return taken;
+		if (this.rpg != null) {
+			switch (action) {
+			case com.etheller.warsmash.input.touch.TouchTarget.POINTER_DOWN:
+				return this.rpg.pointerDown(pointerId, x, y);
+			case com.etheller.warsmash.input.touch.TouchTarget.POINTER_MOVE: {
+				final boolean taken = this.rpg.pointerMoved(pointerId, x, y);
+				this.rpg.consumeTakeover();
+				return taken;
+			}
+			case com.etheller.warsmash.input.touch.TouchTarget.POINTER_UP:
+				return this.rpg.pointerUp(pointerId, x, y, false);
+			case com.etheller.warsmash.input.touch.TouchTarget.POINTER_CANCEL:
+				return this.rpg.pointerUp(pointerId, x, y, true);
+			default:
+				return false;
+			}
 		}
-		case com.etheller.warsmash.input.touch.TouchTarget.POINTER_UP:
-			return this.mobile.pointerUp(pointerId, x, y, false);
-		case com.etheller.warsmash.input.touch.TouchTarget.POINTER_CANCEL:
-			return this.mobile.pointerUp(pointerId, x, y, true);
-		default:
-			return false;
-		}
+		return false;
 	}
 
 	public void assignControlGroup(final int group, final boolean add) {
@@ -2076,6 +2125,12 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		if ((this.mobile != null) && this.mobile.pointerMoved(MOUSE_POINTER, screenX, screenY)) {
 			if (this.mobile.consumeTakeover()) {
 				// A swipe that pans the camera began as a click on the map: that click's drag is dropped.
+				this.input.cancelPointerDrag();
+			}
+			return true;
+		}
+		if ((this.rpg != null) && this.rpg.pointerMoved(MOUSE_POINTER, screenX, screenY)) {
+			if (this.rpg.consumeTakeover()) {
 				this.input.cancelPointerDrag();
 			}
 			return true;
@@ -2236,6 +2291,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	@Override
 	public void dispose() {
 		this.mobaAdapter.close();
+		this.rpgAdapter.close();
 		if (this.rootFrame != null) {
 			this.rootFrame.dispose();
 		}

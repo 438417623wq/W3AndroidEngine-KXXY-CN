@@ -197,14 +197,14 @@ public final class LanClient {
 	private final Map<Integer, byte[]> pending = new LinkedHashMap<Integer, byte[]>();
 	private final Object cmdLock = new Object();
 	private int nextSeq;
-	private LanConnection conn;
+	private volatile LanConnection conn;
 	private InetSocketAddress lastAddress;
 	private boolean welcomed;
 	private int participantId = LanProtocol.NO_PARTICIPANT;
 	private int mySlot = LanProtocol.NO_SLOT;
 	private byte[] token;
 	private long gameId;
-	private LanGameSetup setup;
+	private volatile LanGameSetup setup;
 	private volatile int lastTurn = -1;
 	private boolean inGame;
 	private boolean leaving;
@@ -1886,13 +1886,15 @@ public final class LanClient {
 		});
 	}
 
+	/** Last client-to-host PING/PONG round trip, or -1 without an open link or an answered PING. Nonblocking. */
+	public int rttMs() {
+		final LanConnection c = this.conn;
+		return c != null && c.isOpen() ? c.rttMs() : -1;
+	}
+
+	/** The current START setup, or null before START. Read-only to callers; never waits on the network loop. */
 	public LanGameSetup setup() {
-		return query(new Callable<LanGameSetup>() {
-			@Override
-			public LanGameSetup call() {
-				return LanClient.this.setup;
-			}
-		});
+		return this.setup;
 	}
 
 	private <T> T query(final Callable<T> c) {

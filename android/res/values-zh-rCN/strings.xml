@@ -732,4 +732,8 @@
     <string name="options_moba_health">当前血量最低</string>
     <string name="options_moba_haptics">Moba：按键震动</string>
     <string name="options_moba_invert">Moba：反转镜头拖动</string>
+    <string name="options_scheme_rpg">RPG 专用</string>
+    <string name="options_rpg_note">RPG 专用：针对手机玩魔兽 RPG 地图定制。含 2.63 底座/0.02 死区/3秒跟随缓冲/施法防打断移动轮盘，左上小地图与英雄/仓库秒切，底部属性栏与 hg/qb 快捷文本指令，右侧 2×3 快施物品栏、背包切换、一键物品拾取、多技能翻页及多面板自动避让。</string>
+    <string name="options_rpg_quick_cast">RPG：技能与物品快捷施法</string>
+    <string name="options_rpg_compact_stats">RPG：底部属性栏紧凑显示</string>
 </resources>

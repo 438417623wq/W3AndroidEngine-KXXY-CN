@@ -569,7 +569,7 @@ class TouchRouterFlowTest {
 	@Test
 	void everyNonMobaModeLeavesMobaPointersIdle() {
 		for (final ControlScheme scheme : ControlScheme.values()) {
-			if (scheme == ControlScheme.MOBA) {
+			if (scheme.usesMobileControls()) {
 				continue;
 			}
 			this.screen.mobileCalls.clear();
@@ -581,6 +581,18 @@ class TouchRouterFlowTest {
 			idle(2000);
 			assertTrue(this.screen.mobileCalls.isEmpty(), scheme.name());
 		}
+	}
+
+	@Test
+	void rpgRoutesFingerPointersToMobileControls() {
+		this.screen.mobileCalls.clear();
+		this.screen.mobileEnabled = true;
+		start(ControlScheme.RPG, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		finger(PointerEvent.Action.DOWN, 1000);
+		finger(PointerEvent.Action.MOVE, 1040);
+		finger(PointerEvent.Action.UP, 1080);
+		idle(2000);
+		assertEquals(3, this.screen.mobileCalls.size());
 	}
 
 	@Test

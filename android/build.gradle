@@ -17,7 +17,9 @@ android {
             java.srcDirs = ["src"]
             res.srcDirs = ["res"]
             assets.srcDirs = ["assets", "build/generated/engineAssets"]
-            jniLibs.srcDirs = ["libs"]
+            // The GDX natives land in libs (ignored by git); EasyTier's own libraries are kept in easytier, with
+            // their LGPL-3.0 notice beside them.
+            jniLibs.srcDirs = ["libs", "easytier"]
         }
         debug {
             java.srcDirs = ["src-debug"]
@@ -32,8 +34,8 @@ android {
         applicationId = "com.etheller.warsmash.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5138
-        versionName = "0.5.138-rts"
+    versionCode = 5140
+    versionName = "0.5.140-rpg-skills"
         // The ABIs of the libGDX natives below; the project's own small library is built for the same ones.
         ndk {
             abiFilters "armeabi-v7a", "arm64-v8a", "x86_64"

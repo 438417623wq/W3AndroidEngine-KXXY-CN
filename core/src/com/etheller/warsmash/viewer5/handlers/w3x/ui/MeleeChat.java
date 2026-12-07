@@ -331,6 +331,29 @@ public final class MeleeChat {
 		this.host.showChatMessage(line);
 	}
 
+	/**
+	 * Sends a custom RPG text command (such as {@code hg} or {@code qb}) directly through the normal chat/cheat
+	 * pipeline without opening the entry box or soft keyboard.
+	 */
+	void sendQuickText(final String rawMessage) {
+		if ((rawMessage == null) || rawMessage.trim().isEmpty()) {
+			return;
+		}
+		final String message = rawMessage.trim();
+		if (sendCheat(message)) {
+			return;
+		}
+		final boolean alone = (this.watcherName == null) && !hasOtherHumans();
+		final Recipient recipient = alone ? Recipient.ALL : this.preference;
+		final String line = this.rootFrame.getTemplates().getDecoratedString(recipient.tagKey) + " "
+				+ speakerName() + ": " + message;
+		this.history.add(line);
+		this.host.showChatMessage(line);
+		this.host.sendChatMessage(recipient.ordinal(),
+				(recipient == Recipient.PLAYER) && (this.privatePlayer != null) ? this.privatePlayer.getId() : -1,
+				message);
+	}
+
 	private void send() {
 		final String message = this.entryBox.getText() == null ? "" : this.entryBox.getText();
 		final Recipient recipient = this.entryRecipient;

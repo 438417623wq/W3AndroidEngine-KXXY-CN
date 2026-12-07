@@ -31,7 +31,7 @@ public final class LanSession {
 	private LanLoop hostLoop;
 	private LanLoop clientLoop;
 	private LanHost host;
-	private LanClient client;
+	private volatile LanClient client;
 	private LanFaultInjector faults;
 	private final LanNetwork network;
 	private LanLoop searchLoop;
@@ -39,7 +39,7 @@ public final class LanSession {
 	private LanDiscovery announcing;
 	private boolean announce;
 	private boolean sessionLockHeld;
-	private boolean closed;
+	private volatile boolean closed;
 	private volatile Runnable catchUp;
 	private volatile RejoinStore rejoinStore;
 	private volatile LanHost.Config hostTemplate;
@@ -252,6 +252,18 @@ public final class LanSession {
 
 	public LanClient client() {
 		return this.client;
+	}
+
+	/** Last client-to-host PING/PONG RTT, including transport queues; -1 when unavailable. Nonblocking. */
+	public int rttMs() {
+		final LanClient c = this.client;
+		return this.closed || c == null ? -1 : c.rttMs();
+	}
+
+	/** The actual START settings, read-only to callers; null before START or after close. Nonblocking. */
+	public LanGameSetup setup() {
+		final LanClient c = this.client;
+		return this.closed || c == null ? null : c.setup();
 	}
 
 	/** The host this machine runs: the one it made, or the one it became when the game's host was gone. */

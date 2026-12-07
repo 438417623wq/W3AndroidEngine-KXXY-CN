@@ -159,7 +159,11 @@ public class LauncherActivity extends AndroidApplication {
 	final ProfilePage profilePage = new ProfilePage(this);
 	final LanPage lanPage = new LanPage(this);
 	final LobbyPage lobbyPage = new LobbyPage(this);
+	HallPage hallPage;
 	final LauncherDialogs dialogs = new LauncherDialogs(this);
+	/** The hall's floating entry over the launcher's pages: the same pill the game shows, with the hall's state. */
+	private com.etheller.warsmash.android.hall.HallOverlay hallBall;
+	private com.etheller.warsmash.android.hall.HallManager.Listener hallBallListener;
 
 	private static LanLauncherModel lanModel;
 	private static AndroidLanEnv lanEnv;
@@ -195,6 +199,12 @@ public class LauncherActivity extends AndroidApplication {
 			if (lanModel == null) {
 				lanEnv = new AndroidLanEnv(getApplicationContext());
 				lanModel = new LanLauncherModel(lanEnv);
+				// The search asks the hall's members directly: a virtual network made of mobile data carries no
+				// broadcasts, so only the addresses EasyTier reports can be probed.
+				final LanLauncherModel model = lanModel;
+				com.etheller.warsmash.android.hall.HallManager.get(getApplicationContext())
+						.addListener(state -> model.setHallHosts(com.etheller.warsmash.android.hall.HallManager
+								.get(getApplicationContext()).memberAddresses()));
 			}
 			lanModel.attention().setReducedMotion(!ValueAnimator.areAnimatorsEnabled());
 			return lanModel;
@@ -246,6 +256,9 @@ public class LauncherActivity extends AndroidApplication {
 	@Override
 	protected void onCreate(final Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
+		// The hall page asks for the application context, which an activity has only after super.onCreate; built with
+		// the other pages' field initializers it was made before the base context was attached and crashed startup.
+		this.hallPage = new HallPage(this);
 		if (GlesSupport.redirect(this)) {
 			return;
 		}
@@ -293,6 +306,7 @@ public class LauncherActivity extends AndroidApplication {
 		addSceneView();
 		setContentView(outer);
 		this.dialogs.trackOnscreenKeyboard();
+		installHallBall();
 		this.catalog = newCatalog();
 		takeReturn();
 		if (this.cache.isCurrent()) {
@@ -462,6 +476,8 @@ public class LauncherActivity extends AndroidApplication {
 		this.resumed = true;
 		currentActivity = this;
 		ProfileStorageAndroid.mirror(this.profiles);
+		// A hall of the previous run comes back with its tunnel; its invitation was saved when it was made.
+		com.etheller.warsmash.android.hall.HallManager.get(this).restore();
 		this.lanTickAt = SystemClock.uptimeMillis();
 		this.lanClock.removeCallbacks(this.lanTick);
 		this.lanClock.post(this.lanTick);
@@ -555,6 +571,17 @@ public class LauncherActivity extends AndroidApplication {
 	@Override
 	protected void onDestroy() {
 		stopMusic();
+		if (this.hallBallListener != null) {
+			com.etheller.warsmash.android.hall.HallManager.get(this).removeListener(this.hallBallListener);
+			this.hallBallListener = null;
+		}
+		if (this.hallBall != null) {
+			this.hallBall.dispose();
+			this.hallBall = null;
+		}
+		if (this.hallPage != null) {
+			this.hallPage.dispose();
+		}
 		if (this.clicks != null) {
 			this.clicks.release();
 			this.clicks = null;
@@ -656,6 +683,9 @@ public class LauncherActivity extends AndroidApplication {
 		this.page = view;
 		if ((this.shown == PAGE_LAN) && (kind != PAGE_LAN) && (lanModel != null)) {
 			lanModel.pageHidden();
+			if (this.hallPage != null) {
+				this.hallPage.hide();
+			}
 		}
 		this.shown = kind;
 		// Preparing the skin comes before the page a game returns to, and keeps its result for it.
@@ -666,6 +696,10 @@ public class LauncherActivity extends AndroidApplication {
 		final int at = previous != null ? this.root.indexOfChild(previous) + 1 : this.sceneView != null ? 1 : 0;
 		this.root.addView(view, at, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 				ViewGroup.LayoutParams.MATCH_PARENT));
+		if (this.hallBall != null) {
+			// The page is added over the dot; the dot must stay on top of it to be dragged and tapped.
+			this.hallBall.bringToFront();
+		}
 		if (previous != null) {
 			if (ValueAnimator.areAnimatorsEnabled()) {
 				view.setAlpha(0);
@@ -676,6 +710,7 @@ public class LauncherActivity extends AndroidApplication {
 			}
 		}
 		loadClicks();
+		updateHallBall(kind);
 		if (this.resumed) {
 			for (final BackdropView backdrop : this.backdrops) {
 				backdrop.play();
@@ -687,6 +722,31 @@ public class LauncherActivity extends AndroidApplication {
 			this.buildingSceneViews[i] = null;
 		}
 		updateMusic();
+	}
+
+	/**
+	 * The hall's floating dot over the launcher: on the LAN pages, while this phone is in a hall, it carries the
+	 * connection's colour, can be dragged anywhere and tapped for the members, their latency and the invitation.
+	 */
+	private void installHallBall() {
+		final com.etheller.warsmash.android.hall.HallOverlay ball = new com.etheller.warsmash.android.hall.HallOverlay(
+				this, true);
+		this.hallBall = ball;
+		ball.setVisibility(View.GONE);
+		this.root.addView(ball, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.MATCH_PARENT));
+		this.hallBallListener = state -> runOnUiThread(() -> updateHallBall(this.shown));
+		com.etheller.warsmash.android.hall.HallManager.get(this).addListener(this.hallBallListener);
+		updateHallBall(this.shown);
+	}
+
+	/** The pill is shown on the LAN and hall pages; on the others it would only cover them. */
+	private void updateHallBall(final int kind) {
+		if (this.hallBall == null) {
+			return;
+		}
+		final boolean inHall = com.etheller.warsmash.android.hall.HallManager.get(this).state().active();
+		this.hallBall.setVisibility(inHall && (kind == PAGE_LAN) ? View.VISIBLE : View.GONE);
 	}
 
 	/** Asks the renderer for a layer's scene; the view's still gives way when the scene is drawn. */
@@ -927,6 +987,10 @@ public class LauncherActivity extends AndroidApplication {
 	@Override
 	protected void onActivityResult(final int requestCode, final int resultCode, final Intent data) {
 		super.onActivityResult(requestCode, resultCode, data);
+		if (requestCode == HallPage.REQUEST_VPN) {
+			this.hallPage.onVpnResult(resultCode == RESULT_OK);
+			return;
+		}
 		if ((resultCode != RESULT_OK) || (data == null) || (data.getData() == null)) {
 			return;
 		}

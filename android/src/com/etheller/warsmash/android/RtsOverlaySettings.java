@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import com.etheller.warsmash.input.touch.ControlScheme;
+import com.etheller.warsmash.input.touch.RpgHudLayout;
 import com.etheller.warsmash.input.touch.RtsKeyLayout;
 import com.etheller.warsmash.input.touch.RtsLayoutBook;
 import com.etheller.warsmash.input.touch.RtsOverlayState;
@@ -31,6 +32,15 @@ final class RtsOverlaySettings {
 	/** The single layout of a build that predates the layout book; read once and then kept as the first layout. */
 	private static final String KEY_LAYOUT = "layout";
 	private static final String KEY_COLLAPSED = "ballCollapsed";
+	private static final String KEY_RPG_JOY_SCALE = "rpgJoystickScale";
+	private static final String KEY_RPG_JOY_DEADZONE = "rpgJoystickDeadzone";
+	private static final String KEY_RPG_FOLLOW_HOLD = "rpgFollowHoldSec";
+	private static final String KEY_RPG_QUICK_CAST = "rpgQuickCast";
+	private static final String KEY_RPG_COMPACT_STATS = "rpgCompactStats";
+	private static final String KEY_RPG_HIDE_MULTIBOARD = "rpgMultiboardHidden";
+	private static final String KEY_RPG_BAG_COLLAPSED = "rpgBagCollapsed";
+	private static final String KEY_RPG_COMMANDS = "rpgCustomCommands";
+	private static final String KEY_RPG_LAYOUT = "rpgHudLayout";
 
 	private final SharedPreferences prefs;
 
@@ -78,6 +88,17 @@ final class RtsOverlaySettings {
 		state.setShiftVisible(this.prefs.getBoolean(KEY_SHIFT, true));
 		state.setKeyLayerVisible(this.prefs.getBoolean(KEY_LAYER, true));
 		state.setBook(readBook(state));
+		state.setRpgJoystickScale(this.prefs.getFloat(KEY_RPG_JOY_SCALE, RtsOverlayState.DEFAULT_RPG_JOYSTICK_SCALE));
+		state.setRpgJoystickDeadzone(
+				this.prefs.getFloat(KEY_RPG_JOY_DEADZONE, RtsOverlayState.DEFAULT_RPG_JOYSTICK_DEADZONE));
+		state.setRpgFollowHoldSec(this.prefs.getFloat(KEY_RPG_FOLLOW_HOLD, RtsOverlayState.DEFAULT_RPG_FOLLOW_HOLD_SEC));
+		state.setRpgQuickCast(this.prefs.getBoolean(KEY_RPG_QUICK_CAST, true));
+		state.setRpgCompactStats(this.prefs.getBoolean(KEY_RPG_COMPACT_STATS, false));
+		state.setRpgMultiboardHidden(this.prefs.getBoolean(KEY_RPG_HIDE_MULTIBOARD, false));
+		state.setRpgInventoryCollapsed(this.prefs.getBoolean(KEY_RPG_BAG_COLLAPSED, false));
+		state.setRpgCustomCommands(this.prefs.getString(KEY_RPG_COMMANDS, RtsOverlayState.DEFAULT_RPG_CUSTOM_COMMANDS));
+		final RpgHudLayout savedRpg = RpgHudLayout.read(this.prefs.getString(KEY_RPG_LAYOUT, ""));
+		state.setRpgLayout(savedRpg == null ? RpgHudLayout.defaultLayout() : savedRpg);
 	}
 
 	/** The layout book, or one built from the single layout an older build saved. */
@@ -96,7 +117,16 @@ final class RtsOverlaySettings {
 				.putInt(KEY_RENDER_SCALE, state.renderScalePercent()).putInt(KEY_HAPTIC, state.hapticLevel())
 				.putBoolean(KEY_GROUP_BAR, state.groupBarVisible())
 				.putBoolean(KEY_SHIFT, state.shiftVisible()).putBoolean(KEY_LAYER, state.keyLayerVisible())
-				.putString(KEY_BOOK, state.book().toJson()).apply();
+				.putString(KEY_BOOK, state.book().toJson())
+				.putFloat(KEY_RPG_JOY_SCALE, state.rpgJoystickScale())
+				.putFloat(KEY_RPG_JOY_DEADZONE, state.rpgJoystickDeadzone())
+				.putFloat(KEY_RPG_FOLLOW_HOLD, state.rpgFollowHoldSec())
+				.putBoolean(KEY_RPG_QUICK_CAST, state.rpgQuickCast())
+				.putBoolean(KEY_RPG_COMPACT_STATS, state.rpgCompactStats())
+				.putBoolean(KEY_RPG_HIDE_MULTIBOARD, state.rpgMultiboardHidden())
+				.putBoolean(KEY_RPG_BAG_COLLAPSED, state.rpgInventoryCollapsed())
+				.putString(KEY_RPG_COMMANDS, state.rpgCustomCommands())
+				.putString(KEY_RPG_LAYOUT, state.rpgLayout().toJson()).apply();
 	}
 
 	/** Saves the active layout, which is part of the book, together with the book itself. */

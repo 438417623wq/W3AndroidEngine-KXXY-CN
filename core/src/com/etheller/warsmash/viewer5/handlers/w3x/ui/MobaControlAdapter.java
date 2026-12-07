@@ -75,7 +75,7 @@ final class MobaControlAdapter {
 			this.ui.moba.deactivate();
 			this.ui.moba = null;
 		}
-		if (this.ui.isMobileLayout() || this.ui.mobileConsoleHidden) {
+		if ((this.ui.rpg == null) && (this.ui.isMobileLayout() || this.ui.mobileConsoleHidden)) {
 			this.ui.resetMobileLayout();
 		}
 		this.scheme = null;

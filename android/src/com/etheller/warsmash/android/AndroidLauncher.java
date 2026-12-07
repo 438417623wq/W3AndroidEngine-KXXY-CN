@@ -124,6 +124,8 @@ public class AndroidLauncher extends AndroidApplication {
 	private AndroidMouseCapture mouseCapture;
 	/** The floating layer over the game: scheme switch, feel sliders and the custom RTS keys. */
 	private RtsOverlay rtsOverlay;
+	/** The hall's own small entry over the game, when this phone is in one. */
+	private com.etheller.warsmash.android.hall.HallOverlay hallOverlay;
 	/** Started by the launcher: the game begins at once and the launcher comes back when it ends. */
 	private boolean fromLauncher;
 	private volatile boolean resultWritten;
@@ -333,6 +335,7 @@ public class AndroidLauncher extends AndroidApplication {
 		initialize(GlContextWatch.watch(game, () -> contextLost(game, warsmashIni, fileToLoad)), config);
 		keepSystemBarsHidden();
 		installRtsOverlay(router);
+		installHallOverlay();
 		this.initialized = true;
 		if (getIntent().getStringExtra(LaunchContract.EXTRA_REPLAY_FILE) != null) {
 			// A replay is watched without touching the screen, which must not go dark under it.
@@ -735,6 +738,10 @@ public class AndroidLauncher extends AndroidApplication {
 		this.pointerSource = null;
 		this.mouseCapture = null;
 		this.rtsOverlay = null;
+		if (this.hallOverlay != null) {
+			this.hallOverlay.dispose();
+			this.hallOverlay = null;
+		}
 	}
 
 	/**
@@ -807,11 +814,33 @@ public class AndroidLauncher extends AndroidApplication {
 	}
 
 	/**
+	 * The hall's floating dot, when this phone is in a hall: it carries the connection's colour over the game, can be
+	 * dragged anywhere and tapped for the members and their latency. The hall itself lives in its foreground service,
+	 * so the dot is only a view.
+	 */
+	private void installHallOverlay() {
+		final com.etheller.warsmash.android.hall.HallManager manager = com.etheller.warsmash.android.hall.HallManager
+				.get(this);
+		if (!manager.state().active()) {
+			return;
+		}
+		// Playing keeps the hall: the next game starts from the same virtual network.
+		manager.keepAlive();
+		final com.etheller.warsmash.android.hall.HallOverlay overlay = new com.etheller.warsmash.android.hall.HallOverlay(
+				this);
+		this.hallOverlay = overlay;
+		addContentView(overlay, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+				FrameLayout.LayoutParams.MATCH_PARENT));
+		if (!manager.state().active()) {
+			overlay.setVisibility(View.GONE);
+		}
+	}
+
+	/**
 	 * The keyboard covers the full screen game surface rather than resizing or panning it, so the engine is told how
 	 * much of the screen's bottom it hides.
 	 */
-	private void trackOnscreenKeyboard() {
-		final View decor = getWindow().getDecorView();
+	private void trackOnscreenKeyboard() {		final View decor = getWindow().getDecorView();
 		// One listener serves both: a second setOnApplyWindowInsetsListener replaces the first, and the bars that a
 		// keyboard brings in would never be hidden again.
 		decor.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -924,6 +953,11 @@ public class AndroidLauncher extends AndroidApplication {
 
 	@Override
 	public boolean dispatchTouchEvent(final MotionEvent event) {
+		// The hall's dot lies over the game and is not in the game's touch router, so its own touches go to it first;
+		// every other touch is the game's, exactly as before the dot existed.
+		if ((this.hallOverlay != null) && this.hallOverlay.hitTest(event.getX(), event.getY())) {
+			return this.hallOverlay.dispatchTouchEvent(event);
+		}
 		if ((this.rtsOverlay != null) && this.rtsOverlay.handleEvent(event, this::dispatchToGame)) {
 			return true;
 		}

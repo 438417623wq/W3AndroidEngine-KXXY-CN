@@ -484,6 +484,19 @@ final class RtsIcons {
 			canvas.drawLine(2, 12, 6, 12, paint);
 			canvas.drawLine(18, 12, 22, 12, paint);
 			break;
+		case "rpg":
+			// Heraldic shield with a central sword blade for the RPG scheme.
+			path.moveTo(12, 2.5f);
+			path.lineTo(19.5f, 5.5f);
+			path.lineTo(19.5f, 12.2f);
+			path.quadTo(19.5f, 17.8f, 12, 21.5f);
+			path.quadTo(4.5f, 17.8f, 4.5f, 12.2f);
+			path.lineTo(4.5f, 5.5f);
+			path.close();
+			canvas.drawPath(path, paint);
+			canvas.drawLine(12, 6.5f, 12, 16.5f, paint);
+			canvas.drawLine(9, 13, 15, 13, paint);
+			break;
 		case "swords":
 			// Two blades crossing, each ending in a cross-guard: the mark of the RTS scheme on the floating ball.
 			path.moveTo(5, 5);

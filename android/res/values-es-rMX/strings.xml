@@ -728,4 +728,8 @@
     <string name="options_moba_health">Lowest health</string>
     <string name="options_moba_haptics">Moba: button vibration</string>
     <string name="options_moba_invert">Moba: invert camera drag</string>
+    <string name="options_scheme_rpg">RPG</string>
+    <string name="options_rpg_note">RPG: diseño móvil para mapas RPG con joystick 2.63 (zona muerta 0.02, seguimiento 3s, protección de lanzamiento), cambio rápido de héroe/almacén, barra de atributos, comandos rápidos (hg/qb), inventario 2×3 con lanzamiento rápido, cambio de bolsa y recogida.</string>
+    <string name="options_rpg_quick_cast">RPG: lanzamiento rápido de habilidades y objetos</string>
+    <string name="options_rpg_compact_stats">RPG: barra inferior de atributos compacta</string>
 </resources>

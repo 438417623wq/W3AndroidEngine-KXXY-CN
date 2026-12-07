@@ -30,6 +30,9 @@ public final class ControlTips {
 		if (scheme == ControlScheme.MOBA) {
 			return strings.apply("options_moba_note");
 		}
+		if (scheme == ControlScheme.RPG) {
+			return strings.apply("options_rpg_note");
+		}
 		final boolean mouse = scheme == ControlScheme.MOUSE_KEYBOARD;
 		final String note = scheme == ControlScheme.RTS ? "options_rts_note"
 				: mouse ? "options_mouse_note" : "options_touch_note";

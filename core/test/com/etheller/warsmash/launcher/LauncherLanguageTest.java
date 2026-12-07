@@ -27,7 +27,7 @@ class LauncherLanguageTest {
 	private static final Pattern STRING = Pattern.compile("<string name=\"([^\"]+)\"[^>]*>(.*?)</string>",
 			Pattern.DOTALL);
 	private static final Pattern PLACE = Pattern.compile("%(\\d+\\$)?[sd]|%%|\\|c[0-9a-fA-F]{8}|\\|r");
-	private static final String[] FILES = { "strings.xml", "strings_lan_host.xml" };
+	private static final String[] FILES = { "strings.xml", "strings_lan_host.xml", "strings_hall.xml", "strings_latency.xml" };
 
 	@AfterEach
 	void englishAgain() {

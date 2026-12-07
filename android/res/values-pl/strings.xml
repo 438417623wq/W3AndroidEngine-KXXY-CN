@@ -732,4 +732,8 @@ Android nie zainstaluje wydania nad tą kopią, ponieważ jest podpisana innym k
     <string name="options_moba_health">Lowest health</string>
     <string name="options_moba_haptics">Moba: button vibration</string>
     <string name="options_moba_invert">Moba: invert camera drag</string>
+    <string name="options_scheme_rpg">RPG</string>
+    <string name="options_rpg_note">RPG: układ mobilny RPG z joystickiem 2.63 (martwa strefa 0.02, śledzenie 3s, ochrona rzucania), przełączaniem bohatera/magazynu, paskiem statystyk, komendami (hg/qb), ekwipunkiem 2×3 z szybkim użyciem, zmianą plecaka i podnoszeniem.</string>
+    <string name="options_rpg_quick_cast">RPG: szybkie rzucanie umiejętności i przedmiotów</string>
+    <string name="options_rpg_compact_stats">RPG: kompaktowy dolny pasek statystyk</string>
 </resources>

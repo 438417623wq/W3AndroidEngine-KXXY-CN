@@ -102,6 +102,11 @@ final class LanPage extends LauncherViews {
 		final LanLauncherModel model = this.activity.lan();
 		if (model.inSession() && (model.lobby() != null)) {
 			this.activity.lobbyPage.showLobby();
+			this.activity.hallPage.hide();
+			return;
+		}
+		if (this.activity.hallPage.isShown()) {
+			// The hall page draws itself from the hall's reports; a network change must not move the player off it.
 			return;
 		}
 		final long now = System.currentTimeMillis();
@@ -136,46 +141,59 @@ final class LanPage extends LauncherViews {
 		return 96 + (this.activity.board.tablet ? 24 : 8);
 	}
 
-	private void tabs(final FrameLayout content, final boolean create) {
+	/**
+	 * The LAN page's tabs: Join Game, Create Game, Join by IP and the hall. The page that is shown keeps its tab pressed.
+	 *
+	 * @return the height the tabs take above the page's content
+	 */
+	float tabs(final FrameLayout content, final boolean create, final boolean hall) {
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
-		final float w = t ? 380 : 214;
+		final float w = t ? 330 : 190;
 		final float gap = t ? 16 : 8;
 		final boolean net = this.activity.lan().networkAvailable();
 		this.shownNetwork = net;
 		this.networkTabs.clear();
-		final String[] labels = { LauncherText.get("lan_join_game"), LauncherText.get("lan_create_game"), LanText.joinByIp() };
-		for (int i = 0; i < 3; i++) {
+		final String[] labels = { LauncherText.get("lan_join_game"), LauncherText.get("lan_create_game"),
+				LanText.joinByIp(), LauncherText.get("hall_tab") };
+		final int selected = hall ? 3 : create ? 1 : -1;
+		for (int i = 0; i < labels.length; i++) {
 			final int tab = i;
-			final LauncherKit.GlueButton button = button(labels[i], 96, t ? 32 : 22, v -> {
+			final LauncherKit.GlueButton button = button(labels[i], 96, t ? 30 : 21, v -> {
 				if (tab == 0) {
 					showJoin();
 				}
 				else if (tab == 1) {
 					showCreate();
 				}
-				else {
+				else if (tab == 2) {
 					showIpDialog();
 				}
+				else {
+					this.activity.hallPage.showHall();
+				}
 			});
-			button.setSelected((i < 2) && (i == (create ? 1 : 0)));
-			button.setEnabled(net);
+			button.setSelected(i == selected);
+			// The hall needs no local network of its own: its tunnel is one.
+			button.setEnabled(net || (tab == 3));
 			this.networkTabs.add(button);
 			place(content, button, i * (w + gap), 0, w, 96);
 		}
+		return tabsHeight();
 	}
 
 	// -------------------------------------------------------------------- join
 
 	void showJoin() {
 		this.activity.lobbyPage.hide();
+		this.activity.hallPage.hide();
 		final LanLauncherModel model = this.activity.lan();
 		model.showJoin();
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_LAN);
 		final FrameLayout content = content(view, 0);
-		tabs(content, false);
+		tabs(content, false, false);
 		final float top = tabsHeight();
 		final float h = b.contentH - top;
 		final float gap = t ? 36 : 10;
@@ -462,6 +480,7 @@ final class LanPage extends LauncherViews {
 
 	void showCreate() {
 		this.activity.lobbyPage.hide();
+		this.activity.hallPage.hide();
 		final LanLauncherModel model = this.activity.lan();
 		model.showCreate();
 		if (this.maps == null) {
@@ -483,7 +502,7 @@ final class LanPage extends LauncherViews {
 		final boolean t = b.tablet;
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_LAN);
 		final FrameLayout content = content(view, 0);
-		tabs(content, true);
+		tabs(content, true, false);
 		final float top = tabsHeight();
 		final float h = b.contentH - top;
 		final float gap = t ? 36 : 10;

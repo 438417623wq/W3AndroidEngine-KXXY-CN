@@ -31,4 +31,10 @@ class ControlTipsTest {
 		assertEquals("options_moba_note", ControlTips.tip(ControlScheme.MOBA, TouchStyle.DOUBLE_TAP, name -> name));
 	}
 
+	@Test
+	void rpgTipDescribesItsOwnControlsForEitherTouchStyle() {
+		assertEquals("options_rpg_note", ControlTips.tip(ControlScheme.RPG, TouchStyle.TAP_HOLD, name -> name));
+		assertEquals("options_rpg_note", ControlTips.tip(ControlScheme.RPG, TouchStyle.DOUBLE_TAP, name -> name));
+	}
+
 }

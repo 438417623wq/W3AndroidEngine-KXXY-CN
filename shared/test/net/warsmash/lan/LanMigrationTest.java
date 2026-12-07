@@ -102,6 +102,69 @@ class LanMigrationTest {
 	}
 
 	@Test
+	void promotionPreservesLowLatencyCadenceInsteadOfTheStandardTemplate() throws Exception {
+		assertPromotionCadence(1, 20, 50, 2, 10, 100);
+	}
+
+	@Test
+	void promotionPreservesStandardCadenceInsteadOfTheLowLatencyTemplate() throws Exception {
+		assertPromotionCadence(2, 10, 100, 1, 20, 50);
+	}
+
+	private void assertPromotionCadence(final int steps, final int limit, final int interval, final int templateSteps,
+			final int templateLimit, final int templateInterval) throws Exception {
+		this.env.timings.hostGoneMs = 300;
+		this.env.timings.migrateWaitMs = 1500;
+		this.env.timings.reconnectRetryMs = 30;
+		final LanHost.Config original = LanTestSupport.hostConfig();
+		original.turnSteps = steps;
+		original.syncLimit = limit;
+		original.turnIntervalMs = interval;
+		this.env.startHost(original);
+		final Node hostPlayer = this.env.joinAndWait("Host");
+
+		final LanClient.Config replacement = candidate("A");
+		replacement.hostTemplate.turnSteps = templateSteps;
+		replacement.hostTemplate.syncLimit = templateLimit;
+		replacement.hostTemplate.turnIntervalMs = templateInterval;
+		final Hosts rec = new Hosts();
+		final Node a = this.env.join(replacement, rec);
+		waitFor("candidate welcome", () -> rec.welcome != null);
+		this.env.startGame(hostPlayer, a);
+		a.client.sendCommand(LanTestSupport.command(0, 1));
+		waitFor("turns and the first command", () -> a.client.lastTurn() >= 3 && a.client.pendingCommands() == 0);
+		final int before = a.client.lastTurn();
+		killHostMachine(hostPlayer);
+		waitFor("promotion and resumed turns", () -> rec.promoted != null && !rec.changed.isEmpty()
+				&& a.client.lastTurn() > before + 3);
+
+		final LanGameSetup setup = a.client.setup();
+		assertNotNull(setup);
+		assertEquals(steps, setup.turnSteps);
+		assertEquals(limit, setup.syncLimit);
+		assertEquals(interval, setup.turnIntervalMs());
+		assertEquals(1000, setup.turnIntervalMs() * setup.syncLimit);
+
+		// Inspect the scheduler and restored config exactly, rather than relying on timing under machine load.
+		final java.lang.reflect.Field cadence = LanHost.class.getDeclaredField("turnIntervalMs");
+		cadence.setAccessible(true);
+		assertEquals(interval, cadence.getInt(rec.promoted), "the first resumed timer must use START's cadence");
+		final java.lang.reflect.Field config = LanHost.class.getDeclaredField("config");
+		config.setAccessible(true);
+		final LanHost.Config restored = (LanHost.Config) config.get(rec.promoted);
+		assertEquals(steps, restored.turnSteps);
+		assertEquals(limit, restored.syncLimit);
+		assertEquals(interval, restored.turnIntervalMs);
+
+		a.client.sendCommand(LanTestSupport.command(0, 2));
+		waitFor("the post-migration command", () -> a.client.pendingCommands() == 0);
+		for (final TurnData turn : rec.turns) {
+			assertEquals(steps, turn.steps, "the simulation step count must stay the same across migration");
+		}
+		assertConsistent(2, a);
+	}
+
+	@Test
 	void theNextPlayerTakesAGameOverAndEveryCommandCountsOnce() throws Exception {
 		final Node hostPlayer = startHostAndPlayer();
 		final Hosts ra = new Hosts();

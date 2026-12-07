@@ -732,4 +732,8 @@ Android installiert die Release-Version nicht über diese Kopie, weil sie mit ei
     <string name="options_moba_health">Lowest health</string>
     <string name="options_moba_haptics">Moba: button vibration</string>
     <string name="options_moba_invert">Moba: invert camera drag</string>
+    <string name="options_scheme_rpg">RPG</string>
+    <string name="options_rpg_note">RPG: mobiles RPG-Layout mit 2.63-Joystick (0.02 Totzone, 3s Nachlauf, Zauberschutz), Helden-/Lagerwechsel, Statusleiste, Textbefehlen (hg/qb), 2×3-Inventar mit Schnellzauber, Taschenwechsel, Aufheben-Taste und Multiboard-Ausweichen.</string>
+    <string name="options_rpg_quick_cast">RPG: Schnellzauber für Fähigkeiten &amp; Gegenstände</string>
+    <string name="options_rpg_compact_stats">RPG: Kompakte Statusleiste unten</string>
 </resources>

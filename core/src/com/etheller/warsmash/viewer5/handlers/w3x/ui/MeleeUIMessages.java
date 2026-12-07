@@ -805,6 +805,13 @@ final class MeleeUIMessages {
 			screenRight = Math.min(screenRight, groupBarLeft);
 			boardRight = Math.min(boardRight, groupBarLeft);
 		}
+		if ((this.ui.rpg != null) && this.ui.rpg.isActive()) {
+			final float rpgRight = this.ui.rpg.multiboardRightOffset();
+			if (rpgRight < 0f) {
+				screenRight = Math.min(screenRight, rpgRight);
+				boardRight = Math.min(boardRight, rpgRight);
+			}
+		}
 		if (screenRight != this.timerDialogRight) {
 			this.timerDialogRight = screenRight;
 			this.ui.timerDialogSlots.clear();

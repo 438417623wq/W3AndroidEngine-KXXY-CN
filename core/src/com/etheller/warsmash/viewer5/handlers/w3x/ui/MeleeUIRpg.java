@@ -1,0 +1,3866 @@
+package com.etheller.warsmash.viewer5.handlers.w3x.ui;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.g2d.GlyphLayout;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.graphics.glutils.ShaderProgram;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.math.collision.BoundingBox;
+import com.etheller.warsmash.input.touch.RpgHudLayout;
+import com.etheller.warsmash.input.touch.RtsOverlayState;
+import com.etheller.warsmash.launcher.ButtonFlash;
+import com.etheller.warsmash.util.War3ID;
+import com.etheller.warsmash.viewer5.Bounds;
+import com.etheller.warsmash.viewer5.handlers.w3x.camera.GameCameraManager;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderUnit;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderWidget;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.AbilityUI;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.BuffUI;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.IconUI;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.ItemUI;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.UnitIconUI;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CDestructable;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CGameplayConstants;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CItem;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityAttack;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityMove;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.generic.CBuff;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.generic.CLevelingAbility;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.hero.CAbilityHero;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.hero.CPrimaryAttribute;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.inventory.CAbilityInventory;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.shop.CAbilityNeutralBuilding;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.shop.CAbilitySellItems;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.shop.CAbilitySellUnits;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.neutral.CAbilityWayGate;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityPointTarget;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTargetVisitor;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.CAbilityType;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttack;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttackMove;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorCategory;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.CUnitAttack;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceType;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.BooleanAbilityTargetCheckReceiver;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.CWidgetAbilityTargetCheckReceiver;
+
+/**
+ * Fifth control scheme ({@link com.etheller.warsmash.input.touch.ControlScheme#RPG}) — V3 mobile RPG HUD & controller:
+ * <ul>
+ * <li>Separate translucent top pills (Quests/Allies/Chat/Zoom, Gold/Lumber/Food, Board/Menu) leaving center vision
+ * completely unobstructed;</li>
+ * <li>Collapsible right-side 2×3 quick-cast inventory + Hero/Warehouse bag switch + fixed {@code CAbilityInventory}
+ * smart-order item pickup & loot list;</li>
+ * <li>MOBA-grade circular icon shader ({@code roundShader} with clockwise cooldown sweep, zero inner squares), generous
+ * radial skill spacing around the primary Attack orb, live ground {@link MobileAimShape} drag-aiming with {@code X}
+ * cancel, and attack drag-target lock;</li>
+ * <li>Classic War3 bottom stats layout (left portrait with HP/MP directly below; right hero name, XP bar, attack &amp;
+ * armor icons, Str/Agi/Int primary attribute, and overhead buffs);</li>
+ * <li>Full runtime integration with {@link RpgHudLayout} so every module and custom text command button moves, scales,
+ * fades and toggles live from the Android visual layout editor.</li>
+ * </ul>
+ */
+final class MeleeUIRpg {
+	private static final int SKILL_SLOTS = RpgHudLayout.SKILL_SLOT_COUNT;
+	private static final int ATTACK_ALL = 0;
+	private static final int ATTACK_MINION = 1;
+	private static final int ATTACK_GATE = 2;
+	private static final int ITEM_SLOTS = 6;
+	private static final int MAX_SHOWN_BUFFS = 10;
+	private static final int MAX_NEARBY_LOOT = 6;
+	private static final float ICON_CROP = 0.08f;
+
+	private static final float REORDER_ANGLE_COS = (float) Math.cos(Math.toRadians(12));
+	private static final long REORDER_MIN_NANOS = 110_000_000L;
+	private static final long REORDER_MAX_NANOS = 320_000_000L;
+	private static final float WALK_WORLD_REACH = 520f;
+	private static final long BUSY_OVERRIDE_NANOS = 1_500_000_000L;
+	private static final long ORDER_LAG_NANOS = 300_000_000L;
+	private static final long PENDING_MAX_NANOS = 3_000_000_000L;
+	private static final long CARRY_HOLD_NANOS = 350_000_000L;
+	private static final long AUTOCAST_HOLD_NANOS = 450_000_000L;
+	private static final long SKILL_INFO_HOLD_NANOS = 450_000_000L;
+	private static final float SWIPE_SLOP = 0.025f;
+	private static final float PICKUP_RANGE = 950f;
+	private static final float ATTACK_SEARCH_RANGE = 880f;
+	private static final float AIM_MAX_WORLD_RANGE = 1550f;
+	private static final float CARRY_GIVE_RANGE = 150f;
+	private static final War3ID ATTRIBUTE_BONUS = War3ID.fromString("Aamk");
+
+	// Three semantic tints carry the whole HUD: gold marks a primary action or an information panel, teal marks a
+	// switchable state, slate marks a neutral container. Red is kept for the cancel target alone, so a border colour
+	// always says what the thing behind it is for.
+	private static final float[] TINT_GOLD = { 0.93f, 0.75f, 0.34f };
+	private static final float[] TINT_TEAL = { 0.29f, 0.83f, 0.86f };
+	private static final float[] TINT_SLATE = { 0.54f, 0.62f, 0.68f };
+	private static final float[] TINT_DANGER = { 0.95f, 0.38f, 0.42f };
+	/** The disc tile is 128 wide with a 2px clear margin, so a corner drawn at this ratio lands exactly on the radius. */
+	private static final float CORNER_BLEED = 64f / 62f;
+
+	private static final String ROUND_VERTEX = "attribute vec4 " + ShaderProgram.POSITION_ATTRIBUTE + ";\n" //
+			+ "attribute vec4 " + ShaderProgram.COLOR_ATTRIBUTE + ";\n" //
+			+ "attribute vec2 " + ShaderProgram.TEXCOORD_ATTRIBUTE + "0;\n" //
+			+ "uniform mat4 u_projTrans;\n" //
+			+ "varying vec4 v_color;\n" //
+			+ "varying vec2 v_uv;\n" //
+			+ "void main() {\n" //
+			+ "  v_color = " + ShaderProgram.COLOR_ATTRIBUTE + ";\n" //
+			+ "  v_color.a = v_color.a * (255.0/254.0);\n" //
+			+ "  v_uv = " + ShaderProgram.TEXCOORD_ATTRIBUTE + "0;\n" //
+			+ "  gl_Position = u_projTrans * " + ShaderProgram.POSITION_ATTRIBUTE + ";\n" //
+			+ "}\n";
+
+	private static final String ROUND_FRAGMENT = "#ifdef GL_ES\n" //
+			+ "precision mediump float;\n" //
+			+ "#endif\n" //
+			+ "varying vec4 v_color;\n" //
+			+ "varying vec2 v_uv;\n" //
+			+ "uniform sampler2D u_texture;\n" //
+			+ "uniform vec4 u_circle;\n" //
+			+ "uniform float u_cooldown;\n" //
+			+ "void main() {\n" //
+			+ "  vec4 c = texture2D(u_texture, v_uv) * v_color;\n" //
+			+ "  vec2 d = v_uv - u_circle.xy;\n" //
+			+ "  float inside = clamp((u_circle.z - length(d)) / u_circle.w, 0.0, 1.0);\n" //
+			+ "  if (u_cooldown > 0.0) {\n" //
+			+ "    float turn = atan(d.x, -d.y) / 6.2831853;\n" //
+			+ "    if (turn < 0.0) turn += 1.0;\n" //
+			+ "    if (turn >= 1.0 - u_cooldown) c.rgb *= 0.3;\n" //
+			+ "  }\n" //
+			+ "  gl_FragColor = vec4(c.rgb, c.a * inside);\n" //
+			+ "}\n";
+
+	private enum DragKind {
+		NONE, JOYSTICK, MINIMAP, WORLD_PAN, ATTACK, SKILL, ITEM
+	}
+
+	private static final class Rect {
+		float x;
+		float y;
+		float w;
+		float h;
+
+		void set(final float x, final float y, final float w, final float h) {
+			this.x = x;
+			this.y = y;
+			this.w = w;
+			this.h = h;
+		}
+
+		boolean contains(final float px, final float py) {
+			return (px >= this.x) && (px <= (this.x + this.w)) && (py >= this.y) && (py <= (this.y + this.h));
+		}
+
+		float cx() {
+			return this.x + (this.w * 0.5f);
+		}
+
+		float cy() {
+			return this.y + (this.h * 0.5f);
+		}
+	}
+
+	private static final class Circle {
+		float cx;
+		float cy;
+		float r;
+
+		void set(final float cx, final float cy, final float r) {
+			this.cx = cx;
+			this.cy = cy;
+			this.r = r;
+		}
+
+		boolean contains(final float px, final float py, final float scale) {
+			final float dx = px - this.cx;
+			final float dy = py - this.cy;
+			final float rr = this.r * scale;
+			return ((dx * dx) + (dy * dy)) <= (rr * rr);
+		}
+	}
+
+	private final MeleeUI ui;
+	private final Matrix4 screenMatrix = new Matrix4();
+	private final Matrix4 savedMatrix = new Matrix4();
+	private final GlyphLayout glyphs = new GlyphLayout();
+	private final GlyphLayout skillInfoTitle = new GlyphLayout();
+	private final GlyphLayout skillInfoBody = new GlyphLayout();
+	private final Color skillInfoTitleColor = new Color(1f, 0.88f, 0.52f, 1f);
+	private final float[] worldHeap = new float[3];
+	private final float[] screenHeap = new float[2];
+	private final float[] skillGeometry = new float[3];
+	private final float[] ringHeapA = new float[2];
+	private final float[] ringHeapB = new float[2];
+	private final Vector2 minimapHeap = new Vector2();
+	private final MobileAimShape aimShape = new MobileAimShape();
+
+	// Owned rendering resources (created lazily, released on dispose()).
+	private Texture atlasTexture;
+	private TextureRegion pixel;
+	private TextureRegion disc;
+	private TextureRegion ring;
+	private TextureRegion discTL;
+	private TextureRegion discTR;
+	private TextureRegion discBL;
+	private TextureRegion discBR;
+	private ShaderProgram roundShader;
+	private boolean roundShaderFailed;
+	private BitmapFont font;
+	private float fontCapHeight;
+	private float lastFontUnit;
+	private int layoutWidth;
+	private int layoutHeight;
+	private float unit;
+	private boolean minimapPlaced;
+	private float lastMinimapX;
+	private float lastMinimapY;
+	private float lastMinimapW;
+	private float lastMinimapH;
+
+	// Layout geometry (screen pixels, y up).
+	private final Rect minimapRect = new Rect();
+	private final Rect pingBtn = new Rect();
+	private final Rect heroPortraitRect = new Rect();
+	private final Rect warehousePortraitRect = new Rect();
+	private final Rect transferBtn = new Rect();
+	private final Rect cameraLockBtn = new Rect();
+
+	// Separate top floating pills (no full-width strip).
+	private final Rect questBtn = new Rect();
+	private final Rect alliesBtn = new Rect();
+	private final Rect chatBtn = new Rect();
+	private final Rect zoomBtn = new Rect();
+	private final Rect goldPill = new Rect();
+	private final Rect lumberPill = new Rect();
+	private final Rect foodPill = new Rect();
+	private final Rect multiboardBtn = new Rect();
+	private final Rect menuBtn = new Rect();
+
+	// Collapsible right inventory.
+	private final Rect inventoryPanelRect = new Rect();
+	private final Rect inventoryHeaderRect = new Rect();
+	private final Rect[] itemSlotRects = new Rect[ITEM_SLOTS];
+	private final Rect bagSwitchBtn = new Rect();
+
+	// Pickup & nearby loot list & NPC button.
+	private final Circle pickupBtn = new Circle();
+	private final Rect lootListBtn = new Rect();
+	private final Rect lootDrawerRect = new Rect();
+	private final Rect lootPetBtn = new Rect();
+	private final Rect[] lootRowRects = new Rect[MAX_NEARBY_LOOT];
+	private final Rect npcInteractBtn = new Rect();
+
+	// Joystick & Classic War3 Bottom Info Panel.
+	private final Circle joystickCircle = new Circle();
+	private final Rect statsBarRect = new Rect();
+	private final List<Rect> customCmdRects = new ArrayList<>();
+
+	// MOBA-grade combat cluster.
+	private final Circle attackCircle = new Circle();
+	private final Circle minionCircle = new Circle();
+	private final Circle gateCircle = new Circle();
+	private final Circle stopCircle = new Circle();
+	private final Circle holdCircle = new Circle();
+	private final Circle skillPageCircle = new Circle();
+	private final Circle[] skillCircles = new Circle[SKILL_SLOTS];
+	private final Circle[] learnCircles = new Circle[SKILL_SLOTS];
+	private final Circle[] autoCastCircles = new Circle[SKILL_SLOTS];
+	private final Circle cancelCircle = new Circle();
+
+	// Runtime state.
+	private boolean cameraLocked = true;
+	private float followHoldRemainingSec;
+	private float lookOffsetX;
+	private float lookOffsetY;
+	private final float lookReturnLerp = 7.5f;
+	private RenderUnit followedRender;
+	private boolean viewingWarehouseBag;
+	private int skillPage;
+	private boolean lootDrawerOpen;
+	private int zoomIndex = 1;
+	private final float[] zoomPresets = { 1.0f, 1.25f, 1.55f, 1.9f };
+	private float toastTimer;
+	private String toastMessage;
+
+	// Joystick state.
+	private int joystickPointer = Integer.MIN_VALUE;
+	private boolean joystickYieldedToItemOrder;
+	private float joyNormX;
+	private float joyNormY;
+	private float lastOrderDirX;
+	private float lastOrderDirY;
+	private long lastWalkOrderAt;
+	private long busyHoldStartAt;
+	private boolean attackPending;
+	private boolean attackSwung;
+	private long attackOrderedAt;
+	private boolean spellPending;
+	private long spellOrderedAt;
+
+	// Secondary pointer & live drag-aim state.
+	private int actionPointer = Integer.MIN_VALUE;
+	private DragKind actionKind = DragKind.NONE;
+	private int actionIndex = -1;
+	private float actionDownX;
+	private float actionDownY;
+	private float actionCurX;
+	private float actionCurY;
+	private long actionDownAt;
+	private boolean actionDragged;
+	private boolean actionCarryingItem;
+	private boolean pointerTakenOver;
+	private float aimWorldX;
+	private float aimWorldY;
+	private boolean aimWorldValid;
+	private CUnit aimLockedEnemy;
+	private int worldPanCandidate = Integer.MIN_VALUE;
+	private float worldPanStartX;
+	private float worldPanStartY;
+	private float worldPanLastX;
+	private float worldPanLastY;
+
+	// Cached per-frame scans.
+	private final List<CItem> nearbyLoot = new ArrayList<>();
+	private CUnit nearbyShopOrGate;
+	private final List<CommandCardIcon> visibleUnitButtons = new ArrayList<>();
+	private final Map<CAbilityHero, List<War3ID>> orderedSkillCache = new IdentityHashMap<>();
+	private final Map<CAbilityHero, Integer> orderedSkillSourceSize = new IdentityHashMap<>();
+
+	MeleeUIRpg(final MeleeUI ui) {
+		this.ui = ui;
+		for (int i = 0; i < ITEM_SLOTS; i++) {
+			this.itemSlotRects[i] = new Rect();
+		}
+		for (int i = 0; i < SKILL_SLOTS; i++) {
+			this.skillCircles[i] = new Circle();
+			this.learnCircles[i] = new Circle();
+			this.autoCastCircles[i] = new Circle();
+		}
+		for (int i = 0; i < MAX_NEARBY_LOOT; i++) {
+			this.lootRowRects[i] = new Rect();
+		}
+	}
+
+	boolean isActive() {
+		return RpgControlAdapter.isEnabled() && RpgControlAdapter.inputAllowed(this.ui);
+	}
+
+	boolean showsMinimap() {
+		return isActive() && hidesConsole() && RtsOverlayState.get().rpgLayout().module(RpgHudLayout.MOD_MINIMAP).visible;
+	}
+
+	boolean hidesConsole() {
+		if (!RpgControlAdapter.isEnabled()) {
+			return false;
+		}
+		final RenderUnit selected = this.ui.selectedUnit;
+		if (selected == null) {
+			return true;
+		}
+		if (this.ui.localPlayer == null) {
+			return false;
+		}
+		final CUnit u = selected.getSimulationUnit();
+		return (u.getPlayerIndex() == this.ui.localPlayer.getId())
+				&& (u.isHero() || isWarehouse(u, this.ui.localPlayer.getId()));
+	}
+
+	float multiboardRightOffset() {
+		if ((this.layoutWidth <= 0) || (this.inventoryPanelRect.w <= 0f)) {
+			return 0f;
+		}
+		if (!RtsOverlayState.get().rpgLayout().module(RpgHudLayout.MOD_INVENTORY).visible) {
+			return 0f;
+		}
+		final float uiWidth = this.ui.uiViewport.getWorldWidth();
+		final float desiredRightPx = this.inventoryPanelRect.x - (this.unit * 0.018f);
+		final float shiftPx = Math.max(0f, this.layoutWidth - desiredRightPx);
+		return -((shiftPx / this.layoutWidth) * uiWidth);
+	}
+
+	void deactivate() {
+		releaseCameraFollow();
+		cancelAllPointers();
+		restoreMinimapIfPlaced();
+		if (this.ui.multiboard != null) {
+			this.ui.multiboard.setRpgHidden(false);
+		}
+		this.orderedSkillCache.clear();
+		this.orderedSkillSourceSize.clear();
+		this.nearbyLoot.clear();
+		this.visibleUnitButtons.clear();
+	}
+
+	void dispose() {
+		if (this.font != null) {
+			this.font.dispose();
+			this.font = null;
+			this.lastFontUnit = 0f;
+		}
+		if (this.roundShader != null) {
+			this.roundShader.dispose();
+			this.roundShader = null;
+			this.roundShaderFailed = false;
+		}
+		if (this.atlasTexture != null) {
+			this.atlasTexture.dispose();
+			this.atlasTexture = null;
+			this.pixel = null;
+			this.disc = null;
+			this.ring = null;
+			this.discTL = null;
+			this.discTR = null;
+			this.discBL = null;
+			this.discBR = null;
+		}
+	}
+
+	private void cancelAllPointers() {
+		this.joystickYieldedToItemOrder = false;
+		this.joystickPointer = Integer.MIN_VALUE;
+		this.joyNormX = 0f;
+		this.joyNormY = 0f;
+		this.actionPointer = Integer.MIN_VALUE;
+		this.actionKind = DragKind.NONE;
+		this.actionIndex = -1;
+		this.actionDragged = false;
+		this.actionCarryingItem = false;
+		this.aimWorldValid = false;
+		this.aimLockedEnemy = null;
+		this.worldPanCandidate = Integer.MIN_VALUE;
+		this.pointerTakenOver = false;
+		this.attackPending = false;
+		this.spellPending = false;
+		this.busyHoldStartAt = 0L;
+	}
+
+	private void restoreMinimapIfPlaced() {
+		if (this.minimapPlaced) {
+			this.ui.restoreMinimapArea();
+			this.minimapPlaced = false;
+		}
+	}
+
+	private void releaseCameraFollow() {
+		if (this.followedRender != null) {
+			final GameCameraManager camera = this.ui.getCameraManager();
+			if ((camera != null) && (camera.getTargetControllerUnit() == this.followedRender)) {
+				camera.setTargetController(null, 0, 0, false);
+			}
+			this.followedRender = null;
+		}
+		this.lookOffsetX = 0f;
+		this.lookOffsetY = 0f;
+	}
+
+	// ----------------------------------------------------------------------------------------------- V3 layout
+
+	private void ensureLayout() {
+		final int w = Gdx.graphics.getWidth();
+		final int h = Gdx.graphics.getHeight();
+		if ((w <= 0) || (h <= 0)) {
+			return;
+		}
+		final float s = Math.min(w, h);
+		this.layoutWidth = w;
+		this.layoutHeight = h;
+		this.unit = s;
+		if ((this.font == null) || (Math.abs(this.lastFontUnit - s) > 2f)) {
+			makeFont();
+		}
+
+		final RtsOverlayState state = RtsOverlayState.get();
+		final RpgHudLayout layout = state.rpgLayout();
+
+		// ① Top-left minimap.
+		final RpgHudLayout.ModuleConfig mMini = layout.module(RpgHudLayout.MOD_MINIMAP);
+		final float mmW = Math.min(w * 0.155f, s * 0.32f) * mMini.scale;
+		final float mmH = (s * 0.315f) * mMini.scale;
+		final float mmX = clamp((w * 0.014f) + (mMini.dx * w), 0f, Math.max(0f, w - mmW));
+		final float mmY = clamp((h - (h * 0.022f) - mmH) + (mMini.dy * h), 0f, Math.max(0f, h - mmH));
+		this.minimapRect.set(mmX, mmY, mmW, mmH);
+		this.pingBtn.set((mmX + mmW) - (s * 0.068f * mMini.scale), mmY + (s * 0.008f), s * 0.060f * mMini.scale,
+				s * 0.036f * mMini.scale);
+
+		// ②③ Hero & Warehouse & Transfer / Follow.
+		final RpgHudLayout.ModuleConfig mUnits = layout.module(RpgHudLayout.MOD_UNITS);
+		final float uSc = mUnits.scale;
+		final float portW = s * 0.102f * uSc;
+		final float portH = s * 0.114f * uSc;
+		final float portX = (w * 0.014f) + (mUnits.dx * w);
+		final float portY = (h - (h * 0.022f) - (s * 0.315f) - (s * 0.016f) - portH) + (mUnits.dy * h);
+		this.heroPortraitRect.set(portX, portY, portW, portH);
+		this.warehousePortraitRect.set(portX + portW + (s * 0.010f * uSc), portY, portW, portH);
+		final float sideBtnX = this.warehousePortraitRect.x + portW + (s * 0.010f * uSc);
+		final float sideBtnW = s * 0.098f * uSc;
+		final float sideBtnH = (portH - (s * 0.010f * uSc)) * 0.5f;
+		this.transferBtn.set(sideBtnX, portY + sideBtnH + (s * 0.010f * uSc), sideBtnW, sideBtnH);
+		this.cameraLockBtn.set(sideBtnX, portY, sideBtnW, sideBtnH);
+
+		// ⑩ Separate Top Pills — A: Quests / Allies / Chat / Zoom.
+		final RpgHudLayout.ModuleConfig mTopAct = layout.module(RpgHudLayout.MOD_TOP_ACTIONS);
+		final float taSc = mTopAct.scale;
+		final float pillH = s * 0.068f * taSc;
+		final float taX = (w * 0.178f) + (mTopAct.dx * w);
+		final float taY = (h - (h * 0.022f) - pillH) + (mTopAct.dy * h);
+		final float pGap = s * 0.009f * taSc;
+		this.questBtn.set(taX, taY, s * 0.088f * taSc, pillH);
+		this.alliesBtn.set(this.questBtn.x + this.questBtn.w + pGap, taY, s * 0.082f * taSc, pillH);
+		this.chatBtn.set(this.alliesBtn.x + this.alliesBtn.w + pGap, taY, s * 0.082f * taSc, pillH);
+		this.zoomBtn.set(this.chatBtn.x + this.chatBtn.w + pGap, taY, s * 0.108f * taSc, pillH);
+
+		// ⑧ Separate Top Pills — C: Multiboard toggle + Menu. Computed before the resource pills, because those now sit
+		// against this block instead of floating in the middle of the screen.
+		final RpgHudLayout.ModuleConfig mTopMenu = layout.module(RpgHudLayout.MOD_TOP_MENU);
+		final float tmSc = mTopMenu.scale;
+		final float tmH = s * 0.068f * tmSc;
+		final float menuW = s * 0.118f * tmSc;
+		final float mbW = s * 0.098f * tmSc;
+		final float tmRight = (w - (w * 0.014f)) + (mTopMenu.dx * w);
+		final float tmY = (h - (h * 0.022f) - tmH) + (mTopMenu.dy * h);
+		this.menuBtn.set(tmRight - menuW, tmY, menuW, tmH);
+		this.multiboardBtn.set(this.menuBtn.x - (s * 0.009f * tmSc) - mbW, tmY, mbW, tmH);
+
+		// ⑩ Separate Top Pills — B: Gold / Lumber / Food. Anchored to the right block so the whole top bar reads as a
+		// left group and a right group with the middle of the screen left alone, which is what it was always for.
+		final RpgHudLayout.ModuleConfig mTopRes = layout.module(RpgHudLayout.MOD_TOP_RESOURCES);
+		final float trSc = mTopRes.scale;
+		final float resH = s * 0.068f * trSc;
+		final float rGap = s * 0.008f * trSc;
+		final float goldW = s * 0.132f * trSc;
+		final float lumberW = s * 0.106f * trSc;
+		final float foodW = s * 0.112f * trSc;
+		final float resBlockW = goldW + lumberW + foodW + (rGap * 2f);
+		final float resX = ((w - (w * 0.014f)) - (menuW + (s * 0.009f * tmSc) + mbW) - (s * 0.016f) - resBlockW)
+				+ (mTopRes.dx * w);
+		final float resY = (h - (h * 0.022f) - resH) + (mTopRes.dy * h);
+		this.goldPill.set(resX, resY, goldW, resH);
+		this.lumberPill.set(this.goldPill.x + goldW + rGap, resY, lumberW, resH);
+		this.foodPill.set(this.lumberPill.x + lumberW + rGap, resY, foodW, resH);
+
+		// ⑨ Collapsible right-side 2x3 inventory + Backpack Switch. The slots are a touch smaller and the panel a touch
+		// higher than they were, so the bag switch clears the top of Skill 4 instead of touching it.
+		final RpgHudLayout.ModuleConfig mInv = layout.module(RpgHudLayout.MOD_INVENTORY);
+		final float iSc = mInv.scale;
+		final boolean collapsed = state.rpgInventoryCollapsed();
+		final float slotSize = s * 0.068f * iSc;
+		final float slotGap = s * 0.008f * iSc;
+		final float invPad = s * 0.010f * iSc;
+		final float invHeaderH = s * 0.044f * iSc;
+		final float invW = (slotSize * 2f) + slotGap + (invPad * 2f);
+		final float invH = collapsed ? invHeaderH : (invHeaderH + (slotSize * 3f) + (slotGap * 2f) + (invPad * 1.6f));
+		final float invX = (w - (w * 0.014f) - invW) + (mInv.dx * w);
+		final float invTop = (h - (h * 0.022f) - (s * 0.070f)) + (mInv.dy * h);
+		final float invY = invTop - invH;
+		this.inventoryPanelRect.set(invX, invY, invW, invH);
+		this.inventoryHeaderRect.set(invX, invTop - invHeaderH, invW, invHeaderH);
+		for (int i = 0; i < ITEM_SLOTS; i++) {
+			final int row = i / 2;
+			final int col = i % 2;
+			final float sx = invX + invPad + (col * (slotSize + slotGap));
+			final float sy = (invTop - invHeaderH - (invPad * 0.6f)) - ((row + 1) * slotSize) - (row * slotGap);
+			this.itemSlotRects[i].set(sx, sy, slotSize, slotSize);
+		}
+		final float bagBtnH = s * 0.052f * iSc;
+		this.bagSwitchBtn.set(invX, invY - (s * 0.010f * iSc) - bagBtnH, invW, bagBtnH);
+
+		// ⑦ MOBA-grade Combat Cluster (Attack orb C-position + 136px-equivalent golden fan + satellite S/H + 1/2页).
+		final RpgHudLayout.ModuleConfig mCombat = layout.module(RpgHudLayout.MOD_COMBAT);
+		final float cSc = mCombat.scale;
+		final float atkR = s * 0.098f * cSc;
+		final float atkCx = (w - (s * 0.195f * cSc)) + (mCombat.dx * w);
+		final float atkCy = (s * 0.182f * cSc) + (mCombat.dy * h);
+		this.attackCircle.set(atkCx, atkCy, atkR);
+
+		for (int i = 0; i < SKILL_SLOTS; i++) {
+			layout.skillGeometry(i, w, h, this.skillGeometry);
+			final float cx = this.skillGeometry[0];
+			final float cy = this.skillGeometry[1];
+			final float r = this.skillGeometry[2];
+			this.skillCircles[i].set(cx, cy, r);
+			this.learnCircles[i].set(cx + (r * 0.72f), cy + (r * 0.72f), r * 0.40f);
+			this.autoCastCircles[i].set(cx + (r * 0.72f), cy - (r * 0.72f), r * 0.40f);
+		}
+		// MOBA's creep and structure/portal buttons stay beside Attack.
+		final float microR = s * 0.042f * cSc;
+		this.minionCircle.set(atkCx - (s * 0.132f * cSc), atkCy - (s * 0.095f * cSc), microR);
+		this.gateCircle.set(atkCx + (s * 0.115f * cSc), atkCy + (s * 0.138f * cSc), microR);
+
+		// The second ring. Stop, Hold, Pickup and the loot list used to hang half way up the screen, a thumb's reach
+		// from nothing; they now sit on an outer arc around the Attack orb at the same angles as the skills, so the
+		// whole cluster is one fan the right thumb can sweep without leaving the corner.
+		final float outerR = s * 0.44f * cSc;
+		final RpgHudLayout.ModuleConfig mStop = layout.module(RpgHudLayout.MOD_STOP);
+		this.stopCircle.set(atkCx + ((float) Math.cos(Math.toRadians(154f)) * outerR) + (mStop.dx * w),
+				atkCy + ((float) Math.sin(Math.toRadians(154f)) * outerR) + (mStop.dy * h), s * 0.042f * mStop.scale);
+		final RpgHudLayout.ModuleConfig mHold = layout.module(RpgHudLayout.MOD_HOLD);
+		this.holdCircle.set(atkCx + ((float) Math.cos(Math.toRadians(122f)) * outerR) + (mHold.dx * w),
+				atkCy + ((float) Math.sin(Math.toRadians(122f)) * outerR) + (mHold.dy * h), s * 0.042f * mHold.scale);
+		// Page navigation moves out to the top of the outer arc, clear of the Stop button it used to sit on.
+		this.skillPageCircle.set(atkCx + ((float) Math.cos(Math.toRadians(100f)) * outerR),
+				atkCy + ((float) Math.sin(Math.toRadians(100f)) * outerR), s * 0.045f * cSc);
+		this.cancelCircle.set(atkCx - (s * 0.44f * cSc), atkCy + (s * 0.42f * cSc), s * 0.056f * cSc);
+
+		// Item Pickup button and its loot list ride the bottom of the outer arc.
+		final RpgHudLayout.ModuleConfig mPick = layout.module(RpgHudLayout.MOD_PICKUP);
+		final float pSc = mPick.scale;
+		final float pickR = s * 0.054f * pSc;
+		final float pickCx = atkCx + ((float) Math.cos(Math.toRadians(186f)) * outerR) + (mPick.dx * w);
+		final float pickCy = atkCy + ((float) Math.sin(Math.toRadians(186f)) * outerR) + (mPick.dy * h);
+		this.pickupBtn.set(pickCx, pickCy, pickR);
+		this.lootListBtn.set(pickCx - (s * 0.052f * pSc), Math.max(s * 0.012f, pickCy - pickR - (s * 0.044f * pSc)),
+				s * 0.104f * pSc, s * 0.036f * pSc);
+		final float drawerW = s * 0.34f;
+		final float drawerH = s * 0.36f;
+		this.lootDrawerRect.set(Math.max(s * 0.04f, pickCx - pickR - (s * 0.016f) - drawerW),
+				clamp(pickCy - (drawerH * 0.45f), s * 0.12f, h - drawerH - (s * 0.12f)), drawerW, drawerH);
+		this.lootPetBtn.set((this.lootDrawerRect.x + drawerW) - (s * 0.122f),
+				(this.lootDrawerRect.y + drawerH) - (s * 0.048f), s * 0.112f, s * 0.038f);
+		final float rowH = (drawerH - (s * 0.066f)) / MAX_NEARBY_LOOT;
+		for (int i = 0; i < MAX_NEARBY_LOOT; i++) {
+			this.lootRowRects[i].set(this.lootDrawerRect.x + (s * 0.012f),
+					(this.lootDrawerRect.y + drawerH) - (s * 0.060f) - ((i + 1) * rowH),
+					drawerW - (s * 0.024f), rowH - (s * 0.006f));
+		}
+
+		// Contextual NPC / Shop / Waygate interact button. Its default sits at mid screen, which on a 4:3 display is
+		// exactly where the outer ring of the combat cluster lands, so it slides left of whichever satellite it meets.
+		final RpgHudLayout.ModuleConfig mNpc = layout.module(RpgHudLayout.MOD_NPC);
+		final float nSc = mNpc.scale;
+		final float npcW = s * 0.21f * nSc;
+		final float npcH = s * 0.064f * nSc;
+		final float npcY = (h * 0.545f) + (mNpc.dy * h);
+		float npcRight = (w * 0.605f) + (mNpc.dx * w) + npcW;
+		for (final Circle sat : new Circle[] { this.stopCircle, this.holdCircle, this.cancelCircle }) {
+			if (((sat.cy + sat.r) > npcY) && ((sat.cy - sat.r) < (npcY + npcH))) {
+				npcRight = Math.min(npcRight, (sat.cx - sat.r) - (s * 0.012f));
+			}
+		}
+		final float npcX = Math.max(s * 0.02f, npcRight - npcW);
+		this.npcInteractBtn.set(npcX, npcY, npcW, npcH);
+
+		// ④ Bottom-left movement joystick (base 2.63 default, scales with both rpgJoystickScale & layout scale).
+		final RpgHudLayout.ModuleConfig mJoy = layout.module(RpgHudLayout.MOD_JOYSTICK);
+		final float joyRadius = s * (0.050f * state.rpgJoystickScale()) * mJoy.scale;
+		final float joyCx = Math.max(joyRadius + (s * 0.038f), (w * 0.112f) + (mJoy.dx * w));
+		final float joyCy = Math.max(joyRadius + (s * 0.045f), (h * 0.225f) + (mJoy.dy * h));
+		this.joystickCircle.set(joyCx, joyCy, joyRadius);
+
+		// ⑤ Classic War3 bottom-center info panel (Portrait + below HP/MP | Hero Name + XP + Attack/Armor + Str/Agi/Int).
+		final RpgHudLayout.ModuleConfig mStats = layout.module(RpgHudLayout.MOD_CLASSIC_STATS);
+		final float sSc = mStats.scale;
+		// The panel is information, not a control, so it gives way to the joystick on its left and to the pickup
+		// button on its right rather than letting either of them overlap it. Every label inside is width fitted, so a
+		// narrower panel stays readable instead of spilling its text into the neighbouring column.
+		final float statsX = Math.max((w * 0.375f) - (Math.min(w * 0.30f, s * 0.66f) * sSc * 0.5f) + (mStats.dx * w),
+				(joyCx + joyRadius) + (s * 0.012f));
+		final float statsY = (s * 0.018f) + (mStats.dy * h);
+		final float statsRoom = (pickCx - pickR) - (s * 0.014f) - statsX;
+		final float statsW = Math.max(s * 0.18f, Math.min(Math.min(w * 0.30f, s * 0.66f) * sSc, statsRoom));
+		final float statsH = (s * 0.185f) * sSc;
+		this.statsBarRect.set(statsX, statsY, statsW, statsH);
+
+		// ⑥ Custom text command buttons (individually placed & scaled from RpgHudLayout!).
+		final List<RpgHudLayout.CommandButton> cmds = layout.commands();
+		while (this.customCmdRects.size() < cmds.size()) {
+			this.customCmdRects.add(new Rect());
+		}
+		for (int i = 0; i < cmds.size(); i++) {
+			final RpgHudLayout.CommandButton cb = cmds.get(i);
+			final float bw = s * 0.095f * cb.scale;
+			final float bh = s * 0.068f * cb.scale;
+			final float cx = cb.xFrac * w;
+			final float cy = cb.yFrac * h;
+			this.customCmdRects.get(i).set(cx - (bw * 0.5f), cy - (bh * 0.5f), bw, bh);
+		}
+
+		// Sync real War3 minimap onto ① rectangle when active and visible.
+		if (showsMinimap()) {
+			final boolean moved = !this.minimapPlaced
+					|| (Math.abs(mmX - this.lastMinimapX) > 1f)
+					|| (Math.abs(mmY - this.lastMinimapY) > 1f)
+					|| (Math.abs(mmW - this.lastMinimapW) > 1f)
+					|| (Math.abs(mmH - this.lastMinimapH) > 1f);
+			if (moved) {
+				this.ui.placeMinimapOnScreen(mmX, mmY, mmW, mmH);
+				this.minimapPlaced = true;
+				this.lastMinimapX = mmX;
+				this.lastMinimapY = mmY;
+				this.lastMinimapW = mmW;
+				this.lastMinimapH = mmH;
+			}
+		}
+		else {
+			restoreMinimapIfPlaced();
+		}
+	}
+
+	void makeFont() {
+		if (this.font != null) {
+			this.font.dispose();
+			this.font = null;
+		}
+		final float s = this.unit > 0f ? this.unit : Math.min(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+		final float h = this.layoutHeight > 0 ? this.layoutHeight : Math.max(1, Gdx.graphics.getHeight());
+		final float fdfSize = Math.max(0.012f, ((s * 0.034f) / h) * 0.6f);
+		this.font = RpgControlAdapter.createFont(this.ui, fdfSize);
+		this.fontCapHeight = Math.max(1f, this.font.getCapHeight());
+		this.lastFontUnit = s;
+	}
+
+	private ShaderProgram roundShader() {
+		if ((this.roundShader == null) && !this.roundShaderFailed) {
+			final ShaderProgram shader = new ShaderProgram(ROUND_VERTEX, ROUND_FRAGMENT);
+			if (shader.isCompiled()) {
+				this.roundShader = shader;
+			}
+			else {
+				Gdx.app.error("MeleeUIRpg", "round icon shader: " + shader.getLog());
+				shader.dispose();
+				this.roundShaderFailed = true;
+			}
+		}
+		return this.roundShader;
+	}
+
+	private void ensureAtlas() {
+		if (this.atlasTexture != null) {
+			return;
+		}
+		final int size = 128;
+		final Pixmap pm = new Pixmap(size * 2, size, Pixmap.Format.RGBA8888);
+		pm.setColor(0, 0, 0, 0);
+		pm.fill();
+		final float cx = size * 0.5f;
+		final float cy = size * 0.5f;
+		final float outer = (size * 0.5f) - 2f;
+		for (int y = 0; y < size; y++) {
+			for (int x = 0; x < size; x++) {
+				final float d = (float) Math.hypot((x + 0.5f) - cx, (y + 0.5f) - cy);
+				final float a = clamp(outer - d, 0f, 1f);
+				if (a > 0f) {
+					pm.setColor(1f, 1f, 1f, a);
+					pm.drawPixel(x, y);
+				}
+			}
+		}
+		final float inner = outer - 6.0f;
+		for (int y = 0; y < size; y++) {
+			for (int x = 0; x < size; x++) {
+				final float d = (float) Math.hypot((x + 0.5f) - cx, (y + 0.5f) - cy);
+				final float a = Math.min(clamp(outer - d, 0f, 1f), clamp(d - inner, 0f, 1f));
+				if (a > 0f) {
+					pm.setColor(1f, 1f, 1f, a);
+					pm.drawPixel(size + x, y);
+				}
+			}
+		}
+		pm.setColor(1f, 1f, 1f, 1f);
+		pm.fillRectangle((size * 2) - 4, 0, 4, 4);
+
+		this.atlasTexture = new Texture(pm);
+		this.atlasTexture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+		pm.dispose();
+		this.disc = new TextureRegion(this.atlasTexture, 0, 0, size, size);
+		this.ring = new TextureRegion(this.atlasTexture, size, 0, size, size);
+		this.pixel = new TextureRegion(this.atlasTexture, (size * 2) - 3, 1, 2, 2);
+		// The four quarters of the disc, so a rounded panel is a centre, two edges and four corners rather than a
+		// rectangle with the corners cut off.
+		final int half = size / 2;
+		this.discTL = new TextureRegion(this.atlasTexture, 0, 0, half, half);
+		this.discTR = new TextureRegion(this.atlasTexture, half, 0, half, half);
+		this.discBL = new TextureRegion(this.atlasTexture, 0, half, half, half);
+		this.discBR = new TextureRegion(this.atlasTexture, half, half, half, half);
+	}
+
+	// ----------------------------------------------------------------------------------------------- update loop
+
+	void update(final float deltaTime) {
+		if (!RpgControlAdapter.isEnabled()) {
+			return;
+		}
+		ensureLayout();
+
+		if (this.toastTimer > 0f) {
+			this.toastTimer = Math.max(0f, this.toastTimer - deltaTime);
+			if (this.toastTimer <= 0f) {
+				this.toastMessage = null;
+			}
+		}
+
+		if (this.ui.multiboard != null) {
+			this.ui.multiboard.setRpgHidden(RtsOverlayState.get().rpgMultiboardHidden());
+		}
+
+		if (!RpgControlAdapter.inputAllowed(this.ui)) {
+			releaseCameraFollow();
+			cancelAllPointers();
+			return;
+		}
+
+		final CUnit unit = controlledUnit();
+		final long now = System.nanoTime();
+		trackPendingOrders(unit, now);
+		updateJoystickMovement(unit, now);
+		updateCameraFollow(deltaTime);
+		scanNearbyLoot(unit);
+		this.nearbyShopOrGate = findNearbyInteractable(unit);
+
+		updateItemCarryMode(now, this.actionCurX, this.actionCurY);
+		if (this.actionDragged && ((this.actionKind == DragKind.SKILL) || (this.actionKind == DragKind.ATTACK)
+				|| ((this.actionKind == DragKind.ITEM) && !this.actionCarryingItem))) {
+			updateLiveAim(unit);
+		}
+	}
+
+	static boolean shouldCarryItem(final long heldNanos, final boolean draggedOutsideSlot) {
+		return draggedOutsideSlot || (heldNanos >= CARRY_HOLD_NANOS);
+	}
+
+	private void updateItemCarryMode(final long now, final float x, final float y) {
+		if ((this.actionKind != DragKind.ITEM) || this.actionCarryingItem || (this.actionIndex < 0)
+				|| (this.actionIndex >= ITEM_SLOTS)) {
+			return;
+		}
+		final float distance = (float) Math.hypot(x - this.actionDownX, y - this.actionDownY);
+		final boolean outsideSlot = (distance > this.unit * 0.015f)
+				&& !this.itemSlotRects[this.actionIndex].contains(x, y);
+		if (shouldCarryItem(now - this.actionDownAt, outsideSlot)) {
+			this.actionCarryingItem = true;
+			this.aimWorldValid = false;
+			this.aimLockedEnemy = null;
+		}
+	}
+
+	private void updateLiveAim(final CUnit caster) {
+		if (caster == null) {
+			this.aimWorldValid = false;
+			this.aimLockedEnemy = null;
+			return;
+		}
+		final float dx = this.actionCurX - this.actionDownX;
+		final float dy = this.actionCurY - this.actionDownY;
+		final float len = (float) Math.hypot(dx, dy);
+		if (len < 1f) {
+			this.aimWorldValid = false;
+			this.aimLockedEnemy = null;
+			return;
+		}
+		final float maxDrag = this.unit * 0.22f;
+		final float ratio = clamp(len / maxDrag, 0.12f, 1f);
+		final float reach;
+		if (this.actionKind == DragKind.ATTACK) {
+			reach = Math.max(ATTACK_SEARCH_RANGE, attackRangeOf(caster) + 320f);
+		}
+		else if ((this.actionKind == DragKind.SKILL) && (this.aimShape.range > 0f)) {
+			reach = Math.min(this.aimShape.range, AIM_MAX_WORLD_RANGE);
+		}
+		else {
+			reach = 950f;
+		}
+		this.aimWorldX = caster.getX() + ((dx / len) * reach * ratio);
+		this.aimWorldY = caster.getY() + ((dy / len) * reach * ratio);
+		this.aimWorldValid = true;
+		this.aimLockedEnemy = findNearestEnemyNearPoint(caster, this.aimWorldX, this.aimWorldY, 260f);
+	}
+
+	private void updateJoystickMovement(final CUnit unit, final long now) {
+		if (this.joystickYieldedToItemOrder) {
+			return;
+		}
+		if ((this.joystickPointer == Integer.MIN_VALUE) || (unit == null) || unit.isDead()) {
+			this.busyHoldStartAt = 0L;
+			return;
+		}
+		final RenderUnit selected = this.ui.selectedUnit;
+		if ((selected == null) || (selected.getSimulationUnit() != unit)) {
+			final RenderUnit renderUnit = this.ui.war3MapViewer.getRenderPeer(unit);
+			if (renderUnit != null) {
+				selectUnit(renderUnit);
+			}
+		}
+
+		final float mag = (float) Math.hypot(this.joyNormX, this.joyNormY);
+		final float deadzone = RtsOverlayState.get().rpgJoystickDeadzone();
+		if (mag < deadzone) {
+			this.busyHoldStartAt = 0L;
+			return;
+		}
+		this.followHoldRemainingSec = RtsOverlayState.get().rpgFollowHoldSec();
+
+		if (isBusyCastingOrSwinging(unit)) {
+			if (this.busyHoldStartAt == 0L) {
+				this.busyHoldStartAt = now;
+			}
+			if ((now - this.busyHoldStartAt) < BUSY_OVERRIDE_NANOS) {
+				return;
+			}
+		}
+		else {
+			this.busyHoldStartAt = 0L;
+		}
+
+		final float dirX = this.joyNormX / mag;
+		final float dirY = this.joyNormY / mag;
+		final float dot = (dirX * this.lastOrderDirX) + (dirY * this.lastOrderDirY);
+		final long elapsed = now - this.lastWalkOrderAt;
+		if ((elapsed < REORDER_MIN_NANOS) || ((elapsed < REORDER_MAX_NANOS) && (dot >= REORDER_ANGLE_COS))) {
+			return;
+		}
+		final CAbilityMove move = unit.getFirstAbilityOfType(CAbilityMove.class);
+		if (move == null) {
+			return;
+		}
+		this.ui.unitOrderListener.issuePointOrder(unit.getHandleId(), move.getHandleId(), OrderIds.move,
+				unit.getX() + (dirX * WALK_WORLD_REACH), unit.getY() + (dirY * WALK_WORLD_REACH), false);
+		this.lastOrderDirX = dirX;
+		this.lastOrderDirY = dirY;
+		this.lastWalkOrderAt = now;
+	}
+
+	private void updateCameraFollow(final float deltaTime) {
+		final GameCameraManager camera = this.ui.getCameraManager();
+		if (camera == null) {
+			return;
+		}
+		final RenderUnit target = controlledRender();
+		final boolean scouting = (this.actionKind == DragKind.MINIMAP) || (this.actionKind == DragKind.WORLD_PAN);
+		if (!scouting) {
+			if (this.joystickPointer == Integer.MIN_VALUE) {
+				this.followHoldRemainingSec = Math.max(0f, this.followHoldRemainingSec - deltaTime);
+			}
+			if ((Math.abs(this.lookOffsetX) > 0.5f) || (Math.abs(this.lookOffsetY) > 0.5f)) {
+				final float alpha = Math.min(1f, deltaTime * this.lookReturnLerp);
+				this.lookOffsetX += (0f - this.lookOffsetX) * alpha;
+				this.lookOffsetY += (0f - this.lookOffsetY) * alpha;
+			}
+			else {
+				this.lookOffsetX = 0f;
+				this.lookOffsetY = 0f;
+			}
+		}
+
+		final boolean shouldFollow = (target != null)
+				&& (this.cameraLocked || (this.joystickPointer != Integer.MIN_VALUE)
+						|| (this.followHoldRemainingSec > 0f) || scouting);
+		if (shouldFollow) {
+			if (camera.getTargetControllerUnit() != target) {
+				camera.setTargetController(target, this.lookOffsetX, this.lookOffsetY, false);
+			}
+			else {
+				camera.setTargetControllerOffset(this.lookOffsetX, this.lookOffsetY);
+			}
+			this.followedRender = target;
+		}
+		else if (this.followedRender != null) {
+			if (camera.getTargetControllerUnit() == this.followedRender) {
+				camera.setTargetController(null, 0, 0, false);
+			}
+			this.followedRender = null;
+		}
+	}
+
+	// ----------------------------------------------------------------------------------------------- touch handling
+
+	boolean consumeTakeover() {
+		final boolean taken = this.pointerTakenOver;
+		this.pointerTakenOver = false;
+		return taken;
+	}
+
+	boolean pointerDown(final int pointerId, final float screenX, final float screenYDown) {
+		if (!isActive()) {
+			return false;
+		}
+		ensureLayout();
+		final float x = screenX;
+		final float y = this.layoutHeight - screenYDown;
+		final RtsOverlayState state = RtsOverlayState.get();
+		final RpgHudLayout layout = state.rpgLayout();
+
+		// ④ Joystick: strictly non-penetrating capture.
+		if (layout.module(RpgHudLayout.MOD_JOYSTICK).visible
+				&& (this.joystickPointer == Integer.MIN_VALUE)
+				&& this.joystickCircle.contains(x, y, 1.15f)) {
+			this.joystickPointer = pointerId;
+			this.joystickYieldedToItemOrder = false;
+			updateJoystickVector(x, y);
+			this.followHoldRemainingSec = state.rpgFollowHoldSec();
+			this.lootDrawerOpen = false;
+			hapticTap();
+			return true;
+		}
+
+		// When a shop/building console is open, still allow tapping ② Hero / ③ Warehouse to jump back.
+		if (!hidesConsole()) {
+			if (layout.module(RpgHudLayout.MOD_UNITS).visible) {
+				if (this.heroPortraitRect.contains(x, y)) {
+					selectHeroAndCenter();
+					return true;
+				}
+				if (this.warehousePortraitRect.contains(x, y)) {
+					selectWarehouseAndCenter();
+					return true;
+				}
+			}
+			return false;
+		}
+
+		if (this.lootDrawerOpen) {
+			if (handleLootDrawerTap(x, y)) {
+				return true;
+			}
+			this.lootDrawerOpen = false;
+		}
+
+		// ① Minimap.
+		if (layout.module(RpgHudLayout.MOD_MINIMAP).visible) {
+			if (this.pingBtn.contains(x, y)) {
+				triggerMinimapPing();
+				hapticTap();
+				return true;
+			}
+			if (this.minimapRect.contains(x, y)) {
+				if (this.actionPointer == Integer.MIN_VALUE) {
+					this.actionPointer = pointerId;
+					this.actionKind = DragKind.MINIMAP;
+					lookAtMinimap(screenX, screenYDown);
+				}
+				return true;
+			}
+		}
+
+		// ②③ Hero / Warehouse / Transfer / Follow.
+		if (layout.module(RpgHudLayout.MOD_UNITS).visible) {
+			if (this.heroPortraitRect.contains(x, y)) {
+				selectHeroAndCenter();
+				hapticTap();
+				return true;
+			}
+			if (this.warehousePortraitRect.contains(x, y)) {
+				selectWarehouseAndCenter();
+				hapticTap();
+				return true;
+			}
+			if (this.transferBtn.contains(x, y)) {
+				transferItemsBetweenHeroAndWarehouse();
+				hapticTap();
+				return true;
+			}
+			if (this.cameraLockBtn.contains(x, y)) {
+				this.cameraLocked = !this.cameraLocked;
+				this.lookOffsetX = 0f;
+				this.lookOffsetY = 0f;
+				showToast(this.cameraLocked ? "镜头跟随：开" : "自由视角");
+				hapticTap();
+				return true;
+			}
+		}
+
+		// ⑩ Separate Top Pills — A: Quests / Allies / Chat / Zoom.
+		if (layout.module(RpgHudLayout.MOD_TOP_ACTIONS).visible) {
+			if (this.questBtn.contains(x, y)) {
+				this.ui.menus.toggleQuestDialog();
+				hapticTap();
+				return true;
+			}
+			if (this.alliesBtn.contains(x, y)) {
+				this.ui.menus.toggleAllianceDialog();
+				hapticTap();
+				return true;
+			}
+			if (this.chatBtn.contains(x, y)) {
+				this.ui.menus.toggleChatEntry();
+				hapticTap();
+				return true;
+			}
+			if (this.zoomBtn.contains(x, y)) {
+				cycleCameraZoom();
+				hapticTap();
+				return true;
+			}
+		}
+
+		// ⑧ Separate Top Pills — C: Multiboard & Menu.
+		if (layout.module(RpgHudLayout.MOD_TOP_MENU).visible) {
+			if (this.menuBtn.contains(x, y)) {
+				if (this.ui.openMenuAction != null) {
+					this.ui.openMenuAction.run();
+				}
+				hapticTap();
+				return true;
+			}
+			if (this.multiboardBtn.contains(x, y)) {
+				state.setRpgMultiboardHidden(!state.rpgMultiboardHidden());
+				showToast(state.rpgMultiboardHidden() ? "多面板：已隐藏" : "多面板：已显示");
+				hapticTap();
+				return true;
+			}
+		}
+
+		// ⑤ Classic War3 bottom info panel (tap recenters camera).
+		if (layout.module(RpgHudLayout.MOD_CLASSIC_STATS).visible && this.statsBarRect.contains(x, y)) {
+			this.lookOffsetX = 0f;
+			this.lookOffsetY = 0f;
+			return true;
+		}
+
+		// ⑥ Custom text command buttons from RpgHudLayout.
+		final List<RpgHudLayout.CommandButton> cmds = layout.commands();
+		for (int i = 0; i < cmds.size(); i++) {
+			final RpgHudLayout.CommandButton cb = cmds.get(i);
+			if (cb.visible && this.customCmdRects.get(i).contains(x, y)) {
+				executeCustomCommand(cb);
+				hapticTap();
+				return true;
+			}
+		}
+
+		// ⑨ Collapsible right inventory & Backpack Switch.
+		if (layout.module(RpgHudLayout.MOD_INVENTORY).visible) {
+			if (this.inventoryHeaderRect.contains(x, y)) {
+				state.setRpgInventoryCollapsed(!state.rpgInventoryCollapsed());
+				ensureLayout();
+				showToast(state.rpgInventoryCollapsed() ? "英雄包已折叠" : "英雄包已展开");
+				hapticTap();
+				return true;
+			}
+			if (this.bagSwitchBtn.contains(x, y)) {
+				toggleBagView();
+				hapticTap();
+				return true;
+			}
+			if (!state.rpgInventoryCollapsed()) {
+				for (int i = 0; i < ITEM_SLOTS; i++) {
+					if (this.itemSlotRects[i].contains(x, y)) {
+						beginAction(pointerId, DragKind.ITEM, i, x, y);
+						hapticTap();
+						return true;
+					}
+				}
+			}
+			if (this.inventoryPanelRect.contains(x, y)) {
+				return true;
+			}
+		}
+
+		// 【新增·修复】Item Pickup & Loot List.
+		if (layout.module(RpgHudLayout.MOD_PICKUP).visible) {
+			if (this.pickupBtn.contains(x, y, 1.12f)) {
+				pickupNearestItem(controlledUnit());
+				hapticTap();
+				return true;
+			}
+			if (this.lootListBtn.contains(x, y)) {
+				this.lootDrawerOpen = !this.lootDrawerOpen;
+				hapticTap();
+				return true;
+			}
+		}
+
+		// Contextual NPC / Shop / Waygate interact button.
+		if (layout.module(RpgHudLayout.MOD_NPC).visible && (this.nearbyShopOrGate != null)
+				&& this.npcInteractBtn.contains(x, y)) {
+			interactWithNearbyShopOrGate();
+			hapticTap();
+			return true;
+		}
+
+		if (layout.module(RpgHudLayout.MOD_STOP).visible && this.stopCircle.contains(x, y, 1.15f)) {
+			issueImmediateUnitOrder(OrderIds.stop);
+			showToast("停止 (S)");
+			hapticTap();
+			return true;
+		}
+		if (layout.module(RpgHudLayout.MOD_HOLD).visible && this.holdCircle.contains(x, y, 1.15f)) {
+			issueImmediateUnitOrder(OrderIds.holdposition);
+			showToast("保持原位 (H)");
+			hapticTap();
+			return true;
+		}
+
+		final CUnit driven = controlledUnit();
+		for (int i = 0; i < SKILL_SLOTS; i++) {
+			if (!layout.module(RpgHudLayout.skillModuleId(i)).visible) {
+				continue;
+			}
+			final int skillIdx = (this.skillPage * SKILL_SLOTS) + i;
+			if ((driven != null) && driven.isHero() && !skillSubMenuOpen() && canLearnSkill(driven, skillIdx)
+					&& this.learnCircles[i].contains(x, y, 1.4f)) {
+				learnHeroSkill(skillIdx);
+				hapticTap();
+				return true;
+			}
+			if (this.autoCastCircles[i].contains(x, y, 1.4f) && toggleSkillAutocast(driven, i)) {
+				hapticTap();
+				return true;
+			}
+			if (this.skillCircles[i].contains(x, y, 1.06f)) {
+				beginAction(pointerId, DragKind.SKILL, i, x, y);
+				describeSkillAim(driven, i);
+				hapticTap();
+				return true;
+			}
+		}
+
+		// Combat cluster: attack targets and skill pages.
+		if (layout.module(RpgHudLayout.MOD_COMBAT).visible) {
+			if (this.minionCircle.contains(x, y, 1.15f)) {
+				beginAction(pointerId, DragKind.ATTACK, ATTACK_MINION, x, y);
+				hapticTap();
+				return true;
+			}
+			if (this.gateCircle.contains(x, y, 1.15f)) {
+				beginAction(pointerId, DragKind.ATTACK, ATTACK_GATE, x, y);
+				hapticTap();
+				return true;
+			}
+			if (this.skillPageCircle.contains(x, y, 1.15f)) {
+				if (skillSubMenuOpen() && ((this.skillPage + 1) >= skillPageCount(controlledUnit()))) {
+					this.ui.commands.openMenu(0);
+					this.skillPage = 0;
+					showToast("返回主技能栏");
+				}
+				else {
+					this.skillPage = (this.skillPage + 1) % skillPageCount(controlledUnit());
+					showToast("技能栏：第 " + (this.skillPage + 1) + " 页");
+				}
+				hapticTap();
+				return true;
+			}
+			if (this.attackCircle.contains(x, y, 1.05f)) {
+				beginAction(pointerId, DragKind.ATTACK, 0, x, y);
+				hapticTap();
+				return true;
+			}
+		}
+
+		// Tap floating pickup indicator over ground item.
+		if (tapWorldPickupMarker(x, y)) {
+			hapticTap();
+			return true;
+		}
+
+		// Free world camera swipe candidate even while camera follow is locked.
+		if ((this.actionPointer == Integer.MIN_VALUE) && (this.worldPanCandidate == Integer.MIN_VALUE)) {
+			this.worldPanCandidate = pointerId;
+			this.worldPanStartX = x;
+			this.worldPanStartY = y;
+			this.worldPanLastX = x;
+			this.worldPanLastY = y;
+		}
+		return false;
+	}
+
+	boolean pointerMoved(final int pointerId, final float screenX, final float screenYDown) {
+		if (!isActive()) {
+			return false;
+		}
+		final float x = screenX;
+		final float y = this.layoutHeight - screenYDown;
+
+		if (pointerId == this.joystickPointer) {
+			updateJoystickVector(x, y);
+			return true;
+		}
+		if (pointerId == this.actionPointer) {
+			this.actionCurX = x;
+			this.actionCurY = y;
+			updateItemCarryMode(System.nanoTime(), x, y);
+			if (this.actionKind == DragKind.MINIMAP) {
+				lookAtMinimap(screenX, screenYDown);
+			}
+			else if (this.actionKind == DragKind.WORLD_PAN) {
+				applyWorldSwipe(x, y);
+			}
+			else {
+				final float dist = (float) Math.hypot(x - this.actionDownX, y - this.actionDownY);
+				if (dist > (this.unit * 0.024f)) {
+					this.actionDragged = true;
+				}
+			}
+			return true;
+		}
+		if ((pointerId == this.worldPanCandidate) && hidesConsole()) {
+			final float dist = (float) Math.hypot(x - this.worldPanStartX, y - this.worldPanStartY);
+			if (dist >= (this.unit * SWIPE_SLOP)) {
+				this.worldPanCandidate = Integer.MIN_VALUE;
+				this.actionPointer = pointerId;
+				this.actionKind = DragKind.WORLD_PAN;
+				this.pointerTakenOver = true;
+				applyWorldSwipe(x, y);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	boolean pointerUp(final int pointerId, final float screenX, final float screenYDown, final boolean cancel) {
+		final float x = screenX;
+		final float y = this.layoutHeight - screenYDown;
+
+		if (pointerId == this.joystickPointer) {
+			this.joystickPointer = Integer.MIN_VALUE;
+			this.joyNormX = 0f;
+			this.joyNormY = 0f;
+			this.busyHoldStartAt = 0L;
+			this.followHoldRemainingSec = RtsOverlayState.get().rpgFollowHoldSec();
+			if (!cancel) {
+				stopWalkingIfNotBusy();
+			}
+			return true;
+		}
+		if (pointerId == this.worldPanCandidate) {
+			this.worldPanCandidate = Integer.MIN_VALUE;
+			return false;
+		}
+		if (pointerId == this.actionPointer) {
+			if ((this.actionKind == DragKind.SKILL) && !cancel) {
+				this.actionCurX = x;
+				this.actionCurY = y;
+				this.actionDragged |= Math.hypot(x - this.actionDownX, y - this.actionDownY) > (this.unit * 0.024f);
+				if (this.actionDragged) {
+					updateLiveAim(controlledUnit());
+				}
+			}
+			updateItemCarryMode(System.nanoTime(), x, y);
+			final DragKind kind = this.actionKind;
+			final int idx = this.actionIndex;
+			final boolean dragged = this.actionDragged;
+			final boolean carrying = this.actionCarryingItem;
+			final long heldNanos = System.nanoTime() - this.actionDownAt;
+			final boolean validAim = this.aimWorldValid;
+			final float wx = this.aimWorldX;
+			final float wy = this.aimWorldY;
+			final CUnit lockedEnemy = this.aimLockedEnemy;
+
+			this.actionPointer = Integer.MIN_VALUE;
+			this.actionKind = DragKind.NONE;
+			this.actionIndex = -1;
+			this.actionDragged = false;
+			this.actionCarryingItem = false;
+			this.aimWorldValid = false;
+			this.aimLockedEnemy = null;
+
+			if (!cancel && isActive()) {
+				switch (kind) {
+				case ATTACK:
+					if (idx == ATTACK_ALL) {
+						finishAttackAction(x, y, dragged, validAim, wx, wy, lockedEnemy);
+					}
+					else if (!dragged || !this.cancelCircle.contains(x, y, 1.30f)) {
+						attackSpecial(idx == ATTACK_MINION);
+					}
+					break;
+				case SKILL:
+					finishSkillAction(idx, x, y, dragged, heldNanos, validAim, wx, wy, lockedEnemy);
+					break;
+				case ITEM:
+					finishItemAction(idx, x, y, dragged, carrying, validAim, wx, wy, lockedEnemy);
+					break;
+				case MINIMAP:
+				case WORLD_PAN:
+					break;
+				default:
+					break;
+				}
+			}
+			return true;
+		}
+		return false;
+	}
+
+	private void beginAction(final int pointerId, final DragKind kind, final int index, final float x, final float y) {
+		this.actionPointer = pointerId;
+		this.actionKind = kind;
+		this.actionIndex = index;
+		this.actionDownX = x;
+		this.actionDownY = y;
+		this.actionCurX = x;
+		this.actionCurY = y;
+		this.actionDownAt = System.nanoTime();
+		this.actionDragged = false;
+		this.actionCarryingItem = false;
+		this.aimWorldValid = false;
+		this.aimLockedEnemy = null;
+	}
+
+	private void describeSkillAim(final CUnit unit, final int slotIndex) {
+		this.aimShape.shape = MobileAimShape.Shape.NONE;
+		this.aimShape.range = 0f;
+		this.aimShape.area = 0f;
+		if ((unit == null) || (this.ui.localPlayer == null)) {
+			return;
+		}
+		final CommandCardIcon btn = resolveSkillButton(unit, slotIndex);
+		if (btn == null) {
+			return;
+		}
+		CAbility found = null;
+		for (final CAbility ab : unit.getAbilities()) {
+			if (ab.getHandleId() == btn.getAbilityHandleId()) {
+				found = ab;
+				break;
+			}
+		}
+		this.aimShape.describe(this.ui.war3MapViewer.simulation, unit, this.ui.localPlayer.getId(), found,
+				btn.getOrderId());
+	}
+
+	private void updateJoystickVector(final float x, final float y) {
+		final float dx = x - this.joystickCircle.cx;
+		final float dy = y - this.joystickCircle.cy;
+		final float r = Math.max(1f, this.joystickCircle.r);
+		final float dist = (float) Math.hypot(dx, dy);
+		if (dist > r) {
+			this.joyNormX = dx / dist;
+			this.joyNormY = dy / dist;
+		}
+		else {
+			this.joyNormX = dx / r;
+			this.joyNormY = dy / r;
+		}
+	}
+
+	private void applyWorldSwipe(final float x, final float y) {
+		final float dx = x - this.worldPanLastX;
+		final float dy = y - this.worldPanLastY;
+		this.worldPanLastX = x;
+		this.worldPanLastY = y;
+		final float invert = GameOptions.get().isInvertScreenDrag() ? 1f : -1f;
+		final float scale = (2.1f * RpgControlAdapter.panSpeed()) * invert;
+		this.lookOffsetX = clamp(this.lookOffsetX + (dx * scale), -2400f, 2400f);
+		this.lookOffsetY = clamp(this.lookOffsetY + (dy * scale), -2400f, 2400f);
+	}
+
+	private void lookAtMinimap(final float screenX, final float screenYDown) {
+		final CUnit unit = controlledUnit();
+		if (unit == null) {
+			return;
+		}
+		this.minimapHeap.set(screenX, screenYDown);
+		this.ui.uiViewport.unproject(this.minimapHeap);
+		final Vector2 worldPoint = this.ui.meleeUIMinimap.getWorldPointFromScreen(this.minimapHeap.x,
+				this.minimapHeap.y);
+		if (worldPoint == null) {
+			return;
+		}
+		this.ui.getCameraManager().clampToBounds(worldPoint);
+		this.lookOffsetX = worldPoint.x - unit.getX();
+		this.lookOffsetY = worldPoint.y - unit.getY();
+	}
+
+	// ----------------------------------------------------------------------------------------------- actions
+
+	private void finishAttackAction(final float x, final float y, final boolean dragged, final boolean validAim,
+			final float aimWx, final float aimWy, final CUnit lockedEnemy) {
+		final CUnit unit = controlledUnit();
+		if ((unit == null) || unit.isDead()) {
+			return;
+		}
+		final CAbilityAttack attack = unit.getFirstAbilityOfType(CAbilityAttack.class);
+		if (attack == null) {
+			return;
+		}
+		if (dragged) {
+			if (this.cancelCircle.contains(x, y, 1.30f)) {
+				return;
+			}
+			if (lockedEnemy != null) {
+				this.ui.unitOrderListener.issueTargetOrder(unit.getHandleId(), attack.getHandleId(), OrderIds.attack,
+						lockedEnemy.getHandleId(), false);
+				markAttackOrdered();
+				return;
+			}
+			if (validAim) {
+				this.ui.unitOrderListener.issuePointOrder(unit.getHandleId(), attack.getHandleId(), OrderIds.attack,
+						aimWx, aimWy, false);
+				markAttackOrdered();
+			}
+			return;
+		}
+
+		final long now = System.nanoTime();
+		if (this.attackPending && ((now - this.attackOrderedAt) < ORDER_LAG_NANOS)) {
+			return;
+		}
+		final CBehavior behavior = unit.getCurrentBehavior();
+		if (behavior instanceof CBehaviorAttack) {
+			final CUnit target = ((CBehaviorAttack) behavior).getTarget().visit(AbilityTargetVisitor.UNIT);
+			if ((target != null) && !target.isDead()) {
+				return;
+			}
+		}
+		final CUnit target = findNearestEnemy(unit, Math.max(ATTACK_SEARCH_RANGE, attackRangeOf(unit) + 280f));
+		if (target != null) {
+			this.ui.unitOrderListener.issueTargetOrder(unit.getHandleId(), attack.getHandleId(), OrderIds.attack,
+					target.getHandleId(), false);
+			markAttackOrdered();
+		}
+		else {
+			final float rad = (float) Math.toRadians(unit.getFacing());
+			this.ui.unitOrderListener.issuePointOrder(unit.getHandleId(), attack.getHandleId(), OrderIds.attack,
+					unit.getX() + ((float) Math.cos(rad) * 260f), unit.getY() + ((float) Math.sin(rad) * 260f), false);
+			markAttackOrdered();
+		}
+	}
+
+	private void attackSpecial(final boolean minionsOnly) {
+		final CUnit unit = controlledUnit();
+		if ((unit == null) || unit.isDead()) {
+			return;
+		}
+		final float reach = Math.max(800f, attackRangeOf(unit) + 250f);
+		final CWidget target = minionsOnly ? pickAttackUnit(unit, reach, true)
+				: pickStructureOrGate(unit, Math.max(reach, 1000f));
+		if (target == null) {
+			showToast(minionsOnly ? "附近没有可攻击的小兵" : "附近没有建筑或传送门");
+			return;
+		}
+		if (!minionsOnly && isPortalUnit(unit, target)) {
+			if (!issueSmartOrder(unit, target)) {
+				final CAbilityMove move = unit.getFirstAbilityOfType(CAbilityMove.class);
+				if (move != null) {
+					this.ui.unitOrderListener.issuePointOrder(unit.getHandleId(), move.getHandleId(), OrderIds.smart,
+							target.getX(), target.getY(), false);
+				}
+			}
+			return;
+		}
+		final CBehavior behavior = unit.getCurrentBehavior();
+		if (behavior instanceof CBehaviorAttack) {
+			final CUnit currentUnit = ((CBehaviorAttack) behavior).getTarget().visit(AbilityTargetVisitor.UNIT);
+			final CDestructable currentDest = ((CBehaviorAttack) behavior).getTarget().visit(AbilityTargetVisitor.DESTRUCTABLE);
+			if ((minionsOnly && (currentUnit != null) && !currentUnit.isDead() && !currentUnit.isHero()
+					&& !currentUnit.isBuilding()) || (!minionsOnly && (((currentUnit != null) && !currentUnit.isDead()
+					&& currentUnit.isBuilding()) || ((currentDest != null) && !currentDest.isDead())))) {
+				return;
+			}
+		}
+		final long now = System.nanoTime();
+		if (this.attackPending && ((now - this.attackOrderedAt) < ORDER_LAG_NANOS)) {
+			return;
+		}
+		final CAbility ability = attackAbilityFor(unit, target);
+		if (ability != null) {
+			this.ui.unitOrderListener.issueTargetOrder(unit.getHandleId(), ability.getHandleId(), OrderIds.attack,
+					target.getHandleId(), false);
+			markAttackOrdered();
+		}
+	}
+
+	private CAbility attackAbilityFor(final CUnit unit, final CWidget target) {
+		for (final CAbility ability : unit.getAbilities()) {
+			ability.checkCanTarget(this.ui.war3MapViewer.simulation, unit, this.ui.localPlayer.getId(), OrderIds.attack,
+					false, target, CWidgetAbilityTargetCheckReceiver.INSTANCE.reset());
+			if (CWidgetAbilityTargetCheckReceiver.INSTANCE.getTarget() != null) {
+				return ability;
+			}
+		}
+		return null;
+	}
+
+	private CUnit pickAttackUnit(final CUnit caster, final float reach, final boolean minionsOnly) {
+		final CSimulation game = this.ui.war3MapViewer.simulation;
+		final int playerIndex = this.ui.localPlayer.getId();
+		final int priority = minionsOnly ? GameOptions.get().getCreepPriority() : GameOptions.get().getTargetPriority();
+		CUnit best = null;
+		float bestScore = Float.MAX_VALUE;
+		float bestDistance = Float.MAX_VALUE;
+		for (final CUnit candidate : game.getUnits()) {
+			if ((candidate == caster) || candidate.isDead() || candidate.isHidden() || candidate.isInvulnerable()
+					|| !candidate.isVisible(game, playerIndex) || (candidate.getPlayerIndex() == playerIndex)
+					|| this.ui.localPlayer.hasAlliance(candidate.getPlayerIndex(), CAllianceType.PASSIVE)
+					|| (minionsOnly ? (candidate.isHero() || candidate.isBuilding()) : !candidate.isBuilding())) {
+				continue;
+			}
+			final float distance = distanceSquared(caster, candidate);
+			if ((distance > (reach * reach)) || (attackAbilityFor(caster, candidate) == null)) {
+				continue;
+			}
+			final float life = Math.max(0f, candidate.getLife());
+			final float score = priority == GameOptions.TARGET_LOWEST_HEALTH_PERCENT
+					? life / Math.max(1f, candidate.getMaximumLife())
+					: (priority == GameOptions.TARGET_LOWEST_HEALTH ? life : distance);
+			if ((score < bestScore) || ((score == bestScore) && (distance < bestDistance))) {
+				best = candidate;
+				bestScore = score;
+				bestDistance = distance;
+			}
+		}
+		return best;
+	}
+
+	private CWidget pickStructureOrGate(final CUnit caster, final float reach) {
+		final CSimulation game = this.ui.war3MapViewer.simulation;
+		CWidget best = pickAttackUnit(caster, reach, false);
+		float bestDistance = best == null ? reach * reach : distanceSquared(caster, best);
+		for (final CDestructable candidate : game.getDestructables()) {
+			if (candidate.isDead() || candidate.isInvulnerable()) {
+				continue;
+			}
+			final float distance = distanceSquared(caster, candidate);
+			if ((distance < bestDistance) && (attackAbilityFor(caster, candidate) != null)) {
+				best = candidate;
+				bestDistance = distance;
+			}
+		}
+		final float portalReach = Math.max(reach, 1400f);
+		for (final CUnit candidate : game.getUnits()) {
+			if (!candidate.isVisible(game, this.ui.localPlayer.getId()) || !isPortalUnit(caster, candidate)) {
+				continue;
+			}
+			final float distance = distanceSquared(caster, candidate);
+			if ((distance <= (portalReach * portalReach)) && ((best == null) || (distance <= bestDistance))) {
+				best = candidate;
+				bestDistance = distance;
+			}
+		}
+		return best;
+	}
+
+	private boolean isPortalUnit(final CUnit caster, final CWidget target) {
+		if (!(target instanceof CUnit)) {
+			return false;
+		}
+		final CUnit unit = (CUnit) target;
+		if ((unit == caster) || unit.isDead() || unit.isHidden()) {
+			return false;
+		}
+		final CSimulation game = this.ui.war3MapViewer.simulation;
+		if (CAbilityWayGate.getWayGateAbility(game, caster, unit, true, false) != null) {
+			return true;
+		}
+		final boolean friendlyOrNeutral = (unit.getPlayerIndex() == caster.getPlayerIndex())
+				|| this.ui.localPlayer.hasAlliance(unit.getPlayerIndex(), CAllianceType.PASSIVE)
+				|| game.isNeutralPlayer(unit.getPlayerIndex());
+		if (!friendlyOrNeutral || unit.isHero() || (unit.getFirstAbilityOfType(CAbilitySellItems.class) != null)
+				|| (unit.getFirstAbilityOfType(CAbilitySellUnits.class) != null) || (unit.getUnitType() == null)) {
+			return false;
+		}
+		final String name = unit.getUnitType().getName();
+		if (name == null) {
+			return false;
+		}
+		final String lower = name.toLowerCase(Locale.ROOT);
+		return lower.contains("portal") || lower.contains("waygate") || lower.contains("twin gate");
+	}
+
+	private static float distanceSquared(final CWidget from, final CWidget to) {
+		final float dx = from.getX() - to.getX();
+		final float dy = from.getY() - to.getY();
+		return (dx * dx) + (dy * dy);
+	}
+
+	boolean toggleSkillAutocast(final CUnit unit, final int slot) {
+		final CommandCardIcon button = resolveSkillButton(unit, slot);
+		if ((button == null) || !button.isAutoCastCapable()) {
+			return false;
+		}
+		button.onClick(Input.Buttons.RIGHT);
+		showToast("切换自动施法");
+		return true;
+	}
+
+	static final class SkillInfo {
+		final String title;
+		final String body;
+
+		SkillInfo(final String title, final String body) {
+			this.title = title;
+			this.body = body;
+		}
+	}
+
+	static boolean isSkillInfoHold(final long heldNanos, final boolean dragged) {
+		return !dragged && (heldNanos >= SKILL_INFO_HOLD_NANOS);
+	}
+
+	SkillInfo skillInfo(final CUnit unit, final int slot) {
+		if ((unit == null) || (slot < 0) || (slot >= SKILL_SLOTS)) {
+			return null;
+		}
+		final CommandCardIcon button = resolveSkillButton(unit, slot);
+		if (button != null) {
+			final SkillInfo info = skillInfoText(button.getToolTip(), button.getUberTip());
+			if (info != null) {
+				return info;
+			}
+		}
+		final CAbilityHero heroData = unit.getHeroData();
+		if ((heroData == null) || skillSubMenuOpen()) {
+			return null;
+		}
+		final List<War3ID> skills = orderedHeroSkills(heroData);
+		final int index = (this.skillPage * SKILL_SLOTS) + slot;
+		if (index >= skills.size()) {
+			return null;
+		}
+		final War3ID skillId = skills.get(index);
+		final AbilityUI abilityUI = this.ui.war3MapViewer.getAbilityDataUI().getUI(skillId);
+		if (abilityUI == null) {
+			return null;
+		}
+		int level = 0;
+		for (final CAbility ability : unit.getAbilities()) {
+			if (!(ability instanceof CAbilityHero) && skillId.equals(ability.getAlias())) {
+				level = ability instanceof CLevelingAbility ? Math.max(1, ((CLevelingAbility) ability).getLevel()) : 1;
+				break;
+			}
+		}
+		IconUI icon = level > 0 ? abilityUI.getOnIconUI(level - 1) : abilityUI.getLearnIconUI();
+		if (icon == null) {
+			icon = abilityUI.getLearnIconUI();
+		}
+		if (icon == null) {
+			icon = abilityUI.getOnIconUI(0);
+		}
+		return icon == null ? null : skillInfoText(icon.getToolTip(), icon.getUberTip());
+	}
+
+	private static SkillInfo skillInfoText(final String title, final String body) {
+		final String name = MeleeUIMobile.plain(title).trim();
+		final String description = MeleeUIMobile.plain(body).trim();
+		return name.isEmpty() && description.isEmpty() ? null
+				: new SkillInfo(name.isEmpty() ? "技能" : name, description);
+	}
+
+	private void finishSkillAction(final int slotIndex, final float x, final float y, final boolean dragged,
+			final long heldNanos, final boolean validAim, final float aimWx, final float aimWy,
+			final CUnit lockedEnemy) {
+		final CUnit unit = controlledUnit();
+		if ((unit == null) || unit.isDead()) {
+			return;
+		}
+		if (dragged && this.cancelCircle.contains(x, y, 1.30f)) {
+			this.ui.commands.cancelActiveCommand();
+			return;
+		}
+
+		// Inspecting a skill consumes the hold even if no frame was drawn before release.
+		if (isSkillInfoHold(heldNanos, dragged) && (skillInfo(unit, slotIndex) != null)) {
+			return;
+		}
+		final CommandCardIcon button = resolveSkillButton(unit, slotIndex);
+		if (button == null) {
+			return;
+		}
+		if (!dragged && button.isAutoCastCapable() && (heldNanos >= AUTOCAST_HOLD_NANOS)) {
+			button.onClick(Input.Buttons.RIGHT);
+			showToast("切换自动施法");
+			return;
+		}
+
+		final boolean menuButton = button.isMenuButton();
+		button.onClick(Input.Buttons.LEFT);
+		if (menuButton) {
+			this.skillPage = 0;
+			return;
+		}
+		markSpellOrdered();
+
+		if (this.ui.activeCommand != null) {
+			if (dragged && validAim) {
+				if ((lockedEnemy != null) && castActiveCommandOnUnit(lockedEnemy)) {
+					return;
+				}
+				if (castActiveCommandOnPoint(aimWx, aimWy)) {
+					return;
+				}
+				quickCastActiveCommand(unit);
+			}
+			else if (RtsOverlayState.get().rpgQuickCast()) {
+				quickCastActiveCommand(unit);
+			}
+		}
+	}
+
+	private void finishItemAction(final int slotIndex, final float x, final float y, final boolean dragged,
+			final boolean carrying, final boolean validAim, final float aimWx, final float aimWy,
+			final CUnit lockedEnemy) {
+		final CUnit owner = inventoryOwnerUnit();
+		if ((owner == null) || owner.isDead()) {
+			return;
+		}
+		final CAbilityInventory inv = owner.getInventoryData();
+		if (inv == null) {
+			return;
+		}
+		final CItem item = inv.getItemInSlot(slotIndex);
+		if (item == null) {
+			return;
+		}
+		if ((carrying || dragged) && this.cancelCircle.contains(x, y, 1.30f)) {
+			this.ui.commands.cancelActiveCommand();
+			return;
+		}
+		if (carrying) {
+			dropOrMoveCarriedItem(owner, inv, item, slotIndex, x, y);
+			return;
+		}
+
+		final RenderUnit prevSelected = this.ui.selectedUnit;
+		final RenderUnit ownerRender = this.ui.war3MapViewer.getRenderPeer(owner);
+		final boolean switchedTemp = (ownerRender != null) && (prevSelected != ownerRender);
+		if (switchedTemp) {
+			selectUnit(ownerRender);
+		}
+		final CommandCardIcon icon = inventoryIconForSlot(slotIndex);
+		if (icon != null) {
+			icon.onClick(Input.Buttons.LEFT);
+			markSpellOrdered();
+			if (this.ui.activeCommand != null) {
+				if (dragged && validAim) {
+					if ((lockedEnemy != null) && castActiveCommandOnUnit(lockedEnemy)) {
+						// cast succeeded
+					}
+					else if (!castActiveCommandOnPoint(aimWx, aimWy)) {
+						quickCastActiveCommand(owner);
+					}
+				}
+				else if (RtsOverlayState.get().rpgQuickCast()) {
+					quickCastActiveCommand(owner);
+				}
+			}
+		}
+		if (switchedTemp && (prevSelected != null) && !prevSelected.getSimulationUnit().isDead()
+				&& (this.ui.activeCommand == null)) {
+			selectUnit(prevSelected);
+		}
+	}
+
+	private void dropOrMoveCarriedItem(final CUnit carrier, final CAbilityInventory inv, final CItem item,
+			final int fromSlot, final float x, final float y) {
+		for (int i = 0; i < ITEM_SLOTS; i++) {
+			if (this.itemSlotRects[i].contains(x, y)) {
+				if (i != fromSlot) {
+					this.ui.unitOrderListener.issueTargetOrder(carrier.getHandleId(), inv.getHandleId(),
+							OrderIds.itemDragFirst(this.ui.war3MapViewer.getGameData().isUseNineItemInventory()) + i,
+							item.getHandleId(), false);
+				}
+				return;
+			}
+		}
+		if (this.heroPortraitRect.contains(x, y)) {
+			final CUnit hero = localHero();
+			if ((hero != null) && (hero != carrier)) {
+				yieldJoystickToItemOrder(carrier);
+				this.ui.unitOrderListener.issueDropItemAtTargetOrder(carrier.getHandleId(), inv.getHandleId(),
+						OrderIds.dropitem, item.getHandleId(), hero.getHandleId(), false);
+				showToast("物品已转移给主英雄");
+			}
+			return;
+		}
+		if (this.warehousePortraitRect.contains(x, y)) {
+			final CUnit wh = findWarehouse();
+			if ((wh != null) && (wh != carrier)) {
+				yieldJoystickToItemOrder(carrier);
+				this.ui.unitOrderListener.issueDropItemAtTargetOrder(carrier.getHandleId(), inv.getHandleId(),
+						OrderIds.dropitem, item.getHandleId(), wh.getHandleId(), false);
+				showToast("物品已转移给仓库助手");
+			}
+			return;
+		}
+		if (this.inventoryPanelRect.contains(x, y)) {
+			return;
+		}
+		yieldJoystickToItemOrder(carrier);
+		this.ui.screenToWorld(Math.round(x), Math.round(this.layoutHeight - y), this.worldHeap);
+		final CUnit receiver = findCarryReceiverNear(carrier, this.worldHeap[0], this.worldHeap[1]);
+		if (receiver != null) {
+			this.ui.unitOrderListener.issueDropItemAtTargetOrder(carrier.getHandleId(), inv.getHandleId(),
+					OrderIds.dropitem, item.getHandleId(), receiver.getHandleId(), false);
+		}
+		else {
+			this.ui.unitOrderListener.issueDropItemAtPointOrder(carrier.getHandleId(), inv.getHandleId(),
+					OrderIds.dropitem, item.getHandleId(), this.worldHeap[0], this.worldHeap[1], false);
+		}
+	}
+
+	private void quickCastActiveCommand(final CUnit caster) {
+		if (this.ui.activeCommand == null) {
+			return;
+		}
+		final CUnit enemy = findNearestEnemy(caster, ATTACK_SEARCH_RANGE);
+		if ((enemy != null) && castActiveCommandOnUnit(enemy)) {
+			return;
+		}
+		if (castActiveCommandOnUnit(caster)) {
+			return;
+		}
+		final float tx;
+		final float ty;
+		if (enemy != null) {
+			tx = enemy.getX();
+			ty = enemy.getY();
+		}
+		else {
+			final float rad = (float) Math.toRadians(caster.getFacing());
+			tx = caster.getX() + ((float) Math.cos(rad) * 420f);
+			ty = caster.getY() + ((float) Math.sin(rad) * 420f);
+		}
+		castActiveCommandOnPoint(tx, ty);
+	}
+
+	private boolean castActiveCommandOnUnit(final CUnit target) {
+		if ((this.ui.activeCommand == null) || (this.ui.activeCommandUnit == null) || (target == null)) {
+			return false;
+		}
+		final CWidgetAbilityTargetCheckReceiver receiver = CWidgetAbilityTargetCheckReceiver.INSTANCE.reset();
+		this.ui.activeCommand.checkCanTarget(this.ui.war3MapViewer.simulation,
+				this.ui.activeCommandUnit.getSimulationUnit(), this.ui.localPlayer.getId(),
+				this.ui.activeCommandOrderId, false, target, receiver);
+		if (receiver.getTarget() == null) {
+			return false;
+		}
+		final RenderWidget renderTarget = this.ui.war3MapViewer.getRenderPeer(receiver.getTarget());
+		if (renderTarget != null) {
+			this.ui.commands.useActiveCommandOnUnit(false, renderTarget);
+			return true;
+		}
+		return false;
+	}
+
+	private boolean castActiveCommandOnPoint(final float worldX, final float worldY) {
+		if ((this.ui.activeCommand == null) || (this.ui.activeCommandUnit == null)) {
+			return false;
+		}
+		final AbilityPointTarget point = new AbilityPointTarget(worldX, worldY);
+		final BooleanAbilityTargetCheckReceiver<AbilityPointTarget> receiver = BooleanAbilityTargetCheckReceiver
+				.<AbilityPointTarget>getInstance().reset();
+		this.ui.activeCommand.checkCanTarget(this.ui.war3MapViewer.simulation,
+				this.ui.activeCommandUnit.getSimulationUnit(), this.ui.localPlayer.getId(),
+				this.ui.activeCommandOrderId, false, point, receiver);
+		if (!receiver.isTargetable()) {
+			return false;
+		}
+		this.ui.unitOrderListener.issuePointOrder(this.ui.activeCommandUnit.getSimulationUnit().getHandleId(),
+				this.ui.activeCommand.getHandleId(), this.ui.activeCommandOrderId, worldX, worldY, false);
+		this.ui.commands.cancelActiveCommand();
+		return true;
+	}
+
+	private void selectHeroAndCenter() {
+		final CUnit hero = localHero();
+		if (hero == null) {
+			return;
+		}
+		final RenderUnit render = this.ui.war3MapViewer.getRenderPeer(hero);
+		if (render != null) {
+			selectUnit(render);
+			this.viewingWarehouseBag = false;
+			this.lookOffsetX = 0f;
+			this.lookOffsetY = 0f;
+			this.followHoldRemainingSec = RtsOverlayState.get().rpgFollowHoldSec();
+		}
+	}
+
+	private void selectWarehouseAndCenter() {
+		final CUnit wh = findWarehouse();
+		if (wh == null) {
+			showToast("当前地图未检测到仓库单位");
+			return;
+		}
+		final RenderUnit render = this.ui.war3MapViewer.getRenderPeer(wh);
+		if (render != null) {
+			selectUnit(render);
+			this.viewingWarehouseBag = true;
+			this.lookOffsetX = 0f;
+			this.lookOffsetY = 0f;
+			this.followHoldRemainingSec = RtsOverlayState.get().rpgFollowHoldSec();
+		}
+	}
+
+	private void toggleBagView() {
+		final CUnit wh = findWarehouse();
+		if (wh == null) {
+			this.viewingWarehouseBag = false;
+			showToast("未找到仓库单位");
+			return;
+		}
+		this.viewingWarehouseBag = !this.viewingWarehouseBag;
+		showToast(this.viewingWarehouseBag ? "物品栏：仓库包" : "物品栏：英雄包");
+	}
+
+	private void transferItemsBetweenHeroAndWarehouse() {
+		final CUnit hero = localHero();
+		final CUnit wh = findWarehouse();
+		if ((hero == null) || (wh == null)) {
+			showToast("需要同时拥有英雄和仓库");
+			return;
+		}
+		final CUnit from = this.viewingWarehouseBag ? wh : hero;
+		final CUnit to = this.viewingWarehouseBag ? hero : wh;
+		final CAbilityInventory inv = from.getInventoryData();
+		if (inv == null) {
+			return;
+		}
+		for (int i = 0; i < ITEM_SLOTS; i++) {
+			final CItem item = inv.getItemInSlot(i);
+			if (item != null) {
+				this.ui.unitOrderListener.issueDropItemAtTargetOrder(from.getHandleId(), inv.getHandleId(),
+						OrderIds.dropitem, item.getHandleId(), to.getHandleId(), false);
+				showToast(this.viewingWarehouseBag ? "仓库 -> 英雄 传物" : "英雄 -> 仓库 传物");
+				return;
+			}
+		}
+		showToast("当前背包没有可转移物品");
+	}
+
+	private void pickupNearestItem(final CUnit picker) {
+		if ((picker == null) || picker.isDead()) {
+			return;
+		}
+		scanNearbyLoot(picker);
+		if (this.nearbyLoot.isEmpty()) {
+			showToast("周围没有可拾取的地面物品");
+			return;
+		}
+		final CItem item = this.nearbyLoot.get(0);
+		if (issueSmartOrder(picker, item)) {
+			showToast("拾取：" + itemName(item));
+		}
+		else {
+			showToast("背包已满或无法拾取");
+		}
+	}
+
+	private boolean handleLootDrawerTap(final float x, final float y) {
+		if (!this.lootDrawerRect.contains(x, y)) {
+			return false;
+		}
+		if (this.lootPetBtn.contains(x, y)) {
+			final CUnit wh = findWarehouse();
+			if (wh == null) {
+				showToast("未找到仓库助手");
+			}
+			else if (!this.nearbyLoot.isEmpty() && issueSmartOrder(wh, this.nearbyLoot.get(0))) {
+				showToast("已派仓库拾取：" + itemName(this.nearbyLoot.get(0)));
+			}
+			this.lootDrawerOpen = false;
+			hapticTap();
+			return true;
+		}
+		final int count = Math.min(MAX_NEARBY_LOOT, this.nearbyLoot.size());
+		for (int i = 0; i < count; i++) {
+			if (this.lootRowRects[i].contains(x, y)) {
+				final CUnit picker = controlledUnit();
+				if ((picker != null) && issueSmartOrder(picker, this.nearbyLoot.get(i))) {
+					showToast("拾取：" + itemName(this.nearbyLoot.get(i)));
+				}
+				this.lootDrawerOpen = false;
+				hapticTap();
+				return true;
+			}
+		}
+		return true;
+	}
+
+	private void executeCustomCommand(final RpgHudLayout.CommandButton cb) {
+		if (RpgHudLayout.CMD_ESCAPE.equals(cb.command)) {
+			this.ui.keyDown(Input.Keys.ESCAPE);
+			this.ui.keyUp(Input.Keys.ESCAPE);
+			showToast("按键：ESC");
+			return;
+		}
+		if ((cb.command != null) && !cb.command.isEmpty() && (this.ui.chat != null)) {
+			this.ui.chat.sendQuickText(cb.command);
+			showToast("指令：" + cb.command);
+		}
+	}
+
+	private void triggerMinimapPing() {
+		final CUnit unit = controlledUnit();
+		if (unit == null) {
+			return;
+		}
+		this.ui.minimapPanel.sendMinimapSignal(unit.getX(), unit.getY());
+		showToast("已发送小地图信号");
+	}
+
+	private void cycleCameraZoom() {
+		this.zoomIndex = (this.zoomIndex + 1) % this.zoomPresets.length;
+		final float zoom = this.zoomPresets[this.zoomIndex];
+		RtsOverlayState.get().setViewZoom(zoom);
+		showToast(String.format(Locale.ROOT, "视距 %.2fx", zoom));
+	}
+
+	private void interactWithNearbyShopOrGate() {
+		final CUnit target = this.nearbyShopOrGate;
+		if (target == null) {
+			return;
+		}
+		if (target.getFirstAbilityOfType(CAbilityWayGate.class) != null) {
+			final CUnit driven = controlledUnit();
+			if (driven != null) {
+				if (!issueSmartOrder(driven, target)) {
+					final CAbilityMove move = driven.getFirstAbilityOfType(CAbilityMove.class);
+					if (move != null) {
+						this.ui.unitOrderListener.issuePointOrder(driven.getHandleId(), move.getHandleId(),
+								OrderIds.smart, target.getX(), target.getY(), false);
+					}
+				}
+				showToast("前往传送门");
+			}
+			return;
+		}
+		final RenderUnit render = this.ui.war3MapViewer.getRenderPeer(target);
+		if (render != null) {
+			selectUnit(render);
+			showToast("交互：" + target.getName());
+		}
+	}
+
+	private boolean tapWorldPickupMarker(final float x, final float y) {
+		if (this.nearbyLoot.isEmpty()) {
+			return false;
+		}
+		final CItem item = this.nearbyLoot.get(0);
+		this.worldHeap[0] = item.getX();
+		this.worldHeap[1] = item.getY();
+		this.worldHeap[2] = this.ui.war3MapViewer.terrain.getGroundHeight(item.getX(), item.getY()) + 125f;
+		this.ui.worldToScreen(this.worldHeap, this.screenHeap);
+		final float sx = this.screenHeap[0];
+		final float sy = this.layoutHeight - this.screenHeap[1];
+		final float r = this.unit * 0.055f;
+		if ((((x - sx) * (x - sx)) + ((y - sy) * (y - sy))) <= (r * r)) {
+			pickupNearestItem(controlledUnit());
+			return true;
+		}
+		return false;
+	}
+
+	// ----------------------------------------------------------------------------------------------- rendering
+
+	void renderWorldBars(final SpriteBatch batch) {
+		if (!isActive() || (this.ui.localPlayer == null)) {
+			return;
+		}
+		ensureLayout();
+		ensureAtlas();
+		beginScreenOverlay(batch);
+		try {
+			final CSimulation game = this.ui.war3MapViewer.simulation;
+			final int localIndex = this.ui.localPlayer.getId();
+			for (final RenderUnit ru : this.ui.war3MapViewer.units) {
+				final CUnit u = ru.getSimulationUnit();
+				if (u.isDead() || u.isHidden() || !RpgControlAdapter.isShown(this.ui, ru)
+						|| (u.getMaximumLife() <= 0) || !ru.isSelectable(game, localIndex)
+						|| (u.isInvulnerable() && game.isNeutralPlayer(u.getPlayerIndex()))) {
+					continue;
+				}
+				float top = ru.getZ();
+				final Bounds bounds = ru.getInstance().getBounds();
+				final BoundingBox box = bounds == null ? null : bounds.getBoundingBox();
+				if (box != null) {
+					top += box.max.z;
+				}
+				this.worldHeap[0] = ru.getX();
+				this.worldHeap[1] = ru.getY();
+				this.worldHeap[2] = top;
+				this.ui.worldToScreen(this.worldHeap, this.screenHeap);
+				final float sx = this.screenHeap[0];
+				final float sy = (this.layoutHeight - this.screenHeap[1]) + (this.unit * 0.012f);
+				if ((sx < -80f) || (sx > (this.layoutWidth + 80f)) || (sy < 0f) || (sy > (this.layoutHeight + 40f))) {
+					continue;
+				}
+				final int owner = u.getPlayerIndex();
+				final boolean own = owner == localIndex;
+				final boolean ally = own || this.ui.localPlayer.hasAlliance(owner, CAllianceType.PASSIVE);
+				final boolean neutral = !ally && game.isNeutralPlayer(owner);
+				final float r = own ? 0.35f : ally ? 0.22f : neutral ? 0.92f : 0.92f;
+				final float g = own ? 0.92f : ally ? 0.72f : neutral ? 0.62f : 0.22f;
+				final float b = own ? 0.35f : ally ? 0.30f : neutral ? 0.20f : 0.22f;
+				final float frac = clamp(u.getLife() / Math.max(1f, u.getMaximumLife()), 0f, 1f);
+				final float barW = u.isHero() ? (this.unit * 0.115f)
+						: u.isBuilding() ? (this.unit * 0.095f) : (this.unit * 0.056f);
+				final float barH = u.isHero() ? (this.unit * 0.013f) : (this.unit * 0.008f);
+				drawRect(batch, sx - (barW * 0.5f) - 1f, sy - 1f, barW + 2f, barH + 2f, 0f, 0f, 0f, 0.75f);
+				drawRect(batch, sx - (barW * 0.5f), sy, barW * frac, barH, r, g, b, 0.95f);
+				if (u.isHero() && (u.getMaximumMana() > 0)) {
+					final float mpFrac = clamp(u.getMana() / u.getMaximumMana(), 0f, 1f);
+					final float mpH = this.unit * 0.0055f;
+					drawRect(batch, sx - (barW * 0.5f) - 1f, sy - mpH - 2f, barW + 2f, mpH + 1f, 0f, 0f, 0f, 0.75f);
+					drawRect(batch, sx - (barW * 0.5f), sy - mpH - 1f, barW * mpFrac, mpH, 0.22f, 0.62f, 0.96f, 0.95f);
+				}
+			}
+
+			// Floating world pickup badge above nearest ground item (rendered circular!).
+			if (!this.nearbyLoot.isEmpty()) {
+				final CItem nearest = this.nearbyLoot.get(0);
+				this.worldHeap[0] = nearest.getX();
+				this.worldHeap[1] = nearest.getY();
+				this.worldHeap[2] = this.ui.war3MapViewer.terrain.getGroundHeight(nearest.getX(), nearest.getY()) + 125f;
+				this.ui.worldToScreen(this.worldHeap, this.screenHeap);
+				final float sx = this.screenHeap[0];
+				final float sy = this.layoutHeight - this.screenHeap[1];
+				if ((sx > 0) && (sx < this.layoutWidth) && (sy > 0) && (sy < this.layoutHeight)) {
+					final float pr = this.unit * 0.028f;
+					drawCircle(batch, this.disc, sx, sy, pr * 1.15f, 0.05f, 0.08f, 0.10f, 0.68f);
+					drawRoundIcon(batch, itemIconTexture(nearest), sx, sy, pr, 0f, 1f, 1f, 1f, 0.96f);
+					drawCircle(batch, this.ring, sx, sy, pr * 1.15f, 0.96f, 0.82f, 0.35f, 0.92f);
+				}
+			}
+
+			// Live 3D ground aiming ring / direction beam when dragging a skill, item, or Attack orb!
+			renderWorldAimOverlay(batch);
+		}
+		finally {
+			endScreenOverlay(batch);
+		}
+	}
+
+	private void renderWorldAimOverlay(final SpriteBatch batch) {
+		if ((this.actionPointer == Integer.MIN_VALUE) || !this.actionDragged || this.actionCarryingItem
+				|| !this.aimWorldValid) {
+			return;
+		}
+		if ((this.actionKind != DragKind.SKILL) && (this.actionKind != DragKind.ATTACK)
+				&& (this.actionKind != DragKind.ITEM)) {
+			return;
+		}
+		final CUnit caster = controlledUnit();
+		if (caster == null) {
+			return;
+		}
+		final boolean overCancel = this.cancelCircle.contains(this.actionCurX, this.actionCurY, 1.30f);
+		final float r = overCancel ? 0.96f : (this.actionKind == DragKind.ATTACK ? 1.0f : 0.25f);
+		final float g = overCancel ? 0.25f : (this.actionKind == DragKind.ATTACK ? 0.62f : 0.92f);
+		final float b = overCancel ? 0.30f : (this.actionKind == DragKind.ATTACK ? 0.22f : 0.86f);
+		final float thin = Math.max(1.5f, this.unit * 0.004f);
+		final float thick = Math.max(2.5f, this.unit * 0.007f);
+
+		final float range = (this.actionKind == DragKind.ATTACK)
+				? Math.max(ATTACK_SEARCH_RANGE, attackRangeOf(caster) + 280f)
+				: (this.aimShape.range > 0f ? Math.min(this.aimShape.range, AIM_MAX_WORLD_RANGE) : 900f);
+		drawGroundRing(batch, caster.getX(), caster.getY(), range, thin, r, g, b, 0.45f);
+		drawGroundSegment(batch, caster.getX(), caster.getY(), this.aimWorldX, this.aimWorldY, thick, r, g, b, 0.85f);
+		final float aoe = ((this.actionKind == DragKind.SKILL) && (this.aimShape.area > 30f))
+				? this.aimShape.area : 110f;
+		drawGroundRing(batch, this.aimWorldX, this.aimWorldY, aoe, thick, r, g, b, 0.90f);
+		if (this.aimLockedEnemy != null) {
+			drawGroundRing(batch, this.aimLockedEnemy.getX(), this.aimLockedEnemy.getY(), 75f, thick * 1.2f,
+					1f, 0.32f, 0.28f, 0.95f);
+		}
+	}
+
+	void render(final SpriteBatch batch) {
+		if (!isActive()) {
+			return;
+		}
+		ensureLayout();
+		ensureAtlas();
+		beginScreenOverlay(batch);
+		try {
+			final RpgHudLayout layout = RtsOverlayState.get().rpgLayout();
+			final boolean fullHud = hidesConsole();
+			if (fullHud) {
+				if (layout.module(RpgHudLayout.MOD_MINIMAP).visible) {
+					renderMinimapFrame(batch, layout.module(RpgHudLayout.MOD_MINIMAP).alpha);
+				}
+				if (layout.module(RpgHudLayout.MOD_TOP_ACTIONS).visible) {
+					renderTopActionPills(batch, layout.module(RpgHudLayout.MOD_TOP_ACTIONS).alpha);
+				}
+				if (layout.module(RpgHudLayout.MOD_TOP_RESOURCES).visible) {
+					renderTopResourcePills(batch, layout.module(RpgHudLayout.MOD_TOP_RESOURCES).alpha);
+				}
+				if (layout.module(RpgHudLayout.MOD_TOP_MENU).visible) {
+					renderTopMenuPills(batch, layout.module(RpgHudLayout.MOD_TOP_MENU).alpha);
+				}
+				if (layout.module(RpgHudLayout.MOD_INVENTORY).visible) {
+					renderInventoryAndBagSwitch(batch, layout.module(RpgHudLayout.MOD_INVENTORY).alpha);
+				}
+				if (layout.module(RpgHudLayout.MOD_PICKUP).visible) {
+					renderPickupControls(batch, layout.module(RpgHudLayout.MOD_PICKUP).alpha);
+				}
+				if (layout.module(RpgHudLayout.MOD_STOP).visible) {
+					renderOrderButton(batch, this.stopCircle, "停S", layout.module(RpgHudLayout.MOD_STOP).alpha);
+				}
+				if (layout.module(RpgHudLayout.MOD_HOLD).visible) {
+					renderOrderButton(batch, this.holdCircle, "守H", layout.module(RpgHudLayout.MOD_HOLD).alpha);
+				}
+				if (layout.module(RpgHudLayout.MOD_NPC).visible) {
+					renderNearbyNpcButton(batch, layout.module(RpgHudLayout.MOD_NPC).alpha);
+				}
+				if (layout.module(RpgHudLayout.MOD_CLASSIC_STATS).visible) {
+					renderClassicStatsBar(batch, layout.module(RpgHudLayout.MOD_CLASSIC_STATS).alpha);
+				}
+				renderCustomCommandButtons(batch, layout);
+				if (layout.module(RpgHudLayout.MOD_COMBAT).visible) {
+					renderAttackControls(batch, layout.module(RpgHudLayout.MOD_COMBAT).alpha);
+				}
+				renderSkills(batch, layout);
+			}
+			if (layout.module(RpgHudLayout.MOD_UNITS).visible) {
+				renderUnitSwitchers(batch, layout.module(RpgHudLayout.MOD_UNITS).alpha);
+			}
+			if (layout.module(RpgHudLayout.MOD_JOYSTICK).visible) {
+				renderJoystick(batch, layout.module(RpgHudLayout.MOD_JOYSTICK).alpha);
+			}
+			if (fullHud) {
+				if (this.lootDrawerOpen) {
+					renderLootDrawer(batch);
+				}
+				renderDragFeedback(batch);
+			}
+			if ((this.toastMessage != null) && (this.toastTimer > 0f)) {
+				renderToast(batch);
+			}
+			if (fullHud) {
+				renderSkillInfo(batch);
+			}
+		}
+		finally {
+			endScreenOverlay(batch);
+		}
+	}
+
+	private void renderMinimapFrame(final SpriteBatch batch, final float a) {
+		drawPanelBorderOnly(batch, this.minimapRect, TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], 0.85f * a);
+		drawPanel(batch, this.pingBtn, 0.08f, 0.11f, 0.14f, 0.82f * a, TINT_SLATE[0], TINT_SLATE[1], TINT_SLATE[2],
+				0.7f * a);
+		drawRectText(batch, this.pingBtn, "信号", this.unit * 0.016f, this.unit * 0.004f, 0.98f, 0.90f, 0.65f, a);
+	}
+
+	private void renderUnitSwitchers(final SpriteBatch batch, final float a) {
+		final CUnit hero = localHero();
+		final CUnit wh = findWarehouse();
+		final CUnit driven = controlledUnit();
+		final boolean heroActive = (hero != null) && (driven == hero);
+		final boolean whActive = (wh != null) && (driven == wh);
+		final float[] heroTint = heroActive ? TINT_TEAL : TINT_SLATE;
+		final float[] whTint = whActive ? TINT_TEAL : TINT_SLATE;
+
+		drawPanel(batch, this.heroPortraitRect, 0.08f, 0.11f, 0.15f, 0.88f * a, heroTint[0], heroTint[1], heroTint[2],
+				(heroActive ? 0.95f : 0.72f) * a);
+		if (hero != null) {
+			final Texture icon = unitIconTexture(hero);
+			final float pad = this.unit * 0.007f;
+			final float barArea = this.unit * 0.018f;
+			if (icon != null) {
+				final float shade = hero.isDead() ? 0.4f : 1f;
+				batch.setColor(shade, shade, shade, a);
+				batch.draw(icon, this.heroPortraitRect.x + pad, this.heroPortraitRect.y + barArea + pad,
+						this.heroPortraitRect.w - (pad * 2f), this.heroPortraitRect.h - barArea - (pad * 2f));
+			}
+			final float hpFrac = clamp(hero.getLife() / Math.max(1f, hero.getMaximumLife()), 0f, 1f);
+			drawRect(batch, this.heroPortraitRect.x + pad, this.heroPortraitRect.y + pad,
+					(this.heroPortraitRect.w - (pad * 2f)) * hpFrac, this.unit * 0.008f, 0.22f, 0.88f, 0.42f, 0.95f * a);
+			final CAbilityHero hd = hero.getHeroData();
+			final String lv = hd == null ? "英雄" : ("Lv" + hd.getHeroLevel());
+			// Sits straight on the portrait icon, so it gets a plate rather than a ghosted second glyph.
+			drawPlatedText(batch, lv, this.heroPortraitRect.cx(),
+					(this.heroPortraitRect.y + this.heroPortraitRect.h) - (this.unit * 0.016f),
+					this.unit * 0.016f, 1f, 0.93f, 0.65f, a);
+		}
+		else {
+			drawCenteredText(batch, "英雄", this.heroPortraitRect.cx(), this.heroPortraitRect.cy(), this.unit * 0.018f,
+					this.heroPortraitRect.w - (this.unit * 0.010f), 0.8f, 0.8f, 0.8f, 0.9f * a);
+		}
+
+		drawPanel(batch, this.warehousePortraitRect, 0.07f, 0.12f, 0.16f, 0.88f * a, whTint[0], whTint[1], whTint[2],
+				(whActive ? 0.95f : 0.72f) * a);
+		if (wh != null) {
+			final Texture icon = unitIconTexture(wh);
+			final float pad = this.unit * 0.007f;
+			if (icon != null) {
+				batch.setColor(1f, 1f, 1f, a);
+				batch.draw(icon, this.warehousePortraitRect.x + pad, this.warehousePortraitRect.y + pad,
+						this.warehousePortraitRect.w - (pad * 2f), this.warehousePortraitRect.h - (pad * 2f));
+			}
+			drawPlatedText(batch, "仓库 " + countItems(wh) + "/6", this.warehousePortraitRect.cx(),
+					this.warehousePortraitRect.y + (this.unit * 0.015f), this.unit * 0.014f, 0.70f, 0.96f, 1f, a);
+		}
+		else {
+			drawCenteredText(batch, "仓库", this.warehousePortraitRect.cx(), this.warehousePortraitRect.cy(),
+					this.unit * 0.017f, this.warehousePortraitRect.w - (this.unit * 0.010f), 0.6f, 0.72f, 0.78f, 0.85f * a);
+		}
+
+		drawPanel(batch, this.transferBtn, 0.08f, 0.14f, 0.16f, 0.86f * a, TINT_TEAL[0], TINT_TEAL[1], TINT_TEAL[2],
+				0.8f * a);
+		drawRectText(batch, this.transferBtn, "传物", this.unit * 0.016f, this.unit * 0.006f, 0.78f, 1f, 0.92f, a);
+		final float[] lockTint = this.cameraLocked ? TINT_GOLD : TINT_SLATE;
+		drawPanel(batch, this.cameraLockBtn, 0.09f, 0.12f, 0.16f, 0.86f * a, lockTint[0], lockTint[1], lockTint[2],
+				0.85f * a);
+		drawRectText(batch, this.cameraLockBtn, this.cameraLocked ? "跟随:开" : "自由", this.unit * 0.016f,
+				this.unit * 0.006f, 0.98f, 0.92f, 0.72f, a);
+	}
+
+	private void renderTopActionPills(final SpriteBatch batch, final float a) {
+		final boolean questFlash = (this.ui.questButtonFlashTime >= 0) && ButtonFlash.isLit(this.ui.questButtonFlashTime);
+		final float inset = this.unit * 0.007f;
+		drawPill(batch, this.questBtn, questFlash ? 0.45f : 0.11f, questFlash ? 0.32f : 0.11f, 0.09f, 0.86f * a,
+				TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], (questFlash ? 1f : 0.85f) * a);
+		drawRectText(batch, this.questBtn, "任务", this.unit * 0.017f, inset, 1f, 0.93f, 0.72f, a);
+
+		drawPill(batch, this.alliesBtn, 0.08f, 0.11f, 0.15f, 0.84f * a, TINT_SLATE[0], TINT_SLATE[1], TINT_SLATE[2],
+				0.72f * a);
+		drawRectText(batch, this.alliesBtn, "盟友", this.unit * 0.017f, inset, 0.92f, 0.94f, 0.98f, a);
+
+		drawPill(batch, this.chatBtn, 0.08f, 0.11f, 0.15f, 0.84f * a, TINT_SLATE[0], TINT_SLATE[1], TINT_SLATE[2],
+				0.72f * a);
+		drawRectText(batch, this.chatBtn, "聊天", this.unit * 0.017f, inset, 0.92f, 0.94f, 0.98f, a);
+
+		drawPill(batch, this.zoomBtn, 0.07f, 0.15f, 0.22f, 0.86f * a, TINT_TEAL[0], TINT_TEAL[1], TINT_TEAL[2],
+				0.78f * a);
+		drawRectText(batch, this.zoomBtn, String.format(Locale.ROOT, "视距%.1f", this.zoomPresets[this.zoomIndex]),
+				this.unit * 0.016f, inset, 0.82f, 0.95f, 1f, a);
+	}
+
+	private void renderTopResourcePills(final SpriteBatch batch, final float a) {
+		if (this.ui.localPlayer == null) {
+			return;
+		}
+		final int gold = this.ui.localPlayer.getGold();
+		final int lumber = this.ui.localPlayer.getLumber();
+		final int foodUsed = this.ui.localPlayer.getFoodUsed();
+		final int foodCap = this.ui.localPlayer.getFoodCapShown();
+		final float inset = this.unit * 0.007f;
+
+		// The three readouts share one neutral frame; the colour sits in the text, where it names the resource.
+		drawPill(batch, this.goldPill, 0.08f, 0.10f, 0.14f, 0.84f * a, TINT_SLATE[0], TINT_SLATE[1], TINT_SLATE[2],
+				0.72f * a);
+		drawRectText(batch, this.goldPill, "金:" + gold, this.unit * 0.0165f, inset, 1f, 0.86f, 0.38f, a);
+
+		drawPill(batch, this.lumberPill, 0.08f, 0.11f, 0.14f, 0.84f * a, TINT_SLATE[0], TINT_SLATE[1], TINT_SLATE[2],
+				0.72f * a);
+		drawRectText(batch, this.lumberPill, "木:" + lumber, this.unit * 0.0165f, inset, 0.46f, 0.96f, 0.62f, a);
+
+		drawPill(batch, this.foodPill, 0.08f, 0.10f, 0.15f, 0.84f * a, TINT_SLATE[0], TINT_SLATE[1], TINT_SLATE[2],
+				0.72f * a);
+		final String foodStr = "人:" + foodUsed + (foodCap > 0 ? ("/" + foodCap) : "");
+		drawRectText(batch, this.foodPill, foodStr, this.unit * 0.0165f, inset, 0.80f, 0.92f, 1f, a);
+	}
+
+	private void renderTopMenuPills(final SpriteBatch batch, final float a) {
+		final boolean mbHidden = RtsOverlayState.get().rpgMultiboardHidden();
+		drawPill(batch, this.multiboardBtn, mbHidden ? 0.10f : 0.14f, 0.10f, mbHidden ? 0.16f : 0.24f, 0.86f * a,
+				TINT_TEAL[0], TINT_TEAL[1], TINT_TEAL[2], 0.82f * a);
+		drawRectText(batch, this.multiboardBtn, mbHidden ? "显面板" : "藏面板", this.unit * 0.016f, this.unit * 0.007f,
+				0.92f, 0.84f, 1f, a);
+
+		drawPill(batch, this.menuBtn, 0.11f, 0.13f, 0.17f, 0.88f * a, TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2],
+				0.90f * a);
+		// Draw clean geometric 3-line menu icon on left of text (zero missing glyph box!).
+		final float ix = this.menuBtn.x + (this.menuBtn.w * 0.14f);
+		final float iw = this.menuBtn.w * 0.16f;
+		final float ih = Math.max(1.5f, this.unit * 0.0032f);
+		final float iy = this.menuBtn.cy();
+		final float gap = this.menuBtn.h * 0.17f;
+		drawRect(batch, ix, iy + gap - (ih * 0.5f), iw, ih, 1f, 0.92f, 0.68f, a);
+		drawRect(batch, ix, iy - (ih * 0.5f), iw, ih, 1f, 0.92f, 0.68f, a);
+		drawRect(batch, ix, iy - gap - (ih * 0.5f), iw, ih, 1f, 0.92f, 0.68f, a);
+		// The icon owns the left third, so the label is fitted into what is left of the pill.
+		drawCenteredText(batch, "菜单", this.menuBtn.cx() + (this.menuBtn.w * 0.10f), this.menuBtn.cy(),
+				this.unit * 0.0175f, this.menuBtn.w * 0.62f, 1f, 0.92f, 0.68f, a);
+	}
+
+	private void renderInventoryAndBagSwitch(final SpriteBatch batch, final float a) {
+		final boolean collapsed = RtsOverlayState.get().rpgInventoryCollapsed();
+		drawPanel(batch, this.inventoryPanelRect, 0.07f, 0.10f, 0.14f, 0.88f * a, TINT_GOLD[0], TINT_GOLD[1],
+				TINT_GOLD[2], 0.85f * a);
+		// Clickable collapsible header strip.
+		fillRoundRect(batch, this.inventoryHeaderRect.x + 2f, this.inventoryHeaderRect.y + 1f,
+				this.inventoryHeaderRect.w - 4f, this.inventoryHeaderRect.h - 2f, panelRadius(this.inventoryHeaderRect),
+				0.22f, 0.16f, 0.07f, 0.62f * a);
+		final String header = (this.viewingWarehouseBag ? "仓库包" : "英雄包")
+				+ (RtsOverlayState.get().rpgQuickCast() ? "·快" : "·点");
+		// The chevron owns the right end, so the header is fitted into the rest of the strip.
+		drawCenteredText(batch, header, this.inventoryHeaderRect.cx() - (this.unit * 0.012f),
+				this.inventoryHeaderRect.cy(), this.unit * 0.0155f, this.inventoryHeaderRect.w - (this.unit * 0.046f),
+				0.98f, 0.88f, 0.56f, a);
+		drawChevron(batch, (this.inventoryHeaderRect.x + this.inventoryHeaderRect.w) - (this.unit * 0.020f),
+				this.inventoryHeaderRect.cy(), this.unit * 0.008f, collapsed, 0.98f, 0.88f, 0.56f, a);
+
+		if (!collapsed) {
+			final CUnit owner = inventoryOwnerUnit();
+			final CAbilityInventory inv = owner == null ? null : owner.getInventoryData();
+			for (int i = 0; i < ITEM_SLOTS; i++) {
+				final Rect r = this.itemSlotRects[i];
+				drawPanel(batch, r, 0.04f, 0.06f, 0.09f, 0.92f * a, TINT_SLATE[0], TINT_SLATE[1], TINT_SLATE[2],
+						0.62f * a);
+				final CItem item = inv == null ? null : inv.getItemInSlot(i);
+				if (item != null) {
+					final Texture icon = itemIconTexture(item);
+					if (icon != null) {
+						batch.setColor(1f, 1f, 1f, a);
+						batch.draw(icon, r.x + 2f, r.y + 2f, r.w - 4f, r.h - 4f);
+					}
+					final CommandCardIcon btn = (!this.viewingWarehouseBag && (this.ui.selectedUnit != null)
+							&& (this.ui.selectedUnit.getSimulationUnit() == owner)) ? inventoryIconForSlot(i) : null;
+					if ((btn != null) && (btn.getCooldownFraction() > 0f)) {
+						drawRect(batch, r.x + 2f, r.y + 2f, r.w - 4f, (r.h - 4f) * btn.getCooldownFraction(), 0f, 0f, 0f,
+								0.68f * a);
+						final float rem = btn.getCooldownRemainingSeconds();
+						if (rem > 0.1f) {
+							drawCenteredText(batch, Integer.toString((int) Math.ceil(rem)), r.cx(), r.cy(),
+									this.unit * 0.020f, r.w * 0.72f, 1f, 0.96f, 0.55f, a);
+						}
+					}
+					if (item.getCharges() > 0) {
+						// Sits on the item icon, and shares the slot with the cooldown digits above it.
+						drawPlatedText(batch, Integer.toString(item.getCharges()), r.x + r.w - (this.unit * 0.018f),
+								r.y + (this.unit * 0.015f), this.unit * 0.015f, 1f, 0.95f, 0.65f, a);
+					}
+				}
+				else {
+					drawCenteredText(batch, Integer.toString(i + 1), r.cx(), r.cy(), this.unit * 0.016f, 0.45f, 0.50f,
+							0.58f, 0.65f * a);
+				}
+			}
+		}
+
+		drawPanel(batch, this.bagSwitchBtn, 0.07f, 0.17f, 0.15f, 0.90f * a, TINT_TEAL[0], TINT_TEAL[1], TINT_TEAL[2],
+				0.88f * a);
+		drawRectText(batch, this.bagSwitchBtn, this.viewingWarehouseBag ? "切英雄包" : "切仓库包", this.unit * 0.0165f,
+				this.unit * 0.006f, 0.78f, 1f, 0.88f, a);
+	}
+
+	private void renderPickupControls(final SpriteBatch batch, final float a) {
+		final boolean hasLoot = !this.nearbyLoot.isEmpty();
+		final float[] tint = hasLoot ? TINT_TEAL : TINT_SLATE;
+		drawCircle(batch, this.disc, this.pickupBtn.cx, this.pickupBtn.cy, this.pickupBtn.r,
+				hasLoot ? 0.08f : 0.07f, hasLoot ? 0.20f : 0.10f, hasLoot ? 0.16f : 0.14f, 0.90f * a);
+		if (hasLoot) {
+			drawRoundIcon(batch, itemIconTexture(this.nearbyLoot.get(0)), this.pickupBtn.cx, this.pickupBtn.cy,
+					this.pickupBtn.r * 0.86f, 0f, 1f, 1f, 1f, 0.95f * a);
+		}
+		drawCircle(batch, this.ring, this.pickupBtn.cx, this.pickupBtn.cy, this.pickupBtn.r, tint[0], tint[1], tint[2],
+				(hasLoot ? 0.95f : 0.72f) * a);
+		// With loot on the ground the label shares the button with the item icon, so it moves down onto a plate.
+		drawPlatedText(batch, hasLoot ? ("拾取(" + this.nearbyLoot.size() + ")") : "拾取", this.pickupBtn.cx,
+				this.pickupBtn.cy - (hasLoot ? (this.pickupBtn.r * 0.52f) : 0f), this.unit * 0.0155f, 0.95f, 0.98f,
+				0.85f, a);
+
+		drawPanel(batch, this.lootListBtn, 0.07f, 0.12f, 0.14f, 0.86f * a, TINT_TEAL[0], TINT_TEAL[1], TINT_TEAL[2],
+				0.78f * a);
+		drawCenteredText(batch, "掉落", this.lootListBtn.cx() - (this.unit * 0.010f), this.lootListBtn.cy(),
+				this.unit * 0.0145f, this.lootListBtn.w - (this.unit * 0.034f), 0.76f, 0.98f, 0.88f, a);
+		drawChevron(batch, (this.lootListBtn.x + this.lootListBtn.w) - (this.unit * 0.016f), this.lootListBtn.cy(),
+				this.unit * 0.0065f, !this.lootDrawerOpen, 0.76f, 0.98f, 0.88f, a);
+	}
+
+	private void renderNearbyNpcButton(final SpriteBatch batch, final float a) {
+		if (this.nearbyShopOrGate == null) {
+			return;
+		}
+		drawPanel(batch, this.npcInteractBtn, 0.06f, 0.18f, 0.28f, 0.92f * a, TINT_TEAL[0], TINT_TEAL[1], TINT_TEAL[2],
+				0.95f * a);
+		final String name = this.nearbyShopOrGate.getName();
+		final String label = "交互·" + ((name != null && name.length() > 6) ? name.substring(0, 6) : name);
+		drawRectText(batch, this.npcInteractBtn, label, this.unit * 0.0165f, this.unit * 0.008f, 0.85f, 0.96f, 1f, a);
+	}
+
+	private void renderJoystick(final SpriteBatch batch, final float a) {
+		final float cx = this.joystickCircle.cx;
+		final float cy = this.joystickCircle.cy;
+		final float r = this.joystickCircle.r;
+		drawCircle(batch, this.disc, cx, cy, r, 0.05f, 0.08f, 0.11f, 0.42f * a);
+		drawCircle(batch, this.ring, cx, cy, r, TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2],
+				(this.joystickPointer != Integer.MIN_VALUE ? 0.92f : 0.58f) * a);
+		final float dzR = Math.max(4f, r * RtsOverlayState.get().rpgJoystickDeadzone());
+		drawCircle(batch, this.ring, cx, cy, dzR, TINT_TEAL[0], TINT_TEAL[1], TINT_TEAL[2], 0.55f * a);
+		final float knobR = r * 0.35f;
+		final float kx = cx + (this.joyNormX * (r - knobR));
+		final float ky = cy + (this.joyNormY * (r - knobR));
+		drawCircle(batch, this.disc, kx, ky, knobR, TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2],
+				(this.joystickPointer != Integer.MIN_VALUE ? 0.92f : 0.74f) * a);
+		drawCircle(batch, this.ring, kx, ky, knobR, 1f, 0.95f, 0.78f, 0.90f * a);
+		if ((this.joystickPointer == Integer.MIN_VALUE) && (this.followHoldRemainingSec > 0.05f)) {
+			drawCenteredText(batch, String.format(Locale.ROOT, "跟随 %.1fs", this.followHoldRemainingSec), cx,
+					cy - r - (this.unit * 0.018f), this.unit * 0.0145f, 0.85f, 0.92f, 0.70f, 0.85f * a);
+		}
+	}
+
+	/**
+	 * War3 Classic bottom-center info panel layout:
+	 * Left: portrait box with green HP and blue MP stacked directly underneath.
+	 * Right: unit/hero name + level + purple XP bar; below split into Attack/Armor on left and Str/Agi/Int on right.
+	 */
+	private void renderClassicStatsBar(final SpriteBatch batch, final float a) {
+		final CUnit shown = (this.ui.selectedUnit != null) ? this.ui.selectedUnit.getSimulationUnit() : controlledUnit();
+		drawPanel(batch, this.statsBarRect, 0.08f, 0.07f, 0.06f, 0.92f * a, TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2],
+				0.95f * a);
+		if (shown == null) {
+			return;
+		}
+		final float pad = this.statsBarRect.h * 0.08f;
+		final float leftColW = this.statsBarRect.h * 0.72f;
+		final float lx = this.statsBarRect.x + pad;
+		final float portraitH = this.statsBarRect.h * 0.56f;
+		final float portraitY = (this.statsBarRect.y + this.statsBarRect.h) - pad - portraitH;
+
+		// Left column: Classic portrait box + level badge + below green HP & blue MP numbers.
+		fillRoundRect(batch, lx - 1f, portraitY - 1f, leftColW + 2f, portraitH + 2f, panelRadius(this.statsBarRect),
+				0.72f, 0.58f, 0.30f, 0.90f * a);
+		final Texture icon = unitIconTexture(shown);
+		if (icon != null) {
+			batch.setColor(1f, 1f, 1f, a);
+			batch.draw(icon, lx, portraitY, leftColW, portraitH);
+		}
+		final CAbilityHero hd = shown.getHeroData();
+		if (hd != null) {
+			drawRect(batch, (lx + leftColW) - (this.unit * 0.032f), portraitY, this.unit * 0.032f, this.unit * 0.022f,
+					0f, 0f, 0f, 0.78f * a);
+			drawCenteredText(batch, Integer.toString(hd.getHeroLevel()),
+					(lx + leftColW) - (this.unit * 0.016f), portraitY + (this.unit * 0.011f), this.unit * 0.014f,
+					this.unit * 0.030f, 1f, 0.90f, 0.45f, a);
+		}
+		final float textCenterX = lx + (leftColW * 0.5f);
+		final float hpTextY = this.statsBarRect.y + (this.statsBarRect.h * 0.24f);
+		final float mpTextY = this.statsBarRect.y + (this.statsBarRect.h * 0.09f);
+		// Both readouts are clamped to the portrait column, so a four digit HP can never run under the name panel.
+		drawCenteredText(batch, Math.round(shown.getLife()) + "/" + shown.getMaximumLife(), textCenterX, hpTextY,
+				this.unit * 0.0135f, leftColW, 0.22f, 0.95f, 0.40f, a);
+		if (shown.getMaximumMana() > 0) {
+			drawCenteredText(batch, Math.round(shown.getMana()) + "/" + shown.getMaximumMana(), textCenterX, mpTextY,
+					this.unit * 0.0135f, leftColW, 0.35f, 0.76f, 1f, a);
+		}
+
+		// Right area: Name + XP bar on top; Attack/Armor on lower-left; Str/Agi/Int on lower-right.
+		final float rx = lx + leftColW + (pad * 1.4f);
+		final float rw = (this.statsBarRect.x + this.statsBarRect.w) - rx - pad;
+		final float topY = (this.statsBarRect.y + this.statsBarRect.h) - pad;
+
+		final String title = (hd != null) ? (hd.getProperName() + " Lv" + hd.getHeroLevel()) : shown.getName();
+		drawCenteredText(batch, title, rx + (rw * 0.5f), topY - (this.statsBarRect.h * 0.10f), this.unit * 0.0165f,
+				rw, 1f, 0.90f, 0.62f, a);
+
+		// Classic purple XP bar (or HP bar for non-heroes).
+		final float xpBarH = this.statsBarRect.h * 0.11f;
+		final float xpBarY = topY - (this.statsBarRect.h * 0.28f);
+		drawRect(batch, rx, xpBarY, rw, xpBarH, 0.04f, 0.04f, 0.06f, 0.95f * a);
+		if (hd != null) {
+			final CGameplayConstants gc = this.ui.war3MapViewer.simulation.getGameplayConstants();
+			final int lv = hd.getHeroLevel();
+			final float need = Math.max(1f, gc.getNeedHeroXP(lv));
+			final float xpFrac = clamp((hd.getXp() - gc.getNeedHeroXPSum(lv - 1)) / need, 0f, 1f);
+			fillRoundRect(batch, rx + 1f, xpBarY + 1f, (rw - 2f) * xpFrac, xpBarH - 2f, xpBarH * 0.5f, 0.58f, 0.24f,
+					0.85f, 0.95f * a);
+		}
+		else {
+			final float hpFrac = clamp(shown.getLife() / Math.max(1f, shown.getMaximumLife()), 0f, 1f);
+			fillRoundRect(batch, rx + 1f, xpBarY + 1f, (rw - 2f) * hpFrac, xpBarH - 2f, xpBarH * 0.5f, 0.18f, 0.78f,
+					0.36f, 0.95f * a);
+		}
+
+		// Lower split: Left Attack/Armor, Right Str/Agi/Int.
+		final float lowerTop = xpBarY - (pad * 0.5f);
+		final float lowerMidY = this.statsBarRect.y + ((lowerTop - this.statsBarRect.y) * 0.5f);
+		final float leftHalfW = rw * 0.52f;
+		final float rightX = rx + leftHalfW + (pad * 0.6f);
+		final float rightW = rw - leftHalfW - (pad * 0.6f);
+
+		// Vertical subtle divider.
+		drawRect(batch, rx + leftHalfW, this.statsBarRect.y + pad, 1.5f, lowerTop - this.statsBarRect.y - pad,
+				0.55f, 0.44f, 0.24f, 0.55f * a);
+
+		// Attack damage line.
+		final StringBuilder atkSb = new StringBuilder("攻 ");
+		if (!shown.getCurrentAttacks().isEmpty()) {
+			final CUnitAttack atk = shown.getCurrentAttacks().get(0);
+			atkSb.append(atk.getMinDamageDisplay()).append('-').append(atk.getMaxDamageDisplay());
+			final int bns = atk.getTotalTemporaryDamageBonus();
+			if (bns != 0) {
+				atkSb.append(bns > 0 ? " +" : " ").append(bns);
+			}
+		}
+		else {
+			atkSb.append("--");
+		}
+		// Each column is fitted to its own half, so a long damage range can never cross the divider onto 力/敏/智.
+		final float leftFit = Math.max(1f, leftHalfW - (pad * 0.4f));
+		drawCenteredText(batch, atkSb.toString(), rx + (leftHalfW * 0.5f), lowerMidY + (this.statsBarRect.h * 0.14f),
+				this.unit * 0.015f, leftFit, 0.98f, 0.92f, 0.78f, a);
+
+		// Armor line.
+		final StringBuilder defSb = new StringBuilder("护 ");
+		defSb.append(shown.getCurrentDefenseDisplay());
+		final float defBonus = shown.getTotalTemporaryDefenseBonus();
+		if (Math.abs(defBonus) >= 0.5f) {
+			defSb.append(defBonus > 0 ? " +" : " ").append(Math.round(defBonus));
+		}
+		drawCenteredText(batch, defSb.toString(), rx + (leftHalfW * 0.5f), lowerMidY - (this.statsBarRect.h * 0.14f),
+				this.unit * 0.015f, leftFit, 0.84f, 0.92f, 1f, a);
+
+		// Hero Str / Agi / Int stacked classic style on right half.
+		if (hd != null) {
+			final CPrimaryAttribute primary = shown.getUnitType().getPrimaryAttribute();
+			final float cxR = rightX + (rightW * 0.5f);
+			final float rightFit = Math.max(1f, rightW - (pad * 0.2f));
+			final float stepY = (lowerTop - this.statsBarRect.y - pad) / 3f;
+			final float baseY = this.statsBarRect.y + pad + (stepY * 0.5f);
+			drawCenteredText(batch, "力 " + hd.getStrength().getCurrent(), cxR, baseY + (stepY * 2f),
+					this.unit * 0.014f, rightFit, 1f, primary == CPrimaryAttribute.STRENGTH ? 0.85f : 0.90f,
+					primary == CPrimaryAttribute.STRENGTH ? 0.35f : 0.85f, a);
+			drawCenteredText(batch, "敏 " + hd.getAgility().getCurrent(), cxR, baseY + stepY,
+					this.unit * 0.014f, rightFit, primary == CPrimaryAttribute.AGILITY ? 1f : 0.90f,
+					primary == CPrimaryAttribute.AGILITY ? 0.88f : 0.95f,
+					primary == CPrimaryAttribute.AGILITY ? 0.35f : 0.85f, a);
+			drawCenteredText(batch, "智 " + hd.getIntelligence().getCurrent(), cxR, baseY,
+					this.unit * 0.014f, rightFit, primary == CPrimaryAttribute.INTELLIGENCE ? 0.55f : 0.86f,
+					primary == CPrimaryAttribute.INTELLIGENCE ? 0.88f : 0.92f, 1f, a);
+		}
+
+		renderBuffsAboveStats(batch, shown, a);
+	}
+
+	private void renderBuffsAboveStats(final SpriteBatch batch, final CUnit unit, final float a) {
+		final float iconSize = this.unit * 0.036f;
+		final float gap = this.unit * 0.006f;
+		float bx = this.statsBarRect.x + (this.unit * 0.006f);
+		final float by = this.statsBarRect.y + this.statsBarRect.h + (this.unit * 0.008f);
+		int shownCount = 0;
+		for (final CAbility ability : unit.getAbilities()) {
+			if (!(ability instanceof CBuff)) {
+				continue;
+			}
+			final CBuff buff = (CBuff) ability;
+			if (!buff.isTimedLifeBar()) {
+				final BuffUI buffUI = this.ui.war3MapViewer.getAbilityDataUI().getBuffUI(buff.getAlias());
+				final IconUI iconUI = (buffUI == null) ? null : buffUI.getOnIconUI();
+				final Texture tex = (iconUI == null) ? null : iconUI.getIcon();
+				if (tex != null) {
+					drawRect(batch, bx - 1f, by - 1f, iconSize + 2f, iconSize + 2f, 0.82f, 0.70f, 0.36f, 0.8f * a);
+					batch.setColor(1f, 1f, 1f, a);
+					batch.draw(tex, bx, by, iconSize, iconSize);
+					bx += iconSize + gap;
+					if (++shownCount >= MAX_SHOWN_BUFFS) {
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	private void renderCustomCommandButtons(final SpriteBatch batch, final RpgHudLayout layout) {
+		final List<RpgHudLayout.CommandButton> cmds = layout.commands();
+		for (int i = 0; i < cmds.size(); i++) {
+			final RpgHudLayout.CommandButton cb = cmds.get(i);
+			if (!cb.visible) {
+				continue;
+			}
+			final Rect r = this.customCmdRects.get(i);
+			final boolean isEsc = RpgHudLayout.CMD_ESCAPE.equals(cb.command);
+			final float[] tint = isEsc ? TINT_TEAL : TINT_GOLD;
+			drawPanel(batch, r, isEsc ? 0.08f : 0.10f, isEsc ? 0.14f : 0.13f, isEsc ? 0.22f : 0.18f,
+					0.90f * cb.alpha, tint[0], tint[1], tint[2], 0.88f * cb.alpha);
+			drawRectText(batch, r, cb.label, this.unit * 0.0175f * cb.scale, this.unit * 0.006f,
+					isEsc ? 0.82f : 1f, isEsc ? 0.94f : 0.93f, isEsc ? 1f : 0.68f, cb.alpha);
+		}
+	}
+
+	private void renderLootDrawer(final SpriteBatch batch) {
+		drawPanel(batch, this.lootDrawerRect, 0.06f, 0.10f, 0.13f, 0.94f, TINT_TEAL[0], TINT_TEAL[1], TINT_TEAL[2],
+				0.92f);
+		drawCenteredText(batch, "附近掉落", this.lootDrawerRect.x + (this.unit * 0.075f),
+				(this.lootDrawerRect.y + this.lootDrawerRect.h) - (this.unit * 0.026f), this.unit * 0.0165f,
+				this.unit * 0.140f, 0.78f, 1f, 0.88f, 1f);
+		drawPanel(batch, this.lootPetBtn, 0.08f, 0.22f, 0.28f, 0.95f, TINT_TEAL[0], TINT_TEAL[1], TINT_TEAL[2], 0.90f);
+		drawRectText(batch, this.lootPetBtn, "仓库捡", this.unit * 0.0145f, this.unit * 0.005f, 0.82f, 0.98f, 1f, 1f);
+		final int count = Math.min(MAX_NEARBY_LOOT, this.nearbyLoot.size());
+		if (count == 0) {
+			drawRectText(batch, this.lootDrawerRect, "周围暂无掉落物品", this.unit * 0.0155f, this.unit * 0.012f, 0.65f,
+					0.72f, 0.78f, 1f);
+			return;
+		}
+		for (int i = 0; i < count; i++) {
+			final Rect row = this.lootRowRects[i];
+			final CItem item = this.nearbyLoot.get(i);
+			drawPanel(batch, row, 0.09f, 0.13f, 0.17f, 0.92f, TINT_SLATE[0], TINT_SLATE[1], TINT_SLATE[2], 0.55f);
+			final Texture icon = itemIconTexture(item);
+			if (icon != null) {
+				final float isz = row.h - 4f;
+				batch.setColor(1f, 1f, 1f, 1f);
+				batch.draw(icon, row.x + 3f, row.y + 2f, isz, isz);
+			}
+			// The icon owns the left edge, so the name is fitted into the remainder of the row.
+			final float nameLeft = row.x + row.h + (this.unit * 0.006f);
+			final float nameCx = (nameLeft + ((row.x + row.w) - (this.unit * 0.006f))) * 0.5f;
+			drawCenteredText(batch, itemName(item), nameCx, row.cy(), this.unit * 0.015f,
+					(row.x + row.w) - (this.unit * 0.006f) - nameLeft, 0.96f, 0.96f, 0.92f, 1f);
+		}
+	}
+
+	private void renderOrderButton(final SpriteBatch batch, final Circle circle, final String label, final float a) {
+		drawCircle(batch, this.disc, circle.cx, circle.cy, circle.r, 0.08f, 0.13f, 0.19f, 0.90f * a);
+		drawCircle(batch, this.ring, circle.cx, circle.cy, circle.r, TINT_SLATE[0], TINT_SLATE[1], TINT_SLATE[2],
+				0.88f * a);
+		drawCenteredText(batch, label, circle.cx, circle.cy, circle.r * 0.38f, circle.r * 1.62f, 0.85f, 0.95f, 1f, a);
+	}
+
+	private void renderAttackAuxiliary(final SpriteBatch batch, final Circle circle, final boolean minion,
+			final float a) {
+		final boolean held = (this.actionKind == DragKind.ATTACK)
+				&& (this.actionIndex == (minion ? ATTACK_MINION : ATTACK_GATE));
+		drawCircle(batch, this.disc, circle.cx, circle.cy, circle.r, minion ? 0.14f : 0.32f,
+				minion ? 0.25f : 0.20f, minion ? 0.28f : 0.12f, (held ? 0.95f : 0.8f) * a);
+		drawCircle(batch, this.ring, circle.cx, circle.cy, circle.r, minion ? TINT_TEAL[0] : TINT_GOLD[0],
+				minion ? TINT_TEAL[1] : TINT_GOLD[1], minion ? TINT_TEAL[2] : TINT_GOLD[2], 0.9f * a);
+		final float x = circle.cx;
+		final float y = circle.cy;
+		final float size = circle.r * 0.55f;
+		if (minion) {
+			drawCircle(batch, this.disc, x, y + (size * 0.35f), size * 0.34f, 0.85f, 0.96f, 0.9f, a);
+			drawRect(batch, x - (size * 0.45f), y - (size * 0.55f), size * 0.9f, size * 0.6f,
+					0.85f, 0.96f, 0.9f, a);
+		}
+		else {
+			final float baseW = size * 1.15f;
+			final float baseH = size * 0.85f;
+			drawRect(batch, x - (baseW * 0.5f), y - (baseH * 0.65f), baseW, baseH, 0.98f, 0.88f, 0.65f, a);
+			final float merlonW = baseW * 0.26f;
+			for (int i = 0; i < 3; i++) {
+				drawRect(batch, x - (baseW * 0.5f) + (i * (baseW - merlonW) * 0.5f),
+						y + (baseH * 0.2f), merlonW, size * 0.3f, 0.98f, 0.88f, 0.65f, a);
+			}
+			drawRect(batch, x - (size * 0.22f), y - (baseH * 0.65f), size * 0.44f, size * 0.52f,
+					0.2f, 0.12f, 0.06f, a);
+		}
+	}
+
+	private void renderAttackControls(final SpriteBatch batch, final float a) {
+		final CUnit unit = controlledUnit();
+		final int pageCount = skillPageCount(unit);
+		this.skillPage = Math.min(this.skillPage, pageCount - 1);
+		renderAttackAuxiliary(batch, this.minionCircle, true, a);
+		renderAttackAuxiliary(batch, this.gateCircle, false, a);
+
+		drawCircle(batch, this.disc, this.skillPageCircle.cx, this.skillPageCircle.cy, this.skillPageCircle.r, 0.09f,
+				0.15f, 0.24f, 0.90f * a);
+		drawCircle(batch, this.ring, this.skillPageCircle.cx, this.skillPageCircle.cy, this.skillPageCircle.r,
+				TINT_TEAL[0], TINT_TEAL[1], TINT_TEAL[2], 0.88f * a);
+		final String pageLabel = skillSubMenuOpen() && ((this.skillPage + 1) >= pageCount)
+				? "返回" : ((this.skillPage + 1) + "/" + pageCount + "页");
+		drawCenteredText(batch, pageLabel, this.skillPageCircle.cx, this.skillPageCircle.cy, this.unit * 0.0145f,
+				this.skillPageCircle.r * 1.62f, 0.88f, 0.96f, 1f, a);
+
+		// Primary Attack Orb (C-position bottom-right, with geometric sword mark + bold label).
+		drawCircle(batch, this.disc, this.attackCircle.cx, this.attackCircle.cy, this.attackCircle.r, 0.30f, 0.10f,
+				0.10f, 0.94f * a);
+		drawCircle(batch, this.ring, this.attackCircle.cx, this.attackCircle.cy, this.attackCircle.r, TINT_GOLD[0],
+				TINT_GOLD[1], TINT_GOLD[2], 0.98f * a);
+		drawSwordEmblem(batch, this.attackCircle.cx, this.attackCircle.cy + (this.attackCircle.r * 0.18f),
+				this.attackCircle.r * 0.48f, a);
+		drawCenteredText(batch, "攻击", this.attackCircle.cx, this.attackCircle.cy - (this.attackCircle.r * 0.34f),
+				this.unit * 0.021f, this.attackCircle.r * 1.62f, 1f, 0.92f, 0.66f, a);
+	}
+
+	private void renderSkills(final SpriteBatch batch, final RpgHudLayout layout) {
+		final CUnit unit = controlledUnit();
+		this.skillPage = Math.min(this.skillPage, skillPageCount(unit) - 1);
+		for (int i = 0; i < SKILL_SLOTS; i++) {
+			final RpgHudLayout.ModuleConfig cfg = layout.module(RpgHudLayout.skillModuleId(i));
+			if (!cfg.visible) {
+				continue;
+			}
+			final float a = cfg.alpha;
+			final Circle c = this.skillCircles[i];
+			drawCircle(batch, this.disc, c.cx, c.cy, c.r, 0.06f, 0.09f, 0.13f, 0.90f * a);
+			final CommandCardIcon btn = (unit == null) ? null : resolveSkillButton(unit, i);
+			final Texture icon = ((btn != null) && (btn.getIconTexture() != null)) ? btn.getIconTexture()
+					: ((unit != null) && unit.isHero() && !skillSubMenuOpen()
+							? skillIconTexture(unit, (this.skillPage * SKILL_SLOTS) + i) : null);
+			if (icon != null) {
+				final float cd = (btn == null) ? 0f : btn.getCooldownFraction();
+				final boolean manaShort = (btn != null) && btn.isManaShort();
+				final float shade = (btn == null) ? 0.38f : 1f;
+				drawRoundIcon(batch, icon, c.cx, c.cy, c.r * 0.91f, cd,
+						manaShort ? 0.40f : shade, manaShort ? 0.55f : shade, shade, a);
+			}
+			final boolean autoOn = (btn != null) && btn.isAutoCastActive();
+			final float[] ringTint = autoOn ? TINT_TEAL : TINT_GOLD;
+			drawCircle(batch, this.ring, c.cx, c.cy, c.r, ringTint[0], ringTint[1], ringTint[2], 0.94f * a);
+			if ((btn != null) && (btn.getCooldownFraction() > 0f)) {
+				final float rem = btn.getCooldownRemainingSeconds();
+				if (rem > 0.1f) {
+					drawPlatedText(batch, Integer.toString((int) Math.ceil(rem)), c.cx, c.cy, c.r * 0.38f, 1f,
+							0.95f, 0.55f, a);
+				}
+			}
+			if ((btn != null) && btn.isAutoCastCapable()) {
+				final Circle ac = this.autoCastCircles[i];
+				drawCircle(batch, this.disc, ac.cx, ac.cy, ac.r, 0.08f, autoOn ? 0.60f : 0.20f, 0.30f, 0.98f * a);
+				drawCircle(batch, this.ring, ac.cx, ac.cy, ac.r, TINT_TEAL[0], TINT_TEAL[1], TINT_TEAL[2], 0.95f * a);
+				drawCenteredText(batch, "自", ac.cx, ac.cy, ac.r * 0.86f, ac.r * 1.6f, 0.90f, 1f, 0.96f, a);
+			}
+			if ((unit != null) && unit.isHero() && !skillSubMenuOpen()
+					&& canLearnSkill(unit, (this.skillPage * SKILL_SLOTS) + i)) {
+				final Circle lc = this.learnCircles[i];
+				drawCircle(batch, this.disc, lc.cx, lc.cy, lc.r, TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], 0.98f * a);
+				drawCenteredText(batch, "+", lc.cx, lc.cy, lc.r * 0.86f, lc.r * 1.6f, 0.08f, 0.08f, 0.08f, a);
+			}
+		}
+	}
+
+	private void renderSkillInfo(final SpriteBatch batch) {
+		if ((this.font == null) || (this.actionKind != DragKind.SKILL)
+				|| (this.actionPointer == Integer.MIN_VALUE)
+				|| !isSkillInfoHold(System.nanoTime() - this.actionDownAt, this.actionDragged)) {
+			return;
+		}
+		final SkillInfo info = skillInfo(controlledUnit(), this.actionIndex);
+		if (info == null) {
+			return;
+		}
+		final float pad = this.unit * 0.018f;
+		final float boxW = Math.min(this.unit * 0.82f, this.layoutWidth * 0.48f);
+		final float textW = boxW - (2f * pad);
+		final float titleSize = this.unit * 0.025f;
+		final float gap = this.unit * 0.014f;
+		final float maxBodyH = (this.layoutHeight * 0.67f) - (2f * pad) - titleSize - gap;
+		final float oldScaleX = this.font.getData().scaleX;
+		final float oldScaleY = this.font.getData().scaleY;
+		final float oldR = this.font.getColor().r;
+		final float oldG = this.font.getColor().g;
+		final float oldB = this.font.getColor().b;
+		final float oldA = this.font.getColor().a;
+		try {
+			final String title = info.title.replace('\n', ' ');
+			this.font.getData().setScale(titleSize / this.fontCapHeight);
+			this.skillInfoTitle.setText(this.font, title, 0, title.length(), this.skillInfoTitleColor, textW,
+					com.badlogic.gdx.utils.Align.left, false, "...");
+			float bodySize = this.unit * 0.021f;
+			final float minBodySize = this.unit * 0.015f;
+			String body = info.body;
+			while (true) {
+				this.font.getData().setScale(bodySize / this.fontCapHeight);
+				this.skillInfoBody.setText(this.font, body, Color.WHITE, textW, com.badlogic.gdx.utils.Align.left, true);
+				if ((this.skillInfoBody.height <= maxBodyH) || (bodySize <= minBodySize)) {
+					break;
+				}
+				bodySize = Math.max(minBodySize, bodySize * 0.9f);
+			}
+			while ((this.skillInfoBody.height > maxBodyH) && (body.length() > 3)) {
+				body = body.substring(0, (int) ((body.length() - 3) * 0.85f)).trim() + "...";
+				this.skillInfoBody.setText(this.font, body, Color.WHITE, textW, com.badlogic.gdx.utils.Align.left, true);
+			}
+			final float bodyHeight = body.isEmpty() ? 0f : this.skillInfoBody.height + gap;
+			final float boxH = (2f * pad) + titleSize + bodyHeight;
+			final float margin = this.unit * 0.03f;
+			final float centerX = this.layoutWidth * (this.actionDownX >= this.layoutWidth * 0.5f ? 0.32f : 0.68f);
+			final float x = clamp(centerX - (boxW * 0.5f), margin, this.layoutWidth - boxW - margin);
+			final float y = clamp((this.layoutHeight * 0.58f) - (boxH * 0.5f), margin,
+					this.layoutHeight - boxH - margin);
+			drawRect(batch, x, y, boxW, boxH, 0.05f, 0.07f, 0.10f, 0.96f);
+			final float border = Math.max(1.5f, this.unit * 0.003f);
+			drawRect(batch, x, y, boxW, border, TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], 1f);
+			drawRect(batch, x, y + boxH - border, boxW, border, TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], 1f);
+			drawRect(batch, x, y, border, boxH, TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], 1f);
+			drawRect(batch, x + boxW - border, y, border, boxH, TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], 1f);
+			batch.setColor(Color.WHITE);
+			this.font.getData().setScale(titleSize / this.fontCapHeight);
+			this.font.draw(batch, this.skillInfoTitle, x + pad, y + boxH - pad);
+			if (!body.isEmpty()) {
+				this.font.getData().setScale(bodySize / this.fontCapHeight);
+				this.font.draw(batch, this.skillInfoBody, x + pad, y + boxH - pad - titleSize - gap);
+			}
+		}
+		finally {
+			this.font.getData().setScale(oldScaleX, oldScaleY);
+			this.font.setColor(oldR, oldG, oldB, oldA);
+		}
+	}
+
+	private void renderDragFeedback(final SpriteBatch batch) {
+		if ((this.actionPointer == Integer.MIN_VALUE) || !this.actionDragged) {
+			return;
+		}
+		if ((this.actionKind == DragKind.SKILL) || (this.actionKind == DragKind.ITEM)
+				|| (this.actionKind == DragKind.ATTACK)) {
+			final boolean overCancel = this.cancelCircle.contains(this.actionCurX, this.actionCurY, 1.30f);
+			drawCircle(batch, this.disc, this.cancelCircle.cx, this.cancelCircle.cy,
+					this.cancelCircle.r * (overCancel ? 1.15f : 1f),
+					overCancel ? 0.88f : 0.45f, 0.12f, 0.15f, 0.94f);
+			drawCircle(batch, this.ring, this.cancelCircle.cx, this.cancelCircle.cy,
+					this.cancelCircle.r * (overCancel ? 1.15f : 1f), TINT_DANGER[0], TINT_DANGER[1], TINT_DANGER[2],
+					0.96f);
+			// Geometric X bars (zero missing glyph!).
+			final float xr = this.cancelCircle.r * 0.38f;
+			final float xt = Math.max(2f, this.unit * 0.0045f);
+			drawSegment(batch, this.cancelCircle.cx - xr, this.cancelCircle.cy - xr,
+					this.cancelCircle.cx + xr, this.cancelCircle.cy + xr, xt, 1f, 0.94f, 0.94f, 1f);
+			drawSegment(batch, this.cancelCircle.cx - xr, this.cancelCircle.cy + xr,
+					this.cancelCircle.cx + xr, this.cancelCircle.cy - xr, xt, 1f, 0.94f, 0.94f, 1f);
+
+			// Thumb aim joystick ring.
+			drawCircle(batch, this.ring, this.actionCurX, this.actionCurY, this.unit * 0.036f,
+					this.actionCarryingItem ? 0.30f : 0.96f, this.actionCarryingItem ? 0.92f : 0.82f, 0.38f, 0.90f);
+		}
+	}
+
+	private void renderToast(final SpriteBatch batch) {
+		final float alpha = Math.min(1f, this.toastTimer * 1.5f);
+		final float w = this.unit * 0.46f;
+		final float h = this.unit * 0.046f;
+		final float x = (this.layoutWidth * 0.5f) - (w * 0.5f);
+		final float y = (this.layoutHeight - (this.unit * 0.145f)) - h;
+		fillRoundRect(batch, x, y, w, h, h * 0.5f, 0.05f, 0.08f, 0.12f, 0.84f * alpha);
+		strokeRoundRect(batch, x, y, w, h, h * 0.5f, borderThickness(), TINT_SLATE[0], TINT_SLATE[1], TINT_SLATE[2],
+				0.7f * alpha);
+		drawCenteredText(batch, this.toastMessage, x + (w * 0.5f), y + (h * 0.5f), this.unit * 0.017f,
+				w - (this.unit * 0.024f), 0.98f, 0.92f, 0.62f, alpha);
+	}
+
+	// ----------------------------------------------------------------------------------------------- helpers
+
+	private void showToast(final String msg) {
+		this.toastMessage = msg;
+		this.toastTimer = 2.0f;
+	}
+
+	private void hapticTap() {
+		if (GameOptions.get().isMobileHaptics()) {
+			MobileButtonFeel.tap();
+		}
+	}
+
+	private void markAttackOrdered() {
+		this.attackPending = true;
+		this.attackSwung = false;
+		this.attackOrderedAt = System.nanoTime();
+	}
+
+	private void markSpellOrdered() {
+		this.spellPending = true;
+		this.spellOrderedAt = System.nanoTime();
+	}
+
+	private void trackPendingOrders(final CUnit unit, final long now) {
+		if (this.spellPending) {
+			final long age = now - this.spellOrderedAt;
+			if ((unit == null) || unit.isDead() || (age > PENDING_MAX_NANOS)) {
+				this.spellPending = false;
+			}
+			else {
+				final CBehavior b = unit.getCurrentBehavior();
+				if (((b != null) && (b.getBehaviorCategory() == CBehaviorCategory.SPELL)) || (age > ORDER_LAG_NANOS)) {
+					this.spellPending = false;
+				}
+			}
+		}
+		if (this.attackPending) {
+			final long age = now - this.attackOrderedAt;
+			if ((unit == null) || unit.isDead() || (age > PENDING_MAX_NANOS)) {
+				this.attackPending = false;
+			}
+			else {
+				final CBehavior b = unit.getCurrentBehavior();
+				if (b instanceof CBehaviorAttack) {
+					if (((CBehaviorAttack) b).isBeforeDamagePoint()) {
+						this.attackSwung = true;
+					}
+					else if (this.attackSwung) {
+						this.attackPending = false;
+					}
+				}
+				else if ((age > ORDER_LAG_NANOS) && !(b instanceof CBehaviorAttackMove)) {
+					this.attackPending = false;
+				}
+			}
+		}
+	}
+
+	private boolean isBusyCastingOrSwinging(final CUnit unit) {
+		if (this.attackPending || this.spellPending) {
+			return true;
+		}
+		final CBehavior behavior = unit.getCurrentBehavior();
+		if (behavior == null) {
+			return false;
+		}
+		if (behavior.getBehaviorCategory() == CBehaviorCategory.SPELL) {
+			return true;
+		}
+		return (behavior instanceof CBehaviorAttack) && ((CBehaviorAttack) behavior).isBeforeDamagePoint();
+	}
+
+	private void yieldJoystickToItemOrder(final CUnit carrier) {
+		// A held stick and its release must not replace the walk/drop order. A new gesture can move again.
+		if (carrier == controlledUnit()) {
+			this.joystickYieldedToItemOrder = true;
+			this.busyHoldStartAt = 0L;
+		}
+	}
+
+	private void stopWalkingIfNotBusy() {
+		if (this.joystickYieldedToItemOrder) {
+			return;
+		}
+		final CUnit unit = controlledUnit();
+		if ((unit == null) || unit.isDead() || isBusyCastingOrSwinging(unit)) {
+			return;
+		}
+		final CBehavior behavior = unit.getCurrentBehavior();
+		if ((behavior instanceof CBehaviorAttack) || (behavior instanceof CBehaviorAttackMove)) {
+			return;
+		}
+		this.ui.unitOrderListener.issueImmediateOrder(unit.getHandleId(), 0, OrderIds.stop, false);
+	}
+
+	private void issueImmediateUnitOrder(final int orderId) {
+		final CUnit unit = controlledUnit();
+		if ((unit == null) || unit.isDead()) {
+			return;
+		}
+		this.ui.unitOrderListener.issueImmediateOrder(unit.getHandleId(), 0, orderId, false);
+	}
+
+	/**
+	 * Issues a true War3 smart order by asking each ability on {@code unit} (including {@link CAbilityInventory} for
+	 * ground items) whether it accepts {@link OrderIds#smart} on {@code target}.
+	 */
+	private boolean issueSmartOrder(final CUnit unit, final CWidget target) {
+		if ((unit == null) || (target == null) || (this.ui.localPlayer == null)) {
+			return false;
+		}
+		final CSimulation game = this.ui.war3MapViewer.simulation;
+		final int playerIndex = this.ui.localPlayer.getId();
+		for (final CAbility ability : unit.getAbilities()) {
+			ability.checkCanTarget(game, unit, playerIndex, OrderIds.smart, false, target,
+					CWidgetAbilityTargetCheckReceiver.INSTANCE.reset());
+			final CWidget accepted = CWidgetAbilityTargetCheckReceiver.INSTANCE.getTarget();
+			if (accepted != null) {
+				this.ui.unitOrderListener.issueTargetOrder(unit.getHandleId(), ability.getHandleId(), OrderIds.smart,
+						accepted.getHandleId(), false);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private void selectUnit(final RenderUnit render) {
+		final List<RenderWidget> selection = Arrays.asList(render);
+		this.ui.input.selectWidgets(selection);
+		this.ui.war3MapViewer.doSelectUnit(selection);
+	}
+
+	CUnit localHero() {
+		if (this.ui.localPlayer == null) {
+			return null;
+		}
+		CUnit first = null;
+		for (final CUnit hero : this.ui.localPlayer.getHeroes()) {
+			if (first == null) {
+				first = hero;
+			}
+			if (!hero.isDead()) {
+				return hero;
+			}
+		}
+		return first;
+	}
+
+	static boolean isWarehouse(final CUnit unit, final int playerIndex) {
+		return (unit != null) && (unit.getPlayerIndex() == playerIndex) && !unit.isHero() && !unit.isDead()
+				&& !unit.isHidden() && (unit.getInventoryData() != null) && !unit.isBuilding();
+	}
+
+	private CUnit findWarehouse() {
+		if ((this.ui.localPlayer == null) || (this.ui.war3MapViewer == null)
+				|| (this.ui.war3MapViewer.simulation == null)) {
+			return null;
+		}
+		final int playerIndex = this.ui.localPlayer.getId();
+		for (final CUnit u : this.ui.war3MapViewer.simulation.getUnits()) {
+			if (isWarehouse(u, playerIndex)) {
+				return u;
+			}
+		}
+		return null;
+	}
+
+	private CUnit controlledUnit() {
+		final RenderUnit selected = this.ui.selectedUnit;
+		if ((selected != null) && (this.ui.localPlayer != null)) {
+			final CUnit u = selected.getSimulationUnit();
+			if (isWarehouse(u, this.ui.localPlayer.getId())
+					|| (u.isHero() && (u.getPlayerIndex() == this.ui.localPlayer.getId()))) {
+				return u;
+			}
+		}
+		return localHero();
+	}
+
+	private RenderUnit controlledRender() {
+		final CUnit u = controlledUnit();
+		return (u == null) ? null : this.ui.war3MapViewer.getRenderPeer(u);
+	}
+
+	private CUnit inventoryOwnerUnit() {
+		if (this.viewingWarehouseBag) {
+			final CUnit wh = findWarehouse();
+			if (wh != null) {
+				return wh;
+			}
+		}
+		final CUnit hero = localHero();
+		return (hero != null) ? hero : controlledUnit();
+	}
+
+	private CommandCardIcon inventoryIconForSlot(final int slot) {
+		final int width = this.ui.inventoryWidth;
+		if ((width <= 0) || (slot < 0) || (slot >= (MeleeUI.INVENTORY_HEIGHT * width))) {
+			return null;
+		}
+		final CommandCardIcon icon = this.ui.inventoryIcons[slot / width][slot % width];
+		return (icon == null) || (icon.getOrderId() == 0) ? null : icon;
+	}
+
+	private void scanNearbyLoot(final CUnit unit) {
+		this.nearbyLoot.clear();
+		if ((unit == null) || (this.ui.war3MapViewer == null) || (this.ui.war3MapViewer.simulation == null)) {
+			return;
+		}
+		final float maxDistSq = PICKUP_RANGE * PICKUP_RANGE;
+		for (final CItem item : this.ui.war3MapViewer.simulation.getItems()) {
+			if (item.isDead() || item.isHidden() || (item.getContainedInventory() != null)) {
+				continue;
+			}
+			final float dx = item.getX() - unit.getX();
+			final float dy = item.getY() - unit.getY();
+			if (((dx * dx) + (dy * dy)) <= maxDistSq) {
+				this.nearbyLoot.add(item);
+			}
+		}
+		if (this.nearbyLoot.size() > 1) {
+			this.nearbyLoot.sort((a, b) -> Float.compare(distSq(a, unit), distSq(b, unit)));
+		}
+	}
+
+	private CUnit findNearbyInteractable(final CUnit unit) {
+		if ((unit == null) || unit.isDead() || (this.ui.localPlayer == null)) {
+			return null;
+		}
+		final CSimulation game = this.ui.war3MapViewer.simulation;
+		final int playerIndex = this.ui.localPlayer.getId();
+		CUnit best = null;
+		float bestDistSq = Float.MAX_VALUE;
+		for (final CUnit other : game.getUnits()) {
+			if ((other == unit) || other.isDead() || other.isHidden() || !other.isVisible(game, playerIndex)) {
+				continue;
+			}
+			final boolean isShop = (other.getFirstAbilityOfType(CAbilitySellItems.class) != null)
+					|| (other.getFirstAbilityOfType(CAbilitySellUnits.class) != null);
+			final boolean isGate = other.getFirstAbilityOfType(CAbilityWayGate.class) != null;
+			if (!isShop && !isGate) {
+				continue;
+			}
+			final float reach = isShop ? CAbilityNeutralBuilding.shopReach(other) : 650f;
+			final float dx = other.getX() - unit.getX();
+			final float dy = other.getY() - unit.getY();
+			final float d2 = (dx * dx) + (dy * dy);
+			if ((d2 <= (reach * reach)) && (d2 < bestDistSq)) {
+				best = other;
+				bestDistSq = d2;
+			}
+		}
+		return best;
+	}
+
+	private CUnit findNearestEnemy(final CUnit from, final float range) {
+		return findNearestEnemyNearPoint(from, from.getX(), from.getY(), range);
+	}
+
+	private CUnit findNearestEnemyNearPoint(final CUnit attacker, final float px, final float py, final float range) {
+		if ((this.ui.localPlayer == null) || (this.ui.war3MapViewer == null)) {
+			return null;
+		}
+		final CSimulation game = this.ui.war3MapViewer.simulation;
+		final int playerIndex = this.ui.localPlayer.getId();
+		final int priority = GameOptions.get().getTargetPriority();
+		final float maxD2 = range * range;
+		CUnit best = null;
+		float bestScore = Float.MAX_VALUE;
+		for (final CUnit candidate : game.getUnits()) {
+			if ((candidate == attacker) || candidate.isDead() || candidate.isHidden() || candidate.isInvulnerable()
+					|| !candidate.isVisible(game, playerIndex)) {
+				continue;
+			}
+			final int owner = candidate.getPlayerIndex();
+			if ((owner == playerIndex) || this.ui.localPlayer.hasAlliance(owner, CAllianceType.PASSIVE)) {
+				continue;
+			}
+			final float dx = candidate.getX() - px;
+			final float dy = candidate.getY() - py;
+			final float d2 = (dx * dx) + (dy * dy);
+			if (d2 > maxD2) {
+				continue;
+			}
+			final float score;
+			if (priority == GameOptions.TARGET_LOWEST_HEALTH_PERCENT) {
+				score = candidate.getLife() / Math.max(1f, candidate.getMaximumLife());
+			}
+			else if (priority == GameOptions.TARGET_LOWEST_HEALTH) {
+				score = candidate.getLife();
+			}
+			else {
+				score = d2;
+			}
+			if (score < bestScore) {
+				bestScore = score;
+				best = candidate;
+			}
+		}
+		return best;
+	}
+
+	private CUnit findCarryReceiverNear(final CUnit carrier, final float wx, final float wy) {
+		final CSimulation game = this.ui.war3MapViewer.simulation;
+		final int playerIndex = this.ui.localPlayer.getId();
+		CUnit best = null;
+		float bestD2 = CARRY_GIVE_RANGE * CARRY_GIVE_RANGE;
+		for (final CUnit other : game.getUnits()) {
+			if ((other == carrier) || other.isDead() || other.isHidden() || !other.isVisible(game, playerIndex)) {
+				continue;
+			}
+			final boolean friend = (other.getPlayerIndex() == playerIndex)
+					|| this.ui.localPlayer.hasAlliance(other.getPlayerIndex(), CAllianceType.PASSIVE);
+			final boolean accepts = (friend && (other.getInventoryData() != null))
+					|| (other.getFirstAbilityOfType(CAbilitySellItems.class) != null);
+			if (!accepts) {
+				continue;
+			}
+			final float dx = other.getX() - wx;
+			final float dy = other.getY() - wy;
+			final float d2 = (dx * dx) + (dy * dy);
+			if (d2 < bestD2) {
+				bestD2 = d2;
+				best = other;
+			}
+		}
+		return best;
+	}
+
+	private boolean skillSubMenuOpen() {
+		return (this.ui.subMenuOrderIdStack != null) && !this.ui.subMenuOrderIdStack.isEmpty();
+	}
+
+	private CommandCardIcon resolveSkillButton(final CUnit unit, final int slotIndex) {
+		if ((unit == null) || (slotIndex < 0) || (slotIndex >= SKILL_SLOTS)) {
+			return null;
+		}
+		int index = (this.skillPage * SKILL_SLOTS) + slotIndex;
+		final CAbilityHero heroData = unit.getHeroData();
+		if (!skillSubMenuOpen() && (heroData != null)) {
+			final List<War3ID> ordered = orderedHeroSkills(heroData);
+			if (index < ordered.size()) {
+				final War3ID skillId = ordered.get(index);
+				for (final CAbility ability : unit.getAbilities()) {
+					if (!(ability instanceof CAbilityHero) && skillId.equals(ability.getAlias())) {
+						return findCommandButton(ability.getHandleId());
+					}
+				}
+				// Like MOBA, an unlearned or passive skill keeps its own slot.
+				return null;
+			}
+			index -= ordered.size();
+		}
+		collectActiveUnitButtons(unit);
+		return (index < this.visibleUnitButtons.size()) ? this.visibleUnitButtons.get(index) : null;
+	}
+
+	private int skillPageCount(final CUnit unit) {
+		if (unit == null) {
+			return 1;
+		}
+		collectActiveUnitButtons(unit);
+		final CAbilityHero heroData = unit.getHeroData();
+		final int heroSkills = !skillSubMenuOpen() && (heroData != null) ? orderedHeroSkills(heroData).size() : 0;
+		return Math.max(1, (heroSkills + this.visibleUnitButtons.size() + SKILL_SLOTS - 1) / SKILL_SLOTS);
+	}
+
+	private void collectActiveUnitButtons(final CUnit unit) {
+		this.visibleUnitButtons.clear();
+		final CAbilityHero heroData = unit.getHeroData();
+		final boolean subMenu = skillSubMenuOpen();
+		for (int y = MeleeUI.COMMAND_CARD_HEIGHT - 1; y >= 0; y--) {
+			for (int x = 0; x < MeleeUI.COMMAND_CARD_WIDTH; x++) {
+				final CommandCardIcon btn = this.ui.commandCard[y][x];
+				if ((btn == null) || (btn.getOrderId() == 0)) {
+					continue;
+				}
+				final int oid = btn.getOrderId();
+				if ((oid == OrderIds.move) || (oid == OrderIds.stop) || (oid == OrderIds.holdposition)
+						|| (oid == OrderIds.attack) || (oid == OrderIds.patrol) || (oid == OrderIds.smart)
+						|| (oid == OrderIds.skillmenu)) {
+					continue;
+				}
+				if (!subMenu) {
+					CAbility ability = null;
+					for (final CAbility candidate : unit.getAbilities()) {
+						if (candidate.getHandleId() == btn.getAbilityHandleId()) {
+							ability = candidate;
+							break;
+						}
+					}
+					if ((ability == null) || (ability instanceof CAbilityMove) || (ability instanceof CAbilityAttack)
+							|| (ability instanceof CAbilityInventory) || (ability instanceof CAbilityHero)
+							|| ((heroData != null) && heroData.getSkillsAvailable().contains(ability.getAlias()))) {
+						continue;
+					}
+				}
+				this.visibleUnitButtons.add(btn);
+			}
+		}
+	}
+
+	private CommandCardIcon findCommandButton(final int abilityHandleId) {
+		for (int j = 0; j < MeleeUI.COMMAND_CARD_HEIGHT; j++) {
+			for (int i = 0; i < MeleeUI.COMMAND_CARD_WIDTH; i++) {
+				final CommandCardIcon btn = this.ui.commandCard[j][i];
+				if ((btn != null) && !btn.isMenuButton() && (btn.getOrderId() != 0)
+						&& (btn.getAbilityHandleId() == abilityHandleId)) {
+					return btn;
+				}
+			}
+		}
+		return null;
+	}
+
+	private List<War3ID> orderedHeroSkills(final CAbilityHero heroData) {
+		final Set<War3ID> raw = heroData.getSkillsAvailable();
+		final List<War3ID> cached = this.orderedSkillCache.get(heroData);
+		final Integer cachedSize = this.orderedSkillSourceSize.get(heroData);
+		if ((cached != null) && (cachedSize != null) && (cachedSize.intValue() == raw.size())) {
+			return cached;
+		}
+		final List<War3ID> skills = new ArrayList<>(raw);
+		final Map<War3ID, Integer> keys = new HashMap<>();
+		for (int i = 0; i < skills.size(); i++) {
+			final War3ID skill = skills.get(i);
+			int key = 1000 + i;
+			if (ATTRIBUTE_BONUS.equals(skill)) {
+				key = 2000 + i;
+			}
+			else {
+				final AbilityUI abilityUI = this.ui.war3MapViewer.getAbilityDataUI().getUI(skill);
+				IconUI icon = abilityUI == null ? null : abilityUI.getLearnIconUI();
+				if ((icon == null) && (abilityUI != null)) {
+					icon = abilityUI.getOnIconUI(0);
+				}
+				if (icon != null) {
+					final int bx = icon.getButtonPositionX();
+					final int by = icon.getButtonPositionY();
+					if ((bx >= 0) && (bx < MeleeUI.COMMAND_CARD_WIDTH) && (by >= 0)
+							&& (by < MeleeUI.COMMAND_CARD_HEIGHT)) {
+						key = (by * MeleeUI.COMMAND_CARD_WIDTH) + bx;
+					}
+				}
+			}
+			keys.put(skill, key);
+		}
+		skills.sort(Comparator.comparingInt(keys::get));
+		this.orderedSkillCache.put(heroData, skills);
+		this.orderedSkillSourceSize.put(heroData, raw.size());
+		return skills;
+	}
+
+	private boolean canLearnSkill(final CUnit hero, final int index) {
+		final CAbilityHero heroData = hero == null ? null : hero.getHeroData();
+		if ((heroData == null) || (heroData.getSkillPoints() <= 0)) {
+			return false;
+		}
+		final List<War3ID> skills = orderedHeroSkills(heroData);
+		if ((index < 0) || (index >= skills.size())) {
+			return false;
+		}
+		final War3ID skillId = skills.get(index);
+		final CSimulation game = this.ui.war3MapViewer.simulation;
+		int level = 0;
+		for (final CAbility ability : hero.getAbilities()) {
+			if (!(ability instanceof CAbilityHero) && skillId.equals(ability.getAlias())
+					&& (ability instanceof CLevelingAbility)) {
+				level = ((CLevelingAbility) ability).getLevel();
+			}
+		}
+		final CAbilityType<?> type = game.getAbilityData().getAbilityType(skillId);
+		return (type != null) && (level < type.getLevelCount())
+				&& (heroData.getHeroLevel() >= game.getAbilityData().getHeroRequiredLevel(game, skillId, level));
+	}
+
+	private void learnHeroSkill(final int index) {
+		final CUnit hero = localHero();
+		final CAbilityHero heroData = hero == null ? null : hero.getHeroData();
+		if ((heroData == null) || (heroData.getSkillPoints() <= 0)) {
+			return;
+		}
+		final List<War3ID> skills = orderedHeroSkills(heroData);
+		if ((index < 0) || (index >= skills.size())) {
+			return;
+		}
+		this.ui.onClick(heroData.getHandleId(), skills.get(index).getValue(), false);
+	}
+
+	private Texture skillIconTexture(final CUnit hero, final int index) {
+		final CAbilityHero heroData = hero.getHeroData();
+		if (heroData == null) {
+			return null;
+		}
+		final List<War3ID> skills = orderedHeroSkills(heroData);
+		if ((index < 0) || (index >= skills.size())) {
+			return null;
+		}
+		final AbilityUI abilityUI = this.ui.war3MapViewer.getAbilityDataUI().getUI(skills.get(index));
+		if (abilityUI == null) {
+			return null;
+		}
+		IconUI icon = abilityUI.getOnIconUI(0);
+		if (icon == null) {
+			icon = abilityUI.getLearnIconUI();
+		}
+		return icon == null ? null : icon.getIcon();
+	}
+
+	private Texture unitIconTexture(final CUnit unit) {
+		final UnitIconUI unitUI = this.ui.war3MapViewer.getAbilityDataUI().getUnitUI(unit.getTypeId());
+		return unitUI == null ? null : unitUI.getIcon();
+	}
+
+	private Texture itemIconTexture(final CItem item) {
+		final ItemUI itemUI = this.ui.war3MapViewer.getAbilityDataUI().getItemUI(item.getTypeId());
+		return ((itemUI == null) || (itemUI.getIconUI() == null)) ? null : itemUI.getIconUI().getIcon();
+	}
+
+	private String itemName(final CItem item) {
+		final ItemUI itemUI = this.ui.war3MapViewer.getAbilityDataUI().getItemUI(item.getTypeId());
+		final String name = (itemUI != null) ? itemUI.getName() : null;
+		return ((name != null) && !name.isEmpty()) ? name : "地面物品";
+	}
+
+	private int countItems(final CUnit unit) {
+		final CAbilityInventory inv = unit.getInventoryData();
+		if (inv == null) {
+			return 0;
+		}
+		int n = 0;
+		for (int i = 0; i < ITEM_SLOTS; i++) {
+			if (inv.getItemInSlot(i) != null) {
+				n++;
+			}
+		}
+		return n;
+	}
+
+	private float attackRangeOf(final CUnit unit) {
+		if (unit.getCurrentAttacks().isEmpty()) {
+			return 200f;
+		}
+		return unit.getCurrentAttacks().get(0).getRange();
+	}
+
+	private static float distSq(final CItem item, final CUnit unit) {
+		final float dx = item.getX() - unit.getX();
+		final float dy = item.getY() - unit.getY();
+		return (dx * dx) + (dy * dy);
+	}
+
+	private static float clamp(final float v, final float min, final float max) {
+		return Math.max(min, Math.min(max, v));
+	}
+
+	// ----------------------------------------------------------------------------------------------- draw primitives
+
+	private void beginScreenOverlay(final SpriteBatch batch) {
+		this.savedMatrix.set(batch.getProjectionMatrix());
+		this.screenMatrix.setToOrtho2D(0, 0, this.layoutWidth, this.layoutHeight);
+		batch.setProjectionMatrix(this.screenMatrix);
+	}
+
+	private void endScreenOverlay(final SpriteBatch batch) {
+		batch.setColor(Color.WHITE);
+		batch.setProjectionMatrix(this.savedMatrix);
+	}
+
+	private void drawRoundIcon(final SpriteBatch batch, final Texture texture, final float cx, final float cy,
+			final float radius, final float cooldown, final float r, final float g, final float b, final float a) {
+		if (texture == null) {
+			return;
+		}
+		final ShaderProgram shader = roundShader();
+		if (shader == null) {
+			final float sq = radius * 1.42f;
+			batch.setColor(r, g, b, a);
+			batch.draw(texture, cx - (sq * 0.5f), cy - (sq * 0.5f), sq, sq);
+			return;
+		}
+		final float uvRadius = 0.5f - ICON_CROP;
+		final float feather = Math.max(0.004f, (uvRadius * 1.5f) / Math.max(1f, radius));
+		final ShaderProgram prev = batch.getShader();
+		batch.setShader(shader);
+		shader.setUniformf("u_circle", 0.5f, 0.5f, uvRadius, feather);
+		shader.setUniformf("u_cooldown", cooldown);
+		batch.setColor(r, g, b, a);
+		batch.draw(texture, cx - radius, cy - radius, radius * 2f, radius * 2f, ICON_CROP, 1f - ICON_CROP,
+				1f - ICON_CROP, ICON_CROP);
+		batch.setShader(prev);
+	}
+
+	private void drawRect(final SpriteBatch batch, final float x, final float y, final float w, final float h,
+			final float r, final float g, final float b, final float a) {
+		batch.setColor(r, g, b, a);
+		batch.draw(this.pixel, x, y, w, h);
+	}
+
+	private float borderThickness() {
+		return Math.max(1.5f, this.unit * 0.0028f);
+	}
+
+	/** A panel rounds by about a twelfth of the short side, so every container in the HUD shares one corner. */
+	private float panelRadius(final Rect rect) {
+		return Math.min(rect.h * 0.5f, Math.max(4f, this.unit * 0.013f));
+	}
+
+	/** A capsule: the ends are full half circles, which is what the top pills were always meant to be. */
+	private float pillRadius(final Rect rect) {
+		return rect.h * 0.5f;
+	}
+
+	private void fillRoundRect(final SpriteBatch batch, final float x, final float y, final float w, final float h,
+			final float radius, final float r, final float g, final float b, final float a) {
+		if ((w <= 0f) || (h <= 0f)) {
+			return;
+		}
+		final float rad = Math.max(0f, Math.min(radius, Math.min(w, h) * 0.5f));
+		batch.setColor(r, g, b, a);
+		if ((rad < 0.75f) || (this.discTL == null)) {
+			batch.draw(this.pixel, x, y, w, h);
+			return;
+		}
+		final float corner = rad * CORNER_BLEED;
+		final float bleed = corner - rad;
+		batch.draw(this.pixel, x + rad, y, w - (rad * 2f), h);
+		batch.draw(this.pixel, x, y + rad, rad, h - (rad * 2f));
+		batch.draw(this.pixel, (x + w) - rad, y + rad, rad, h - (rad * 2f));
+		batch.draw(this.discTL, x - bleed, (y + h) - rad, corner, corner);
+		batch.draw(this.discTR, (x + w) - rad, (y + h) - rad, corner, corner);
+		batch.draw(this.discBL, x - bleed, y - bleed, corner, corner);
+		batch.draw(this.discBR, (x + w) - rad, y - bleed, corner, corner);
+	}
+
+	/** A hollow rounded frame, for the panels the game itself draws into and must stay visible through. */
+	private void strokeRoundRect(final SpriteBatch batch, final float x, final float y, final float w, final float h,
+			final float radius, final float t, final float r, final float g, final float b, final float a) {
+		if ((w <= 0f) || (h <= 0f)) {
+			return;
+		}
+		final float rad = Math.max(0f, Math.min(radius, Math.min(w, h) * 0.5f));
+		if (rad < 0.75f) {
+			drawRect(batch, x, y, w, t, r, g, b, a);
+			drawRect(batch, x, (y + h) - t, w, t, r, g, b, a);
+			drawRect(batch, x, y, t, h, r, g, b, a);
+			drawRect(batch, (x + w) - t, y, t, h, r, g, b, a);
+			return;
+		}
+		drawRect(batch, x + rad, y, w - (rad * 2f), t, r, g, b, a);
+		drawRect(batch, x + rad, (y + h) - t, w - (rad * 2f), t, r, g, b, a);
+		drawRect(batch, x, y + rad, t, h - (rad * 2f), r, g, b, a);
+		drawRect(batch, (x + w) - t, y + rad, t, h - (rad * 2f), r, g, b, a);
+		final float[][] corners = { { (x + w) - rad, y + rad, -90f }, { (x + w) - rad, (y + h) - rad, 0f },
+				{ x + rad, (y + h) - rad, 90f }, { x + rad, y + rad, 180f } };
+		final int steps = 6;
+		final float cr = rad - (t * 0.5f);
+		for (final float[] corner : corners) {
+			for (int i = 0; i < steps; i++) {
+				final float a0 = (float) Math.toRadians(corner[2] + ((90f * i) / steps));
+				final float a1 = (float) Math.toRadians(corner[2] + ((90f * (i + 1)) / steps));
+				drawSegment(batch, corner[0] + ((float) Math.cos(a0) * cr), corner[1] + ((float) Math.sin(a0) * cr),
+						corner[0] + ((float) Math.cos(a1) * cr), corner[1] + ((float) Math.sin(a1) * cr), t, r, g, b,
+						a);
+			}
+		}
+	}
+
+	private void drawPanel(final SpriteBatch batch, final Rect rect, final float bgR, final float bgG, final float bgB,
+			final float bgA, final float bdR, final float bdG, final float bdB, final float bdA) {
+		drawTintedPanel(batch, rect, panelRadius(rect), bgR, bgG, bgB, bgA, bdR, bdG, bdB, bdA);
+	}
+
+	private void drawPill(final SpriteBatch batch, final Rect rect, final float bgR, final float bgG, final float bgB,
+			final float bgA, final float bdR, final float bdG, final float bdB, final float bdA) {
+		drawTintedPanel(batch, rect, pillRadius(rect), bgR, bgG, bgB, bgA, bdR, bdG, bdB, bdA);
+	}
+
+	/** The border is laid down first and the fill inset over it, so a translucent fill never washes the frame out. */
+	private void drawTintedPanel(final SpriteBatch batch, final Rect rect, final float radius, final float bgR,
+			final float bgG, final float bgB, final float bgA, final float bdR, final float bdG, final float bdB,
+			final float bdA) {
+		final float t = borderThickness();
+		fillRoundRect(batch, rect.x, rect.y, rect.w, rect.h, radius, bdR, bdG, bdB, bdA);
+		fillRoundRect(batch, rect.x + t, rect.y + t, rect.w - (t * 2f), rect.h - (t * 2f), Math.max(0f, radius - t), bgR,
+				bgG, bgB, bgA);
+	}
+
+	private void drawPanelBorderOnly(final SpriteBatch batch, final Rect rect, final float r, final float g,
+			final float b, final float a) {
+		strokeRoundRect(batch, rect.x, rect.y, rect.w, rect.h, panelRadius(rect), borderThickness(), r, g, b, a);
+	}
+
+	private void drawCircle(final SpriteBatch batch, final TextureRegion region, final float cx, final float cy,
+			final float radius, final float r, final float g, final float b, final float a) {
+		batch.setColor(r, g, b, a);
+		batch.draw(region, cx - radius, cy - radius, radius * 2f, radius * 2f);
+	}
+
+	private void drawSegment(final SpriteBatch batch, final float x1, final float y1, final float x2, final float y2,
+			final float thickness, final float r, final float g, final float b, final float a) {
+		final float dx = x2 - x1;
+		final float dy = y2 - y1;
+		final float len = (float) Math.hypot(dx, dy);
+		if (len < 0.5f) {
+			return;
+		}
+		final float angle = (float) Math.toDegrees(Math.atan2(dy, dx));
+		batch.setColor(r, g, b, a);
+		batch.draw(this.pixel, x1, y1 - (thickness * 0.5f), 0f, thickness * 0.5f, len, thickness, 1f, 1f, angle);
+	}
+
+	private void drawChevron(final SpriteBatch batch, final float cx, final float cy, final float sz,
+			final boolean pointingRight, final float r, final float g, final float b, final float a) {
+		final float t = Math.max(1.5f, sz * 0.28f);
+		if (pointingRight) {
+			drawSegment(batch, cx - (sz * 0.45f), cy + (sz * 0.7f), cx + (sz * 0.45f), cy, t, r, g, b, a);
+			drawSegment(batch, cx - (sz * 0.45f), cy - (sz * 0.7f), cx + (sz * 0.45f), cy, t, r, g, b, a);
+		}
+		else {
+			drawSegment(batch, cx - (sz * 0.7f), cy + (sz * 0.35f), cx, cy - (sz * 0.45f), t, r, g, b, a);
+			drawSegment(batch, cx + (sz * 0.7f), cy + (sz * 0.35f), cx, cy - (sz * 0.45f), t, r, g, b, a);
+		}
+	}
+
+	private void drawSwordEmblem(final SpriteBatch batch, final float cx, final float cy, final float size,
+			final float a) {
+		final float blade = Math.max(2f, size * 0.16f);
+		drawRect(batch, cx - (blade * 0.5f), cy - (size * 0.18f), blade, size * 0.85f, 0.96f, 0.94f, 0.88f, a);
+		drawRect(batch, cx - (size * 0.38f), cy - (size * 0.24f), size * 0.76f, blade, 0.90f, 0.72f, 0.28f, a);
+		drawRect(batch, cx - (blade * 0.5f), cy - (size * 0.62f), blade, size * 0.38f, 0.85f, 0.65f, 0.25f, a);
+	}
+
+	private void projectGround(final float wx, final float wy, final float[] out) {
+		this.worldHeap[0] = wx;
+		this.worldHeap[1] = wy;
+		this.worldHeap[2] = this.ui.war3MapViewer.terrain.getGroundHeight(wx, wy) + 12f;
+		this.ui.worldToScreen(this.worldHeap, this.screenHeap);
+		out[0] = this.screenHeap[0];
+		out[1] = this.layoutHeight - this.screenHeap[1];
+	}
+
+	private void drawGroundSegment(final SpriteBatch batch, final float wx1, final float wy1, final float wx2,
+			final float wy2, final float thickness, final float r, final float g, final float b, final float a) {
+		projectGround(wx1, wy1, this.ringHeapA);
+		projectGround(wx2, wy2, this.ringHeapB);
+		drawSegment(batch, this.ringHeapA[0], this.ringHeapA[1], this.ringHeapB[0], this.ringHeapB[1], thickness, r, g,
+				b, a);
+	}
+
+	private void drawGroundRing(final SpriteBatch batch, final float wx, final float wy, final float radius,
+			final float thickness, final float r, final float g, final float b, final float a) {
+		final int steps = 28;
+		final float stepRad = (float) ((Math.PI * 2.0) / steps);
+		projectGround(wx + radius, wy, this.ringHeapA);
+		for (int i = 1; i <= steps; i++) {
+			final float ang = i * stepRad;
+			projectGround(wx + ((float) Math.cos(ang) * radius), wy + ((float) Math.sin(ang) * radius), this.ringHeapB);
+			drawSegment(batch, this.ringHeapA[0], this.ringHeapA[1], this.ringHeapB[0], this.ringHeapB[1], thickness, r,
+					g, b, a);
+			this.ringHeapA[0] = this.ringHeapB[0];
+			this.ringHeapA[1] = this.ringHeapB[1];
+		}
+	}
+
+	private float textWidth(final String text, final float targetHeight) {
+		if ((this.font == null) || (text == null) || text.isEmpty()) {
+			return 0f;
+		}
+		this.font.getData().setScale(Math.max(0.25f, targetHeight / this.fontCapHeight));
+		this.glyphs.setText(this.font, text);
+		final float measured = this.glyphs.width;
+		this.font.getData().setScale(1f);
+		return measured;
+	}
+
+	/** A dark plate behind a label that sits straight on an icon or on the map, so it stays readable. */
+	private void drawLabelPlate(final SpriteBatch batch, final float cx, final float cy, final float w, final float h,
+			final float a) {
+		fillRoundRect(batch, cx - (w * 0.5f), cy - (h * 0.5f), w, h, h * 0.5f, 0f, 0f, 0f, 0.66f * a);
+	}
+
+	private void drawPlatedText(final SpriteBatch batch, final String text, final float cx, final float cy,
+			final float targetHeight, final float r, final float g, final float b, final float a) {
+		if ((text == null) || text.isEmpty()) {
+			return;
+		}
+		final float pad = this.unit * 0.007f;
+		drawLabelPlate(batch, cx, cy, textWidth(text, targetHeight) + (pad * 2f), targetHeight * 1.6f, a);
+		drawCenteredText(batch, text, cx, cy, targetHeight, r, g, b, a);
+	}
+
+	private void drawCenteredText(final SpriteBatch batch, final String text, final float cx, final float cy,
+			final float targetHeight, final float r, final float g, final float b, final float a) {
+		drawCenteredText(batch, text, cx, cy, targetHeight, Float.MAX_VALUE, r, g, b, a);
+	}
+
+	/**
+	 * Draws a label exactly once, centred on (cx, cy).
+	 *
+	 * <p>
+	 * This used to lay a second, offset black copy underneath the coloured one. On 14-20px glyphs whose strokes are only
+	 * a pixel or two wide, that offset copy is not a shadow but a visibly separate second character, so every label in
+	 * the HUD read as doubled. Legibility over bright ground now comes from {@link #drawPlatedText}, which puts a plate
+	 * behind the label instead of a ghost inside it.
+	 *
+	 * <p>
+	 * The font is also shrunk until the label fits {@code maxWidth}. Without that, a long hero name or a seven digit
+	 * gold counter simply spills out of its panel and lands on top of the label beside it.
+	 */
+	private void drawCenteredText(final SpriteBatch batch, final String text, final float cx, final float cy,
+			final float targetHeight, final float maxWidth, final float r, final float g, final float b,
+			final float a) {
+		if ((this.font == null) || (text == null) || text.isEmpty()) {
+			return;
+		}
+		float scale = Math.max(0.25f, targetHeight / this.fontCapHeight);
+		this.font.getData().setScale(scale);
+		this.glyphs.setText(this.font, text);
+		if ((this.glyphs.width > maxWidth) && (this.glyphs.width > 0f)) {
+			scale = Math.max(0.25f, scale * (maxWidth / this.glyphs.width));
+			this.font.getData().setScale(scale);
+			this.glyphs.setText(this.font, text);
+		}
+		final float tx = cx - (this.glyphs.width * 0.5f);
+		final float ty = cy + (this.glyphs.height * 0.5f);
+		this.font.setColor(r, g, b, a);
+		this.font.draw(batch, this.glyphs, tx, ty);
+		this.font.getData().setScale(1f);
+		this.font.setColor(Color.WHITE);
+	}
+
+	/** Centred in a rect, never wider than the rect minus {@code insetX} on each side. */
+	private void drawRectText(final SpriteBatch batch, final Rect rect, final String text, final float targetHeight,
+			final float insetX, final float r, final float g, final float b, final float a) {
+		drawCenteredText(batch, text, rect.cx(), rect.cy(), targetHeight, rect.w - (insetX * 2f), r, g, b, a);
+	}
+}
