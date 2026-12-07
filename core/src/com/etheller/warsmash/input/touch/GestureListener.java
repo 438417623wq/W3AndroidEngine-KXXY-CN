@@ -17,6 +17,14 @@ public interface GestureListener {
 	/** An order at the point, as a right mouse click gives it: what a double tap or a pen hold turns into. */
 	void secondaryTap(float x, float y);
 
+	/**
+	 * A tap that attacks on open ground with the Tap orders layout: the attack-move order an A key and a click give.
+	 * Screens that cannot tell give the smart order instead.
+	 */
+	default void attackMoveTap(final float x, final float y) {
+		secondaryTap(x, y);
+	}
+
 	/** Fires as soon as the press has been held long enough, not on release. */
 	void longPress(float x, float y);
 
@@ -44,14 +52,29 @@ public interface GestureListener {
 		return 1;
 	}
 
+	/**
+	 * Whether a finger that goes down here and moves past the slop may drag the camera: open world, not a button, a
+	 * pending command or a carried item.
+	 */
+	default boolean panOnDrag(final float x, final float y) {
+		return false;
+	}
+
+	/** The finger of a camera-or-box press has rested long enough that moving it now draws a selection box. */
+	default void boxReady() {
+	}
+
 	void panStart(float x, float y);
 
 	void pan(float x, float y);
 
 	void panEnd(float x, float y);
 
-	/** One zoom step: positive when the fingers spread apart, negative when they pinch together. */
-	void zoomStep(int direction);
+	/**
+	 * Zoom by a part of a camera step: positive when the fingers spread apart, negative when they pinch together. A
+	 * whole step is the finger distance changing by the pinch step ratio.
+	 */
+	void zoom(float steps);
 
 	void twoFingerTap(float x, float y);
 

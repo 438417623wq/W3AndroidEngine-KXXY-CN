@@ -17,6 +17,10 @@ public class JassGlobalsDefinitionBlock implements JassDefinitionBlock {
 		this.globalStatements = globalStatements;
 	}
 
+	public List<JassStatement> getGlobalStatements() {
+		return this.globalStatements;
+	}
+
 	@Override
 	public void define(final Scope scope, final JassProgram jassProgram) {
 		scope.defineGlobals(this.lineNo, this.file, this.globalStatements, scope);

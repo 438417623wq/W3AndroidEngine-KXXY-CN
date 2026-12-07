@@ -47,14 +47,30 @@ public class CAbilityItemGlyph extends AbstractCAbilityItemInstantUse {
 	@Override
 	public boolean checkBeforeQueue(final CSimulation game, final CUnit caster, final int playerIndex,
 			final int orderId, final boolean autoOrder, final AbilityTarget target) {
-		if (orderId != getBaseOrderId()) {
+		if ((orderId != getBaseOrderId()) || isSpellCast()) {
 			return true;
 		}
+		useNow(game, caster, () -> {
+			applyUpgrades(game, caster);
+			game.unitSoundEffectEvent(caster, getAlias());
+		});
+		return false;
+	}
+
+	@Override
+	protected boolean hasSpellForm() {
+		return true;
+	}
+
+	@Override
+	protected void applySpellEffect(final CSimulation game, final CUnit caster) {
+		applyUpgrades(game, caster);
+	}
+
+	private void applyUpgrades(final CSimulation game, final CUnit caster) {
 		final CPlayer player = game.getPlayer(caster.getPlayerIndex());
 		for (int i = 0; i < this.upgrades.size(); i++) {
 			player.setTechResearched(game, this.upgrades.get(i), this.upgradeLevels.get(i));
 		}
-		game.unitSoundEffectEvent(caster, getAlias());
-		return false;
 	}
 }

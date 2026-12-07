@@ -1,5 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.nightelf.demonhunter;
 
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedAddedFields;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedLightning;
 import com.etheller.warsmash.units.GameObject;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
@@ -22,8 +24,18 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.CommandStringE
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.SimulationRenderComponentLightning;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.TextTagConfigType;
 
-public class CAbilityManaBurn extends CAbilityTargetSpellBase {
+public class CAbilityManaBurn extends CAbilityTargetSpellBase implements SavedAddedFields {
+	private String lightningName;
+	/** Held only by saves made when lightning types were ids; the name is made from it on load. */
 	private War3ID lightningId;
+
+	@Override
+	public void initAddedFields(final java.util.Set<String> fieldNames) {
+		if (lightningId != null) {
+			lightningName = SavedLightning.legacyName(lightningId);
+			lightningId = null;
+		}
+	}
 	private float maxManaDrained;
 	private float boltDelay;
 	private float boltLifetime;
@@ -39,7 +51,7 @@ public class CAbilityManaBurn extends CAbilityTargetSpellBase {
 
 	@Override
 	public void populateData(final GameObject worldEditorAbility, final int level) {
-		this.lightningId = AbstractCAbilityTypeDefinition.getLightningId(worldEditorAbility, level);
+		this.lightningName = AbstractCAbilityTypeDefinition.getLightningName(worldEditorAbility, level);
 		this.maxManaDrained = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_A + level, 0);
 		this.boltDelay = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_B + level, 0);
 		this.boltLifetime = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_C + level, 0);
@@ -66,7 +78,7 @@ public class CAbilityManaBurn extends CAbilityTargetSpellBase {
 	public boolean doEffect(final CSimulation simulation, final CUnit caster, final AbilityTarget target) {
 		final CUnit targetUnit = target.visit(AbilityTargetVisitor.UNIT);
 		if (targetUnit != null) {
-			final SimulationRenderComponentLightning lightning = simulation.createLightning(caster, lightningId,
+			final SimulationRenderComponentLightning lightning = simulation.createLightning(caster, lightningName,
 					targetUnit);
 			simulation.createTemporarySpellEffectOnUnit(targetUnit, getAlias(), CEffectType.TARGET);
 			final int boltDelayEndTick = simulation.getGameTurnTick()

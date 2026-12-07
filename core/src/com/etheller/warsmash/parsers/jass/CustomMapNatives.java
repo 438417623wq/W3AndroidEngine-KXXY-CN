@@ -140,7 +140,7 @@ final class CustomMapNatives {
 			if (newLevel < 1) {
 				return IntegerJassValue.of(ability.getLevel());
 			}
-			ability.setLevel(this.simulation, unit, newLevel);
+			AbilityNatives.applyLevel(this.simulation, unit, new War3ID(integer(arguments, 1)), ability, newLevel);
 			return IntegerJassValue.of(newLevel);
 		});
 		add("BlzGetUnitMaxHP", (arguments, globalScope, triggerScope) -> {
@@ -193,7 +193,7 @@ final class CustomMapNatives {
 		});
 		add("BlzSetEventDamage", (arguments, globalScope, triggerScope) -> {
 			if (triggerScope instanceof CommonTriggerExecutionScope) {
-				((CommonTriggerExecutionScope) triggerScope).setDamageTaken(real(arguments, 0));
+				CommonTriggerExecutionScope.of(triggerScope).setDamageTaken(real(arguments, 0));
 			}
 			return null;
 		});
@@ -202,7 +202,7 @@ final class CustomMapNatives {
 
 	private static CDamageEvent damageEvent(final TriggerExecutionScope triggerScope) {
 		return triggerScope instanceof CommonTriggerExecutionScope
-				? ((CommonTriggerExecutionScope) triggerScope).getDamageEvent()
+				? CommonTriggerExecutionScope.of(triggerScope).getDamageEvent()
 				: null;
 	}
 

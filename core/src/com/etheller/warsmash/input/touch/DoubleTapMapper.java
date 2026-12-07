@@ -8,14 +8,16 @@ import com.badlogic.gdx.Gdx;
 /**
  * Gives orders by double tap instead of by holding: a second tap soon after a first one, close to it, is an order
  * (move on open ground, attack on an enemy, gather from a resource, pick up an item) given where the first tap was.
- * Every other gesture reaches the listener behind unchanged, so with the tap-hold style the mapper is a plain pass
- * through.
+ * Every other gesture reaches the listener behind unchanged.
  * <p>
  * The first tap of a pair is also a left click, which would select an enemy or a mine and leave the selection with
  * nobody to give the order. So when a unit of the player's is selected, a tap on anything but open ground or an own
  * unit is held back until the window for the second tap has passed; a second tap in time makes it an order and the
  * held click is dropped. Taps on open ground and on own units go through at once (a click there changes nothing, and
  * two quick clicks on an own unit select all of its type); a second tap on open ground is the order.
+ * <p>
+ * With the Smart layout no second tap is waited for: a tap that is released before the selection box hold time
+ * gives the order at once (see {@link TapOrders}) and a press held longer only selects, so nothing is held back.
  */
 public final class DoubleTapMapper implements GestureListener {
 	private static final String LOG_TAG = "WarsmashTouch";
@@ -25,7 +27,9 @@ public final class DoubleTapMapper implements GestureListener {
 	private final Supplier<TouchTarget> targets;
 	private final LongSupplier clock;
 	private final boolean debugLog;
-	private volatile boolean enabled;
+	private volatile boolean tapOrders;
+	private volatile boolean arena;
+	private volatile long boxHoldMs;
 
 	private boolean pendingTap;
 	private float pendingX;
@@ -52,16 +56,19 @@ public final class DoubleTapMapper implements GestureListener {
 		this.targets = targets;
 		this.clock = clock;
 		this.debugLog = debugLog;
-		this.enabled = settings.touchStyle == TouchStyle.DOUBLE_TAP;
+		this.tapOrders = settings.touchLayout.tapOrders();
+		this.arena = settings.touchLayout == TouchLayout.HERO_ARENA;
+		this.boxHoldMs = settings.boxHoldMs;
 	}
 
-	public void setStyle(final TouchStyle style) {
-		this.enabled = style == TouchStyle.DOUBLE_TAP;
-		if (!this.enabled) {
-			flush();
-			this.groundTapRecent = false;
-			this.groundSecondPress = false;
-		}
+	/** @param layout with Smart a tap gives the order itself */
+	public void setTouchLayout(final TouchLayout layout) {
+		this.tapOrders = layout.tapOrders();
+		this.arena = layout == TouchLayout.HERO_ARENA;
+	}
+
+	public void setBoxHoldMs(final long boxHoldMs) {
+		this.boxHoldMs = boxHoldMs;
 	}
 
 	/** Called once a frame, after the frame's gestures. */
@@ -109,10 +116,10 @@ public final class DoubleTapMapper implements GestureListener {
 		this.pressTime = timeMillis;
 		this.pressX = x;
 		this.pressY = y;
-		this.secondPress = this.enabled && this.pendingTap
+		this.secondPress = this.pendingTap
 				&& ((timeMillis - this.pendingUpTime) <= this.settings.doubleTapMs)
 				&& near(x, y, this.pendingX, this.pendingY);
-		this.groundSecondPress = this.enabled && this.groundTapRecent
+		this.groundSecondPress = this.groundTapRecent
 				&& ((timeMillis - this.groundUpTime) <= this.settings.doubleTapMs)
 				&& near(x, y, this.groundX, this.groundY);
 		this.delegate.pressed(x, y, timeMillis);
@@ -127,12 +134,17 @@ public final class DoubleTapMapper implements GestureListener {
 	public void tap(final float x, final float y, final boolean pen) {
 		final TouchTarget target = this.targets.get();
 		this.groundSecondPress = false;
-		if (!this.enabled || (target == null)) {
+		if (target == null) {
 			this.delegate.tap(x, y, pen);
 			return;
 		}
+		if (this.tapOrders) {
+			tapOrder(target, x, y, pen);
+			return;
+		}
 		final long now = this.clock.getAsLong();
-		if (this.secondPress && this.pendingTap) {
+		if (this.secondPress && this.pendingTap
+				&& (target.pointKindAt(Math.round(x), Math.round(y)) != PointKind.INTERFACE)) {
 			final float orderX = this.pendingX;
 			final float orderY = this.pendingY;
 			this.pendingTap = false;
@@ -197,6 +209,46 @@ public final class DoubleTapMapper implements GestureListener {
 		}
 	}
 
+	/** A tap with Smart or Hero Arena: the order the finger's target and the selection ask for, or a plain select. */
+	private void tapOrder(final TouchTarget target, final float x, final float y, final boolean pen) {
+		this.groundTapRecent = false;
+		this.groundSecondPress = false;
+		if (target.hasActiveCommand() || target.isPlacingBuilding() || target.isCarryingItem()
+				|| ((this.clock.getAsLong() - this.pressTime) >= this.boxHoldMs)) {
+			this.delegate.tap(x, y, pen);
+			return;
+		}
+		final int sx = Math.round(x);
+		final int sy = Math.round(y);
+		final PointKind kind = target.pointKindAt(sx, sy);
+		final int roles = target.selectionRoles();
+		final boolean ownOrderTarget = (kind == PointKind.OTHER) && (roles != 0) && target.isOwnOrderTargetAt(sx, sy);
+		final TapOrders.Action action = this.arena ? TapOrders.chooseArena(kind, ownOrderTarget, roles)
+				: TapOrders.choose(kind, ownOrderTarget, roles);
+		log("tap order: kind=" + kind + " roles=" + roles + " -> " + action);
+		switch (action) {
+		case SMART:
+			this.delegate.secondaryTap(x, y);
+			break;
+		case ATTACK_MOVE:
+			this.delegate.attackMoveTap(x, y);
+			break;
+		case HERO_SMART:
+			if (target.touchSelectArenaHero()) {
+				this.delegate.secondaryTap(x, y);
+			}
+			else {
+				this.delegate.tap(x, y, pen);
+			}
+			break;
+		case NONE:
+			break;
+		default:
+			this.delegate.tap(x, y, pen);
+			break;
+		}
+	}
+
 	@Override
 	public void secondaryTap(final float x, final float y) {
 		interrupted();
@@ -211,7 +263,16 @@ public final class DoubleTapMapper implements GestureListener {
 
 	@Override
 	public void longPressEnd(final float x, final float y) {
+		// With Smart holding a finger still on the world is how to select without giving an order; asked before the
+		// release, which casts a spell being aimed and so would make the same point a select too.
+		final TouchTarget target = this.targets.get();
+		final boolean select = this.tapOrders && (target != null) && !target.isCarryingItem()
+				&& this.delegate.panOnDrag(x, y);
 		this.delegate.longPressEnd(x, y);
+		if (select) {
+			log("hold released on the world -> select");
+			this.delegate.tap(x, y, false);
+		}
 	}
 
 	@Override
@@ -246,6 +307,16 @@ public final class DoubleTapMapper implements GestureListener {
 	}
 
 	@Override
+	public boolean panOnDrag(final float x, final float y) {
+		return this.delegate.panOnDrag(x, y);
+	}
+
+	@Override
+	public void boxReady() {
+		this.delegate.boxReady();
+	}
+
+	@Override
 	public void panStart(final float x, final float y) {
 		interrupted();
 		this.delegate.panStart(x, y);
@@ -262,9 +333,9 @@ public final class DoubleTapMapper implements GestureListener {
 	}
 
 	@Override
-	public void zoomStep(final int direction) {
+	public void zoom(final float steps) {
 		interrupted();
-		this.delegate.zoomStep(direction);
+		this.delegate.zoom(steps);
 	}
 
 	@Override

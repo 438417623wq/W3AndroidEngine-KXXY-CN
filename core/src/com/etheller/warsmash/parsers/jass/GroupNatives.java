@@ -179,8 +179,12 @@ final class GroupNatives extends CommonNatives {
 						return null;
 					}
 					// As in the original, every enumeration replaces the contents of the group.
-					group.clear();
 					final String unitname = arguments.get(1).visit(StringJassValueVisitor.getInstance());
+					// Measured: a null unit type name leaves the group as it was.
+					if (unitname == null) {
+						return null;
+					}
+					group.clear();
 					final TriggerBooleanExpression filter = nullable(arguments, 2,
 							ObjectJassValueVisitor.<TriggerBooleanExpression>getInstance());
 					for (final CUnit unit : this.simulation.getUnitsIncludingNew()) {
@@ -250,8 +254,12 @@ final class GroupNatives extends CommonNatives {
 					if (group == null) {
 						return null;
 					}
-					group.clear();
 					final String unitname = arguments.get(1).visit(StringJassValueVisitor.getInstance());
+					// Measured: a null unit type name leaves the group as it was.
+					if (unitname == null) {
+						return null;
+					}
+					group.clear();
 					final TriggerBooleanExpression filter = nullable(arguments, 2,
 							ObjectJassValueVisitor.<TriggerBooleanExpression>getInstance());
 					final Integer countLimit = arguments.get(3).visit(IntegerJassValueVisitor.getInstance());

@@ -332,6 +332,23 @@ public class CompoundDataSource implements DataSource {
 	}
 
 	@Override
+	public String originOf(final String filepath) {
+		String path = filepath;
+		int index = findSourceIndex(path);
+		if (index == MISSING) {
+			path = resolveAlias(filepath);
+			if (path == null) {
+				return null;
+			}
+			index = findSourceIndex(path);
+			if (index == MISSING) {
+				return null;
+			}
+		}
+		return this.mpqList.get(index).originOf(path);
+	}
+
+	@Override
 	public boolean has(final String filepath) {
 		// Only files copied out with getFile are in the cache, seldom any, and hashing each path asked cost time.
 		if (!this.cache.isEmpty() && this.cache.containsKey(filepath)) {

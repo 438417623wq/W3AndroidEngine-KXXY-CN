@@ -200,8 +200,12 @@ public class CAbilityAttack extends AbstractCAbility {
 
 	@Override
 	public void onAdd(final CSimulation game, final CUnit unit) {
-		unit.setAttackBehavior(new CBehaviorAttack(unit));
-		if (!unit.isMovementDisabled()) {
+		// A change of form puts the attack ability back while the unit may be on an attack order: that order still
+		// holds the behaviors it was started with, so a unit that has them keeps them.
+		if (unit.getAttackBehavior() == null) {
+			unit.setAttackBehavior(new CBehaviorAttack(unit));
+		}
+		if (!unit.isMovementDisabled() && (unit.getAttackMoveBehavior() == null)) {
 			unit.setAttackMoveBehavior(new CBehaviorAttackMove(unit));
 		}
 	}

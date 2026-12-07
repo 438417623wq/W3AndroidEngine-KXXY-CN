@@ -89,6 +89,14 @@ class DataContentCheckTest {
 	}
 
 	@Test
+	void missingScriptsOrRequiredFilesBlockTheLauncher() {
+		assertEquals(true, DataContentCheck.blocksLauncher(Arrays.asList(Problem.SCRIPTS)));
+		assertEquals(true, DataContentCheck.blocksLauncher(Arrays.asList(Problem.NO_MELEE_MAPS, Problem.REQUIRED_FILES)));
+		assertEquals(false, DataContentCheck.blocksLauncher(Arrays.asList(Problem.NO_CAMPAIGN_MAPS, Problem.NO_MELEE_MAPS)));
+		assertEquals(false, DataContentCheck.blocksLauncher(Collections.<Problem>emptyList()));
+	}
+
+	@Test
 	void completeDataHasNoProblem() {
 		assertEquals(Collections.emptyList(), DataContentCheck.check(complete(), (String) null));
 	}

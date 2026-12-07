@@ -537,6 +537,52 @@ public abstract class ModelViewer {
 		}
 	}
 
+	/**
+	 * Gives back the GPU memory of the textures that were not drawn in the last {@code idleFrames} frames, and returns
+	 * the bytes freed; the ones in use stay.
+	 */
+	public long evictTexturesUnusedFor(final int idleFrames) {
+		final long before = this.textureBytes;
+		final int usedSince = this.frame - idleFrames;
+		for (final Resource resource : new ArrayList<>(this.resources)) {
+			if (resource instanceof RawOpenGLTextureResource) {
+				final RawOpenGLTextureResource texture = (RawOpenGLTextureResource) resource;
+				if (texture.isEvictable() && (texture.getLastUsedFrame() < usedSince)) {
+					texture.evict();
+					this.evictedTextures++;
+				}
+			}
+		}
+		return before - this.textureBytes;
+	}
+
+	/**
+	 * Reads again, now, the let go textures that were drawn in the last {@code frames} frames, so that what was on the
+	 * screen is not drawn empty while it is read; the others are read when they are drawn next.
+	 *
+	 * @return how many were read
+	 */
+	public int restoreTexturesUsedWithin(final int frames, final long budgetNanos) {
+		final int usedSince = this.frame - frames;
+		final List<RawOpenGLTextureResource> wanted = new ArrayList<>();
+		for (final Resource resource : new ArrayList<>(this.resources)) {
+			if (resource instanceof RawOpenGLTextureResource) {
+				final RawOpenGLTextureResource texture = (RawOpenGLTextureResource) resource;
+				if (texture.isEvicted() && (texture.getLastUsedFrame() >= usedSince)) {
+					wanted.add(texture);
+				}
+			}
+		}
+		// The ones drawn last are on the screen: they are read before the first frame, as far as the budget goes, and
+		// the rest on helper threads while their small stand-ins are drawn.
+		wanted.sort((a, b) -> Integer.compare(b.getLastUsedFrame(), a.getLastUsedFrame()));
+		final long deadline = System.nanoTime() + budgetNanos;
+		for (final RawOpenGLTextureResource texture : wanted) {
+			texture.restore(System.nanoTime() >= deadline);
+		}
+		return wanted.size();
+	}
+
 	public boolean hasTextureBudget() {
 		return this.textureBudget > 0;
 	}

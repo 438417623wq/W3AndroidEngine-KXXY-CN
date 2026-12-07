@@ -26,14 +26,26 @@ public class CAbilityItemLevelGain extends AbstractCAbilityItemInstantUse {
 	public boolean checkBeforeQueue(final CSimulation game, final CUnit caster, final int playerIndex,
 			final int orderId, final boolean autoOrder, final AbilityTarget target) {
 		if (orderId == getBaseOrderId()) {
-			final CAbilityHero heroData = caster.getHeroData();
-			heroData.setHeroLevel(game, caster, heroData.getHeroLevel() + this.levelsToGain, true);
-			game.createTemporarySpellEffectOnUnit(caster, getAlias(), CEffectType.CASTER);
+			useNow(game, caster, () -> gainLevels(game, caster));
 			return false;
 		}
 		else {
 			return true;
 		}
+	}
+
+	private void gainLevels(final CSimulation game, final CUnit caster) {
+		final CAbilityHero heroData = caster.getHeroData();
+		if (heroData == null) {
+			return;
+		}
+		heroData.setHeroLevel(game, caster, heroData.getHeroLevel() + this.levelsToGain, true);
+		game.createTemporarySpellEffectOnUnit(caster, getAlias(), CEffectType.CASTER);
+	}
+
+	@Override
+	protected boolean hasInstantSpellForm() {
+		return true;
 	}
 
 	@Override

@@ -4,6 +4,8 @@ import java.io.BufferedOutputStream;
 import java.io.IOException;
 
 import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.utils.GdxRuntimeException;
+import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.ChecksumSteps;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CGameCache;
@@ -21,6 +23,7 @@ public final class ReplayRecording implements ReplaySession {
 	private final FileHandle target;
 	private boolean closed;
 	private boolean notSaved;
+	private boolean lost;
 
 	ReplayRecording(final CSimulation simulation, final CReplayHeader header, final FileHandle written,
 			final FileHandle target, final ChecksumSteps checksum) throws IOException {
@@ -52,8 +55,13 @@ public final class ReplayRecording implements ReplaySession {
 		return GameMarks.of(this.written);
 	}
 
+	/** The file the game's replay is kept in once the game has ended, a path; null when it is not kept. */
+	public String keptFile() {
+		return isSaved() ? this.target.path() : null;
+	}
+
 	public boolean isSaved() {
-		return !this.notSaved || this.written.equals(this.target);
+		return !this.lost && (!this.notSaved || this.written.equals(this.target));
 	}
 
 	/** After each step, before the commands that wait for the step's end are applied. */
@@ -84,13 +92,26 @@ public final class ReplayRecording implements ReplaySession {
 			marks.delete();
 		}
 		else if (complete) {
-			this.written.moveTo(this.target);
-			final FileHandle targetMarks = GameMarks.of(this.target);
-			if (marks.exists()) {
-				marks.moveTo(targetMarks);
+			// The replay only records the game: one that cannot be put in its place (the file written during the game
+			// is gone, or the folder refuses it) is lost, and the game still ends and leaves.
+			try {
+				if (!this.written.exists()) {
+					throw new GdxRuntimeException("The replay written during the game is gone: " + this.written);
+				}
+				this.written.moveTo(this.target);
+				final FileHandle targetMarks = GameMarks.of(this.target);
+				if (marks.exists()) {
+					marks.moveTo(targetMarks);
+				}
+				else {
+					targetMarks.delete();
+				}
 			}
-			else {
-				targetMarks.delete();
+			catch (final GdxRuntimeException e) {
+				Log.error("The replay could not be kept: " + e.getMessage());
+				this.lost = true;
+				this.written.delete();
+				marks.delete();
 			}
 		}
 	}
@@ -106,10 +127,16 @@ public final class ReplayRecording implements ReplaySession {
 			return null;
 		}
 		final FileHandle copy = GameReplays.folder().child(name + GameReplays.EXTENSION);
-		this.target.copyTo(copy);
-		final FileHandle marks = GameMarks.of(this.target);
-		if (marks.exists()) {
-			marks.copyTo(GameMarks.of(copy));
+		try {
+			this.target.copyTo(copy);
+			final FileHandle marks = GameMarks.of(this.target);
+			if (marks.exists()) {
+				marks.copyTo(GameMarks.of(copy));
+			}
+		}
+		catch (final GdxRuntimeException e) {
+			Log.error("The replay could not be saved as " + name + ": " + e.getMessage());
+			return null;
 		}
 		return copy;
 	}

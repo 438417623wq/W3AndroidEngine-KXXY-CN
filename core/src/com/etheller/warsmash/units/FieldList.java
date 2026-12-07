@@ -22,6 +22,11 @@ final class FieldList extends AbstractList<String> implements RandomAccess {
 		return (values.length == 1) && (values[0] != null) ? new FieldList(values[0]) : new FieldList(values);
 	}
 
+	/** The value of a list that holds one, null for any other. */
+	String single() {
+		return this.data instanceof String ? (String) this.data : null;
+	}
+
 	@Override
 	public String get(final int index) {
 		if (this.data instanceof String) {

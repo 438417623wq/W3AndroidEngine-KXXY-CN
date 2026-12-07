@@ -67,7 +67,7 @@ final class HotkeyEditorPage extends LauncherViews {
 
 	private KeyEditor editor() {
 		if (this.editor == null) {
-			this.editor = KeyEditor.open(new File(this.activity.getFilesDir(), CustomKeys.FILE),
+			this.editor = KeyEditor.open(CustomKeys.playerFile(new File(this.activity.getFilesDir(), CustomKeys.FILE)),
 					new AndroidStore(this.activity.getSharedPreferences(Profiles.ENGINE_PREFERENCES,
 							android.content.Context.MODE_PRIVATE)));
 		}
@@ -308,7 +308,7 @@ final class HotkeyEditorPage extends LauncherViews {
 			final int index = i;
 			final String name = races.get(i).name;
 			final LauncherKit.GlueButton button = button(
-					name == null ? getString(R.string.controls_common) : glue(name), height,
+					name == null ? getString(R.string.controls_common) : glueLabel(name), height,
 					b.tablet ? 32 : 22, v -> {
 						if (index != this.race) {
 							this.race = index;

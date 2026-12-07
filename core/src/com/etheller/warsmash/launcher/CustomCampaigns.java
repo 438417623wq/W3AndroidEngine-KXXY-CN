@@ -85,15 +85,27 @@ public final class CustomCampaigns {
 		return name;
 	}
 
+	/** Whether importing the picked name would replace a campaign already in the folder. */
+	public static boolean wouldReplace(final File root, final String displayName) {
+		final String name = campaignFileName(displayName);
+		return (name != null) && (root != null) && new File(new File(root, FOLDER), name).isFile();
+	}
+
+	public static File importCampaign(final File root, final String displayName, final InputStream in)
+			throws CustomContent.ImportException {
+		return importCampaign(root, displayName, in, -1);
+	}
+
 	/**
 	 * Copies a campaign into the content folder's Campaigns folder after checking it can be read as one; a file that
 	 * fails the check is not kept. A campaign of the same name is replaced.
 	 *
 	 * @param displayName the name of the picked file
+	 * @param size the size of the picked file, negative when not known
 	 * @return the campaign's file in the folder
 	 */
-	public static File importCampaign(final File root, final String displayName, final InputStream in)
-			throws CustomContent.ImportException {
+	public static File importCampaign(final File root, final String displayName, final InputStream in,
+			final long size) throws CustomContent.ImportException {
 		final String name = campaignFileName(displayName);
 		if (name == null) {
 			throw new CustomContent.ImportException(CustomContent.Problem.NOT_A_MAP_NAME, null);
@@ -102,6 +114,10 @@ public final class CustomCampaigns {
 			throw new CustomContent.ImportException(CustomContent.Problem.NO_FOLDER, null);
 		}
 		final File folder = new File(root, FOLDER);
+		final long free = folder.getUsableSpace();
+		if (!CustomContent.fits(size, free)) {
+			throw new CustomContent.ImportException(CustomContent.Problem.NO_SPACE, null, size, free);
+		}
 		// Not named like a campaign until it is checked, so that a list made meanwhile never offers half a file.
 		final File partial = new File(folder, name + ".part");
 		try {
@@ -117,6 +133,10 @@ public final class CustomCampaigns {
 		}
 		catch (final IOException | RuntimeException e) {
 			partial.delete();
+			final long left = folder.getUsableSpace();
+			if ((size < 0) && (left < CustomContent.MIN_FREE_UNKNOWN)) {
+				throw new CustomContent.ImportException(CustomContent.Problem.NO_SPACE, e, 0, left);
+			}
 			throw new CustomContent.ImportException(CustomContent.Problem.IO, e);
 		}
 	}

@@ -4,6 +4,7 @@ import com.badlogic.gdx.utils.viewport.Viewport;
 import com.etheller.warsmash.parsers.fdf.GameUI;
 import com.etheller.warsmash.parsers.fdf.datamodel.FramePoint;
 import com.etheller.warsmash.parsers.fdf.datamodel.Vector4Definition;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 
 public class SimpleStatusBarFrame extends AbstractUIFrame {
 	private final boolean decorateFileNames;
@@ -50,7 +51,11 @@ public class SimpleStatusBarFrame extends AbstractUIFrame {
 		return Float.isNaN(this.lastValue) ? 0 : this.lastValue;
 	}
 
-	public void setValue(final float value) {
+	public void setValue(float value) {
+		SimThreadGuard.assertGl();
+		// A full bar stays full: a hero past the last level's experience asks for more than the whole bar, and the
+		// texture coordinates and width would run on over the frames beside it.
+		value = Float.isNaN(value) ? 0f : Math.max(0f, Math.min(1f, value));
 		this.barFrame.setTexCoord(0, value, 0, 1);
 		this.barFrame.setWidth(((this.renderBounds.width - (this.barInset * 2)) * value));
 		this.lastValue = value;

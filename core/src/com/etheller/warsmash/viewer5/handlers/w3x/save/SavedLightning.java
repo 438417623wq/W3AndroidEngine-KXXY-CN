@@ -15,7 +15,10 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.SimulationRend
 /**
  * Takes the place of a lightning in a saved game: what is needed to show it again.
  */
-public final class SavedLightning extends AllocatedHandle implements SimulationRenderComponentLightningMovable {
+public final class SavedLightning extends AllocatedHandle
+		implements SimulationRenderComponentLightningMovable, SavedAddedFields {
+	private String lightningName;
+	/** Held only by saves made when lightning types were ids; the name is made from it on load. */
 	private War3ID lightningId;
 	private CUnit sourceUnit;
 	private CWidget targetWidget;
@@ -26,6 +29,19 @@ public final class SavedLightning extends AllocatedHandle implements SimulationR
 	private boolean removed;
 	private LiveRenderObject<SimulationRenderComponentLightning> liveObject;
 
+	/** The name a lightning id of an earlier save stood for: the four characters the old code read it by. */
+	public static String legacyName(final War3ID id) {
+		return (id == null) || (id.getValue() == 0) ? "" : id.asStringValue();
+	}
+
+	@Override
+	public void initAddedFields(final java.util.Set<String> fieldNames) {
+		if (this.lightningId != null) {
+			this.lightningName = legacyName(this.lightningId);
+			this.lightningId = null;
+		}
+	}
+
 	private SimulationRenderComponentLightning live() {
 		return this.liveObject == null ? null : this.liveObject.value;
 	}
@@ -34,7 +50,7 @@ public final class SavedLightning extends AllocatedHandle implements SimulationR
 		SavedLightning saved = (SavedLightning) lightning.getSavedForm();
 		if (saved == null) {
 			saved = new SavedLightning();
-			saved.lightningId = lightning.getLightningId();
+			saved.lightningName = lightning.getLightningId();
 			saved.setHandleId(lightning.getHandleId());
 			saved.sourceUnit = lightning.getSourceUnit();
 			saved.targetWidget = lightning.getTargetWidget();
@@ -50,7 +66,7 @@ public final class SavedLightning extends AllocatedHandle implements SimulationR
 	}
 
 	void show(final War3MapViewer viewer) {
-		if (this.removed || (live() != null) || (this.lightningId == null)) {
+		if (this.removed || (live() != null) || (this.lightningName == null)) {
 			return;
 		}
 		final SimulationRenderComponentLightning lightning;
@@ -60,11 +76,11 @@ public final class SavedLightning extends AllocatedHandle implements SimulationR
 			if ((source == null) || (target == null)) {
 				return;
 			}
-			lightning = viewer.createLightning(this.lightningId, source, target,
+			lightning = viewer.createLightning(this.lightningName, source, target,
 					this.lifeSpan > 0 ? Float.valueOf(this.lifeSpan) : Float.valueOf(-1));
 		}
 		else {
-			lightning = viewer.createLightning(this.lightningId, this.points[0], this.points[1], this.points[2],
+			lightning = viewer.createLightning(this.lightningName, this.points[0], this.points[1], this.points[2],
 					this.points[3], this.points[4], this.points[5], this.checkVisibility);
 		}
 		this.liveObject = new LiveRenderObject<>(lightning);

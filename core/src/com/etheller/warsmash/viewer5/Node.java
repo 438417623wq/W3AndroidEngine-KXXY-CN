@@ -42,13 +42,13 @@ public abstract class Node extends GenericNode {
 
 	@Override
 	public final Matrix4 getWorldMatrix(final Matrix4 out) {
-		System.arraycopy(this.worldMatrix.val, 0, out.val, 0, 16);
+		RenderMathUtils.copy(this.worldMatrix.val, 0, out.val, 0, 16);
 		return out;
 	}
 
 	@Override
 	public final void getWorld(final float[] out) {
-		System.arraycopy(this.worldMatrix.val, 0, out, SkeletalNode.WORLD_MATRIX, 16);
+		RenderMathUtils.copy(this.worldMatrix.val, 0, out, SkeletalNode.WORLD_MATRIX, 16);
 		out[SkeletalNode.WORLD_ROTATION] = this.worldRotation.x;
 		out[SkeletalNode.WORLD_ROTATION + 1] = this.worldRotation.y;
 		out[SkeletalNode.WORLD_ROTATION + 2] = this.worldRotation.z;
@@ -237,7 +237,7 @@ public abstract class Node extends GenericNode {
 		if (dirty) {
 			this.dirty = false;
 			final float[] previous = previousWorldHeap;
-			System.arraycopy(this.worldMatrix.val, 0, previous, 0, 16);
+			RenderMathUtils.copy(this.worldMatrix.val, 0, previous, 0, 16);
 			previous[16] = this.worldRotation.x;
 			previous[17] = this.worldRotation.y;
 			previous[18] = this.worldRotation.z;

@@ -25,16 +25,25 @@ public class CAbilityItemPermanentLifeGain extends AbstractCAbilityItemInstantUs
 	public boolean checkBeforeQueue(final CSimulation game, final CUnit caster, final int playerIndex,
 			final int orderId, final boolean autoOrder, final AbilityTarget target) {
 		if (orderId == getBaseOrderId()) {
-			final float life = caster.getLife();
-			final int maximumLife = caster.getMaximumLife();
-			caster.setMaximumLife(maximumLife + this.lifeToGain);
-			caster.setLife(game, (life / maximumLife) * caster.getMaximumLife());
-			game.createTemporarySpellEffectOnUnit(caster, getAlias(), CEffectType.CASTER);
+			useNow(game, caster, () -> gainLife(game, caster));
 			return false;
 		}
 		else {
 			return true;
 		}
+	}
+
+	private void gainLife(final CSimulation game, final CUnit caster) {
+		// Measured on 1.29: the current life rises by the gain itself, it is not scaled with the maximum.
+		final float life = caster.getLife();
+		caster.setMaximumLife(caster.getBaseMaximumLife() + this.lifeToGain);
+		caster.setLife(game, Math.min(life + this.lifeToGain, caster.getMaximumLife()));
+		game.createTemporarySpellEffectOnUnit(caster, getAlias(), CEffectType.CASTER);
+	}
+
+	@Override
+	protected boolean hasInstantSpellForm() {
+		return true;
 	}
 
 	@Override

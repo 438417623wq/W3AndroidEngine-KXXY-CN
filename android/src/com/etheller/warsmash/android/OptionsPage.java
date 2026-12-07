@@ -35,9 +35,12 @@ import com.etheller.warsmash.datasources.GraphicsSet;
 import com.etheller.warsmash.datasources.GraphicsSettings;
 import com.etheller.warsmash.input.touch.CapturedMouse;
 import com.etheller.warsmash.input.touch.ControlScheme;
-import com.etheller.warsmash.input.touch.PenButton;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
-import com.etheller.warsmash.input.touch.TouchStyle;
+import com.etheller.warsmash.input.touch.TouchHudEditor;
+import com.etheller.warsmash.input.touch.TouchHudLayout.Element;
+import com.etheller.warsmash.input.touch.TouchHudGeometry;
+import com.etheller.warsmash.input.touch.TouchSettings;
+import com.etheller.warsmash.input.touch.TouchLayout;
 import com.etheller.warsmash.launcher.ControlTips;
 import com.etheller.warsmash.launcher.DataFolderCheck;
 import com.etheller.warsmash.launcher.GameCatalog;
@@ -78,12 +81,14 @@ final class OptionsPage extends LauncherViews {
 		this.optionsTab = tab;
 		final LauncherBoard b = this.activity.board;
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_OPTIONS);
-		final FrameLayout content = content(view, 0);
+		// Without a Back button the page reaches the bottom of the screen.
+		final float fullH = b.contentH + b.fullExtra();
+		final FrameLayout content = content(view, b.fullExtra());
 		final float top = addTabs(content, new int[] { R.string.options_graphics, R.string.options_sound,
 			R.string.options_gameplay, R.string.options_controls, R.string.options_game_data, R.string.options_about,
 			R.string.options_debugging },
 				tab, this::showOptions);
-		final FrameLayout panel = framed(content, 0, top, b.contentW, b.contentH - top);
+		final FrameLayout panel = framed(content, 0, top, b.contentW, fullH - top);
 		final ScrollView scroll = new ScrollView(this.activity);
 		scroll.setVerticalScrollBarEnabled(true);
 		scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -92,7 +97,7 @@ final class OptionsPage extends LauncherViews {
 		scroll.addView(rows, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 				ViewGroup.LayoutParams.WRAP_CONTENT));
 		place(panel, scroll, b.pageFrame, b.pageFrame, b.contentW - (2 * b.pageFrame),
-				b.contentH - top - (2 * b.pageFrame));
+				fullH - top - (2 * b.pageFrame));
 		final EngineSettings engine = new EngineSettings(this.activity);
 		switch (tab) {
 		case TAB_SOUND:
@@ -125,14 +130,11 @@ final class OptionsPage extends LauncherViews {
 				rowsH = (h < 0) || (rowsH < 0) ? -1 : rowsH + h;
 			}
 			if (rowsH >= 0) {
-				final int panelH = Math.min(px(b.contentH - top), rowsH + px(2 * b.pageFrame));
+				final int panelH = Math.min(px(fullH - top), rowsH + px(2 * b.pageFrame));
 				panel.getLayoutParams().height = panelH;
 				scroll.getLayoutParams().height = panelH - px(2 * b.pageFrame);
 			}
 		}
-		place(view, button(getString(R.string.launcher_back), b.backH, b.tablet ? 36 : 30,
-				v -> this.activity.homePage.showHome()), b.backX,
-				b.backY, b.backW, b.backH);
 		this.activity.setPage(view, LauncherActivity.PAGE_OPTIONS);
 	}
 
@@ -159,7 +161,7 @@ final class OptionsPage extends LauncherViews {
 						// The shadows row shows what the graphics set decides until the player chooses a mode.
 						showOptions(TAB_GRAPHICS);
 					}
-				}, getString(R.string.options_graphics_locked_note));
+				}, getString(R.string.options_graphics_locked_note), appliesTip(LauncherOptions.Applies.NEXT_GAME));
 		final String[] sizeNames = new String[LauncherOptions.TEXTURE_SIZES.length];
 		for (int i = 0; i < sizeNames.length; i++) {
 			sizeNames[i] = getString(stringId(LauncherOptions.TEXTURE_SIZES[i]));
@@ -188,8 +190,8 @@ final class OptionsPage extends LauncherViews {
 						? getString(R.string.options_texture_limited,
 								textureSize == 0 ? getString(R.string.options_texture_full)
 										: Integer.toString(textureSize),
-								cap)
-						: null);
+								cap) + "\n" + appliesTip(LauncherOptions.Applies.NEXT_GAME)
+						: appliesTip(LauncherOptions.Applies.NEXT_GAME));
 		final String[] scaleNames = new String[LauncherOptions.RENDER_SCALES.length];
 		for (int i = 0; i < scaleNames.length; i++) {
 			scaleNames[i] = getString(stringId(LauncherOptions.RENDER_SCALES[i]));
@@ -205,7 +207,8 @@ final class OptionsPage extends LauncherViews {
 		radioRow(rows, R.string.options_render_scale, scaleNames, null,
 				GraphicsSettings.renderScaleChoice(scalePercent),
 				choice -> engine.setGraphics(GraphicsSettings.KEY_RENDER_SCALE,
-						Integer.toString(GraphicsSettings.RENDER_SCALES[choice])));
+						Integer.toString(GraphicsSettings.RENDER_SCALES[choice])),
+				null, appliesTip(LauncherOptions.Applies.LIVE));
 		// Android always syncs to the screen, so the way to spare the device is to draw fewer frames.
 		final String[] capNames = new String[LauncherOptions.FRAME_CAP_NAMES.length];
 		for (int i = 0; i < capNames.length; i++) {
@@ -213,7 +216,8 @@ final class OptionsPage extends LauncherViews {
 		}
 		radioRow(rows, R.string.options_frame_cap, capNames, null,
 				LauncherOptions.frameCapChoice(engine.number(LauncherOptions.KEY_FRAME_CAP, 0)),
-				choice -> engine.setNumber(LauncherOptions.KEY_FRAME_CAP, LauncherOptions.FRAME_CAPS[choice]));
+				choice -> engine.setNumber(LauncherOptions.KEY_FRAME_CAP, LauncherOptions.FRAME_CAPS[choice]), null,
+				appliesTip(LauncherOptions.Applies.LIVE));
 		checkRow(rows, R.string.options_animated, this.activity.preferences.getBoolean(KEY_ANIMATED, true),
 				on -> this.activity.preferences.edit().putBoolean(KEY_ANIMATED, on).apply());
 		engineRows(rows, engine, LauncherOptions.GRAPHICS);
@@ -224,16 +228,20 @@ final class OptionsPage extends LauncherViews {
 			final List<LauncherOptions.Row> table) {
 		for (final LauncherOptions.Row row : table) {
 			final int label = stringId(row.label);
+			final String tip = appliesTip(row.applies());
 			switch (row.kind) {
 			case CHECK:
-				checkRow(rows, label, row.value(engine) != 0, on -> row.set(engine, on ? 1 : 0));
+				askedCheckRow(rows, getString(label), row.value(engine) != 0, on -> {
+					row.set(engine, on ? 1 : 0);
+					return true;
+				}, tip);
 				break;
 			case RADIO: {
 				final String[] choices = new String[row.choices.size()];
 				for (int i = 0; i < choices.length; i++) {
 					choices[i] = getString(stringId(row.choices.get(i)));
 				}
-				radioRow(rows, label, choices, null, row.value(engine), choice -> row.set(engine, choice));
+				radioRow(rows, label, choices, null, row.value(engine), choice -> row.set(engine, choice), null, tip);
 				break;
 			}
 			default:
@@ -242,10 +250,15 @@ final class OptionsPage extends LauncherViews {
 							if (done) {
 								row.set(engine, value);
 							}
-						});
+						}, null, tip);
 				break;
 			}
 		}
+	}
+
+	/** The tip of a row's mark that says when its setting takes effect, null for a row that has no mark. */
+	private String appliesTip(final LauncherOptions.Applies applies) {
+		return applies.tip == null ? null : getString(stringId(applies.tip));
 	}
 
 	int stringId(final String name) {
@@ -265,7 +278,7 @@ final class OptionsPage extends LauncherViews {
 		engineRows(rows, engine, LauncherOptions.GAMEPLAY);
 		infoRow(rows, R.string.options_profile, this.activity.profiles.current(), false);
 		final View profileRow = rows.getChildAt(rows.getChildCount() - 1);
-		onTap(profileRow, false, v -> this.activity.profilePage.showProfile(null));
+		onTap(profileRow, false, v -> this.activity.profilePage.showProfile());
 		profileRow.setContentDescription(getString(R.string.options_profile));
 	}
 
@@ -274,7 +287,7 @@ final class OptionsPage extends LauncherViews {
 		final boolean mouseScheme = engine.controlScheme(ControlScheme.TOUCH) == ControlScheme.MOUSE_KEYBOARD;
 		final String[] schemeTips = new String[ControlScheme.values().length];
 		for (final ControlScheme scheme : ControlScheme.values()) {
-			schemeTips[scheme.ordinal()] = ControlTips.tip(scheme, engine.touchStyle(), this::stringNamed);
+			schemeTips[scheme.ordinal()] = ControlTips.tip(scheme, engine.touchLayout(), this::stringNamed);
 		}
 		radioRow(rows, R.string.options_control_scheme,
 				new String[] { getString(R.string.options_scheme_mouse), getString(R.string.options_scheme_touch) },
@@ -302,36 +315,41 @@ final class OptionsPage extends LauncherViews {
 					});
 			holdTip(rows, R.string.options_mouse_sensitivity, getString(R.string.options_mouse_sensitivity_tip));
 		}
-		final int styleLabel = mouseScheme ? R.string.options_touch_style_pen : R.string.options_touch_style;
-		radioRow(rows, styleLabel,
-				new String[] { getString(R.string.options_style_hold), getString(R.string.options_style_double) },
-				null, engine.touchStyle().ordinal(), choice -> {
-					final TouchStyle style = TouchStyle.values()[choice];
-					engine.setTouchStyle(style);
-					final TouchInputRouter router = TouchInputRouter.installedRouter();
-					if (router != null) {
-						router.setStyle(style);
-					}
-					for (final ControlScheme scheme : ControlScheme.values()) {
-						schemeTips[scheme.ordinal()] = ControlTips.tip(scheme, style, this::stringNamed);
-					}
-				}, null, null, new String[] { getString(R.string.options_style_hold_tip),
-					getString(R.string.options_style_double_tip) });
-		holdTip(rows, styleLabel, getString(R.string.options_touch_style_tip));
-		radioRow(rows, R.string.options_pen_button,
-				new String[] { getString(R.string.options_pen_shift), getString(R.string.options_pen_ctrl),
-					getString(R.string.options_pen_drag), getString(R.string.options_pen_right) },
-				null, engine.penButton().ordinal(), choice -> {
-					final PenButton button = PenButton.values()[choice];
-					engine.setPenButton(button);
-					final TouchInputRouter router = TouchInputRouter.installedRouter();
-					if (router != null) {
-						router.setPenButton(button);
-					}
-				}, null, null, new String[] { getString(R.string.options_pen_shift_tip),
-					getString(R.string.options_pen_ctrl_tip), getString(R.string.options_pen_drag_tip),
-					getString(R.string.options_pen_right_tip) });
-		holdTip(rows, R.string.options_pen_button, getString(R.string.options_pen_note));
+		// Fingers are a mouse under the mouse and keyboard scheme and the pen too, so no layout applies there.
+		if (!mouseScheme) {
+			final TouchLayout[] layouts = TouchLayout.selectable(engine.experimentalControls());
+			radioRow(rows, R.string.options_touch_layout,
+					layoutTexts(layouts, ""),
+					null, TouchLayout.indexOf(layouts, engine.touchLayout()), choice -> {
+						final TouchLayout layout = layouts[choice];
+						engine.setTouchLayout(layout);
+						for (final ControlScheme scheme : ControlScheme.values()) {
+							schemeTips[scheme.ordinal()] = ControlTips.tip(scheme, layout, this::stringNamed);
+						}
+						final TouchInputRouter router = TouchInputRouter.installedRouter();
+						if (router != null) {
+							router.setTouchLayout(layout);
+						}
+					}, null, null, layoutTexts(layouts, "_tip"));
+			holdTip(rows, R.string.options_touch_layout, getString(R.string.options_touch_layout_tip));
+			final int[] steps = ControlTips.boxHoldSteps();
+			final int boxIndex = ControlTips.boxHoldIndex(engine.boxHoldMs());
+			final TextView boxShown = text(getString(R.string.options_ms, steps[boxIndex]),
+					this.activity.board.small, this.activity.art.text());
+			sliderRow(rows, R.string.options_box_hold,
+					Math.round((boxIndex * 100f) / (steps.length - 1)), null, null, (value, done) -> {
+						final int next = Math.round((value * (steps.length - 1)) / 100f);
+						boxShown.setText(getString(R.string.options_ms, steps[next]));
+						if (done) {
+							engine.setTouch("BoxHoldMs", Integer.toString(steps[next]));
+							final TouchInputRouter router = TouchInputRouter.installedRouter();
+							if (router != null) {
+								router.setBoxHoldMs(steps[next]);
+							}
+						}
+					}, boxShown);
+			holdTip(rows, R.string.options_box_hold, getString(R.string.options_box_hold_tip));
+		}
 		touchRow(rows, R.string.options_tap_slop, engine, "TapSlopDp", 10, 4, 24, R.string.options_dp);
 		holdTip(rows, R.string.options_tap_slop, getString(R.string.options_tap_slop_tip));
 		touchRow(rows, R.string.options_long_press, engine, "LongPressMs", 300, 200, 800, R.string.options_ms);
@@ -343,12 +361,98 @@ final class OptionsPage extends LauncherViews {
 		holdTip(rows, R.string.options_palm, getString(R.string.options_palm_tip));
 		touchRow(rows, R.string.options_tap_reach, engine, "GhostTapRadiusDp", 48, 16, 96, R.string.options_dp);
 		holdTip(rows, R.string.options_tap_reach, getString(R.string.options_tap_reach_tip));
+		if (!mouseScheme) {
+			touchRow(rows, R.string.options_magnet_tap, engine, "MagnetTapDp", 20, 0, 48, R.string.options_dp);
+			holdTip(rows, R.string.options_magnet_tap, getString(R.string.options_magnet_tap_tip));
+		}
+		hudScaleRow(rows, engine);
+		holdTip(rows, R.string.options_hud_scale, getString(R.string.options_hud_scale_tip));
+		if (!mouseScheme && TOUCH_BUTTONS_EDITOR_OFFERED) {
+			touchButtonsRow(rows, engine);
+			holdTip(rows, R.string.options_touch_buttons, getString(R.string.options_touch_buttons_tip));
+		}
 		checkRow(rows, R.string.options_pen_fingers, "Allow".equalsIgnoreCase(engine.touch("PenFingerPolicy", "")),
 				on -> engine.setTouch("PenFingerPolicy", on ? "Allow" : "Ignore"));
 		holdTip(rows, R.string.options_pen_fingers, getString(R.string.options_pen_fingers_tip));
 		if (mouseScheme) {
 			this.hotkeys.addTo(rows);
 		}
+	}
+
+	/** The names (or tips) of every touch scheme, in the order of {@link TouchLayout#selectable}, so a new scheme appears here by itself. */
+	private String[] layoutTexts(final TouchLayout[] all, final String suffix) {
+		final String[] texts = new String[all.length];
+		for (int i = 0; i < all.length; i++) {
+			texts[i] = stringNamed("options_layout_" + all[i].textKey + suffix);
+		}
+		return texts;
+	}
+
+	/** The editor of all the touch buttons is kept but not shown yet; the game's Options offers the Hero Arena stick's. */
+	private static final boolean TOUCH_BUTTONS_EDITOR_OFFERED = false;
+
+	/** One button that opens the editor of the touch buttons: where they sit, how large they are and which side. */
+	private void touchButtonsRow(final LinearLayout rows, final EngineSettings engine) {
+		final LauncherBoard b = this.activity.board;
+		final FrameLayout row = labelledRow(rows, R.string.options_touch_buttons);
+		final float buttonH = b.tablet ? 96 : 72;
+		place(row, button(getString(R.string.options_touch_buttons_edit), buttonH, b.tablet ? 34 : 24,
+				v -> showTouchButtonsEditor(engine)), controlX(0), (b.rowH - buttonH) / 2, b.tablet ? 420 : 280, buttonH);
+	}
+
+	/** The editor in a dialog: the picture of the screen with Mirror, Reset and Done under it; every change is kept at once. */
+	private void showTouchButtonsEditor(final EngineSettings engine) {
+		final LauncherBoard b = this.activity.board;
+		final float w = b.width - (b.tablet ? 160 : 60);
+		final float h = b.height - (b.tablet ? 120 : 40);
+		final FrameLayout box = this.activity.dialogs.dialogBox(w, h);
+		if (box == null) {
+			return;
+		}
+		final float edge = b.tablet ? 56 : 36;
+		final float buttonH = b.tablet ? 104 : 76;
+		final float gap = b.tablet ? 28 : 18;
+		final float aspect = (float) b.width / b.height;
+		final float[] screen = new float[5];
+		TouchHudGeometry.visible(aspect, engine.hudScalePercent() / 100f, screen);
+		final TouchHudEditor editor = new TouchHudEditor(engine.touchHudLayout(), screen[0], screen[1], screen[2], screen[3],
+				screen[4]);
+		editor.restrictTo(Element.GROUPS, Element.SHIFT, Element.IDLE, Element.HEROES);
+		final TouchLayoutView view = new TouchLayoutView(this.activity, editor, screen, this.activity.art.gold(),
+				this.activity.art.text(), layout -> engine.setTouchHudLayout(layout));
+		place(box, view, edge, edge, w - (2 * edge), h - (2 * edge) - buttonH - gap);
+		final float buttonW = Math.min(b.tablet ? 460 : 320, (w - (2 * edge) - (2 * gap)) / 3);
+		final float rowW = (3 * buttonW) + (2 * gap);
+		final float y = h - edge - buttonH;
+		final float x = (w - rowW) / 2;
+		place(box, button(getString(R.string.options_touch_mirror), buttonH, b.tablet ? 36 : 26, v -> view.mirror()), x, y,
+				buttonW, buttonH);
+		place(box, button(getString(R.string.options_touch_reset), buttonH, b.tablet ? 36 : 26, v -> view.reset()),
+				x + buttonW + gap, y, buttonW, buttonH);
+		place(box, button(getString(R.string.options_touch_done), buttonH, b.tablet ? 36 : 26,
+				v -> this.activity.dialogs.closeDialog()), x + (2 * (buttonW + gap)), y, buttonW, buttonH);
+	}
+
+	/** The game interface's size from 100 to 150 % in steps of 5; it takes effect with the next game. */
+	private void hudScaleRow(final LinearLayout rows, final EngineSettings engine) {
+		final int minPercent = TouchSettings.MIN_HUD_PERCENT;
+		final int maxPercent = Math.round(TouchSettings.MAX_HUD_SCALE * 100);
+		final int current = engine.hudScalePercent();
+		final TextView shown = text(getString(R.string.options_percent, current), this.activity.board.small,
+				this.activity.art.text());
+		final int steps = (maxPercent - minPercent) / TouchSettings.HUD_STEP_PERCENT;
+		sliderRow(rows, R.string.options_hud_scale, Math.round(((current - minPercent) * 100f) / (maxPercent - minPercent)),
+				null, null, (value, done) -> {
+					final int percent = minPercent + (Math.round((steps * value) / 100f) * TouchSettings.HUD_STEP_PERCENT);
+					shown.setText(getString(R.string.options_percent, percent));
+					if (done) {
+						engine.setHudScalePercent(percent);
+						final TouchInputRouter router = TouchInputRouter.installedRouter();
+						if (router != null) {
+							router.setHudScale(percent / 100f);
+						}
+					}
+				}, shown);
 	}
 
 	private void touchRow(final LinearLayout rows, final int label, final EngineSettings engine, final String key,
@@ -574,6 +678,15 @@ final class OptionsPage extends LauncherViews {
 					} }, null, 12, true);
 			return false;
 		}, getString(R.string.options_session_logs_tip));
+		final EngineSettings engine = new EngineSettings(this.activity);
+		checkRow(rows, R.string.options_experimental_controls, engine.experimentalControls(), on -> {
+			engine.setExperimentalControls(on);
+			final TouchInputRouter router = TouchInputRouter.installedRouter();
+			if (router != null) {
+				router.setTouchLayout(engine.touchLayout());
+			}
+		});
+		holdTip(rows, R.string.options_experimental_controls, getString(R.string.options_experimental_controls_tip));
 		final FrameLayout makeRow = labelledRow(rows, R.string.options_report);
 		tipMark(makeRow, getString(R.string.options_report), b.rowH,
 				getString(R.string.options_report_tip, CrashLogs.reportLocation(this.activity)));
@@ -961,8 +1074,15 @@ final class OptionsPage extends LauncherViews {
 	/** Low and High on either side of the slider, or the slider and its value shown after it. */
 	private void sliderRow(final LinearLayout rows, final int label, final int value, final String low,
 			final String high, final LauncherKit.Slider.Listener changed, final TextView shown) {
+		sliderRow(rows, label, value, low, high, changed, shown, null);
+	}
+
+	/** @param tip what the row's mark shows, or null for a row that has nothing to explain */
+	private void sliderRow(final LinearLayout rows, final int label, final int value, final String low,
+			final String high, final LauncherKit.Slider.Listener changed, final TextView shown, final String tip) {
 		final LauncherBoard b = this.activity.board;
 		final FrameLayout row = labelledRow(rows, label);
+		tipMark(row, getString(label), b.rowH, tip);
 		final float lowW = low != null ? (b.tablet ? 90 : 72) : 0;
 		final float sliderW = b.tablet ? 720 : 380;
 		if (low != null) {

@@ -312,6 +312,8 @@ class MapTransferTest {
 	void hostDoesNotAcceptReadyUntilTheMapIsReported() throws Exception {
 		final File map = MapTestFiles.writeMap(new File(dir("host"), "Ready.w3x"), 100000, 25);
 		this.env.startHost(hostConfig(map));
+		final Node owner = join("Owner", dir("dl0"), new MapRecorder());
+		waitFor("the owner", () -> owner.rec.welcome != null);
 		final List<LanMessage> inbox = new CopyOnWriteArrayList<LanMessage>();
 		final List<String> closed = new CopyOnWriteArrayList<String>();
 		final LanConnection c = rawConnect(inbox, closed);
@@ -319,19 +321,19 @@ class MapTransferTest {
 		inbox.clear();
 		c.send(new LanMessages.Ready(true));
 		waitFor("lobby back", () -> lastLobby(inbox) != null);
-		assertFalse(lastLobby(inbox).slots.get(0).ready, "ready without the map is refused");
+		assertFalse(lastLobby(inbox).slots.get(1).ready, "ready without the map is refused");
 
 		c.send(new LanMessages.MapStatus(LanProtocol.MAP_STATUS_DOWNLOADING, 40));
 		c.send(new LanMessages.Ready(true));
 		Thread.sleep(150);
-		assertFalse(lastLobby(inbox).slots.get(0).ready);
+		assertFalse(lastLobby(inbox).slots.get(1).ready);
 
 		c.send(new LanMessages.MapStatus(LanProtocol.MAP_STATUS_HAVE, 100));
 		c.send(new LanMessages.Ready(true));
-		waitFor("ready accepted", () -> lastLobby(inbox).slots.get(0).ready);
+		waitFor("ready accepted", () -> lastLobby(inbox).slots.get(1).ready);
 
 		c.send(new LanMessages.MapStatus(LanProtocol.MAP_STATUS_DOWNLOADING, 0));
-		waitFor("ready dropped when the map is not there any more", () -> !lastLobby(inbox).slots.get(0).ready);
+		waitFor("ready dropped when the map is not there any more", () -> !lastLobby(inbox).slots.get(1).ready);
 		assertTrue(closed.isEmpty());
 	}
 
@@ -342,19 +344,21 @@ class MapTransferTest {
 		this.env.startHost(hostConfig(one));
 		final File dl = dir("dl");
 		final MapRecorder rec = new MapRecorder();
+		final Node owner = join("Owner", dir("dl0"), new MapRecorder());
+		waitFor("the owner", () -> owner.rec.welcome != null);
 		final Node a = join("Thrall", dl, rec);
 		waitFor("first map", 10000, () -> rec.state == LanClient.MAP_READY);
 		a.client.setReady(true);
-		waitFor("ready", () -> a.rec.lobby.slots.get(0).ready);
+		waitFor("ready", () -> a.rec.lobby.slots.get(1).ready);
 
 		rec.states.clear();
 		this.env.host.setMap(new LanMapIndex(null, null).describe(two), two);
-		waitFor("not ready any more", () -> !a.rec.lobby.slots.get(0).ready);
+		waitFor("not ready any more", () -> !a.rec.lobby.slots.get(1).ready);
 		waitFor("second map", 10000, () -> rec.states.contains(LanClient.MAP_READY));
 		assertEquals("Two.w3x", rec.file.getName());
 		assertSameContent(two, rec.file);
 		a.client.setReady(true);
-		waitFor("ready again", () -> a.rec.lobby.slots.get(0).ready);
+		waitFor("ready again", () -> a.rec.lobby.slots.get(1).ready);
 	}
 
 	@Test

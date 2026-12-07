@@ -10,15 +10,23 @@ import com.badlogic.gdx.InputProcessor;
 /**
  * Takes pointer events from a platform source on its own thread and replays them on the render thread, as the chosen
  * control scheme asks. Under the touch scheme touches go through the gesture recognizer to the RTS adapter, and pen
- * hover and wheel go straight to whichever screen currently owns libGDX input. Under the mouse and keyboard scheme
- * the platform leaves fingers to libGDX as mouse clicks, and only the pen arrives here, as a mouse with hover. The
- * pen's side button is Shift under both.
+ * hover and wheel go straight to whichever screen currently owns libGDX input, and the pen follows the touch layout
+ * like a finger. Under the mouse and keyboard scheme the platform leaves fingers to libGDX as mouse clicks, and only
+ * the pen arrives here, as a mouse with hover. The pen's side button is a right click under both.
  */
 public final class TouchInputRouter {
 	private static final String LOG_TAG = "WarsmashTouch";
 	private static final int SHIFT_SLOT = 10;
 	private static volatile TouchInputRouter installed;
+	private static volatile Interceptor interceptor;
 	private int shiftPointerId = -1;
+	private static final long ARENA_TAP_MILLIS = 350;
+	private int arenaBarPointerId = -1;
+	private int arenaBarSlot = -1;
+	private long arenaBarDownMillis;
+	private boolean stickGiven;
+	private final ThumbRing ring;
+	private final float[] ringBox = new float[3];
 
 	private final Queue<PointerEvent> events = new ConcurrentLinkedQueue<>();
 	private final GestureRecognizer recognizer;
@@ -29,9 +37,10 @@ public final class TouchInputRouter {
 	private final DoubleTapMapper doubleTap;
 	private final PenMouse penMouse;
 	private volatile ControlScheme scheme;
-	private volatile TouchStyle style;
-	private volatile PenButton penButton;
 	private volatile boolean resetRequested;
+	private volatile float magnetTapPx;
+	private volatile float hudScale;
+	private volatile TouchLayout touchLayout;
 
 	/**
 	 * @param clock the time base of the events, for example Android uptime
@@ -41,15 +50,27 @@ public final class TouchInputRouter {
 		this.doubleTap = new DoubleTapMapper(this.adapter, settings, TouchInputRouter::currentTarget, clock,
 				debugLog);
 		this.recognizer = new GestureRecognizer(settings, this.doubleTap);
+		this.ring = new ThumbRing(settings.tapSlopPx);
 		this.penMouse = new PenMouse(settings);
 		this.scheme = settings.controlScheme;
-		this.style = settings.touchStyle;
-		this.penButton = settings.penButton;
-		this.penMouse.setPenButton(settings.penButton);
-		this.adapter.setLongPressOrders(settings.touchStyle == TouchStyle.TAP_HOLD);
+		this.magnetTapPx = settings.magnetTapPx;
+		this.hudScale = settings.hudScale;
+		this.touchLayout = settings.touchLayout;
+		TouchHudLayout.install(settings.hudLayout);
 		this.palmFilter = new PalmFilter(settings.palmTouchMajorPx, settings.penFingerPolicy, settings.palmRejection);
 		this.clock = clock;
 		this.debugLog = debugLog;
+	}
+
+	/** Takes every pointer event before the gesture recognizer does, while a screen of its own (an editor) is up. */
+	public interface Interceptor {
+		/** @return whether the event is taken; the pen's hover and button news come through too */
+		boolean pointer(PointerEvent event);
+	}
+
+	/** @param taker the screen that takes pointer events, or null to give them back to the game */
+	public static void intercept(final Interceptor taker) {
+		interceptor = taker;
 	}
 
 	public void setPenCapable(final boolean penCapable) {
@@ -68,6 +89,23 @@ public final class TouchInputRouter {
 	public static boolean isActive() {
 		final TouchInputRouter router = installed;
 		return (router != null) && (router.scheme == ControlScheme.TOUCH);
+	}
+
+	/** Whether the on-screen Shift button is drawn and takes touches: under the touch scheme, but not in Hero Arena. */
+	public static boolean shiftShown() {
+		final TouchInputRouter router = installed;
+		return (router != null) && (router.scheme == ControlScheme.TOUCH) && shiftShownFor(router.touchLayout);
+	}
+
+	/** The Hero Arena scheme gives the left thumb to the stick and leaves no Shift. */
+	public static boolean shiftShownFor(final TouchLayout layout) {
+		return layout != TouchLayout.HERO_ARENA;
+	}
+
+	/** Whether the touch debug log is on, which also writes the orders the player gives. */
+	public static boolean debugLogging() {
+		final TouchInputRouter router = installed;
+		return (router != null) && router.debugLog;
 	}
 
 	public static TouchInputRouter installedRouter() {
@@ -89,17 +127,93 @@ public final class TouchInputRouter {
 		}
 	}
 
-	/** @param style how orders are given: by holding, or by a double tap that also takes over the pen */
-	public void setStyle(final TouchStyle style) {
-		this.style = style;
-		this.doubleTap.setStyle(style);
-		this.adapter.setLongPressOrders(style == TouchStyle.TAP_HOLD);
+	/** @param layout how a finger or the pen works on the world under the touch scheme */
+	public TouchLayout touchLayout() {
+		return this.touchLayout;
 	}
 
-	public void setPenButton(final PenButton penButton) {
-		this.penButton = penButton;
-		this.recognizer.setPenButton(penButton);
-		this.penMouse.setPenButton(penButton);
+	public void setTouchLayout(final TouchLayout layout) {
+		this.touchLayout = layout;
+		releaseArenaPointers();
+		if (!shiftShownFor(layout) && (this.shiftPointerId != -1)) {
+			this.shiftPointerId = -1;
+			VirtualModifiers.setShiftHeld(false);
+		}
+		this.recognizer.setTouchLayout(layout);
+		this.doubleTap.setTouchLayout(layout);
+	}
+
+	/** Whether a finger rests on the Hero Arena ring now, which the ring's picture shows. */
+	public static boolean ringHeld() {
+		final TouchInputRouter router = installed;
+		return (router != null) && router.ring.isHeld();
+	}
+
+	/**
+	 * @param out where the finger on the ring is, in screen pixels
+	 * @return whether a finger rests on the ring
+	 */
+	public static boolean ringFinger(final float[] out) {
+		final TouchInputRouter router = installed;
+		if ((router == null) || !router.ring.isHeld()) {
+			return false;
+		}
+		out[0] = router.ring.knobX();
+		out[1] = router.ring.knobY();
+		return true;
+	}
+
+	/** A line in the touch debug log, when the touch settings ask for one. */
+	public static void debug(final String message) {
+		final TouchInputRouter router = installed;
+		if ((router != null) && router.debugLog) {
+			Gdx.app.log(LOG_TAG, message);
+		}
+	}
+
+	/** A finger on the bar's hero that lifts soon, on the same hero, is a tap; a long rest only showed the tip. */
+	static boolean isArenaTap(final boolean lifted, final int downSlot, final int upSlot, final long heldMillis) {
+		return lifted && (downSlot >= 0) && (downSlot == upSlot) && (heldMillis < ARENA_TAP_MILLIS);
+	}
+
+	/** Lets go of a finger that the ring or the bar of the Hero Arena scheme holds. */
+	private void releaseArenaPointers() {
+		this.ring.cancel();
+		endStick(currentTarget());
+		if (this.arenaBarPointerId != -1) {
+			this.arenaBarPointerId = -1;
+			final TouchTarget target = currentTarget();
+			if (target != null) {
+				target.touchArenaHold(-1);
+			}
+		}
+	}
+
+	/** @param pixels how far from a unit a finger tap still takes it, 0 for only the unit under the finger */
+	public void setMagnetTapPx(final float pixels) {
+		this.magnetTapPx = pixels;
+	}
+
+	/** How far from a unit a tap still takes it, in pixels; 0 where the finger is not the pointer. */
+	public static float magnetTapPx() {
+		final TouchInputRouter router = installed;
+		return router == null ? 0 : router.magnetTapPx;
+	}
+
+	/** Takes effect with the next game screen. */
+	public void setHudScale(final float scale) {
+		this.hudScale = Math.max(1, Math.min(TouchSettings.MAX_HUD_SCALE, scale));
+	}
+
+	/** How much larger than usual the game interface is drawn, 1 for the usual size. */
+	public static float hudScale() {
+		final TouchInputRouter router = installed;
+		return router == null ? 1 : router.hudScale;
+	}
+
+	public void setBoxHoldMs(final long boxHoldMs) {
+		this.recognizer.setBoxHoldMs(boxHoldMs);
+		this.doubleTap.setBoxHoldMs(boxHoldMs);
 	}
 
 	/** A mouse or touchpad moved: the cursor is the system's again, not where the pen or finger last was. */
@@ -108,8 +222,7 @@ public final class TouchInputRouter {
 	}
 
 	private static TouchTarget currentTarget() {
-		final InputProcessor processor = Gdx.input.getInputProcessor();
-		return processor instanceof TouchTarget ? (TouchTarget) processor : null;
+		return TouchTarget.of(Gdx.input.getInputProcessor());
 	}
 
 	public static void drainInstalled() {
@@ -128,19 +241,125 @@ public final class TouchInputRouter {
 		if (this.resetRequested) {
 			this.resetRequested = false;
 			this.events.clear();
+			releaseArenaPointers();
 			this.recognizer.onEvent(new PointerEvent(0, PointerEvent.Tool.UNKNOWN, PointerEvent.Action.CANCEL, 0, 0, 0,
 					0, 0, 0, this.clock.getAsLong()));
-			VirtualModifiers.setPenButtonHeld(false, this.penButton);
 		}
 		PointerEvent event;
 		while ((event = this.events.poll()) != null) {
 			dispatch(event);
 		}
 		final long now = this.clock.getAsLong();
+		updateRing(now);
 		this.recognizer.update(now);
 		this.doubleTap.update(now);
-		this.adapter.update();
+		this.adapter.update(now);
 		this.penMouse.update(now);
+	}
+
+	/** A held ring pushes the camera on every frame, and lets go when the game gives up the control. */
+	private void updateRing(final long now) {
+		if (!this.ring.isHeld()) {
+			return;
+		}
+		final TouchTarget target = currentTarget();
+		if ((target == null) || !target.touchRing(this.ringBox)) {
+			this.ring.cancel();
+			endStick(target);
+			return;
+		}
+		this.ring.place(this.ringBox[0], this.ringBox[1], this.ringBox[2]);
+		if (this.ring.pushes(now)) {
+			final float right = this.ring.right();
+			final float up = this.ring.up();
+			if ((right != 0) || (up != 0)) {
+				this.stickGiven = true;
+				target.touchStick(right, up, true);
+			}
+			else {
+				endStick(target);
+			}
+		}
+	}
+
+	/** Tells the game the stick has no lean any more, once. */
+	private void endStick(final TouchTarget target) {
+		if (this.stickGiven) {
+			this.stickGiven = false;
+			if (target != null) {
+				target.touchStick(0, 0, false);
+			}
+		}
+	}
+
+	/**
+	 * Of the Hero Arena scheme: a finger on the ring moves the camera or, as a tap, brings it back to the hero, and a
+	 * finger on a hero of the bar only shows its tip. Neither reaches gesture recognition, so no order or selection
+	 * comes of them and the other fingers go on as usual.
+	 */
+	private boolean handleArenaPointer(final PointerEvent event, final InputProcessor processor) {
+		if (this.touchLayout != TouchLayout.HERO_ARENA) {
+			return false;
+		}
+		final boolean ended = (event.action == PointerEvent.Action.UP) || (event.action == PointerEvent.Action.CANCEL);
+		if (this.ring.isHeld() && (event.pointerId == this.ring.pointerId())) {
+			if (event.action == PointerEvent.Action.MOVE) {
+				this.ring.move(event.x, event.y);
+			}
+			else if (ended) {
+				final boolean tap = (event.action == PointerEvent.Action.UP)
+						&& this.ring.up(event.x, event.y, event.timeMillis);
+				this.ring.cancel();
+				final TouchTarget target = TouchTarget.of(processor);
+				endStick(target);
+				if (tap && (target != null)) {
+					target.touchCenterOnHero();
+				}
+			}
+			return true;
+		}
+		if (event.pointerId == this.arenaBarPointerId) {
+			if (ended) {
+				this.arenaBarPointerId = -1;
+				final TouchTarget target = TouchTarget.of(processor);
+				if (target != null) {
+					target.touchArenaHold(-1);
+					if (isArenaTap(event.action == PointerEvent.Action.UP, this.arenaBarSlot,
+							target.touchArenaSlotAt(Math.round(event.x), Math.round(event.y)),
+							event.timeMillis - this.arenaBarDownMillis)) {
+						target.touchArenaTap(this.arenaBarSlot);
+					}
+				}
+				this.arenaBarSlot = -1;
+			}
+			return true;
+		}
+		if (event.action != PointerEvent.Action.DOWN) {
+			return false;
+		}
+		final TouchTarget target = TouchTarget.of(processor);
+		if (target == null) {
+			return false;
+		}
+		if (!this.ring.isHeld() && target.touchRing(this.ringBox)) {
+			this.ring.place(this.ringBox[0], this.ringBox[1], this.ringBox[2]);
+			if (this.ring.contains(event.x, event.y)) {
+				this.ring.down(event.pointerId, event.x, event.y, event.timeMillis);
+				if (this.debugLog) {
+					Gdx.app.log(LOG_TAG, "ring held");
+				}
+				return true;
+			}
+		}
+		final int slot = target.touchArenaSlotAt(Math.round(event.x), Math.round(event.y));
+		if ((slot >= 0) && (this.arenaBarPointerId == -1)) {
+			this.arenaBarPointerId = event.pointerId;
+			this.arenaBarSlot = slot;
+			this.arenaBarDownMillis = event.timeMillis;
+			target.touchArenaHold(slot);
+			return true;
+		}
+		return false;
 	}
 
 	/**
@@ -158,9 +377,9 @@ public final class TouchInputRouter {
 			}
 			return true;
 		}
-		if ((event.action == PointerEvent.Action.DOWN) && (this.shiftPointerId == -1)
-				&& (processor instanceof TouchTarget) && (((TouchTarget) processor)
-						.touchOverlaySlotAt(Math.round(event.x), Math.round(event.y)) == SHIFT_SLOT)) {
+		final TouchTarget target = TouchTarget.of(processor);
+		if ((event.action == PointerEvent.Action.DOWN) && (this.shiftPointerId == -1) && (target != null)
+				&& (target.touchOverlaySlotAt(Math.round(event.x), Math.round(event.y)) == SHIFT_SLOT)) {
 			this.shiftPointerId = event.pointerId;
 			VirtualModifiers.setShiftHeld(true);
 			if (this.debugLog) {
@@ -173,20 +392,6 @@ public final class TouchInputRouter {
 
 	private static boolean isPen(final PointerEvent event) {
 		return (event.tool == PointerEvent.Tool.STYLUS) || (event.tool == PointerEvent.Tool.ERASER);
-	}
-
-	static void followPenButton(final PointerEvent event, final PenButton mode) {
-		switch (event.action) {
-		case DOWN:
-		case MOVE:
-		case HOVER_MOVE:
-		case BUTTONS:
-			VirtualModifiers.setPenButtonHeld((event.buttons & PointerEvent.PEN_BUTTON_MASK) != 0, mode);
-			break;
-		default:
-			VirtualModifiers.setPenButtonHeld(false, mode);
-			break;
-		}
 	}
 
 	private void dispatchPenMouse(final PointerEvent event) {
@@ -210,18 +415,8 @@ public final class TouchInputRouter {
 	}
 
 	private void dispatch(final PointerEvent event) {
-		final boolean pen = isPen(event);
-		final boolean lifting = (event.action == PointerEvent.Action.UP) || (event.action == PointerEvent.Action.CANCEL)
-				|| (event.action == PointerEvent.Action.HOVER_EXIT);
-		if (pen && !lifting) {
-			followPenButton(event, this.penButton);
-		}
 		if (event.action != PointerEvent.Action.BUTTONS) {
 			route(event);
-		}
-		// A tap is carried out when the tip lifts, so the button still counts then and stops only after it.
-		if (pen && lifting) {
-			followPenButton(event, this.penButton);
 		}
 	}
 
@@ -230,16 +425,17 @@ public final class TouchInputRouter {
 			if (!isPen(event)) {
 				return;
 			}
-			// With double tap orders the pen needs the gesture path, whose tap delay a plain mouse click lacks.
-			if (this.style == TouchStyle.TAP_HOLD) {
-				dispatchPenMouse(event);
-				return;
-			}
+			dispatchPenMouse(event);
+			return;
 		}
 		else if (!this.palmFilter.accept(event)) {
 			if (this.debugLog && (event.action == PointerEvent.Action.DOWN)) {
 				Gdx.app.log(LOG_TAG, "dropped as palm or finger near pen (limit " + this.palmFilter.effectiveLimitPx() + "): " + event);
 			}
+			return;
+		}
+		final Interceptor taker = interceptor;
+		if ((taker != null) && taker.pointer(event)) {
 			return;
 		}
 		if ((event.action == PointerEvent.Action.DOWN) || (event.action == PointerEvent.Action.HOVER_MOVE)) {
@@ -265,7 +461,7 @@ public final class TouchInputRouter {
 			}
 			break;
 		default:
-			if (handleShiftPointer(event, processor)) {
+			if (handleArenaPointer(event, processor) || handleShiftPointer(event, processor)) {
 				break;
 			}
 			if (this.debugLog && (event.action != PointerEvent.Action.MOVE)) {

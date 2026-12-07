@@ -138,8 +138,10 @@ public final class LanLauncherModel {
 		public final boolean mapFromHost;
 		/** The map's own name, else its file name. */
 		public final String mapLabel;
-		/** The host's portrait in this device's skin, or -1 when it is unknown or the other skin's. */
+		/** The host's portrait in this device's skin (paired when it is the other skin's), or -1 when unknown. */
 		public int portrait = -1;
+		/** The picture of the very portrait the host chose; see {@link LanPortraitId#pick}. */
+		public String portraitFile;
 
 		GameRow(final LanDiscovery.Found found, final String mapLabel, final String line, final String tag,
 				final boolean otherVersion, final boolean rejoin, final boolean mapFromHost) {
@@ -167,6 +169,8 @@ public final class LanLauncherModel {
 		public File mapFile;
 		public LanData.MapInfo map;
 		public int maxSlots = 2;
+		/** The slots that are the map's players, bit by bit; 0 offers every slot. */
+		public int playerMask;
 		public int port = LanProtocol.DEFAULT_PORT;
 		public int countdownMs = 5000;
 		public boolean syncWarning;
@@ -479,6 +483,8 @@ public final class LanLauncherModel {
 			this.browser = null;
 		}
 		this.games = Collections.emptyList();
+		// A page showing "searching" must be redrawn when the same game is found again.
+		this.gamesSignature = "";
 	}
 
 	/** Once per frame: the clock of the flash, the countdown, the list of games. */
@@ -510,7 +516,8 @@ public final class LanLauncherModel {
 			final LanData.GameInfo info = found.info;
 			this.seenGames.add(info.gameId);
 			final boolean other = (info.protocolVersion != LanProtocol.PROTOCOL_VERSION)
-					|| !info.engineVersion.equals(this.env.engineVersion());
+					|| !info.engineVersion.equals(this.env.engineVersion())
+					|| !info.buildCommit.equals(this.env.buildCommit());
 			boolean rejoin = false;
 			if (info.state == LanProtocol.STATE_IN_GAME) {
 				rejoin = rejoinKeyOf(info.gameId) != null;
@@ -523,9 +530,10 @@ public final class LanLauncherModel {
 			}
 			final boolean fromHost = !other && !haveMap(info);
 			final String label = info.mapTitle.isEmpty() ? info.mapName : info.mapTitle;
-			final GameRow row = new GameRow(found, label, LanText.gameLine(label, info.players, info.maxPlayers),
-					LanText.tag(rejoin, fromHost, other, other ? info.engineVersion : null), other, rejoin, fromHost);
+			final GameRow row = new GameRow(found, label, LanText.gameLine(com.etheller.warsmash.launcher.GlueText.plain(label), info.players, info.maxPlayers),
+					LanText.tag(rejoin, fromHost, other, other ? LanText.buildLabel(info.engineVersion, info.buildCommit) : null), other, rejoin, fromHost);
 			row.portrait = LanPortraitId.decode(info.portrait, this.env.reforgedSkin());
+			row.portraitFile = LanPortraitId.file(info.portrait, this.env.reforgedSkin());
 			rows.add(row);
 		}
 		Collections.sort(rows, new Comparator<GameRow>() {
@@ -537,7 +545,8 @@ public final class LanLauncherModel {
 		final StringBuilder signature = new StringBuilder();
 		for (final GameRow row : rows) {
 			signature.append(row.id()).append('|').append(row.name).append('|').append(row.line).append('|')
-					.append(row.tag).append('|').append(row.portrait).append(';');
+					.append(row.tag).append('|').append(row.portrait).append('|')
+					.append(row.portraitFile).append(';');
 		}
 		if (!signature.toString().equals(this.gamesSignature)) {
 			this.gamesSignature = signature.toString();
@@ -768,6 +777,7 @@ public final class LanLauncherModel {
 			hc.mapFile = settings.mapFile;
 			hc.syncWarning = settings.syncWarning;
 			hc.maxSlots = settings.maxSlots;
+			hc.playerMask = settings.playerMask;
 			hc.port = settings.port;
 			hc.countdownMs = settings.countdownMs;
 			hc.commandValidator = new LanCommandValidator();
@@ -839,20 +849,17 @@ public final class LanLauncherModel {
 		}
 	}
 
-	/**
-	 * The host's big button: starts the game once everyone is ready, else toggles the host's own ready mark.
-	 * Pressing while the start is not allowed never starts anything.
-	 */
+	/** The host's big button: starts the game once everyone is ready; before that it does nothing. */
 	public void hostPrimary() {
-		if (this.lobby == null) {
-			return;
-		}
-		if (this.lobby.hostAction() == LanLobbyView.HostAction.START) {
+		if (hostCanStart()) {
 			startGame();
 		}
-		else {
-			setReady((this.lobby.mine == null) || !this.lobby.mine.ready);
-		}
+	}
+
+	/** The host's Start Game can be pressed: everyone else is ready and this machine can play the map. */
+	public boolean hostCanStart() {
+		return (this.mode == Mode.LOBBY) && (this.lobby != null) && (this.lobby.hostAction() == LanLobbyView.HostAction.START)
+				&& mapReady() && (this.mapIssue == MapIssue.NONE);
 	}
 
 	public void slotRequest(final int slot, final int race, final int team, final int color, final int handicap) {
@@ -911,7 +918,8 @@ public final class LanLauncherModel {
 		if (map.mapFile != null) {
 			this.env.mapIndex().addRoot(map.mapFile.getParentFile());
 		}
-		return s.host().changeMap(map.map, map.mapFile, map.maxSlots, map.syncWarning) ? null
+		return s.host().changeMap(map.map, map.mapFile, map.maxSlots, map.playerMask,
+				map.syncWarning) ? null
 				: LanText.mapChangeFailed();
 	}
 
@@ -924,7 +932,8 @@ public final class LanLauncherModel {
 
 	public void startGame() {
 		final LanClient client = client();
-		if ((client != null) && (this.lobby != null) && this.lobby.canStart() && (this.mode == Mode.LOBBY)) {
+		if ((client != null) && (this.lobby != null) && this.lobby.canStart() && (this.mode == Mode.LOBBY)
+				&& (this.mapIssue == MapIssue.NONE)) {
 			client.requestStart();
 		}
 	}

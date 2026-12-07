@@ -19,6 +19,7 @@ import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator.FreeTypeFontParameter;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.launcher.CampaignChoice;
+import com.etheller.warsmash.launcher.FrameGeometry;
 import com.etheller.warsmash.launcher.LauncherImages;
 import com.etheller.warsmash.launcher.LauncherLog;
 import com.etheller.warsmash.launcher.SkinArt;
@@ -63,6 +64,10 @@ final class LauncherArt {
 	/** Stands for the wide font, which draws the text the skin's Latin fonts have no signs for. */
 	private static final String WIDE_FONT = "wide";
 	private static final int WIDE_KEY = 1 << 17;
+	/** The text font of a launcher that has no game data to take Friz Quadrata from: a plain sans of the system. */
+	private static final String[] SYSTEM_TEXT_FONTS = { "C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf",
+			"/System/Library/Fonts/Helvetica.ttc", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+			"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" };
 	/** Last resort for the wide font where the game data lacks it: files of the system with Chinese and Korean. */
 	private static final String[] SYSTEM_WIDE_FONTS = { "C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/malgun.ttf",
 			"C:/Windows/Fonts/msjh.ttc", "/System/Library/Fonts/PingFang.ttc",
@@ -74,6 +79,7 @@ final class LauncherArt {
 	private final Map<String, SkinArt.Item> items = new HashMap<>();
 	private final Map<String, TextureRegion> images = new HashMap<>();
 	private final Map<String, Frame> frames = new HashMap<>();
+	private final Map<String, FrameGeometry> geometries = new HashMap<>();
 	private final Map<Integer, BitmapFont> fonts = new HashMap<>();
 	private final Map<String, Texture> owned = new HashMap<>();
 	private final Map<String, FreeTypeFontGenerator> generators = new HashMap<>();
@@ -120,6 +126,40 @@ final class LauncherArt {
 		}
 		this.images.put(name, region);
 		return region;
+	}
+
+	/** Where the frame of a picture of the skin lies inside it (see {@link FrameGeometry}); the whole box when none. */
+	FrameGeometry geometry(final String name) {
+		FrameGeometry found = this.geometries.get(name);
+		if (found != null) {
+			return found;
+		}
+		found = FrameGeometry.WHOLE;
+		final SkinArt.Item item = this.items.get(name);
+		if ((item != null) && (item.kind == SkinArt.Kind.WEB) && this.data.has(item.path)) {
+			try (InputStream in = this.data.getResourceAsStream(item.path)) {
+				if (in != null) {
+					final byte[] bytes = LauncherImages.bytes(in);
+					final Pixmap pixmap = new Pixmap(bytes, 0, bytes.length);
+					try {
+						if (pixmap.getFormat() == Pixmap.Format.RGBA8888) {
+							found = FrameGeometry.of((x, y) -> pixmap.getPixel(x, y) & 0xFF, (x, y) -> {
+								final int pixel = pixmap.getPixel(x, y);
+								return Math.max((pixel >>> 24) & 0xFF, Math.max((pixel >>> 16) & 0xFF, (pixel >>> 8) & 0xFF));
+							}, pixmap.getWidth(), pixmap.getHeight());
+						}
+					}
+					finally {
+						pixmap.dispose();
+					}
+				}
+			}
+			catch (final IOException | RuntimeException e) {
+				LauncherLog.w("Unable to measure " + item.path, e);
+			}
+		}
+		this.geometries.put(name, found);
+		return found;
 	}
 
 	/** A picture of the skin without its colours and darkened, for what cannot be chosen yet; null when missing. */
@@ -189,6 +229,10 @@ final class LauncherArt {
 			return texture(LauncherImages.tiles(this.data, item.path));
 		case WEB:
 			return encoded(item.path);
+		case POSTER: {
+			final ArgbImage poster = ScenePoster.first(this.data, item.path);
+			return poster == null ? null : texture(poster);
+		}
 		default:
 			return null;
 		}
@@ -412,6 +456,22 @@ final class LauncherArt {
 		return this.generators.get(WIDE_FONT);
 	}
 
+	/** Where the game data has no font: the system's, so that text keeps its sizes and signs. */
+	private static FreeTypeFontGenerator systemTextGenerator() {
+		for (final String path : SYSTEM_TEXT_FONTS) {
+			final FileHandle file = Gdx.files.absolute(path);
+			if (file.exists()) {
+				try {
+					return new FreeTypeFontGenerator(file);
+				}
+				catch (final RuntimeException e) {
+					LauncherLog.w("Unable to read the system font " + path, e);
+				}
+			}
+		}
+		return null;
+	}
+
 	private FreeTypeFontGenerator generator(final boolean bold) {
 		final String name = fontName(bold);
 		if (!this.generators.containsKey(name)) {
@@ -424,6 +484,9 @@ final class LauncherArt {
 			}
 			catch (final RuntimeException e) {
 				LauncherLog.w("Unable to read the font", e);
+			}
+			if (generator == null) {
+				generator = systemTextGenerator();
 			}
 			this.generators.put(name, generator);
 		}

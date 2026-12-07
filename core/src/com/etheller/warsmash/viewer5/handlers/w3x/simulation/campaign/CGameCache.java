@@ -266,6 +266,15 @@ public final class CGameCache {
 		return live() ? get(this.data.strings, mission, key) : null;
 	}
 
+	/** A string stored as null is stored: it is there, and reads back as null. */
+	public boolean hasString(final String mission, final String key) {
+		if (!live()) {
+			return false;
+		}
+		final Map<String, String> missionValues = this.data.strings.get(key(mission));
+		return (missionValues != null) && missionValues.containsKey(key(key));
+	}
+
 	public CStoredUnit getUnit(final String mission, final String key) {
 		return live() ? get(this.data.units, mission, key) : null;
 	}
@@ -341,7 +350,7 @@ public final class CGameCache {
 			writeValues(out, this.integers, DataOutputStream::writeInt);
 			writeValues(out, this.reals, DataOutputStream::writeFloat);
 			writeValues(out, this.booleans, DataOutputStream::writeBoolean);
-			writeValues(out, this.strings, (stream, text) -> stream.writeUTF(text));
+			writeValues(out, this.strings, (stream, text) -> stream.writeUTF(text == null ? "" : text));
 			writeValues(out, this.units, (stream, unit) -> unit.write(stream));
 		}
 

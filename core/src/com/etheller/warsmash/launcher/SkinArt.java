@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 
 import com.etheller.warsmash.datasources.GraphicsSet;
+import com.etheller.warsmash.datasources.LayeredDataSource;
 
 /**
  * The game art a launcher skin draws with: what each piece is called, where the game data keeps it and how it is made
@@ -17,6 +18,8 @@ public final class SkinArt {
 	public static final String REFORGED_SKIN = "reforged";
 
 	public static final String BACKGROUND = "background.jpg";
+	/** The picture behind the windows of the game import: the Reforged skin's is a picture of its menu scene. */
+	public static final String SETUP_BACKGROUND = "setup-background.jpg";
 	public static final String PANEL_BORDER = "panel-border.9.png";
 	public static final String BUTTON_BORDER = "button-border.9.png";
 	public static final String BUTTON_BORDER_DOWN = "button-border-down.9.png";
@@ -25,17 +28,23 @@ public final class SkinArt {
 	public static final String BUTTON_BACKGROUND_DOWN = "button-background-down.png";
 	public static final String BUTTON_BACKGROUND_DISABLED = "button-background-disabled.png";
 	public static final String HOLDER = "holder.png";
-	public static final String BAR_BACKGROUND = "bar-background.png";
-	public static final String BAR_FILL = "bar-fill.png";
-	public static final String BAR_GLASS = "bar-glass.png";
 	public static final String LOGO_TFT = "logo-tft.png";
 	public static final String LOGO_ROC = "logo-roc.png";
 	public static final String PORTRAIT_ACTIVE = "portrait-active.png";
+	/** A computer player's portrait: the Random race picture of the score screen. */
+	public static final String PORTRAIT_RANDOM = "portrait-random.png";
+	/** The part of each side of {@link #PORTRAIT_RANDOM} that its own metal frame takes. */
+	public static final float PORTRAIT_RANDOM_FRAME = 12f / 256f;
+	/** A closed seat's mark in the lobby: the game's Cancel command button. */
+	public static final String SLOT_CLOSED = "slot-closed.png";
 	public static final String QUESTION = "dialog-question.png";
 	public static final String MUSIC = "menu-music.mp3";
 	public static final String MUSIC_ROC = "menu-music-roc.mp3";
 	public static final String CHECKBOX = "checkbox.png";
 	public static final String CHECKBOX_CHECK = "checkbox-check.png";
+	/** Reforged only: a lobby player's ready and not ready marks, the art of the game's win and loss marks. */
+	public static final String READY_YES = "ready-yes.png";
+	public static final String READY_NO = "ready-no.png";
 	public static final String DIALOG_BORDER = "dialog-border.9.png";
 	public static final String DIALOG_BACKGROUND = "dialog-background.png";
 	public static final String CAMPAIGN_POSTER = "campaign-prologue.jpg";
@@ -89,6 +98,12 @@ public final class SkinArt {
 	public static final String HEADER_ORNAMENT = "header-ornament.png";
 	public static final String ICON_FOLDER_GOLD = "icon-folder-gold.png";
 	public static final String ICON_SEARCH = "icon-search.png";
+	/** The Reforged edit icon; the Classic skin has none of its own and the button draws a pencil. */
+	public static final String ICON_EDIT = "icon-edit.png";
+	/** The main menu's edition icon: edition 0 is Reign of Chaos, 1 The Frozen Throne; state 0 up, 1 down, 2 disabled (not shown by the launcher). */
+	public static String editionIcon(final int edition, final int state) {
+		return "edition-" + (edition == 0 ? "roc" : "tft") + "-" + new String[] { "up", "down", "disabled" }[state] + ".png";
+	}
 	/** The Reforged campaign result: the campaign's banner, the line under a heading and the icons of the numbers. */
 	public static final String RESULT_BANNER_HUMAN = "result-banner-human.png";
 	public static final String RESULT_BANNER_HORDE = "result-banner-horde.png";
@@ -107,6 +122,44 @@ public final class SkinArt {
 	public static final String MISSIONS = "missions/index.txt";
 	/** Where the Reforged mission pictures lie in the game data, in lower case. */
 	public static final String MISSION_FOLDER = "webui\\loadingscreen\\campaign\\";
+
+	/** The profile pages' art: tier emblems, the experience bar, headings, rows and the race and leader marks. */
+	public static final String SECTION_HEADER = "profile-section-header.png";
+	public static final String ROW_BACK = "profile-row-back.png";
+	/** Reforged only: the gold border of a chosen row. */
+	public static final String ROW_GOLD = "profile-row-gold.png";
+	public static final String PBAR_BACK = "profile-bar-back.png";
+	public static final String PBAR_FILL = "profile-bar-fill.png";
+	public static final String PBAR_CAP = "profile-bar-cap.png";
+	public static final String PBAR_FRAME = "profile-bar-frame.png";
+	public static final String PORTRAIT_FRAME = "profile-portrait-frame.png";
+	public static final String ICON_LEADER = "profile-leader.png";
+	/** The small frame of the number on an icon's corner, and the gold and silver lines of the classic icon frames. */
+	public static final String CHIP_FRAME = "profile-chip-frame.9.png";
+	public static final String GOLD_LINE = "profile-gold-line.png";
+	public static final String SILVER_LINE = "profile-silver-line.png";
+
+	/** The prepared picture of a command button by its name (the pictures of the player icons and achievements). */
+	public static String buttonFile(final String button) {
+		return "btn-" + button.toLowerCase(Locale.ROOT) + ".png";
+	}
+
+	/** The emblem of a campaign mastery tier, 0 (unranked) to 7; also the line the account's level icon follows. */
+	public static String badge(final int tier) {
+		return "mastery-badge-" + tier + ".png";
+	}
+
+	/** The race mark of the profile statistics: 0 Random, then human, orc, undead, night elf. */
+	public static String raceIcon(final int race) {
+		return "profile-race-" + race + ".png";
+	}
+
+	private static final String[] RACE_FILES = { "random", "human", "orc", "undead", "nightelf" };
+	private static final String[] CLASSIC_RACE_BUTTONS = { "BTNBlueDragonSpawn", "BTNPeasant", "BTNPeon",
+		"BTNAcolyte", "BTNWisp" };
+	/** The command buttons of the classic tier emblems: unranked, then the Random line of the Battle.net icons. */
+	private static final String[] CLASSIC_BADGES = { "BTNBlueDragonSpawn", "BTNBlueDragonSpawn", "BTNAzureDragon",
+		"BTNRedDragon", "BTNBlackDragon", "BTNSeaWitch", "BTNNagaSeaWitch", "BTNEvilIllidan" };
 
 	/** The race symbols of the profile statistics: human, orc, undead, night elf (random has none). */
 	public static final String[] RACE_SYMBOLS = { "race-human.png", "race-orc.png", "race-undead.png",
@@ -206,9 +259,31 @@ public final class SkinArt {
 		return String.format(Locale.ROOT, "portrait-%02d.png", index);
 	}
 
+	/**
+	 * The prepared picture of a portrait of either skin in a skin's art: its own portraits by {@link #portraitFile},
+	 * the other skin's under their own names, so a player of the other skin is shown with the portrait they chose.
+	 */
+	public static String portraitFile(final boolean reforgedPortrait, final int index, final boolean reforgedSkin) {
+		if (reforgedPortrait == reforgedSkin) {
+			return portraitFile(index);
+		}
+		return reforgedPortrait ? String.format(Locale.ROOT, "portrait-reforged-%03d.png", index + 1)
+				: String.format(Locale.ROOT, "portrait-classic-%02d.png", index);
+	}
+
 	/** How many portraits a skin offers; the files the game data lacks are left out where they are listed. */
 	public static int portraitCount(final boolean reforged) {
 		return reforged ? REFORGED_PORTRAITS : CLASSIC_PORTRAITS.length;
+	}
+
+	/** Where the game data keeps the recording of a scene. */
+	public static String recordingPath(final String scene) {
+		return "webui\\webms\\" + scene + ".webm";
+	}
+
+	/** The picture the import windows of a skin are drawn over. */
+	public static String setupBackground(final boolean reforged) {
+		return reforged ? SETUP_BACKGROUND : BACKGROUND;
 	}
 
 	/** The recording a skin plays for a scene: the "_sd" one for the classic skin. */
@@ -234,6 +309,8 @@ public final class SkinArt {
 		STRINGS,
 		/** Only a mark: the game data has the Reforged interface at the path. */
 		MARK,
+		/** The first picture of a recording. */
+		POSTER,
 		/** A recording of a menu or campaign scene, by its name. */
 		SCENE,
 		/** The Reforged mission pictures below {@link SkinArt#MISSION_FOLDER}. */
@@ -249,9 +326,17 @@ public final class SkinArt {
 		public final String path;
 		public final int slice;
 		public final boolean centre;
+		/** Another data path an image is taken from when the first is not in the data, or null. */
+		public final String alternative;
 
 		Item(final String name, final String shown, final Kind kind, final String path, final int slice,
 				final boolean centre) {
+			this(name, shown, kind, path, slice, centre, null);
+		}
+
+		Item(final String name, final String shown, final Kind kind, final String path, final int slice,
+				final boolean centre, final String alternative) {
+			this.alternative = alternative;
 			this.name = name;
 			this.shown = shown;
 			this.kind = kind;
@@ -285,6 +370,7 @@ public final class SkinArt {
 			hash = (31 * hash) + (item.path == null ? 0 : item.path.hashCode());
 			hash = (31 * hash) + item.slice;
 			hash = (31 * hash) + (item.centre ? 1 : 0);
+			hash = (31 * hash) + (item.alternative == null ? 0 : item.alternative.hashCode());
 		}
 		return hash;
 	}
@@ -294,6 +380,7 @@ public final class SkinArt {
 		final List<Item> items = new ArrayList<>();
 		if (reforged) {
 			items.add(web(BACKGROUND, "webui\\common\\homescreen.jpg", 0, false));
+			items.add(item(SETUP_BACKGROUND, "mainmenu_tft.jpg", Kind.POSTER, recordingPath("mainmenu_tft")));
 			items.add(web(PANEL_BORDER, "webui\\baseframes\\war3_metal_frame_4k.png", 90, false));
 		}
 		else {
@@ -301,9 +388,9 @@ public final class SkinArt {
 					"UI\\Glues\\Loading\\Load-Generic\\Generic-Loading"));
 			items.add(image(PANEL_BORDER, "UI\\Widgets\\EscMenu\\Human\\human-options-menu-border", Kind.EDGE));
 		}
-		items.add(image(BAR_BACKGROUND, "UI\\Glues\\Loading\\LoadBar\\Loading-BarBackground", Kind.PLAIN));
-		items.add(image(BAR_FILL, "UI\\Glues\\Loading\\LoadBar\\Loading-BarFill", Kind.PLAIN));
-		items.add(image(BAR_GLASS, "UI\\Glues\\Loading\\LoadBar\\Loading-BarGlass", Kind.PLAIN));
+		// The frame of the setup windows' bars is made early: the preparation screen draws its own bar with it.
+		items.add(image(SLIDER_BORDER, "UI\\Widgets\\Glues\\GlueScreen-Slider-BackdropBorder", Kind.EDGE));
+		items.add(image(SLIDER_BACKGROUND, "UI\\Widgets\\Glues\\GlueScreen-Slider-BackdropBackground", Kind.PLAIN));
 		items.add(item(FONT, "frizqt__.ttf", Kind.COPY, "Fonts\\FRIZQT__.TTF"));
 		items.add(item(FONT_GLOBAL, "blizzardglobal-v5_4.ttf", Kind.COPY, "Fonts\\blizzardglobal-v5_4.ttf"));
 		items.add(item(CLICK, "MouseClick1", Kind.COPY, "Sound\\Interface\\MouseClick1.ogg"));
@@ -324,6 +411,14 @@ public final class SkinArt {
 		items.add(image(ICON_MELEE, glues + "Icon-File-Melee", Kind.PLAIN));
 		items.add(image(ICON_UMS, glues + "Icon-File-UMS", Kind.PLAIN));
 		items.add(image(ICON_FOLDER, glues + "Icon-Folder", Kind.PLAIN));
+		final String[] editions = { "ROC", "TFT" };
+		final String[] states = { "up", "down", "disabled" };
+		for (int e = 0; e < editions.length; e++) {
+			for (int st = 0; st < states.length; st++) {
+				items.add(image(editionIcon(e, st), glues + "GlueScreen-" + editions[e] + "-EditionButton-" + states[st],
+						Kind.PLAIN));
+			}
+		}
 		items.add(image(MINIMAP_UNKNOWN, glues + "Minimap-Unknown", Kind.PLAIN));
 		final String[] races = { "Human", "Orc", "Undead", "NightElf" };
 		for (int i = 0; i < races.length; i++) {
@@ -359,6 +454,12 @@ public final class SkinArt {
 			items.add(image(portraitFile(i), "ReplaceableTextures\\CommandButtons\\" + CLASSIC_PORTRAITS[i],
 					Kind.PLAIN));
 		}
+		for (int i = 0; i < REFORGED_PORTRAITS; i++) {
+			items.add(web(portraitFile(true, i, false),
+					String.format(Locale.ROOT, "webui\\portraits\\p%03d.png", i + 1), 0, false));
+		}
+		items.add(web(PORTRAIT_RANDOM, "webui\\scorescreen\\random-hd2.png", 0, false));
+		items.add(image(SLOT_CLOSED, "ReplaceableTextures\\CommandButtons\\BTNCancel", Kind.PLAIN));
 		items.add(image(PORTRAIT_ACTIVE, "UI\\Widgets\\Console\\Human\\CommandButton\\human-activebutton",
 				Kind.PLAIN));
 		items.add(image(QUESTION, glues + "dialogbox-question", Kind.PLAIN));
@@ -368,13 +469,32 @@ public final class SkinArt {
 		items.add(image(DIALOG_BACKGROUND, "UI\\Widgets\\BattleNet\\bnet-dialoguebox-background", Kind.PLAIN));
 		items.add(image(RADIO, glues + "GlueScreen-RadioButton-Background", Kind.PLAIN));
 		items.add(image(RADIO_BUTTON, glues + "GlueScreen-RadioButton-Button", Kind.PLAIN));
-		items.add(image(SLIDER_BORDER, glues + "GlueScreen-Slider-BackdropBorder", Kind.EDGE));
-		items.add(image(SLIDER_BACKGROUND, glues + "GlueScreen-Slider-BackdropBackground", Kind.PLAIN));
 		items.add(image(KNOB, glues + "SinglePlayerSkirmish-ScrollBarKnob", Kind.PLAIN));
 		items.add(image(EDIT_BORDER, "UI\\Widgets\\EscMenu\\Human\\editbox-border", Kind.EDGE));
 		items.add(image(EDIT_BACKGROUND, "UI\\Widgets\\EscMenu\\Human\\editbox-background", Kind.PLAIN));
 		items.add(image(ROW_HIGHLIGHT, "UI\\Widgets\\BattleNet\\bnet-button01-highlight-mouse", Kind.PLAIN));
 		items.add(image(GLOWSTAR, "UI\\Feedback\\QuestButton\\glowstar", Kind.PLAIN));
+		final String bnet = "UI\\Widgets\\BattleNet\\";
+		final String buttons = "ReplaceableTextures\\CommandButtons\\";
+		items.add(image(ICON_SEARCH, bnet + "bnet-mainmenu-options-up", Kind.PLAIN));
+		items.add(image(SECTION_HEADER, bnet + "bnet-userlist-back", Kind.PLAIN));
+		items.add(image(ROW_BACK, bnet + "bnet-userlist-back", Kind.PLAIN));
+		final String bar = "UI\\Glues\\BattleNet\\BattlenetProfileLevelBar\\";
+		items.add(image(PBAR_FILL, bar + "Loading-BarFill", Kind.PLAIN));
+		items.add(image(PBAR_FRAME, bar + "BnetProgress-BarBorder", Kind.PLAIN));
+		items.add(image(ICON_LEADER, buttons + "BTNHeroTaurenChieftain", Kind.PLAIN));
+		items.add(image(CHIP_FRAME, bnet + "bnet-inputbox-border", Kind.EDGE));
+		items.add(image(GOLD_LINE, "UI\\Glues\\ScoreScreen\\scorescreen-goldbannerborder", Kind.PLAIN));
+		items.add(image(SILVER_LINE, "UI\\Glues\\ScoreScreen\\scorescreen-silverbannerborder", Kind.PLAIN));
+		for (final String button : PlayerIcons.buttons(false)) {
+			items.add(item(buttonFile(button), button, Kind.PLAIN, buttons + button));
+		}
+		for (int i = 0; i < CLASSIC_BADGES.length; i++) {
+			items.add(image(badge(i), buttons + CLASSIC_BADGES[i], Kind.PLAIN));
+		}
+		for (int i = 0; i < CLASSIC_RACE_BUTTONS.length; i++) {
+			items.add(image(raceIcon(i), buttons + CLASSIC_RACE_BUTTONS[i], Kind.PLAIN));
+		}
 	}
 
 	/**
@@ -395,10 +515,19 @@ public final class SkinArt {
 			items.add(web(portraitFile(i), String.format(Locale.ROOT, "webui\\portraits\\p%03d.png", i + 1), 0,
 					false));
 		}
+		for (int i = 0; i < CLASSIC_PORTRAITS.length; i++) {
+			items.add(image(portraitFile(false, i, true),
+					"ReplaceableTextures\\CommandButtons\\" + CLASSIC_PORTRAITS[i], Kind.PLAIN));
+		}
+		items.add(web(PORTRAIT_RANDOM, "webui\\scorescreen\\random-hd.png", 0, false));
+		items.add(image(SLOT_CLOSED, LayeredDataSource.HD_PACKAGE + "\\ReplaceableTextures\\CommandButtons\\BTNCancel",
+				Kind.PLAIN));
 		items.add(web(PORTRAIT_ACTIVE, "webui\\widgets\\playerwidget\\portrait_frame_hover_4k.png", 0, false));
 		items.add(web(QUESTION, "webui\\modal\\errormodal\\error_icon.png", 0, false));
 		items.add(web(CHECKBOX, buttons + "checkbox-unchecked.png", 0, false));
 		items.add(web(CHECKBOX_CHECK, buttons + "checkbox-checked.png", 0, false));
+		items.add(web(READY_YES, "webui\\ranked\\pm_icon_victory.png", 0, false));
+		items.add(web(READY_NO, "webui\\ranked\\pm_icon_defeat.png", 0, false));
 		items.add(web(DIALOG_BORDER, "webui\\baseframes\\war3_metal_frame_4k.png", 90, false));
 		items.add(web(DIALOG_BACKGROUND, "webui\\baseframes\\war3_stone_bg_landscape_4k.png", 0, false));
 		items.add(web(RAIL_BACKGROUND, "webui\\baseframes\\war3_stone_bg_landscape_4k.png", 0, false));
@@ -421,6 +550,7 @@ public final class SkinArt {
 		items.add(web(CHEVRON_DOWN_DISABLED, icons + "chevron-down-icon-disabled.png", 0, false));
 		items.add(web(ICON_FOLDER_GOLD, icons + "folder-icon-resting.png", 0, false));
 		items.add(web(ICON_SEARCH, icons + "search-icon-resting.png", 0, false));
+		items.add(web(ICON_EDIT, icons + "edit-icon-resting.png", 0, false));
 		for (final String banner : new String[] { "human", "horde", "undead", "nightelf", "fk", "random" }) {
 			items.add(web("result-banner-" + banner + ".png", campaign + "wc3_victoryscreen_banner_" + banner + ".png", 0,
 					false));
@@ -433,6 +563,29 @@ public final class SkinArt {
 		items.add(web(DIFFICULTY_NORMAL, campaign + "wc3_victoryscreen_difficulty_normal.png", 0, false));
 		items.add(web(DIFFICULTY_HARD, campaign + "wc3_victoryscreen_difficulty_hard.png", 0, false));
 		items.add(item(MISSIONS, "mission pictures", Kind.MISSIONS, MISSION_FOLDER));
+		final String ranked = "webui\\ranked\\";
+		for (int i = 0; i < 8; i++) {
+			items.add(web(badge(i), ranked + "badges\\rankedbadge_" + i + ".png", 0, false));
+		}
+		items.add(web(PBAR_BACK, ranked + "progressbar\\background.png", 0, false));
+		items.add(web(PBAR_FILL, ranked + "progressbar\\fill.png", 0, false));
+		items.add(web(PBAR_CAP, ranked + "progressbar\\fill_endcap.png", 0, false));
+		items.add(web(PBAR_FRAME, ranked + "progressbar\\frame.png", 0, false));
+		items.add(web(SECTION_HEADER, "webui\\profile\\playerprofile_matchlist_sectionheader.png", 0, false));
+		items.add(web(ROW_BACK, "webui\\profile\\teams_player_row_bg.png", 0, false));
+		items.add(web(ROW_GOLD, "webui\\scorescreen\\rowbggoldborder.png", 0, false));
+		items.add(web(PORTRAIT_FRAME, "webui\\widgets\\playerwidget\\portrait_frame_normal_4k.png", 0, false));
+		items.add(web(ICON_LEADER, icons + "team-leader-icon.png", 0, false));
+		items.add(web(CHIP_FRAME, ranked + "pm_icon_frame.png", 34, false));
+		for (final String button : PlayerIcons.buttons(true)) {
+			// Data without the HD pictures still has the classic ones of the same buttons.
+			items.add(new Item(buttonFile(button), button, Kind.PLAIN,
+					LayeredDataSource.HD_PACKAGE + "\\ReplaceableTextures\\CommandButtons\\" + button, 0, false,
+					"ReplaceableTextures\\CommandButtons\\" + button));
+		}
+		for (int i = 0; i < RACE_FILES.length; i++) {
+			items.add(web(raceIcon(i), icons + "versus\\" + RACE_FILES[i] + "-icon-resting.png", 0, false));
+		}
 	}
 
 	/** The holder's frame part of the 512 x 128 image, scaled to the image's width: left, top, width, height, end. */

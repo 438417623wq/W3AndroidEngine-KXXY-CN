@@ -35,9 +35,40 @@ class MeleeUIInputKeyTest {
 	@Test
 	void aKeyWithoutNameIsNoLetter() {
 		// Android's own codes of the Control keys (113, 114) have no name in libGDX; the key press must not fail on that.
-		assertEquals(' ', MeleeUIInput.keyLetter(113));
-		assertEquals(' ', MeleeUIInput.keyLetter(114));
-		assertEquals(' ', MeleeUIInput.keyLetter(Input.Keys.CONTROL_LEFT));
+		assertEquals(MeleeUIInput.NO_LETTER, MeleeUIInput.keyLetter(113));
+		assertEquals(MeleeUIInput.NO_LETTER, MeleeUIInput.keyLetter(114));
+		assertEquals(MeleeUIInput.NO_LETTER, MeleeUIInput.keyLetter(Input.Keys.CONTROL_LEFT));
 		assertEquals('W', MeleeUIInput.keyLetter(Input.Keys.W));
+		assertEquals(' ', MeleeUIInput.keyLetter(Input.Keys.SPACE));
+	}
+
+	@Test
+	void keysWithoutCharacterPressNoButton() {
+		final int[] keys = { Input.Keys.SHIFT_LEFT, Input.Keys.CONTROL_RIGHT, Input.Keys.ALT_LEFT, Input.Keys.F1,
+				Input.Keys.F12, Input.Keys.LEFT, Input.Keys.UP, Input.Keys.ESCAPE, Input.Keys.TAB, Input.Keys.ENTER,
+				113, 114 };
+		for (final int key : keys) {
+			final char letter = MeleeUIInput.keyLetter(key);
+			// A button whose key is a space (a player's own key) must answer to the space bar only.
+			assertFalse(MeleeUIInput.slotMatches(false, ' ', letter, key, Input.Keys.Q), Input.Keys.toString(key));
+			assertFalse(MeleeUIInput.slotMatches(false, '\0', letter, key, Input.Keys.Q), Input.Keys.toString(key));
+		}
+		assertTrue(MeleeUIInput.slotMatches(false, ' ', MeleeUIInput.keyLetter(Input.Keys.SPACE), Input.Keys.SPACE,
+				Input.Keys.Q));
+	}
+
+	@Test
+	void theKeypadGivesTheInventorySlots() {
+		final int[] sixSlots = { Input.Keys.NUMPAD_7, Input.Keys.NUMPAD_8, Input.Keys.NUMPAD_4, Input.Keys.NUMPAD_5,
+				Input.Keys.NUMPAD_1, Input.Keys.NUMPAD_2 };
+		for (int slot = 0; slot < sixSlots.length; slot++) {
+			assertEquals(slot, MeleeUIInput.inventorySlotOfKey(sixSlots[slot], 2));
+		}
+		for (final int key : new int[] { Input.Keys.NUMPAD_0, Input.Keys.NUMPAD_3, Input.Keys.NUMPAD_6,
+				Input.Keys.NUMPAD_9, Input.Keys.NUM_7, Input.Keys.A }) {
+			assertEquals(-1, MeleeUIInput.inventorySlotOfKey(key, 2));
+		}
+		assertEquals(2, MeleeUIInput.inventorySlotOfKey(Input.Keys.NUMPAD_9, 3));
+		assertEquals(8, MeleeUIInput.inventorySlotOfKey(Input.Keys.NUMPAD_3, 3));
 	}
 }

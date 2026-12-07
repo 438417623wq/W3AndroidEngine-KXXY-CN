@@ -328,6 +328,14 @@ abstract class LauncherViews {
 		return row;
 	}
 
+	/** Reforged's own magnifying glass, else one drawn in the skin's text colour (the classic art is another picture). */
+	View searchMark() {
+		if (this.activity.art.reforged() && this.activity.art.has(SkinArt.ICON_SEARCH)) {
+			return image(SkinArt.ICON_SEARCH, ImageView.ScaleType.FIT_CENTER);
+		}
+		return new LauncherKit.SearchMark(this.activity, this.activity.art.text2());
+	}
+
 	ImageView image(final String name, final ImageView.ScaleType scaleType) {
 		final ImageView view = new ImageView(this.activity);
 		view.setScaleType(scaleType);
@@ -335,15 +343,58 @@ abstract class LauncherViews {
 		return view;
 	}
 
-	/** The action bar: 0 is Back, 1 the secondary place, 2 the main action. */
+	/**
+	 * The small button at the end of a list row that deletes it: a red X, as high as the row's text asks, so that the
+	 * row's own tap (choosing it) stays the larger target.
+	 */
+	LauncherKit.GlueButton rowDelete(final float size, final CharSequence description,
+			final View.OnClickListener listener) {
+		final LauncherKit.GlueButton button = button("", size, 20, listener);
+		button.setTone(LauncherKit.GlueButton.TONE_DANGER);
+		button.setGlyph(LauncherKit.GlueButton.GLYPH_CROSS);
+		button.setContentDescription(description);
+		return button;
+	}
+
+	/**
+	 * The blue button that edits what is named beside it (the phone's rename): the game's own pencil when its data has
+	 * one, else a pencil drawn alike.
+	 */
+	LauncherKit.GlueButton editButton(final float size, final CharSequence description,
+			final View.OnClickListener listener) {
+		final LauncherKit.GlueButton button = button("", size, 20, listener);
+		if (this.activity.art.reforged()) {
+			button.setTone(LauncherKit.GlueButton.TONE_TAB);
+		}
+		if (this.activity.art.has(SkinArt.ICON_EDIT)) {
+			button.setIcon(this.activity.art.bitmap(SkinArt.ICON_EDIT));
+		}
+		else {
+			button.setGlyph(LauncherKit.GlueButton.GLYPH_PENCIL);
+		}
+		button.setContentDescription(description);
+		return button;
+	}
+
+	/** The action bar: 0 is the page's own button on the left (Leave, Import), 1 the secondary place, 2 the main action. */
 	LauncherKit.GlueButton action(final FrameLayout view, final int slot, final CharSequence label,
 			final View.OnClickListener listener) {
+		final float[] place = this.activity.board.actionSlot(slot);
+		return action(view, slot, place[0], place[1], label, listener);
+	}
+
+	/** An action bar button at a place of its own: the main action may be as wide as the frame above it. */
+	LauncherKit.GlueButton action(final FrameLayout view, final int slot, final float x, final float w,
+			final CharSequence label, final View.OnClickListener listener) {
+		return action(view, slot, x, this.activity.board.backY, w, this.activity.board.backH, label, listener);
+	}
+
+	/** An action button at any place of a parent: the main action of a page whose button row is its top row. */
+	LauncherKit.GlueButton action(final FrameLayout view, final int slot, final float x, final float y, final float w,
+			final float h, final CharSequence label, final View.OnClickListener listener) {
 		final LauncherBoard b = this.activity.board;
-		final float[] place = b.actionSlot(slot);
-		final float x = place[0];
-		final float w = place[1];
 		final float textSize = b.tablet ? 36 : 30;
-		final LauncherKit.GlueButton button = button(label, b.backH, textSize, listener);
+		final LauncherKit.GlueButton button = button(label, h, textSize, listener);
 		// A longer label shrinks to stay inside the button's rim instead of running into its edges.
 		final int rim = px(this.activity.art.reforged() ? Math.max(8, b.backH * 0.3f) : Math.max(4, b.backH * 0.22f));
 		button.setPadding(rim, 0, rim, 0);
@@ -355,7 +406,7 @@ abstract class LauncherViews {
 		if (slot == 2) {
 			button.setTone(LauncherKit.GlueButton.TONE_CONFIRM);
 		}
-		place(view, button, x, b.backY, w, b.backH);
+		place(view, button, x, y, w, h);
 		return button;
 	}
 
@@ -393,6 +444,13 @@ abstract class LauncherViews {
 	 */
 	View dropdown(final String[] items, final int selected, final boolean enabled, final float height,
 			final float textSize, final IntConsumer chosen, final int[] colors, final Supplier<boolean[]> taken) {
+		return dropdown(items, selected, enabled, height, textSize, chosen, colors, taken, false);
+	}
+
+	/** With {@code cutShort} a long item keeps the full size on one line and is ellipsized instead of shrunk. */
+	View dropdown(final String[] items, final int selected, final boolean enabled, final float height,
+			final float textSize, final IntConsumer chosen, final int[] colors, final Supplier<boolean[]> taken,
+			final boolean cutShort) {
 		final FrameLayout box = new FrameLayout(this.activity);
 		box.setBackground(LauncherKit.GlueButton.backdrop(this.activity.art, px(height),
 				LauncherKit.GlueButton.TONE_PLAIN));
@@ -406,9 +464,15 @@ abstract class LauncherViews {
 		// A longer item shrinks to the button rather than being cut; auto-sizing treats a horizontally scrolling
 		// (single line) text as unbounded, so that is switched off.
 		label.setHorizontallyScrolling(false);
-		final int fullSize = Math.round(textSize * this.activity.scale);
-		label.setAutoSizeTextTypeUniformWithConfiguration(Math.max(1, Math.round(fullSize * 0.55f)), fullSize, 1,
-				TypedValue.COMPLEX_UNIT_PX);
+		if (cutShort) {
+			label.setSingleLine(true);
+			label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+		}
+		else {
+			final int fullSize = Math.round(textSize * this.activity.scale);
+			label.setAutoSizeTextTypeUniformWithConfiguration(Math.max(1, Math.round(fullSize * 0.55f)), fullSize, 1,
+					TypedValue.COMPLEX_UNIT_PX);
+		}
 		final FrameLayout.LayoutParams labelParams = new FrameLayout.LayoutParams(MATCH, MATCH);
 		labelParams.leftMargin = px(rim + 4);
 		labelParams.rightMargin = px(Math.max(rim + 4, arrowBox * 0.8f));
@@ -496,10 +560,11 @@ abstract class LauncherViews {
 	/** A fact of Map Info: the gold label on the left, its value on the right; returns the value. */
 	TextView fact(final FrameLayout parent, final String label, final String value, final float x,
 			final float y, final float w, final float size) {
-		place(parent, text(LauncherKit.glueText(label), size, this.activity.art.gold()), x, y, w * 0.5f, -1);
+		place(parent, text(LauncherKit.glueText(label), size, this.activity.art.gold()), x, y, w * 0.64f, -1);
 		final TextView shown = text(value, size, this.activity.art.text());
 		shown.setGravity(Gravity.END);
-		place(parent, shown, x + (w * 0.4f), y, w * 0.6f, -1);
+		shown.setPadding(0, 0, px(8), 0);
+		place(parent, shown, x + (w * 0.3f), y, w * 0.7f, -1);
 		return shown;
 	}
 
@@ -550,14 +615,18 @@ abstract class LauncherViews {
 		});
 	}
 
-	private static final long HINT_MILLIS = 3000;
-	private static final long HINT_MAX_MILLIS = 15000;
+	private static final long HINT_MILLIS = 6000;
+	private static final long HINT_MAX_MILLIS = 20000;
+	private static final long HINT_MILLIS_PER_LETTER = 90;
 	private TextView hint;
 
 	/** A short tip beside a view, which goes by itself; long-press or tap on a mark shows it. */
 	void showHint(final View anchor, final String note) {
 		hideHint();
 		final LauncherBoard b = this.activity.board;
+		if (showHintInList(anchor, note)) {
+			return;
+		}
 		final int[] at = new int[2];
 		anchor.getLocationInWindow(at);
 		final int[] origin = new int[2];
@@ -579,12 +648,14 @@ abstract class LauncherViews {
 		tip.setEllipsize(null);
 		tip.setBackground(panelFrame(b.tablet ? 8 : 6, Color.rgb(0x08, 0x08, 0x10)));
 		tip.setPadding(border + px(12), border + px(8), border + px(12), border + px(8));
-		final int maxWidth = Math.min(px(b.tablet ? 900 : 700), width);
+		// A narrow screen gives the tip most of the panel, so that its lines break at words, not after a few letters.
+		final int maxWidth = Math.min(px(b.tablet ? 900 : 700), Math.max(px(160), (int) (width * 0.92f)));
 		tip.setMaxWidth(maxWidth);
 		tip.measure(View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
 				View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-		final FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-				ViewGroup.LayoutParams.WRAP_CONTENT);
+		// The size it was measured at, so that the board does not wrap it again at a narrower width.
+		final FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(tip.getMeasuredWidth(),
+				tip.getMeasuredHeight());
 		params.leftMargin = Math.max(left, Math.min(at[0] - origin[0] - px(8), left + width - tip.getMeasuredWidth()));
 		final int below = at[1] - origin[1] + anchor.getHeight() + px(6);
 		final int above = at[1] - origin[1] - px(6) - tip.getMeasuredHeight();
@@ -602,15 +673,68 @@ abstract class LauncherViews {
 		else {
 			params.topMargin = Math.max(0, above);
 		}
+		closeOnTap(tip);
+		tip.setTag(LauncherActivity.HINT_TAG);
 		this.activity.root.addView(tip, params);
 		this.hint = tip;
 		// A longer tip stays long enough to be read.
-		tip.postDelayed(this::hideHint, Math.min(HINT_MAX_MILLIS, Math.max(HINT_MILLIS, note.length() * 60L)));
+		tip.postDelayed(this::hideHint, Math.min(HINT_MAX_MILLIS, HINT_MILLIS + (note.length() * HINT_MILLIS_PER_LETTER)));
+	}
+
+	/**
+	 * A tip of a list row takes its own room under the row, so it covers no label or control; the rows below move
+	 * down and the list scrolls to show it.
+	 */
+	private boolean showHintInList(final View anchor, final String note) {
+		// The row is the list's child the anchor is in, however deep in the row it stands.
+		View row = anchor;
+		while (row.getParent() instanceof View) {
+			final View parent = (View) row.getParent();
+			if ((parent instanceof LinearLayout) && (parent.getParent() instanceof ScrollView)) {
+				break;
+			}
+			row = parent;
+		}
+		if (!(row.getParent() instanceof LinearLayout) || !(row.getParent().getParent() instanceof ScrollView)) {
+			return false;
+		}
+		final LinearLayout list = (LinearLayout) row.getParent();
+		final ScrollView scroll = (ScrollView) list.getParent();
+		final LauncherBoard b = this.activity.board;
+		final int border = px(b.tablet ? 8 : 6);
+		final TextView tip = text(note, b.small, Color.WHITE);
+		tip.setSingleLine(false);
+		tip.setEllipsize(null);
+		tip.setBackground(panelFrame(b.tablet ? 8 : 6, Color.rgb(0x08, 0x08, 0x10)));
+		tip.setPadding(border + px(12), border + px(8), border + px(12), border + px(8));
+		final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.WRAP_CONTENT);
+		final int gap = px(b.tablet ? 12 : 8);
+		params.setMargins(gap, 0, gap, gap);
+		closeOnTap(tip);
+		list.addView(tip, list.indexOfChild(row) + 1, params);
+		this.hint = tip;
+		scroll.post(() -> {
+			final int bottom = tip.getBottom();
+			if (bottom > scroll.getScrollY() + scroll.getHeight()) {
+				scroll.smoothScrollTo(0, bottom - scroll.getHeight());
+			}
+		});
+		tip.postDelayed(this::hideHint, Math.min(HINT_MAX_MILLIS, HINT_MILLIS + (note.length() * HINT_MILLIS_PER_LETTER)));
+		return true;
+	}
+
+	/** A clickable tip owns its whole touch sequence, so the tap that closes it never reaches the view under it. */
+	private void closeOnTap(final TextView tip) {
+		tip.setClickable(true);
+		tip.setOnClickListener(v -> hideHint());
 	}
 
 	void hideHint() {
 		if (this.hint != null) {
-			this.activity.root.removeView(this.hint);
+			if (this.hint.getParent() instanceof ViewGroup) {
+				((ViewGroup) this.hint.getParent()).removeView(this.hint);
+			}
 			this.hint = null;
 		}
 	}

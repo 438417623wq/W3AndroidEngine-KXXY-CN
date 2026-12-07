@@ -443,10 +443,14 @@ public class RenderSpellEffect extends AllocatedHandle implements RenderEffect, 
 	private int selectScriptSequence(final String animationName) {
 		final EnumSet<PrimaryTag> primaryTags = EnumSet.noneOf(PrimaryTag.class);
 		final EnumSet<SecondaryTag> secondaryTags = EnumSet.noneOf(SecondaryTag.class);
-		Sequence.populateTags(primaryTags, secondaryTags, animationName == null ? "" : animationName);
+		final boolean tagsOnly = Sequence.populateTags(primaryTags, secondaryTags,
+				animationName == null ? "" : animationName);
 		secondaryTags.addAll(this.scriptSubAnimations);
-		final IndexedSequence sequence = SequenceUtils.selectSequence(Sequence.any(primaryTags), secondaryTags,
-				this.sequences, true);
+		IndexedSequence sequence = tagsOnly ? null
+				: SequenceUtils.selectSequenceByName(animationName, this.sequences, true, Math::random);
+		if (sequence == null) {
+			sequence = SequenceUtils.selectSequence(Sequence.any(primaryTags), secondaryTags, this.sequences, true);
+		}
 		return (sequence == null) ? -1 : sequence.index;
 	}
 

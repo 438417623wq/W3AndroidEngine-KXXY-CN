@@ -57,4 +57,28 @@ class MpqDataSourceReadTest {
 		final ByteBuffer read = source.read("war3map.w3i");
 		assertEquals(3, read.remaining());
 	}
+
+	/**
+	 * A compressed block whose single sector is stored in more bytes than the file has is not compressed data: Storm
+	 * copies the first bytes of the file's size and leaves the rest of the sector alone.
+	 */
+	@Test
+	void aSectorStoredLargerThanTheFileIsCopiedRaw() throws Exception {
+		final byte[] content = new byte[100];
+		for (int i = 0; i < content.length; i++) {
+			content[i] = (byte) (i + 1);
+		}
+		final byte[] stored = new byte[8 + 300];
+		final ByteBuffer table = ByteBuffer.wrap(stored).order(ByteOrder.LITTLE_ENDIAN);
+		table.putInt(8).putInt(stored.length);
+		table.put(content);
+		final MPQArchiveTest.Builder builder = new MPQArchiveTest.Builder(16);
+		builder.chain("Decoy.mdx", 0,
+				builder.block(stored, content.length, BlockTable.FLAG_EXISTS | BlockTable.FLAG_COMPRESS));
+		final ByteBuffer read = source(builder.build(new byte[0])).read("Decoy.mdx");
+		assertEquals(content.length, read.remaining());
+		final byte[] bytes = new byte[read.remaining()];
+		read.get(bytes);
+		assertArrayEquals(content, bytes);
+	}
 }

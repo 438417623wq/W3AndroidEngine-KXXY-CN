@@ -7,6 +7,8 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
+[compileJava, compileTestJava]*.options*.encoding = 'UTF-8'
+
 sourceSets.main.java.srcDirs = [ "src/" ]
 sourceSets.test.java.srcDirs = [ "test/" ]
 // The launcher shares its texts with the Android launcher.

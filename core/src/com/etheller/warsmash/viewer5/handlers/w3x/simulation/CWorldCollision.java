@@ -12,9 +12,11 @@ import com.etheller.warsmash.util.Quadtree;
 import com.etheller.warsmash.util.QuadtreeIntersector;
 import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid;
 import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid.MovementType;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedTransient;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceType;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedAddedFields;
 
-public class CWorldCollision {
+public class CWorldCollision implements SavedAddedFields {
 	private static final float MINIMUM_COLLISION_SIZE = 0.001f /* THIS IS TO STOP QUADTREE FROM BUSTING */;
 	private static final Rectangle tempFootprintArea = new Rectangle();
 	private static final int ANY_TREE = 1;
@@ -28,21 +30,28 @@ public class CWorldCollision {
 	private final Quadtree<CUnit> deadUnitCollision;
 	// Measured on 1.29: a dead unit that leaves no corpse to use (a building, a mechanical unit, a hero until it
 	// dissipates) is found by the script enumerations until it is gone, but by nothing that targets or collides.
-	private final Quadtree<CUnit> dyingUnitCollision;
+	private Quadtree<CUnit> dyingUnitCollision;
 	private final Quadtree<CUnit> groundUnitCollision;
 	private final Quadtree<CUnit> airUnitCollision;
 	private final Quadtree<CUnit> seaUnitCollision;
 	private final Quadtree<CUnit> buildingUnitCollision;
+	private Quadtree.LeafMasks<CUnit> ownerMasks = newOwnerMasks();
 	private final Quadtree<CUnit> anyUnitEnumerableCollision;
 	private final Quadtree<CDestructable> destructablesForEnum;
 	private final Quadtree<CItem> itemsForEnum;
+	/** Owners from this index on share one bit, which a walk never skips. */
+	public static final int MAX_OWNER_MASK_BIT = 31;
 	private final float maxCollisionRadius;
 	// The largest footprint (in cells) of any unit that was put in: units above MaxCollisionRadius have a square
 	// clamped to it, but their footprint is not.
 	private int maxRegisteredCells = 1;
+	/** Counts the units put in, taken out and moved, so that what was gathered from the trees can tell it is stale. */
+	@SavedTransient
+	private int unitChanges;
 	private final List<List<CUnit>> foundLists = new ArrayList<>();
 	private int foundListDepth;
 	private final EnumCollector enumCollector = new EnumCollector();
+	private DirectWalker directWalker = new DirectWalker();
 	private final RangeMatcher rangeMatcher = new RangeMatcher();
 	private long enumStampCounter;
 	private final List<Set<Object>> otherEnumSets = new ArrayList<>();
@@ -58,7 +67,7 @@ public class CWorldCollision {
 		this.airUnitCollision = new Quadtree<>(entireMapBounds);
 		this.seaUnitCollision = new Quadtree<>(entireMapBounds);
 		this.buildingUnitCollision = new Quadtree<>(entireMapBounds);
-		this.anyUnitEnumerableCollision = new Quadtree<>(entireMapBounds);
+		this.anyUnitEnumerableCollision = new Quadtree<>(entireMapBounds, false, this.ownerMasks);
 		this.destructablesForEnum = new Quadtree<>(entireMapBounds);
 		this.itemsForEnum = new Quadtree<>(entireMapBounds);
 		this.maxCollisionRadius = maxCollisionRadius;
@@ -67,7 +76,40 @@ public class CWorldCollision {
 		this.itemEnumIntersectorBoolean = new ItemEnumIntersectorBoolean();
 	}
 
+	private static Quadtree.LeafMasks<CUnit> newOwnerMasks() {
+		return new Quadtree.LeafMasks<>(new OwnerBit());
+	}
+
+	/** A class and not a lambda: a save does not give a lambda back, and the masks would come back without it. */
+	private static final class OwnerBit implements java.util.function.ToIntFunction<CUnit> {
+		@Override
+		public int applyAsInt(final CUnit unit) {
+			return 1 << Math.min(unit.playerIndex, MAX_OWNER_MASK_BIT);
+		}
+	}
+
+	/**
+	 * Saved objects come back without their constructor, so what a save from before a field existed lacks is made here:
+	 * the tree of the dead that leave no corpse (empty: such a save kept them elsewhere), the owner masks of the unit
+	 * tree, which its nodes lost with them, and the walker.
+	 */
+	@Override
+	public void initAddedFields(final Set<String> fieldNames) {
+		if (fieldNames.contains("dyingUnitCollision")) {
+			this.dyingUnitCollision = new Quadtree<>(this.deadUnitCollision.getBounds());
+		}
+		if (fieldNames.contains("ownerMasks")) {
+			this.ownerMasks = newOwnerMasks();
+			// The nodes of that save have no masks either: the field lives in Quadtree, which was added with it.
+			this.anyUnitEnumerableCollision.attachMasks(this.ownerMasks);
+		}
+		if (fieldNames.contains("directWalker")) {
+			this.directWalker = new DirectWalker();
+		}
+	}
+
 	public void addUnit(final CUnit unit) {
+		this.unitChanges++;
 		Rectangle bounds = unit.getCollisionRectangle();
 		if ((bounds != null) && (unit.placement.collisionTrees != 0)) {
 			// Still registered (a hero revived from its own death trigger or from its bones): taken out first, so
@@ -152,6 +194,7 @@ public class CWorldCollision {
 	}
 
 	private void removeFromTrees(final CUnit unit, final Rectangle bounds, final int trees) {
+		this.unitChanges++;
 		if ((trees & ANY_TREE) != 0) {
 			this.anyUnitEnumerableCollision.remove(unit, bounds);
 		}
@@ -212,6 +255,35 @@ public class CWorldCollision {
 		enumSnapshot(rect, callback, true, false, false);
 	}
 
+	/**
+	 * The units {@link #enumUnitsInRect} calls for, in the same order, called while the tree is walked instead of after a
+	 * list is made, which saves the copy of every unit found. Leaves whose units all belong to the owners in
+	 * skipOwners (bit n for owner n, below {@link #MAX_OWNER_MASK_BIT}) are left out: for a callback that rejects
+	 * those units anyway, a crowd of them costs nothing. The callback must read the world and change nothing, and must
+	 * start no enumeration of its own; one that does falls back to the snapshot walk.
+	 */
+	public void enumUnitsInRectReadOnly(final Rectangle rect, final CUnitEnumFunction callback, final int skipOwners) {
+		if (this.directWalker.callback != null) {
+			enumSnapshot(rect, callback, true, false, false);
+			return;
+		}
+		final DirectWalker walker = this.directWalker;
+		walker.stamp = ++this.enumStampCounter;
+		walker.callback = callback;
+		try {
+			this.anyUnitEnumerableCollision.intersectSkipping(rect, walker,
+					skipOwners & ~(1 << MAX_OWNER_MASK_BIT));
+		}
+		finally {
+			walker.callback = null;
+		}
+	}
+
+	/** A unit changed owner while in the world. */
+	public void ownerChanged() {
+		this.ownerMasks.invalidate();
+	}
+
 	public void enumCorpsesInRect(final Rectangle rect, final CUnitEnumFunction callback) {
 		enumSnapshot(rect, callback, false, true, false);
 	}
@@ -263,6 +335,20 @@ public class CWorldCollision {
 		finally {
 			found.clear();
 			this.foundListDepth--;
+		}
+	}
+
+	private static final class DirectWalker implements QuadtreeIntersector<CUnit> {
+		private long stamp;
+		private CUnitEnumFunction callback;
+
+		@Override
+		public boolean onIntersect(final CUnit unit) {
+			if (unit.isHidden() || unit.isUnenumerable() || (unit.enumStamp == this.stamp)) {
+				return false;
+			}
+			unit.enumStamp = this.stamp;
+			return this.callback.call(unit);
 		}
 	}
 
@@ -535,6 +621,34 @@ public class CWorldCollision {
 		}
 	}
 
+	public int getUnitChanges() {
+		return this.unitChanges;
+	}
+
+	/** The reach intersectsFootprintOtherThan looks as far as around a point for a footprint of that many cells. */
+	public float footprintCandidateReach(final int footprintCells) {
+		return footprintReach(footprintCells);
+	}
+
+	/**
+	 * Adds the units whose square overlaps the area and that count for a footprint test at all (all but the ones the
+	 * caller leaves out itself and the footprint comparison): what intersectsFootprintOtherThan goes through.
+	 */
+	public void collectFootprintCandidates(final Rectangle area, final boolean amphibious, final int gameTurnTick,
+			final List<CUnit> out) {
+		final AnyUnitExceptTwoIntersector intersector = this.anyUnitExceptTwoIntersector;
+		intersector.ignoreControlledBy(null, -1);
+		intersector.reset(null, null, false);
+		intersector.footprint(null, 0, 0, 0);
+		intersector.walkingTick = gameTurnTick;
+		try {
+			collectPassing(area, intersector, amphibious, out);
+		}
+		finally {
+			intersector.walkingTick = NOT_A_TICK;
+		}
+	}
+
 	/**
 	 * Half the side of the square that holds every unit whose footprint can share a cell with one of footprintCells.
 	 * A unit of c cells stands within 32 * (f / 2 + c / 2 + 1) of the point, and its collision square reaches c * 16 -
@@ -583,6 +697,7 @@ public class CWorldCollision {
 	}
 
 	public void translate(final CUnit unit, final float xShift, final float yShift) {
+		this.unitChanges++;
 		final Rectangle bounds = unit.getCollisionRectangle();
 		if (bounds != null) {
 			// Also the trees it belongs in now: one put in while it could not move goes into the ground tree once it

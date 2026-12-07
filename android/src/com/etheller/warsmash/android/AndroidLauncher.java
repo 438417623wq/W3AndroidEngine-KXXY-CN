@@ -29,9 +29,12 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -70,13 +73,16 @@ import com.etheller.warsmash.launcher.DataFolderCheck;
 import com.etheller.warsmash.launcher.GameResult;
 import com.etheller.warsmash.launcher.LaunchRequest;
 import com.etheller.warsmash.launcher.LauncherKeys;
+import com.etheller.warsmash.launcher.SkinChoice;
 import com.etheller.warsmash.launcher.MapListCache;
 import com.etheller.warsmash.launcher.RenderScaleStore;
+import com.etheller.warsmash.launcher.TouchHudLayoutStore;
 import com.etheller.warsmash.movie.Movies;
 import com.etheller.warsmash.units.Element;
 import com.etheller.warsmash.units.DataTable;
 import com.etheller.warsmash.datasources.IndependentStream;
 import com.etheller.warsmash.util.DataSourceFileHandle;
+import com.etheller.warsmash.util.DisplayRateHint;
 import com.etheller.warsmash.util.StringBundle;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.AudioContext;
@@ -91,8 +97,12 @@ import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedGame;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.sound.WavPcm;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CSaveStorage;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.GameOptions;
+import com.etheller.warsmash.viewer5.handlers.w3x.ui.PerfIndicator;
 
 public class AndroidLauncher extends AndroidApplication {
+	private volatile int frameCapHint;
+	private int appliedFrameCapHint;
+	private boolean hintOnThisSurface;
 	private static final String TAG = "Warsmash";
 	static final String INI_FILE_NAME = "warsmash.ini";
 
@@ -261,6 +271,34 @@ public class AndroidLauncher extends AndroidApplication {
 						Integer.toString(percent));
 			}
 		});
+		TouchHudLayoutStore.Holder.install(new TouchHudLayoutStore() {
+			@Override
+			public void save(final com.etheller.warsmash.input.touch.TouchHudLayout layout) {
+				new EngineSettings(AndroidLauncher.this).setTouchHudLayout(layout);
+			}
+
+			@Override
+			public void saveTouchLayout(final com.etheller.warsmash.input.touch.TouchLayout layout) {
+				new EngineSettings(AndroidLauncher.this).setTouchLayout(layout);
+			}
+
+			@Override
+			public boolean arenaMultiboard() {
+				return new EngineSettings(AndroidLauncher.this).arenaMultiboard();
+			}
+
+			@Override
+			public void saveArenaMultiboard(final boolean shown) {
+				new EngineSettings(AndroidLauncher.this).setArenaMultiboard(shown);
+			}
+
+			@Override
+			public boolean experimentalControls() {
+				return new EngineSettings(AndroidLauncher.this).experimentalControls();
+			}
+		});
+		PerfIndicator.installProbe(new AndroidPerfProbe(this));
+		DisplayRateHint.Holder.install(this::showFrameCap);
 		WarsmashConstants.loadConstants(warsmashIni.get("Emulator"), warsmashIni);
 		// The warsmash.lan.* test settings of the ini are for runs started with a map, not for the launcher's games,
 		// and only a test (debuggable) build takes them.
@@ -357,7 +395,9 @@ public class AndroidLauncher extends AndroidApplication {
 	private String chosenSkin() {
 		final String skin = getIntent().getStringExtra(LaunchContract.EXTRA_SKIN);
 		return skin != null ? skin
-				: getSharedPreferences(LauncherKeys.PREFERENCES, MODE_PRIVATE).getString(LauncherKeys.KEY_SKIN, null);
+				: SkinChoice.resolve(
+						getSharedPreferences(LauncherKeys.PREFERENCES, MODE_PRIVATE).getString(LauncherKeys.KEY_SKIN, null),
+						SkinCache.hasReforged(this));
 	}
 
 	/** @param continued a saved game to go on with in place of the game asked for, or null */
@@ -582,6 +622,22 @@ public class AndroidLauncher extends AndroidApplication {
 		}
 	}
 
+	/** The system is short of memory while the game is on the screen: the textures it has not drawn for a while go. */
+	@Override
+	public void onTrimMemory(final int level) {
+		super.onTrimMemory(level);
+		final WarsmashGdxMultiScreenGame current = this.game;
+		if ((current != null) && (Gdx.app != null) && ((level == TRIM_MEMORY_RUNNING_LOW)
+				|| (level == TRIM_MEMORY_RUNNING_CRITICAL))) {
+			Gdx.app.postRunnable(() -> {
+				final WarsmashGdxMapScreen running = current.getRunningMapScreen();
+				if (running != null) {
+					running.trimTextures();
+				}
+			});
+		}
+	}
+
 	@Override
 	protected void onPause() {
 		MemoryState.noteAsync(this, "game paused");
@@ -592,15 +648,53 @@ public class AndroidLauncher extends AndroidApplication {
 			this.audioFocus.release();
 		}
 		this.loadWatch.removeCallbacks(this.loadWatcher);
+		// Told before the game screen pauses: a device that goes to sleep keeps what the game has drawn in memory.
+		final PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
+		if (this.game != null) {
+			this.game.setDeviceAsleep((power != null) && !power.isInteractive());
+		}
 		super.onPause();
 		// The game cannot draw or step while the app is away; the session service keeps the connection, and the
 		// host and the others are told why this player stands still.
 		LanSessions.appState(true);
 	}
 
+	/**
+	 * Tells the screen what the game is capped at, where it can change its refresh rate (Android 11 and later), so it
+	 * runs at a rate the cap fits. Without a cap the screen is left as it was.
+	 */
+	private void showFrameCap(final int fps) {
+		this.frameCapHint = fps;
+		runOnUiThread(this::applyFrameCapHint);
+	}
+
+	private void applyFrameCapHint() {
+		if ((Build.VERSION.SDK_INT < Build.VERSION_CODES.R) || (this.graphics == null)
+				|| !(this.graphics.getView() instanceof SurfaceView)) {
+			return;
+		}
+		final int fps = this.frameCapHint;
+		if ((fps == this.appliedFrameCapHint) && ((fps == 0) || this.hintOnThisSurface)) {
+			return;
+		}
+		final Surface surface = ((SurfaceView) this.graphics.getView()).getHolder().getSurface();
+		if (!surface.isValid()) {
+			return;
+		}
+		surface.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+		this.appliedFrameCapHint = fps;
+		this.hintOnThisSurface = true;
+	}
+
 	@Override
 	protected void onResume() {
+		if (this.game != null) {
+			this.game.setDeviceAsleep(false);
+		}
 		super.onResume();
+		// The surface is made anew when the app comes back, and the hint went with the old one.
+		this.hintOnThisSurface = false;
+		applyFrameCapHint();
 		this.loadWatch.post(this.loadWatcher);
 		LanSessions.appState(false);
 		if (this.audioFocus == null) {
@@ -711,6 +805,14 @@ public class AndroidLauncher extends AndroidApplication {
 		}
 		this.barsWatch.removeCallbacks(this.hideBars);
 		super.onDestroy();
+		// libGDX keeps the application object in Gdx.app until the next game starts, and in it the runnables of its
+		// last frame, which an ended game never draws past: the last one holds the game's screen, and with it all of
+		// the game, for as long as the launcher shows.
+		final com.badlogic.gdx.utils.Array<Runnable> pending = getRunnables();
+		synchronized (pending) {
+			pending.clear();
+		}
+		getExecutedRunnables().clear();
 		// libGDX keeps the application object in Gdx.app until the next game starts; it must not keep the game.
 		this.game = null;
 		this.pointerSource = null;
@@ -987,7 +1089,7 @@ public class AndroidLauncher extends AndroidApplication {
 			// game data once.
 			@Override
 			public Sound newSound(final FileHandle file) {
-				final Sound prefetchedSound = this.prefetched.remove(file.path());
+				final Sound prefetchedSound = this.prefetched.remove(DataSourceFileHandle.storageKey(file));
 				if (prefetchedSound != null) {
 					return prefetchedSound;
 				}
@@ -1004,11 +1106,11 @@ public class AndroidLauncher extends AndroidApplication {
 			@Override
 			public void prefetchSound(final FileHandle file) {
 				if ((file == null) || (Gdx.audio instanceof DisabledAndroidAudio)
-						|| this.prefetched.containsKey(file.path())) {
+						|| this.prefetched.containsKey(DataSourceFileHandle.storageKey(file))) {
 					return;
 				}
 				try {
-					this.prefetched.put(file.path(),
+					this.prefetched.put(DataSourceFileHandle.storageKey(file),
 							PooledSounds.get().newSound(cachedCopy(soundCache, file).file().getPath()));
 				}
 				catch (final RuntimeException e) {
@@ -1047,7 +1149,7 @@ public class AndroidLauncher extends AndroidApplication {
 			/** @return how a helper thread reads the file, null when the sound is made on the calling thread */
 			private IndependentStream.Opener helperOpener(final FileHandle file, final Map<String, Sound> prefetched) {
 				if (!(file instanceof DataSourceFileHandle) || (Gdx.audio instanceof DisabledAndroidAudio)
-						|| prefetched.containsKey(file.path()) || hasCopy(soundCache, file)) {
+						|| prefetched.containsKey(DataSourceFileHandle.storageKey(file)) || hasCopy(soundCache, file)) {
 					return null;
 				}
 				try {
@@ -1113,7 +1215,7 @@ public class AndroidLauncher extends AndroidApplication {
 	private static final Map<String, Object> COPY_LOCKS = new ConcurrentHashMap<>();
 
 	private static boolean hasCopy(final File cacheFolder, final FileHandle file) {
-		final File copy = new File(cacheFolder, SoundCache.copyName(file.path()));
+		final File copy = new File(cacheFolder, SoundCache.copyName(DataSourceFileHandle.storageKey(file)));
 		return copy.isFile() && (copy.length() > 0);
 	}
 
@@ -1124,7 +1226,7 @@ public class AndroidLauncher extends AndroidApplication {
 	/** @param opener reads the file when it is not read by the file's own handle, which is bound to its thread */
 	private static FileHandle cachedCopy(final File cacheFolder, final FileHandle file,
 			final IndependentStream.Opener opener) {
-		final File copy = new File(cacheFolder, SoundCache.copyName(file.path()));
+		final File copy = new File(cacheFolder, SoundCache.copyName(DataSourceFileHandle.storageKey(file)));
 		SoundCache.use(copy);
 		synchronized (COPY_LOCKS.computeIfAbsent(copy.getName(), name -> new Object())) {
 			if (copy.isFile() && (copy.length() > 0)) {

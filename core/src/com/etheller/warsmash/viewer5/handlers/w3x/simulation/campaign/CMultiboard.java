@@ -16,9 +16,9 @@ public final class CMultiboard extends AllocatedHandle {
 	private int columnCount;
 	private String title = "";
 	private int titleColor = -1;
-	private boolean displayed;
+	private volatile boolean displayed;
 	private boolean minimized;
-	private int version;
+	private volatile int version;
 
 	/** Goes up with every change, so that a drawn board knows when to lay itself out again. */
 	public int getVersion() {

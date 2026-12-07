@@ -22,6 +22,7 @@ public final class LuaMapScript {
 	private static final String[] MAP_SCRIPTS = { "war3map.lua", "Scripts\\war3map.lua" };
 	private static final String[] JASS_MAP_SCRIPTS = { "war3map.j", "Scripts\\war3map.j" };
 	private static final String[] COMMON = { "Scripts\\common.j", "common.j" };
+	private static final String[] COMMON_AI = { "Scripts\\common.ai", "common.ai" };
 	private static final String[] BLIZZARD = { "Scripts\\Blizzard.j", "Scripts\\blizzard.j", "Blizzard.j" };
 
 	/**
@@ -29,7 +30,7 @@ public final class LuaMapScript {
 	 * its chunk; a script of the map's own gets none.
 	 */
 	private static final String DRIVER = String.join("\n",
-			"local arithmetic = {__ra, __rs, __rm, __rd, __req, __i2r}",
+			"local arithmetic = {__ra, __rs, __rm, __rd, __req, __i2r, __href, __hkeep}",
 			"local function run(name, chunk, ...)",
 			"  local ok, err = xpcall(chunk, __wc_traceback, ...)",
 			"  if not ok then __report(name .. ': ' .. tostring(err)) end",
@@ -102,6 +103,16 @@ public final class LuaMapScript {
 	 */
 	public static LuaMapScript load(final DataSource map, final GlobalScope globalScope,
 			final LuaEnvironment.Host host) throws IOException {
+		return load(map, globalScope, host, null);
+	}
+
+	/**
+	 * @param natives the natives the game made code for, which the natives of common.ai use where the game has code
+	 *            for them outside a computer player's script
+	 */
+	public static LuaMapScript load(final DataSource map, final GlobalScope globalScope,
+			final LuaEnvironment.Host host, final com.etheller.interpreter.ast.function.JassNativeManager natives)
+			throws IOException {
 		final String blizzardLua = JassToLuaTranspiler.transpile(read(map, COMMON), read(map, BLIZZARD));
 		final byte[] mapScript;
 		try (InputStream stream = map.getResourceAsStream(has(map, new String[] { MAP_SCRIPTS[0] }) ? MAP_SCRIPTS[0]
@@ -110,10 +121,14 @@ public final class LuaMapScript {
 		}
 		final LuaEnvironment environment = new LuaEnvironment(globalScope, host);
 		try {
+			if (has(map, COMMON_AI)) {
+				environment.bindCommonAiNatives(read(map, COMMON_AI), natives);
+			}
 			environment.defineChunk("__blizzard", blizzardLua.getBytes(StandardCharsets.UTF_8), "blizzard.lua");
 			environment.defineChunk("__map", mapScript, "war3map.lua");
 			if (JassToLuaTranspiler.isWritten(mapScript)) {
 				environment.runEngineChunk("__map_written = true");
+				environment.handles().setReuseIds(true);
 			}
 			environment.runEngineChunk(DRIVER);
 		}

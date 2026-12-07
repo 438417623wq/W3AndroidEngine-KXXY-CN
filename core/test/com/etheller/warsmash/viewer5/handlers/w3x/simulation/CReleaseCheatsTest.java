@@ -170,4 +170,27 @@ public class CReleaseCheatsTest {
 		assertEquals(25, game.getPlayer(5).getGold());
 		assertFalse(CReleaseCheats.isNoVictory(game));
 	}
+
+	@Test
+	public void aCheatThatTookEffectIsMarkedAndOneThatDidNotIsNot() {
+		final CSimulation game = game(0);
+		assertFalse(game.isCheatUsed());
+		assertEquals(Result.IGNORED, CReleaseCheats.apply(game, 0, "hello"));
+		assertEquals(Result.IGNORED, CReleaseCheats.apply(game, 0, "greedisgood abc"));
+		assertFalse(game.isCheatUsed());
+		CReleaseCheats.apply(game, "greedisgood 25");
+		assertFalse(game.isCheatUsed());
+		assertEquals(Result.ENABLED, CReleaseCheats.apply(game, 0, "whosyourdaddy"));
+		assertTrue(game.isCheatUsed());
+		assertFalse(game.isSaveLoaded());
+		game.markSaveLoaded();
+		assertTrue(game.isSaveLoaded());
+	}
+
+	@Test
+	public void aCheatInAGameOfSeveralHumansIsNotMarked() {
+		final CSimulation game = game(0, 1);
+		assertEquals(Result.IGNORED, CReleaseCheats.apply(game, 0, "whosyourdaddy"));
+		assertFalse(game.isCheatUsed());
+	}
 }

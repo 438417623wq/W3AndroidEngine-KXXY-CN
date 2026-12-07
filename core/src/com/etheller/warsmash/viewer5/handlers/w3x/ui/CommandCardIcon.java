@@ -278,6 +278,11 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 		return !this.menuButton && (this.orderId == OrderIds.cancel);
 	}
 
+	/** Whether a click on the button gives an order. */
+	public boolean isUsable() {
+		return isVisible() && (this.orderId != 0);
+	}
+
 	public boolean isMenuButton() {
 		return this.menuButton;
 	}

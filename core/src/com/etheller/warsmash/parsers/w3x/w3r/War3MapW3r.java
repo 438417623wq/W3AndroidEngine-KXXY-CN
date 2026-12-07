@@ -1,5 +1,6 @@
 package com.etheller.warsmash.parsers.w3x.w3r;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,10 +21,21 @@ public class War3MapW3r {
 	private boolean load(final LittleEndianDataInputStream stream) throws IOException {
 		this.version = stream.readInt();
 
-		for (int i = 0, l = stream.readInt(); i < l; i++) {
+		final int count = stream.readInt();
+		if (count < 0) {
+			throw new IOException("The region file claims " + count + " regions (version " + this.version
+					+ "); map protectors write junk into the count");
+		}
+		for (int i = 0; i < count; i++) {
 			final Region region = new Region();
 
-			region.load(stream, this.version);
+			try {
+				region.load(stream, this.version);
+			}
+			catch (final EOFException e) {
+				throw new IOException("The region file ends inside region " + i + " of " + count + " (version "
+						+ this.version + "); map protectors write junk into the count", e);
+			}
 
 			this.regions.add(region);
 		}

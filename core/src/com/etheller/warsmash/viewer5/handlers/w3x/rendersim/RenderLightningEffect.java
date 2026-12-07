@@ -12,7 +12,7 @@ public class RenderLightningEffect extends AllocatedHandle implements Simulation
 	private final LightningEffectNode source;
 	private final LightningEffectNode target;
 	private final War3MapViewer viewer; // TODO would be nice not to store viewer, but what is "move()"
-	private final War3ID lightningId;
+	private final String lightningId;
 	private final CUnit sourceUnit;
 	private final CWidget targetWidget;
 	private final float[] points = new float[6];
@@ -21,7 +21,7 @@ public class RenderLightningEffect extends AllocatedHandle implements Simulation
 	private boolean checkVisibility;
 
 	public RenderLightningEffect(LightningEffectNode source, LightningEffectNode target, War3MapViewer viewer,
-			War3ID lightningId, CUnit sourceUnit, CWidget targetWidget, float x1, float y1, float z1, float x2,
+			String lightningId, CUnit sourceUnit, CWidget targetWidget, float x1, float y1, float z1, float x2,
 			float y2, float z2) {
 		this.source = source;
 		this.target = target;
@@ -41,7 +41,7 @@ public class RenderLightningEffect extends AllocatedHandle implements Simulation
 		this.points[5] = z2;
 	}
 
-	public War3ID getLightningId() {
+	public String getLightningId() {
 		return this.lightningId;
 	}
 

@@ -1,5 +1,6 @@
 package com.etheller.warsmash.parsers.fdf;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -36,6 +37,21 @@ class TocFileTest {
 		assertNotNull(templates.getFrame("BFrame"));
 		assertNotNull(templates.getFrame("CFrame"));
 		assertNull(templates.getFrame("Missing"));
+	}
+
+	/** A frame whose parent template is in no loaded file is built from its own fields; the files after it are read. */
+	@Test
+	void aMissingParentTemplateLeavesTheFrameWithoutInheritance() throws IOException {
+		final Files files = new Files();
+		files.put("Test.toc", "A.fdf\r\nB.fdf");
+		files.put("A.fdf", "Frame \"BUTTON\" \"Lone\" INHERITS \"NoSuchTemplate\" {\n  Width 0.25,\n}\n"
+				+ "Frame \"BUTTON\" \"LoneWithChildren\" INHERITS WITHCHILDREN \"NoSuchTemplate\" {\n  Width 0.5,\n}\n");
+		files.put("B.fdf", "Frame \"FRAME\" \"After\" {\n}\n");
+		final FrameTemplateEnvironment templates = new FrameTemplateEnvironment();
+		GameUI.readTOCFile(files, templates, "Test.toc");
+		assertEquals(Float.valueOf(0.25f), templates.getFrame("Lone").getFloat("Width"));
+		assertEquals(Float.valueOf(0.5f), templates.getFrame("LoneWithChildren").getFloat("Width"));
+		assertNotNull(templates.getFrame("After"));
 	}
 
 	private static final class Files implements DataSource {

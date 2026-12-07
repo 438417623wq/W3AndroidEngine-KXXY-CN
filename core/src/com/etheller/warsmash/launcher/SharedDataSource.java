@@ -60,6 +60,11 @@ public final class SharedDataSource implements DataSource {
 	}
 
 	@Override
+	public synchronized String originOf(final String filepath) {
+		return this.data.originOf(filepath);
+	}
+
+	@Override
 	public synchronized boolean has(final String filepath) {
 		return this.data.has(filepath);
 	}

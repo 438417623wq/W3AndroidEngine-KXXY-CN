@@ -17,6 +17,7 @@ import com.etheller.interpreter.ast.value.HandleJassType;
 import com.etheller.interpreter.ast.value.HandleJassValue;
 import com.etheller.interpreter.ast.value.IntegerJassValue;
 import com.etheller.warsmash.lua.LuaRandomSource;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.HandleIdAllocator;
 
 import net.warsmash.parsers.jass.SmashJassParser;
 
@@ -187,6 +188,56 @@ class LuaHandleReleaseTest {
 	}
 
 	@Test
+	void anIdTheGameGivesAgainIsANewNumberAndTheDestroyedObjectIsStillFound() {
+		final HandleJassType type = new HandleJassType(null, "location");
+		final Unit first = new Unit();
+		first.setHandleId(0x100000);
+		final LuaHandles handles = new LuaHandles();
+		assertEquals(1, handles.idOf(new HandleJassValue(type, first)));
+		handles.release(first);
+		// While the game holds the destroyed object, the references of the script to it can still be counted.
+		assertEquals(first, handles.objectOf(1));
+		assertEquals(null, handles.objectOf(2));
+
+		final Unit second = new Unit();
+		second.setHandleId(0x100000);
+		assertEquals(2, handles.idOf(new HandleJassValue(type, second)));
+		assertEquals(second, handles.objectOf(2));
+		assertTrue(handles.isReleased(1));
+		assertEquals(0x100000, handles.releasedHandleId(1));
+		// The destroyed object does not take the number back from the one that has its id now.
+		assertEquals(3, handles.idOf(new HandleJassValue(type, first)));
+	}
+
+	@Test
+	void aHandWrittenScriptKeepsTheIdsOfTheObjectsItHeldForGood() throws Exception {
+		final HandleIdAllocator allocator = new HandleIdAllocator();
+		final LuaHandles handles = new LuaHandles();
+		final HandleJassType type = new HandleJassType(null, "unit");
+		final Unit unit = allocator.assign(new Unit());
+		handles.idOf(new HandleJassValue(type, unit));
+		allocator.release(unit);
+		allocator.endStep();
+		final Unit next = allocator.assign(new Unit());
+		assertTrue(unit.getHandleId() != next.getHandleId());
+	}
+
+	@Test
+	void aTranspiledScriptsDestroyedObjectGivesItsIdBack() throws Exception {
+		final HandleIdAllocator allocator = new HandleIdAllocator();
+		final LuaHandles handles = new LuaHandles();
+		handles.setReuseIds(true);
+		final HandleJassType type = new HandleJassType(null, "unit");
+		final Unit unit = allocator.assign(new Unit());
+		handles.idOf(new HandleJassValue(type, unit));
+		allocator.release(unit);
+		allocator.endStep();
+		final Unit next = allocator.assign(new Unit());
+		assertEquals(unit.getHandleId(), next.getHandleId());
+		assertEquals(2, handles.idOf(new HandleJassValue(type, next)));
+	}
+
+	@Test
 	void aHeldObjectKeepsItsNumber() throws Exception {
 		try (LuaEnvironment lua = environment()) {
 			run(lua,
@@ -196,6 +247,31 @@ class LuaHandleReleaseTest {
 					"id = GetHandleId(a)");
 			assertEquals(1, lua.handles().liveSize());
 			assertEquals(0x100000, global(lua, "id"));
+		}
+	}
+
+	@Test
+	void aWaitCountsTheStartingValueOfEveryLocalOnTheStackOnce() throws Exception {
+		try (LuaEnvironment lua = environment()) {
+			lua.lua().getField(com.etheller.warsmash.lua.LuaState.REGISTRY_INDEX, "wc.engine");
+			lua.lua().getField(-1, "__wc_count");
+			lua.lua().remove(-2);
+			lua.lua().setGlobal("CountSleep");
+			run(lua,
+					"local function inner()",
+					"  local b = CreateUnit() local __c_b = false",
+					"  local c = CreateUnit() local __c_c = true",
+					"  local d = nil local __c_d = false",
+					"  CountSleep()",
+					"  CountSleep()",
+					"end",
+					"local a = CreateUnit() local __c_a = false",
+					"inner()",
+					"counted = __c_a");
+			assertEquals(3, this.units.size());
+			assertEquals(1, this.units.get(0).getReferenceCount());
+			assertEquals(1, this.units.get(1).getReferenceCount());
+			assertEquals(0, this.units.get(2).getReferenceCount());
 		}
 	}
 }

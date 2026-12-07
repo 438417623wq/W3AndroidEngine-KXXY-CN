@@ -9,8 +9,22 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.etheller.warsmash.parsers.fdf.GameUI;
 import com.etheller.warsmash.parsers.fdf.datamodel.Vector4Definition;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 
 public class TextureFrame extends AbstractRenderableFrame {
+	private static String heroAttributeIcon(final String skinField) {
+		switch (skinField) {
+		case "HeroStrengthIcon":
+			return "InfoPanelIconHeroIconSTR";
+		case "HeroAgilityIcon":
+			return "InfoPanelIconHeroIconAGI";
+		case "HeroIntelligenceIcon":
+			return "InfoPanelIconHeroIconINT";
+		default:
+			return null;
+		}
+	}
+
 	public static final Vector4Definition DEFAULT_TEX_COORDS = new Vector4Definition(0, 1, 0, 1);
 	private TextureRegion texture;
 	/** Whether {@link #texture} was made here, so it can be set again instead of replaced. */
@@ -65,10 +79,17 @@ public class TextureFrame extends AbstractRenderableFrame {
 		if (file == null) {
 			return;
 		}
+		SimThreadGuard.assertGl();
+		final String attributeIcon = heroAttributeIcon(file);
 		if (this.decorateFileNames) {
 			file = gameUI.trySkinField(file);
 		}
-		final Texture texture = gameUI.loadTexture(file);
+		Texture texture = gameUI.loadTexture(file, attributeIcon == null);
+		if ((texture == null) && (attributeIcon != null)) {
+			// The data of the older game versions names an attribute icon file it does not contain; the icons of the
+			// hero's information panel are there under the panel's own keys.
+			texture = gameUI.loadTexture(gameUI.trySkinField(attributeIcon));
+		}
 		if (texture != null) {
 			setTexture(texture);
 		}
@@ -83,6 +104,7 @@ public class TextureFrame extends AbstractRenderableFrame {
 	}
 
 	public void setTexture(final Texture texture) {
+		SimThreadGuard.assertGl();
 		if (texture == null) {
 			this.texture = null;
 			this.ownsRegion = false;
@@ -112,6 +134,7 @@ public class TextureFrame extends AbstractRenderableFrame {
 	}
 
 	public void setTexture(final TextureRegion texture) {
+		SimThreadGuard.assertGl();
 		this.texture = texture;
 		this.ownsRegion = false;
 	}

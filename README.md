@@ -6,7 +6,7 @@
 
 <p align="center">
   <img alt="Platform: Windows and Android" src="https://img.shields.io/badge/platform-Windows%20%7C%20Android%208.0%2B-3DDC84?logo=android&logoColor=white">
-  <img alt="Version 0.5.132" src="https://img.shields.io/badge/version-0.5.132-blue">
+  <img alt="Version 0.5.321" src="https://img.shields.io/badge/version-0.5.321-blue">
   <img alt="Licence: AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-orange">
   <img alt="Engine: Warsmash" src="https://img.shields.io/badge/engine-Warsmash-8a2be2">
   <img alt="Languages: Java 17, JASS2, GLSL" src="https://img.shields.io/badge/code-Java%2017%20%7C%20JASS2%20%7C%20GLSL-lightgrey">
@@ -44,33 +44,93 @@ and Android. It has two parts:
 - **The engine** — a Java 17 / [libGDX](https://libgdx.com/) engine that reads the game's own data (CASC install or
   extracted files), runs the game simulation and the map scripts in its own JASS2 interpreter, and draws the game
   with OpenGL ES shaders. This fork adds touch and S Pen controls, the campaign flow, save and load, cinematics,
-  graphics sets (Classic, HD, Reforged), determinism work for replays, and the memory and speed work needed on phones.
+  graphics sets (Classic, HD, Reforged), several touch schemes, determinism work for replays, and the memory and speed work needed on phones.
 - **The launcher** — the front end that replaces the engine's own menus: game data check, player profiles,
   campaign and mission lists, Custom Campaigns, Custom Game, Load Game, Options and the result page after every
   campaign mission. It is built from your game data in either the Classic or the Reforged look, and the same
   launcher runs on Android (native views) and on Windows.
 
 The aim is to play W3 on phones and tablets with classic graphics at a steady 30 FPS on weaker devices and up to
-120 FPS on faster ones, with game rules as close to the original as measurements allow.
+120 FPS on faster ones, with game rules matching W3 as closely as measurements allow.
 
 ## Screenshots
 
+### Tablet view
+
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/screenshots/launcher-reforged.jpg" alt="Launcher — Reforged look"><br><sub>Launcher — Reforged look</sub></td>
-    <td width="50%"><img src="docs/images/screenshots/launcher-classic.jpg" alt="Launcher — Classic look"><br><sub>Launcher — Classic look</sub></td>
+    <th width="50%">Classic</th>
+    <th width="50%">Reforged</th>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/screenshots/campaign-human01-briefing.jpg" alt="Human campaign, Chapter One: loading screen"><br><sub>Human campaign, Chapter One: loading screen</sub></td>
-    <td width="50%"><img src="docs/images/screenshots/campaign-human01-game.jpg" alt="Human campaign, Chapter One: in game"><br><sub>Human campaign, Chapter One: in game</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/tablet-launcher-classic.jpg" alt="Tablet view: Launcher, Classic"><br><sub>Launcher</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/tablet-launcher-reforged.jpg" alt="Tablet view: Launcher, Reforged"><br><sub>Launcher</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/screenshots/custom-game-loading.jpg" alt="Custom game: loading screen"><br><sub>Custom game: loading screen</sub></td>
-    <td width="50%"><img src="docs/images/screenshots/custom-game.jpg" alt="Custom game: Human base at the start"><br><sub>Custom game: Human base at the start</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/tablet-campaigns-classic.jpg" alt="Tablet view: Campaigns, Classic"><br><sub>Campaigns</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/tablet-campaigns-reforged.jpg" alt="Tablet view: Campaigns, Reforged"><br><sub>Campaigns</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/screenshots/tablet-briefing-classic.jpg" alt="Tablet view: Campaign briefing, Classic"><br><sub>Campaign briefing</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/tablet-briefing-reforged.jpg" alt="Tablet view: Campaign briefing, Reforged"><br><sub>Campaign briefing</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/screenshots/tablet-campaign-game-classic.jpg" alt="Tablet view: Campaign, in game, Classic"><br><sub>Campaign, in game</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/tablet-campaign-game-reforged.jpg" alt="Tablet view: Campaign, in game, Reforged"><br><sub>Campaign, in game</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/screenshots/tablet-custom-loading-classic.jpg" alt="Tablet view: Custom game, loading, Classic"><br><sub>Custom game, loading</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/tablet-custom-loading-reforged.jpg" alt="Tablet view: Custom game, loading, Reforged"><br><sub>Custom game, loading</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/screenshots/tablet-custom-game-classic.jpg" alt="Tablet view: Custom game, in game, Classic"><br><sub>Custom game, in game</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/tablet-custom-game-reforged.jpg" alt="Tablet view: Custom game, in game, Reforged"><br><sub>Custom game, in game</sub></td>
   </tr>
 </table>
 
-<p align="center"><sub>The engine on Windows with the user's own game data; game art © Blizzard Entertainment.</sub></p>
+### Phone view
+
+<table>
+  <tr>
+    <th width="50%">Classic</th>
+    <th width="50%">Reforged</th>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/screenshots/phone-launcher-classic.jpg" alt="Phone view: Launcher, Classic"><br><sub>Launcher</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/phone-launcher-reforged.jpg" alt="Phone view: Launcher, Reforged"><br><sub>Launcher</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/screenshots/phone-campaigns-classic.jpg" alt="Phone view: Campaigns, Classic"><br><sub>Campaigns</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/phone-campaigns-reforged.jpg" alt="Phone view: Campaigns, Reforged"><br><sub>Campaigns</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/screenshots/phone-briefing-classic.jpg" alt="Phone view: Campaign briefing, Classic"><br><sub>Campaign briefing</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/phone-briefing-reforged.jpg" alt="Phone view: Campaign briefing, Reforged"><br><sub>Campaign briefing</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/images/screenshots/phone-campaign-game.jpg" alt="Phone view: Campaign, in game"><br><sub>Campaign, in game</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/screenshots/phone-custom-loading-classic.jpg" alt="Phone view: Custom game, loading, Classic"><br><sub>Custom game, loading</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/phone-custom-loading-reforged.jpg" alt="Phone view: Custom game, loading, Reforged"><br><sub>Custom game, loading</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/images/screenshots/phone-custom-game.jpg" alt="Phone view: Custom game, in game"><br><sub>Custom game, in game</sub></td>
+  </tr>
+</table>
+
+### Hero Arena touch controls
+
+Hero Arena is a touch layout for hero-vs-hero maps. The left thumb stick moves the hero, a tap on an enemy attacks it and locks the target, and the top row shows the allied and enemy heroes of the match.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/screenshots/phone-arena-dota.jpg" alt="Hero Arena touch controls in a team hero map"><br><sub>Team hero map: thumb stick, allied and enemy heroes in the top row</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/phone-arena-bvo.jpg" alt="Hero Arena touch controls in a six against six hero map"><br><sub>Six against six hero map, mid-fight</sub></td>
+  </tr>
+</table>
+
+<p align="center"><sub>The engine and launcher on Android devices with the user's own game data; game art © Blizzard Entertainment.</sub></p>
 
 ## Feature status
 
@@ -79,11 +139,12 @@ Legend: **Working** — used in the regular test runs or played on real devices 
 
 | Area | Feature | Status | Notes |
 |---|---|---|---|
-| Game data | Game data folder screen and check on first start | Working | CASC install or extracted files; 1.31 and newer, including Reforged |
+| Game data | Game data folder screen and check on first start | Working | CASC install or extracted files; 1.31 and newer, including Reforged; incomplete data is reported with a choice to import it |
+| Game data | Import of MPQ games (1.29.2 and older) | In progress | Imported on first start into the app's own game data; tested with 1.29.2 and 1.27.1 |
 | Game data | Import ZIP of prepared data | Working | Classic data, graphics sets and language packs, into the game data folder in use |
-| Launcher | Home, player profiles, Options | Working | Classic and Reforged look; on Android profiles, progress and saves can be kept after uninstall |
+| Launcher | Home, player profiles with levels, statistics and achievements, Options | Working | Classic and Reforged look; on Android profiles, progress and saves can be kept after uninstall |
 | Launcher | Campaign and mission lists | Working | Reign of Chaos and The Frozen Throne, grouped by game; campaign version and difficulty |
-| Launcher | Custom Game, Load Game | Working | Save filter on Load Game |
+| Launcher | Custom Game, Load Game | Working | Players, races, teams and colours are remembered per map and kept in saved games; save filter on Load Game |
 | Launcher | Result page after every campaign mission, Continue to the next or Restart after a defeat | Working | Scores, hero, time and difficulty; both looks |
 | Launcher | Windows launcher | Working | Same pages and recorded scenes as on Android |
 | Launcher | View Replay | Working | Games are recorded automatically; playback on Android and Windows with any graphics set |
@@ -91,13 +152,14 @@ Legend: **Working** — used in the regular test runs or played on real devices 
 | Game | Campaigns: cinematics, missions, victory and defeat, carry-over to the next mission | Working | Every Reign of Chaos and The Frozen Throne mission can be completed; tweaking required |
 | Game | Forsaken Kingdom campaigns | Planned | Listed as coming soon; needs Reforged 3.0 data |
 | Game | Custom games against computer players | Working | Score screen at the end; full melee AI (expanding, buying items, attack waves) is planned |
-| Game | Popular custom maps (DotA, Pudge Wars, Bleach, Naruto arenas) | Working | Fixed-settings lobbies let the host close slots or add computer players; some heavy maps are still slow on phones |
+| Game | Popular custom maps (DotA, Pudge Wars, Bleach, Naruto arenas) | Working | Fixed-settings lobbies let the host close slots or add computer players; platform (DzAPI) natives are provided, and a map that needs memory reading is refused before it starts, with the reason; some heavy maps are still slow on phones |
 | Game | Custom maps with Lua scripts (Reforged-era maps) | In progress | Some heavy Lua maps still have script errors or run slowly |
 | Game | Save and load, also from the main menu | Working | |
 | Game | Cinematics: campaign intro, opening and ending movies | Working | Windows x64 and Android |
-| Graphics | Classic, HD and Reforged graphics sets | Working | Custom games use the chosen set; campaigns follow the campaign version; model-shaped shadows in HD |
-| Controls | Full touch control; S Pen | Working | |
-| Rules | Unit behaviour, combat, spells, abilities and timings | In progress | Measured against the original and calibrated step by step |
+| Graphics | Classic (SD), HD and Reforged (DE) graphics sets | Working | Custom games use the chosen set; campaigns follow the campaign version; model-shaped shadows in HD |
+| Controls | Full touch control; S Pen | Working | Classic, Double tap and Smart schemes, switchable in the game; layout editor for the touch buttons; larger control group buttons |
+| Controls | Hero Arena touch scheme | In progress | Hero stick, target lock and team hero bar for hero arena maps; off by default, shown under Options › Debugging › Experimental controls |
+| Rules | Unit behaviour, combat, spells, abilities and timings | In progress | Checked against measurements of W3 and calibrated step by step |
 | Simulation | Determinism and replays | In progress | |
 | Performance | Frame rate on phones and tablets | In progress | |
 | Multiplayer | LAN | Working | Up to 12 players, observers and referees, map transfer, rejoin and host migration; Classic and Reforged players and all graphics sets in one game |
@@ -110,10 +172,10 @@ Legend: **Working** — used in the regular test runs or played on real devices 
 - An Android phone or tablet with Android 8.0 (API 26) or later and OpenGL ES 3.0 (`arm64-v8a`, `armeabi-v7a` or `x86_64`).
   Development devices are a Samsung Galaxy Tab S8 Ultra, a Galaxy S20+ and a Galaxy S23 Ultra.
 - Or a Windows PC with Java 17 (movies need Windows x64).
-- Your own copy of W3, version 1.31 or newer (including Reforged): an installed game folder (CASC) or files
-  extracted from it, for example with the [Reforged Extractor toolkit](https://github.com/nikoltu/W3-Android-prep-tool).
-  Tested with 1.31.1, 1.32.10 (extracted files) and 3.0.1. Older releases that ship MPQ archives (1.29 and earlier)
-  are not supported.
+- Your own copy of W3 with The Frozen Throne: an installed game folder or files extracted from it, for example with
+  the [Reforged Extractor toolkit](https://github.com/nikoltu/W3-Android-prep-tool).
+  Supported game file versions: 1.29.2 and older (MPQ, experimental), 1.31.1 (CASC), 1.32.10 and 3.0.1 (Reforged).
+  The launcher imports MPQ games into its own game data on first start; CASC installs are used in place.
 
 **To build**
 
@@ -132,8 +194,8 @@ Legend: **Working** — used in the regular test runs or played on real devices 
    copy for this engine. Files copied into the app's own folder
    (`Android/data/com.etheller.warsmash.android/files/data`) are found by themselves.
 3. On first start, choose that folder in the **Game data folder** screen with **Choose folder** and tap
-   **Continue**. A folder outside the app's own folder needs the **All files access** permission, which the
-   screen asks for.
+   **Continue**. A folder outside the app's own folder needs storage access (**All files access** on Android 11 and later),
+   which the screen asks for.
 4. Later starts go straight to the launcher. To pick another folder, hold the app icon and choose **Game data**.
 
 The app only reads the game folder. Profiles, saves and settings are kept in the app's own storage.
@@ -220,11 +282,11 @@ Engine unit tests ([JUnit](https://junit.org/)) run on the host:
 ./gradlew core:test
 ```
 
-180 tests at the time of writing: determinism (simulation checksums, `StrictMath`, handle allocation, static state),
-replays, saved games, path finding, player commands and selection, timers, sound timing, data sources and the
-launcher's campaign and result logic.
+About 2,000 tests at the time of writing: determinism (simulation checksums, `StrictMath`, handle allocation, static state),
+replays, saved games, path finding, player commands and selection, timers, sound timing, data sources, LAN, the Lua
+bridge, file parsers and the launcher's campaign and result logic.
 
-Game rules are also checked against measurements of the original game, and the Android builds are checked on real
+Game rules are also checked against measurements of W3, and the Android builds are checked on real
 devices before every version; those tools are not part of this repository.
 
 ## Project layout
@@ -240,6 +302,7 @@ desktop/                Windows launcher and engine start (LWJGL)
 shared/                 networking protocol shared by client and server
 server/                 game server (inherited from Warsmash)
 jassparser/             JASS2 grammar (ANTLR)
+lua/                    Lua runtime and its native bridge for custom map scripts
 fdfparser/              FDF interface definition grammar (ANTLR)
 resources/              engine-side scripts and interface files
 jars/                   bundled libraries
@@ -248,11 +311,11 @@ docs/images/            images used in this file
 
 ## Status and roadmap
 
-Current version: **v0.5.132**
+Current version: **v0.5.321**
 
 - **Custom games:** work end-to-end.
 - **Campaigns:** Reign of Chaos and The Frozen Throne can be completed to the end. Tweaking required.
-- **Controls:** full touch screen control, with S Pen support.
+- **Controls:** full touch screen control with switchable schemes and an editable button layout, with S Pen support.
 - **Launcher:** built from your own game data, with Campaign, Custom Campaigns, Custom Game, Load Game and Options; the same
   launcher on Android and Windows.
 - **Cinematics:** campaign intro, opening and ending movies play from the game data (Windows x64 and Android).

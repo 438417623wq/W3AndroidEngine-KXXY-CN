@@ -419,6 +419,10 @@ final class MeleeUICommands {
 						}
 					}
 				}
+				else if (isSelfCastRepeat(abilityToUse, orderId)) {
+					// Clicking the button of a command that already waits for its target casts it on the caster.
+					useActiveCommandOnUnit(MeleeUIInput.isShiftDown(), this.ui.selectedUnit);
+				}
 				else {
 					this.ui.activeCommand = abilityToUse;
 					this.ui.activeCommandOrderId = orderId;
@@ -444,6 +448,21 @@ final class MeleeUICommands {
 			this.ui.war3MapViewer.getUiSounds().getSound("AutoCastButtonClick")
 					.play(this.ui.uiScene.audioContext, 0, 0, 0);
 		}
+	}
+
+	/**
+	 * Whether the click is the second one on the button of the command that waits for its target and the caster is a
+	 * target the command accepts.
+	 */
+	private boolean isSelfCastRepeat(final CAbilityView ability, final int orderId) {
+		if ((this.ui.activeCommand != ability) || (this.ui.activeCommandOrderId != orderId)
+				|| (this.ui.activeCommandUnit != this.ui.selectedUnit) || (this.ui.draggingItem != null)) {
+			return false;
+		}
+		final CWidgetAbilityTargetCheckReceiver receiver = CWidgetAbilityTargetCheckReceiver.INSTANCE.reset();
+		ability.checkCanTarget(this.ui.war3MapViewer.simulation, this.ui.selectedUnit.getSimulationUnit(),
+				this.ui.localPlayer.getId(), orderId, false, this.ui.selectedUnit.getSimulationUnit(), receiver);
+		return receiver.getTarget() != null;
 	}
 
 	public void openMenu(final int orderId) {
@@ -1508,6 +1527,10 @@ final class MeleeUICommands {
 					if (targetReceiver.isTargetable()) {
 						MeleeUICommands.this.ui.unitOrderListener.issueImmediateOrder(simulationUnit.getHandleId(),
 								inventoryData.getHandleId(), orderId, MeleeUIInput.isShiftDown());
+					}
+					else if (isSelfCastRepeat(inventoryData, orderId)) {
+						// A second click on the item whose command waits for its target casts it on the carrier.
+						useActiveCommandOnUnit(MeleeUIInput.isShiftDown(), selectedUnit2);
 					}
 					else {
 						MeleeUICommands.this.ui.activeCommand = inventoryData;

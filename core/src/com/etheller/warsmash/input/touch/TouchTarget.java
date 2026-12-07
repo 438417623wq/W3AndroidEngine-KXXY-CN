@@ -1,10 +1,29 @@
 package com.etheller.warsmash.input.touch;
 
+import com.badlogic.gdx.InputProcessor;
+
 /**
  * What the touch adapter needs to know about a screen beyond plain mouse input, so that gestures which mean different
- * things in different places do the right thing. Screens that do not implement it get plain mouse synthesis.
+ * things in different places do the right thing. Screens that neither implement it nor are a {@link Source} get plain
+ * mouse synthesis.
  */
 public interface TouchTarget {
+	/**
+	 * A screen that answers the touch adapter through an object of its own, so that every question reaches the screen
+	 * the one way that object decides (for example while the game makes no step).
+	 */
+	interface Source {
+		TouchTarget touchTarget();
+	}
+
+	/** The touch target of the screen that owns input, or null when that screen takes plain mouse input only. */
+	static TouchTarget of(final InputProcessor processor) {
+		if (processor instanceof Source) {
+			return ((Source) processor).touchTarget();
+		}
+		return processor instanceof TouchTarget ? (TouchTarget) processor : null;
+	}
+
 	/** Whether a button or other clickable interface frame is under the point, in screen pixels. */
 	boolean isOverClickableUi(int screenX, int screenY);
 
@@ -52,6 +71,13 @@ public interface TouchTarget {
 
 	void assignControlGroupSlot(int slot, boolean add);
 
+	/**
+	 * A finger dragging a control group button: while it is off the bar the button shows it will go, and dropping it
+	 * there clears the group. A negative slot ends the drag without dropping.
+	 */
+	default void dragControlGroupSlot(final int slot, final int screenX, final int screenY, final boolean drop) {
+	}
+
 	/** Abandon a press in progress without performing it, for example a selection box. */
 	void cancelPointerDrag();
 
@@ -76,5 +102,93 @@ public interface TouchTarget {
 	/** Whether the selection holds a unit of the player's that can take an order. */
 	default boolean hasOrderableSelection() {
 		return false;
+	}
+
+	/** The {@link TapOrders} role bits of the selection, 0 when it holds no unit of the player's that can move. */
+	default int selectionRoles() {
+		return 0;
+	}
+
+	/**
+	 * Whether the unit under the point is an own unit that the selection can act on (repair, board, return gold), which
+	 * a tap orders instead of selecting.
+	 */
+	default boolean isOwnOrderTargetAt(final int screenX, final int screenY) {
+		return false;
+	}
+
+	/**
+	 * Gives the attack-move order at the point as an attack command and a left click give it, to the army of the
+	 * selection only; its other units get the smart order there.
+	 */
+	default void attackMoveAt(final int screenX, final int screenY) {
+	}
+
+	/**
+	 * The part of the screen in which a drag scrolls the camera at its edges, in screen pixels with y down: left, top,
+	 * right and the top of the console. Not while the player has no control (cinematics).
+	 *
+	 * @return false when no drag scrolls the camera now
+	 */
+	default boolean touchScrollBounds(final float[] out) {
+		return false;
+	}
+
+	/** Scrolls the camera on the coming frame: sideways (right is positive) and up (positive), -1 to 1 of its speed. */
+	default void touchScroll(final float right, final float up) {
+	}
+
+	/**
+	 * The ring under the left thumb that the Hero Arena scheme shows, in screen pixels with y down.
+	 *
+	 * @param out the middle's x and y and the radius
+	 * @return false when no ring is shown now (no control of the game, a menu, a cinematic)
+	 */
+	default boolean touchRing(final float[] out) {
+		return false;
+	}
+
+	/**
+	 * The stick of the Hero Arena scheme, given on every frame while a finger leans on it past its middle, and once
+	 * more with held false when the finger lets go or comes back to the middle.
+	 *
+	 * @param right how far the finger leans to the right, -1 to 1
+	 * @param up how far it leans up the screen, -1 to 1
+	 */
+	default void touchStick(final float right, final float up, final boolean held) {
+	}
+
+	/** Whether the camera has left the player's hero, so that the ring offers the way back. */
+	default boolean touchCameraAwayFromHero() {
+		return false;
+	}
+
+	/**
+	 * A tap on the ring: selects the player's hero alone, as its hero key does, and brings the camera back to it in a
+	 * short glide, to follow it from then on.
+	 */
+	default void touchCenterOnHero() {
+	}
+
+	/**
+	 * Selects the player's hero of the Hero Arena scheme alone, for an order a tap gives it.
+	 *
+	 * @return false when the player has no living hero to select, or selecting is off
+	 */
+	default boolean touchSelectArenaHero() {
+		return false;
+	}
+
+	/** The hero of the Hero Arena bar under the point, in screen pixels, or -1; a finger there gives no order. */
+	default int touchArenaSlotAt(final int screenX, final int screenY) {
+		return -1;
+	}
+
+	/** A finger rests on the bar's hero (its tip shows meanwhile), or -1 when it has left. */
+	default void touchArenaHold(final int slot) {
+	}
+
+	/** A short tap on the bar's hero: its own hero acts as the hero button does. */
+	default void touchArenaTap(final int slot) {
 	}
 }

@@ -4,16 +4,17 @@ import com.badlogic.gdx.graphics.Texture;
 import com.etheller.warsmash.util.War3ID;
 
 public class OrderButtonUI {
-	private Texture icon;
-	private Texture iconDisabled;
-	private int buttonPositionX;
-	private int buttonPositionY;
-	private String tip;
-	private String uberTip;
-	private char hotkey;
+	// Changed by commands applied in frame order, read by the thread that builds the command card.
+	private volatile Texture icon;
+	private volatile Texture iconDisabled;
+	private volatile int buttonPositionX;
+	private volatile int buttonPositionY;
+	private volatile String tip;
+	private volatile String uberTip;
+	private volatile char hotkey;
 
-	private War3ID previewBuildUnitId;
-	private float mouseTargetRadius;
+	private volatile War3ID previewBuildUnitId;
+	private volatile float mouseTargetRadius;
 
 	public OrderButtonUI() {
 	}

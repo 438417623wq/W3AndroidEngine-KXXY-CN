@@ -54,7 +54,7 @@ final class MeleeGameMenu {
 
 	MeleeGameMenu(final GameUI rootFrame, final Viewport uiViewport, final SimpleFrame holder, final UIFrame backdrop,
 			final UIFrame mainPanel, final DataSource dataSource, final SavedGameDialog.Host host,
-			final Runnable optionsApplied, final GameDataConstants gameData) {
+			final Runnable optionsApplied, final Runnable touchLayoutEditor, final GameDataConstants gameData) {
 		this.rootFrame = rootFrame;
 		this.uiViewport = uiViewport;
 		this.holder = holder;
@@ -95,6 +95,16 @@ final class MeleeGameMenu {
 			@Override
 			public void applied() {
 				optionsApplied.run();
+			}
+
+			@Override
+			public boolean offersTouchLayoutEditor() {
+				return true;
+			}
+
+			@Override
+			public void touchLayoutEditorRequested() {
+				touchLayoutEditor.run();
 			}
 		}, gameData.isCatchCursor(), gameData.isEnableMusic());
 		this.helpPanel = rootFrame.getFrameByName("HelpPanel", 0);

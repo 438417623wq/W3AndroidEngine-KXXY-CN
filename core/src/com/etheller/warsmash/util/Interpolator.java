@@ -6,7 +6,7 @@ public class Interpolator {
 			final float[] d, final float t, final int type) {
 		switch (type) {
 		case 0: {
-			System.arraycopy(a, 0, out, 0, a.length);
+			RenderMathUtils.copy(a, 0, out, 0, a.length);
 			break;
 		}
 		case 1: {
@@ -34,7 +34,7 @@ public class Interpolator {
 			final float[] d, final float t, final int type) {
 		switch (type) {
 		case 0: {
-			System.arraycopy(a, 0, out, 0, a.length);
+			RenderMathUtils.copy(a, 0, out, 0, a.length);
 			break;
 		}
 		case 1: {

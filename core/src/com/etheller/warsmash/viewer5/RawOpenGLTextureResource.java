@@ -189,13 +189,21 @@ public abstract class RawOpenGLTextureResource extends Texture {
 
 	/** Reads a texture that was let go again now, in place of when it is drawn next. */
 	final void restore() {
+		restore(false);
+	}
+
+	/**
+	 * @param defer whether the levels are read on helper threads, the stand-in being drawn until they arrive, as when
+	 *              the texture is drawn next
+	 */
+	final void restore(final boolean defer) {
 		this.evicted = false;
 		this.reloading = true;
 		this.lastUsedFrame = this.viewer.frame;
-		this.viewer.reloadTexture(this, false);
-		// Letting go without a kept stub marked the texture pending, which only a queued load clears; this one was read
-		// at once, so it is ready now and is not left drawn as nothing.
-		if (!this.reloading) {
+		this.viewer.reloadTexture(this, defer);
+		// Letting go without a kept stub marked the texture pending, which only a queued load clears; one read at once is
+		// ready now and is not left drawn as nothing.
+		if (!this.reloading || (defer && (this.stub != null))) {
 			setPending(false);
 		}
 	}

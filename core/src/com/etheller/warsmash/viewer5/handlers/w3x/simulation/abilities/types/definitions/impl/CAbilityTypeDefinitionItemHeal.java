@@ -17,7 +17,7 @@ public class CAbilityTypeDefinitionItemHeal extends AbstractCAbilityTypeDefiniti
 		final int hitPointsGained = abilityEditorData.getFieldAsInteger(DATA_A + level, 0);
 		final float cooldown = abilityEditorData.getFieldAsFloat(COOLDOWN + level, 0);
 		return new CAbilityTypeItemHealLevelData(getTargetsAllowed(abilityEditorData, level), hitPointsGained,
-				cooldown);
+				cooldown, abilityEditorData.getFieldAsInteger(MANA_COST + level, 0));
 	}
 
 	@Override

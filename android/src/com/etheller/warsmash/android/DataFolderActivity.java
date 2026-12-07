@@ -15,6 +15,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.UriPermission;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
@@ -57,8 +58,23 @@ import com.etheller.warsmash.datasources.FolderIndexStore;
 import com.etheller.warsmash.datasources.GameLanguage;
 import com.etheller.warsmash.launcher.DataContentCheck;
 import com.etheller.warsmash.launcher.DataFolderCheck;
+import com.etheller.warsmash.launcher.DataManifest;
 import com.etheller.warsmash.launcher.DataPackage;
+import com.etheller.warsmash.launcher.GameArtSource;
+import com.etheller.warsmash.launcher.GameImport;
+import com.etheller.warsmash.launcher.GameImportRunner;
+import com.etheller.warsmash.launcher.GamePointer;
+import com.etheller.warsmash.launcher.GameSetup;
+import com.etheller.warsmash.launcher.GameSetupText;
+import com.etheller.warsmash.launcher.PackerSetup;
+import com.etheller.warsmash.launcher.LauncherKeys;
 import com.etheller.warsmash.launcher.LauncherSettingsMirror;
+import com.etheller.warsmash.launcher.SetupClock;
+import com.etheller.warsmash.launcher.SetupWindow;
+import com.etheller.warsmash.launcher.SetupWindows;
+import com.etheller.warsmash.launcher.SkinArt;
+import com.etheller.warsmash.launcher.SkinChoice;
+import com.etheller.warsmash.units.DataTable;
 import com.etheller.warsmash.launcher.StorageTree;
 
 /**
@@ -68,6 +84,8 @@ import com.etheller.warsmash.launcher.StorageTree;
  */
 public class DataFolderActivity extends Activity {
 	static final String EXTRA_OPEN = "openLauncher";
+	/** With {@link #EXTRA_OPEN}: the window opens the choice of a package to import. */
+	static final String EXTRA_IMPORT_FILE = "importFile";
 	private static final String TAG = "Warsmash";
 	private static final String PREFERENCES = "launcher";
 	private static final String KEY_DATA_FOLDER = "dataFolder";
@@ -75,27 +93,30 @@ public class DataFolderActivity extends Activity {
 	private static final int REQUEST_FOLDER = 1;
 	private static final int REQUEST_ZIP = 2;
 	private static final int REQUEST_STORAGE = 3;
+	private static final int REQUEST_NOTIFICATIONS = 4;
 	/** The unreadable files named in the status; the count is always whole. */
 	private static final int UNREADABLE_NAMES = 3;
 	/** A chosen folder as large as a whole storage is not walked to its end. */
 	private static final int MAX_WALKED_FILES = 200_000;
 	private static final long PROGRESS_MILLIS = 250;
 
-	private static final int GOLD = Color.rgb(0xE8, 0xC7, 0x6A);
-	private static final int BRONZE = Color.rgb(0x73, 0x59, 0x0A);
-	private static final int BRONZE_INNER = Color.rgb(0x46, 0x41, 0x2D);
-	private static final int TEXT = Color.rgb(0xEC, 0xE3, 0xCF);
-	private static final int TEXT_DIM = Color.rgb(0xA9, 0xA1, 0x90);
+	static final int GOLD = Color.rgb(0xE8, 0xC7, 0x6A);
+	static final int BRONZE = Color.rgb(0x73, 0x59, 0x0A);
+	static final int BRONZE_INNER = Color.rgb(0x46, 0x41, 0x2D);
+	static final int TEXT = Color.rgb(0xEC, 0xE3, 0xCF);
+	static final int TEXT_DIM = Color.rgb(0xA9, 0xA1, 0x90);
 	private static final int DISABLED = Color.rgb(0x5C, 0x5A, 0x52);
-	private static final int GREEN = Color.rgb(0x8F, 0xD4, 0x9E);
-	private static final int RED = Color.rgb(0xE2, 0x9A, 0x9A);
+	static final int GREEN = Color.rgb(0x8F, 0xD4, 0x9E);
+	static final int RED = Color.rgb(0xE2, 0x9A, 0x9A);
 
 	private enum Status {
 		WAITING, RESTORE_ACCESS, CHECKING, FOUND, FOUND_UNREADABLE, FOUND_INCOMPLETE, MISSING, NEEDS_ACCESS, GONE, UNREADABLE, WRITE_FAILED, IMPORTING,
-		IMPORT_FAILED, PICK_FAILED
+		IMPORT_FAILED, PICK_FAILED, MOVED,
+		/** An older game (its MPQ archives), which the game data is made from on this device. */
+		OLD_GAME
 	}
 
-	private enum Look {
+	enum Look {
 		NEXT, NORMAL, DISABLED, IN_USE
 	}
 
@@ -103,7 +124,8 @@ public class DataFolderActivity extends Activity {
 	 * Gate layout in design pixels: the tablet board is 2960 x 1848, the phone board 1600 x 720; the panel keeps these
 	 * proportions on any screen.
 	 */
-	private static final class Board {
+	static final class Board {
+		final boolean tablet;
 		final float width, height;
 		final float panelW, panelH, inner;
 		final float logo, logoY, titleGap, title;
@@ -113,6 +135,7 @@ public class DataFolderActivity extends Activity {
 		final float bottomY;
 
 		Board(final boolean tablet) {
+			this.tablet = tablet;
 			if (tablet) {
 				this.width = 2960;
 				this.height = 1848;
@@ -214,19 +237,38 @@ public class DataFolderActivity extends Activity {
 	private final Handler handler = new Handler(Looper.getMainLooper());
 	private final Runnable importWatch = this::watchImport;
 	private UpdatePrompt updatePrompt;
+	/** The bar of the gate's stages that nothing measures: looking through the device, opening a package. */
+	private final SetupClock stageClock = new SetupClock();
+	/** The first window's work on a CASC game: describe it, check a sample, write the pointer. */
+	private final GameSetup gameSetup = new GameSetup(new PackerSetup(line -> {
+		Log.i(TAG, line);
+		final GameImportRunner building = GameImportService.existing();
+		if (building != null) {
+			building.flow.log(line);
+		}
+	}));
+	private final Runnable setupWatch = this::watchSetup;
+	/** 0 when idle; 1 while the folder is described; 2 while the pointer is made. */
+	private int setupStage;
+	/** A folder the player just chose: when it holds a game, the window that shows it opens by itself. */
+	private boolean setupPending;
+	/** The art of the installed game the windows draw with, and whether it was looked for. */
+	private SkinCache.Art installedArt;
+	private boolean installedArtLooked;
+	/** The art of the game that was found, made from it in the background while the first windows show. */
+	private SkinCache foundCache;
+	private SkinCache.Art foundArt;
+	private String foundArtKey = "";
 	private File dataFolder;
 	private File chosenFolder;
 	private boolean writeFailed;
 	private float scale;
-	private TextView folderField;
-	private Button chooseButton;
-	private LinearLayout statusBox;
-	private TextView statusIcon;
-	private TextView statusText;
-	private TextView statusDetail;
-	private Button accessButton;
-	private Button appFolderButton;
-	private Button continueButton;
+	private Board board;
+	/** The windows of the import, over the gate while a game is looked at, checked or built. */
+	private SetupPanel setupPanel;
+	/** The older game the chosen folder holds, and its archives, or null. */
+	private File oldGame;
+	private List<File> oldGameArchives = Collections.emptyList();
 	private DataFolderCheck.Kind kind = DataFolderCheck.Kind.NONE;
 	private int checks;
 	private boolean appHasData;
@@ -239,15 +281,26 @@ public class DataFolderActivity extends Activity {
 	private String description;
 	/** What the found data lacks of scripts and maps; empty for complete data. */
 	private List<DataContentCheck.Problem> contentProblems = Collections.emptyList();
-	private Button importButton;
-	private Button cancelButton;
-	private ProgressBar progressBar;
+	/** The state the first check is in while the folder is searched. */
+	private Status gateChecking;
+	/** 0 when the saved game is where it was; 1 when the pointer says it moved; 2 when its files cannot be read. */
+	private int movedState;
+	/** The game data in a folder of the player's was usable when the window opened. */
+	private boolean savedUsable;
+	/** A package was just imported: the window says the game data is ready. */
+	private boolean importDone;
 	/** Why the last import stopped, shown until the next choice. */
 	private String importProblem;
 	/** Why the last picked folder was not taken, shown until the next choice. */
 	private String pickProblem;
 	/** The player refused the storage permission (Android 6 to 10) since the window opened. */
 	private boolean storageDenied;
+	/** A picked folder that waits for the storage permission to be placed. */
+	private Uri pendingTree;
+	/** A picked game file that waits for the storage permission to be placed. */
+	private Uri pendingGameFile;
+	/** The picked folder could not be placed because "All files access" is off (Android 11 and newer). */
+	private Uri failedTree;
 	/** A copy of the data folder from before a reinstall lies in the shared storage, closed until access is allowed. */
 	private boolean restoreWaiting;
 
@@ -279,6 +332,10 @@ public class DataFolderActivity extends Activity {
 			return;
 		}
 		proceed();
+		if (getIntent().getBooleanExtra(EXTRA_IMPORT_FILE, false)) {
+			getIntent().removeExtra(EXTRA_IMPORT_FILE);
+			getWindow().getDecorView().post(this::chooseZip);
+		}
 	}
 
 	/**
@@ -299,6 +356,12 @@ public class DataFolderActivity extends Activity {
 			ProfileStorageAndroid.init(this);
 		}
 		final File appData = appDataFolder();
+		// A removal of an old package's files that the system cut short goes on from the list it kept; a build that is
+		// under way is asked again when the removal gets its turn, not only now.
+		DataManifest.resumePackageRemovalInBackground(appData, line -> Log.i(TAG, line), () -> {
+			final GameImportRunner building = GameImportService.existing();
+			return (building != null) && building.flow.active();
+		});
 		this.restoreWaiting = false;
 		String saved = getSharedPreferences(PREFERENCES, MODE_PRIVATE).getString(KEY_DATA_FOLDER, null);
 		if (saved == null) {
@@ -308,10 +371,29 @@ public class DataFolderActivity extends Activity {
 		if ((saved == null) && (DataFolderCheck.detect(appData) == DataFolderCheck.Kind.NONE)) {
 			this.dataFolder = null;
 		}
+		final GamePointer.State pointer = GamePointer.check(appData);
+		boolean pointerUpdated = false;
+		if ((pointer == GamePointer.State.UPDATED) && appData.equals(this.dataFolder)) {
+			pointerUpdated = true;
+		}
+		else if (((pointer == GamePointer.State.MOVED) || (pointer == GamePointer.State.BROKEN))
+				&& appData.equals(this.dataFolder)) {
+			// The game the pointer names is gone: back to choosing it.
+			this.dataFolder = null;
+			this.movedState = pointer == GamePointer.State.MOVED ? 1 : 2;
+		}
 		this.chosenFolder = this.dataFolder;
 		this.appHasData = DataFolderCheck.detect(appData) != DataFolderCheck.Kind.NONE;
+		this.savedUsable = (saved != null) && (this.dataFolder != null)
+				&& (DataFolderCheck.detect(this.dataFolder) != DataFolderCheck.Kind.NONE);
 		final boolean open = getIntent().getBooleanExtra(EXTRA_OPEN, false);
-		if (!open && (importJob == null) && (this.dataFolder != null) && (saved != null)) {
+		final File stopped = GameImport.stoppedBuild(appData);
+		final String stoppedTree = GameImport.stoppedBuildReference(appData);
+		final GameImportRunner running = GameImportService.existing();
+		final boolean gameImport = (stopped != null) || (stoppedTree != null)
+				|| ((running != null) && running.flow.busy());
+		if (!open && (importJob == null) && !gameImport && !pointerUpdated && (this.dataFolder != null)
+				&& (saved != null)) {
 			this.kind = DataFolderCheck.detect(this.dataFolder);
 			if ((this.kind != DataFolderCheck.Kind.NONE) && start()) {
 				return;
@@ -319,6 +401,55 @@ public class DataFolderActivity extends Activity {
 		}
 		setContentView(buildLayout());
 		refresh();
+		if (pointerUpdated) {
+			this.kind = DataFolderCheck.detect(this.dataFolder);
+			checkPointerAgain();
+		}
+		else if ((running != null) && (running.flow.phase() != GameImport.Phase.IDLE)) {
+			watchSetup();
+		}
+		else if (stopped != null) {
+			planGameImport(stopped);
+		}
+		else if (stoppedTree != null) {
+			planStoppedTree(appData, Uri.parse(stoppedTree));
+		}
+	}
+
+	/** Goes on with a build of a picked game tree that the system stopped, if the permission to read the tree is still held. */
+	private void planStoppedTree(final File appData, final Uri tree) {
+		DocumentTreeAccess access = null;
+		for (final UriPermission permission : getContentResolver().getPersistedUriPermissions()) {
+			if (permission.isReadPermission() && permission.getUri().equals(tree)) {
+				try {
+					access = DocumentTreeAccess.of(this, tree);
+				}
+				catch (final IllegalArgumentException e) {
+					Log.w(TAG, "Not a tree: " + tree, e);
+				}
+				break;
+			}
+		}
+		if (access == null) {
+			// The player took the permission back: the game has to be picked again, which finds what was written.
+			Log.w(TAG, "No permission left for the stopped build of " + tree);
+			GameImport.forget(appData, false);
+			return;
+		}
+		planGameImport(tree, access);
+	}
+
+	/** Asks for the permission to read the tree to outlast the process; the tree's address, or null when it cannot. */
+	private String keepTree(final Uri tree) {
+		try {
+			getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+			return tree.toString();
+		}
+		catch (final SecurityException | UnsupportedOperationException e) {
+			// Some pickers offer no lasting permission; the build then has to be started again after a kill.
+			Log.w(TAG, "No lasting permission for " + tree, e);
+			return null;
+		}
 	}
 
 	/**
@@ -345,13 +476,20 @@ public class DataFolderActivity extends Activity {
 			proceed();
 			return;
 		}
-		if (this.folderField != null) {
+		if ((this.failedTree != null) && !lacksStorageAccess()) {
+			final Uri tree = this.failedTree;
+			this.failedTree = null;
+			useTree(tree);
+			return;
+		}
+		if (this.setupPanel != null) {
 			if (importJob != null) {
 				watchImport();
 			}
 			else {
 				refresh();
 			}
+			watchSetup();
 		}
 	}
 
@@ -370,12 +508,13 @@ public class DataFolderActivity extends Activity {
 			this.updatePrompt.leaving();
 		}
 		this.handler.removeCallbacks(this.importWatch);
+		this.handler.removeCallbacks(this.setupWatch);
 	}
 
 	@Override
 	public void onWindowFocusChanged(final boolean hasFocus) {
 		super.onWindowFocusChanged(hasFocus);
-		if (hasFocus && (this.folderField != null)) {
+		if (hasFocus && (this.setupPanel != null)) {
 			hideSystemBars();
 		}
 	}
@@ -388,22 +527,26 @@ public class DataFolderActivity extends Activity {
 						| View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
 	}
 
-	private int px(final float design) {
+	float scale() {
+		return this.scale;
+	}
+
+	int px(final float design) {
 		return Math.round(design * this.scale);
 	}
 
-	private int line(final float design) {
+	int line(final float design) {
 		return Math.max(1, px(design));
 	}
 
-	private static GradientDrawable box(final int fill, final int stroke, final int strokeWidth) {
+	static GradientDrawable box(final int fill, final int stroke, final int strokeWidth) {
 		final GradientDrawable drawable = new GradientDrawable();
 		drawable.setColor(fill);
 		drawable.setStroke(strokeWidth, stroke);
 		return drawable;
 	}
 
-	private TextView text(final String value, final float size, final int color, final Typeface face) {
+	TextView text(final String value, final float size, final int color, final Typeface face) {
 		final TextView view = new TextView(this);
 		view.setText(value);
 		view.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * this.scale);
@@ -413,7 +556,7 @@ public class DataFolderActivity extends Activity {
 		return view;
 	}
 
-	private Button button(final float size, final View.OnClickListener listener) {
+	Button button(final float size, final View.OnClickListener listener) {
 		final Button button = new Button(this);
 		button.setAllCaps(false);
 		button.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * this.scale);
@@ -426,7 +569,7 @@ public class DataFolderActivity extends Activity {
 	}
 
 	/** One blue button is always the next step; the others keep their place and only change colour. */
-	private void look(final Button button, final Look look) {
+	void look(final Button button, final Look look) {
 		button.setEnabled((look == Look.NEXT) || (look == Look.NORMAL));
 		switch (look) {
 		case NEXT:
@@ -451,7 +594,7 @@ public class DataFolderActivity extends Activity {
 		}
 	}
 
-	private void place(final FrameLayout parent, final View view, final float x, final float y, final float w,
+	void place(final FrameLayout parent, final View view, final float x, final float y, final float w,
 			final float h) {
 		final FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
 				w < 0 ? ViewGroup.LayoutParams.WRAP_CONTENT : px(w), h < 0 ? ViewGroup.LayoutParams.WRAP_CONTENT : px(h));
@@ -472,6 +615,7 @@ public class DataFolderActivity extends Activity {
 		final float screenH = Math.min(metrics.widthPixels, metrics.heightPixels);
 		// Phones are much wider than they are high; tablets come close to 16:10.
 		final Board board = new Board((screenW / screenH) < 1.9f);
+		this.board = board;
 		this.scale = Math.min(screenW / board.width, screenH / board.height);
 
 		final FrameLayout root = new FrameLayout(this);
@@ -483,112 +627,9 @@ public class DataFolderActivity extends Activity {
 		background.setGradientCenter(0.5f, 0.3f);
 		root.setBackground(background);
 
-		final FrameLayout panel = new FrameLayout(this);
-		final LayerDrawable frame = new LayerDrawable(new Drawable[] {
-			box(Color.argb(0xEB, 0x03, 0x04, 0x0A), BRONZE, line(4)), box(Color.TRANSPARENT, BRONZE_INNER, line(2)) });
-		frame.setLayerInset(1, px(10), px(10), px(10), px(10));
-		panel.setBackground(frame);
-		root.addView(panel, new FrameLayout.LayoutParams(px(board.panelW), px(board.panelH), Gravity.CENTER));
-
-		final float x = board.inner;
-		final float w = board.panelW - (2 * board.inner);
-		final ImageView logo = new ImageView(this);
-		logo.setImageResource(R.mipmap.ic_launcher);
-		place(panel, logo, x, board.logoY, board.logo, board.logo);
-		final float textX = x + board.logo + board.titleGap;
-		final TextView title = text(getString(R.string.data_folder_title), board.title, GOLD,
-				Typeface.create(Typeface.SERIF, Typeface.NORMAL));
-		title.setLetterSpacing(0.06f);
-		title.setGravity(Gravity.CENTER_VERTICAL);
-		place(panel, title, textX, board.logoY, w - board.logo - board.titleGap, board.logo);
-
-		this.folderField = text("", board.path, TEXT, Typeface.MONOSPACE);
-		this.folderField.setSingleLine(true);
-		this.folderField.setEllipsize(TextUtils.TruncateAt.START);
-		this.folderField.setGravity(Gravity.CENTER_VERTICAL);
-		this.folderField.setPadding(px(board.gap), 0, px(board.gap), 0);
-		this.folderField.setBackground(box(Color.rgb(0x0D, 0x10, 0x16), Color.rgb(0x2E, 0x36, 0x44), line(2)));
-		this.folderField.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_folder, 0, 0, 0);
-		this.folderField.setCompoundDrawablePadding(px(board.gap / 2));
-		place(panel, this.folderField, x, board.fieldY, w, board.fieldH);
-
-		this.chooseButton = button(board.buttonText, view -> chooseFolder());
-		place(panel, this.chooseButton, x, board.halfY, board.half, board.buttonH);
-		// Android 11+ folder pickers do not show Android/data, so the app folder cannot be picked again.
-		this.appFolderButton = button(board.buttonText, view -> {
-			this.dataFolder = appDataFolder();
-			this.chosenFolder = this.dataFolder;
-			this.writeFailed = false;
-			this.importProblem = null;
-			this.pickProblem = null;
-			refresh();
-		});
-		place(panel, this.appFolderButton, x + board.half + board.gap, board.halfY, board.half, board.buttonH);
-
-		this.statusBox = new LinearLayout(this);
-		this.statusBox.setOrientation(LinearLayout.HORIZONTAL);
-		this.statusBox.setGravity(Gravity.CENTER_VERTICAL);
-		this.statusBox.setPadding(px(board.statusPad), 0, px(board.gap), 0);
-		this.statusIcon = text("", board.icon * 0.7f, TEXT_DIM, Typeface.DEFAULT_BOLD);
-		this.statusIcon.setGravity(Gravity.CENTER);
-		this.statusBox.addView(this.statusIcon, new LinearLayout.LayoutParams(px(board.icon), px(board.icon)));
-		final LinearLayout lines = new LinearLayout(this);
-		lines.setOrientation(LinearLayout.VERTICAL);
-		lines.setPadding(px(board.iconGap), 0, px(board.gap), 0);
-		this.statusText = text("", board.statusTitle, TEXT, Typeface.create(Typeface.SERIF, Typeface.BOLD));
-		lines.addView(this.statusText);
-		this.statusDetail = text("", board.statusDetail, TEXT_DIM, Typeface.SANS_SERIF);
-		this.statusDetail.setMaxLines(2);
-		this.statusDetail.setEllipsize(TextUtils.TruncateAt.END);
-		final LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
-				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-		detailParams.topMargin = px(board.statusDetail / 2);
-		lines.addView(this.statusDetail, detailParams);
-		this.progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-		this.progressBar.setMax(1000);
-		this.progressBar.setProgressTintList(ColorStateList.valueOf(GOLD));
-		this.progressBar.setProgressBackgroundTintList(ColorStateList.valueOf(BRONZE_INNER));
-		final LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(
-				ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-		progressParams.topMargin = px(board.statusDetail / 2);
-		lines.addView(this.progressBar, progressParams);
-		this.statusBox.addView(lines, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-		this.accessButton = button(board.buttonText, view -> requestAllFilesAccess());
-		this.accessButton.setText(R.string.data_folder_allow);
-		this.statusBox.addView(this.accessButton, new LinearLayout.LayoutParams(px(board.action), px(board.buttonH)));
-		this.cancelButton = button(board.buttonText, view -> {
-			final ImportJob job = importJob;
-			if (job != null) {
-				job.cancelled = true;
-				watchImport();
-			}
-		});
-		this.cancelButton.setText(R.string.data_folder_import_cancel);
-		this.statusBox.addView(this.cancelButton, new LinearLayout.LayoutParams(px(board.action), px(board.buttonH)));
-		place(panel, this.statusBox, x, board.statusY, w, board.statusH);
-
-		this.continueButton = button(board.buttonText * 1.12f, view -> {
-			// A second tap before the window is gone would open the launcher twice.
-			if (!isFinishing() && (this.writeFailed || (this.kind != DataFolderCheck.Kind.NONE))) {
-				this.writeFailed = false;
-				start();
-			}
-		});
-		this.continueButton.setLetterSpacing(0.12f);
-		place(panel, this.continueButton, (x + w) - board.action, board.bottomY, board.action, board.buttonH);
-		// Android 11+ file managers cannot write into the app folder, so the app unpacks the toolkit's zip itself.
-		this.importButton = button(board.buttonText, view -> {
-			this.importProblem = null;
-			if ((this.packageZip != null) && this.packageZip.canRead()) {
-				final File zipFile = this.packageZip;
-				startImport(zipFile.getName(), () -> DataPackage.open(zipFile));
-			}
-			else {
-				chooseZip();
-			}
-		});
-		this.importButton.setText(R.string.data_folder_import);
-		place(panel, this.importButton, x, board.bottomY, board.action, board.buttonH);
+		this.setupPanel = new SetupPanel(this, board.tablet, board.width, this::setupAct);
+		root.addView(this.setupPanel.view,
+				new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		return root;
 	}
 
@@ -609,9 +650,9 @@ public class DataFolderActivity extends Activity {
 			catch (final RuntimeException e) {
 				Log.e(TAG, "Checking " + folder + " failed", e);
 				runOnUiThread(() -> {
-					if ((generation == this.checks) && !isFinishing()) {
-						show(null);
-					}
+				if ((generation == this.checks) && !isFinishing()) {
+							show(null);
+						}
 				});
 			}
 		}, "DataFolderCheck").start();
@@ -632,6 +673,10 @@ public class DataFolderActivity extends Activity {
 			final String zip = foundKind == DataFolderCheck.Kind.NONE ? DataFolderCheck.zipName(found) : null;
 			final List<File> packages = zip != null ? DataPackage.packagesIn(found) : null;
 			final boolean unreadable = (foundKind == DataFolderCheck.Kind.NONE) && isUnreadable(found);
+			final File oldGame = (foundKind == DataFolderCheck.Kind.NONE) && !unreadable && (found != null)
+					&& (!lacksStorageAccess() || isInAppFolder(found)) ? GameImport.findOldGame(found) : null;
+			final List<File> archives = oldGame == null ? Collections.emptyList()
+					: GameImport.originals(oldGame, appDataFolder());
 			// Without access every file of another folder looks unreadable; that case has its own status. A folder
 			// walked whole before, in this run or an earlier one, is not walked again while its folders look the same.
 			final DataFolderCheck.Readability known = found == null ? null : DataFolderCheck.current(found);
@@ -645,8 +690,19 @@ public class DataFolderActivity extends Activity {
 					: DataContentCheck.check(foundKind, found);
 			String description = null;
 			if (foundKind != DataFolderCheck.Kind.NONE) {
-				description = DataFolderCheck.describe(foundKind, found) + " · "
-						+ DataFolderCheck.checkedFile(foundKind);
+				description = DataFolderCheck.describe(foundKind, found);
+				if (foundKind != DataFolderCheck.Kind.CASC) {
+					final String version = DataFolderCheck.folderGameVersion(found);
+					if (!version.isEmpty()) {
+						description += " · " + version;
+					}
+				}
+				// The edition, as the window of a found game names it; a folder that does not say shows none.
+				final DataManifest manifest = foundKind == DataFolderCheck.Kind.CASC ? null : DataManifest.read(found);
+				if ((manifest != null) && !manifest.edition.isEmpty()) {
+					description += " · " + getString(DataManifest.EDITION_ROC.equals(manifest.edition)
+							? R.string.setup_edition_roc : R.string.setup_edition_tft);
+				}
 				final String locale = DataFolderCheck.locale(foundKind, found);
 				final List<String> languages = DataFolderCheck.locales(foundKind, found);
 				if (languages.size() > 1) {
@@ -666,18 +722,45 @@ public class DataFolderActivity extends Activity {
 				if ((generation != this.checks) || isFinishing()) {
 					return;
 				}
-				this.dataFolder = result;
-				this.kind = foundKind;
-				this.appHasData = appHasData;
+					this.dataFolder = result;
+					this.kind = foundKind;
+					if (this.appHasData != appHasData) {
+						this.installedArtLooked = false;
+					}
+					this.appHasData = appHasData;
 				this.zip = zip;
 				this.packageZip = (packages != null) && !packages.isEmpty() ? packages.get(0) : null;
 				this.unreadable = unreadable;
 				this.readability = readability;
 				this.description = details;
 				this.contentProblems = problems;
+				this.oldGame = oldGame;
+				this.oldGameArchives = archives;
 				show(null);
+				if (importJob == null) {
+					// A chosen folder with a game in it: the window that shows the game opens.
+					if (this.setupPending && (oldGame != null)) {
+						this.setupPending = false;
+						beginSetup(oldGame);
+					}
+					else if ((foundKind == DataFolderCheck.Kind.CASC) && (GamePointer.location(result) == null)
+							&& !isInAppFolder(result) && (this.setupPending || setupWindowIdle())) {
+						// A game used where it is has no pointer yet: its own window checks it and writes the pointer,
+						// so the plain page of the folder never stands before it asking the same thing twice.
+						this.setupPending = false;
+						beginSetup(result);
+					}
+				}
 			});
 		}
+	}
+
+	/** No setup window is on its way: nothing is being inspected, checked, imported or reported. */
+	private boolean setupWindowIdle() {
+		final GameImportRunner runner = GameImportService.existing();
+		return (this.gameSetup.phase() == GameSetup.Phase.IDLE) && (this.setupStage == 0) && !this.importDone
+				&& (this.importProblem == null) && (this.pickProblem == null) && !this.writeFailed
+				&& ((runner == null) || (runner.flow.phase() == GameImport.Phase.IDLE));
 	}
 
 	private String problemText(final DataContentCheck.Problem problem) {
@@ -693,188 +776,255 @@ public class DataFolderActivity extends Activity {
 		return more.toString();
 	}
 
+	/** The state of the window: the check that runs, or what the folder and the last choice came to. */
 	private void show(final Status checking) {
-		final Status status;
-		final ImportJob job = importJob;
-		if (job != null) {
-			status = Status.IMPORTING;
+		this.gateChecking = checking;
+		watchSetup();
+	}
+
+	private Status gateStatus() {
+		if (importJob != null) {
+			return Status.IMPORTING;
 		}
-		else if (checking != null) {
-			status = checking;
+		if (this.gateChecking != null) {
+			return this.gateChecking;
 		}
-		else if (this.importProblem != null) {
-			status = Status.IMPORT_FAILED;
+		if (this.importProblem != null) {
+			return Status.IMPORT_FAILED;
 		}
-		else if (this.pickProblem != null) {
-			status = Status.PICK_FAILED;
+		if (this.pickProblem != null) {
+			return Status.PICK_FAILED;
 		}
-		else if (this.dataFolder == null) {
-			status = this.restoreWaiting ? Status.RESTORE_ACCESS : Status.WAITING;
+		if (this.dataFolder == null) {
+			return this.restoreWaiting ? Status.RESTORE_ACCESS : this.movedState != 0 ? Status.MOVED : Status.WAITING;
 		}
-		else if (this.writeFailed) {
-			status = Status.WRITE_FAILED;
+		if (this.writeFailed) {
+			return Status.WRITE_FAILED;
 		}
-		else if (this.kind != DataFolderCheck.Kind.NONE) {
-			status = hasUnreadableFiles() ? Status.FOUND_UNREADABLE
+		if (this.kind != DataFolderCheck.Kind.NONE) {
+			return hasUnreadableFiles() ? Status.FOUND_UNREADABLE
 					: this.contentProblems.isEmpty() ? Status.FOUND : Status.FOUND_INCOMPLETE;
 		}
-		else if (lacksStorageAccess() && !isInAppFolder(this.dataFolder)) {
-			status = Status.NEEDS_ACCESS;
+		if (lacksStorageAccess() && !isInAppFolder(this.dataFolder)) {
+			return Status.NEEDS_ACCESS;
 		}
-		else if (!this.dataFolder.exists()) {
-			status = Status.GONE;
+		if (!this.dataFolder.exists()) {
+			return Status.GONE;
 		}
-		else if (this.unreadable || hasUnreadableFiles()) {
-			status = Status.UNREADABLE;
+		if (this.unreadable || hasUnreadableFiles()) {
+			return Status.UNREADABLE;
 		}
-		else {
-			status = Status.MISSING;
-		}
-		showFolder();
-		final boolean found = (status == Status.FOUND) || (status == Status.FOUND_UNREADABLE)
-				|| (status == Status.FOUND_INCOMPLETE);
-		final boolean importing = status == Status.IMPORTING;
-		final boolean appInUse = found && isInAppFolder(this.dataFolder);
-		// A package in the folder, or files the game cannot read, make the import the next step.
-		final boolean importNext = (this.packageZip != null) || (status == Status.UNREADABLE)
-				|| (status == Status.FOUND_UNREADABLE) || (status == Status.FOUND_INCOMPLETE)
-				|| (status == Status.IMPORT_FAILED);
-		this.chooseButton.setText(this.dataFolder == null ? R.string.data_folder_choose : R.string.data_folder_change);
-		look(this.chooseButton, importing ? Look.DISABLED
-				: !importNext && ((status == Status.WAITING) || (status == Status.MISSING) || (status == Status.GONE))
-						? Look.NEXT
-						: Look.NORMAL);
-		this.appFolderButton.setText(appInUse ? R.string.data_folder_app_in_use
-				: this.appHasData ? R.string.data_folder_use_app : R.string.data_folder_use_app_empty);
-		look(this.appFolderButton, importing ? Look.DISABLED
-				: appInUse ? Look.IN_USE : this.appHasData ? Look.NORMAL : Look.DISABLED);
-		this.accessButton.setVisibility((status == Status.NEEDS_ACCESS) || (status == Status.RESTORE_ACCESS)
-				? View.VISIBLE : View.GONE);
-		look(this.accessButton, Look.NEXT);
-		this.cancelButton.setVisibility(importing ? View.VISIBLE : View.GONE);
-		look(this.cancelButton, (job != null) && job.cancelled ? Look.DISABLED : Look.NORMAL);
-		this.progressBar.setVisibility(importing ? View.VISIBLE : View.GONE);
-		look(this.importButton, importing ? Look.DISABLED : importNext ? Look.NEXT : Look.NORMAL);
-		this.continueButton.setText(status == Status.WRITE_FAILED ? R.string.data_folder_retry
-				: R.string.data_folder_continue);
-		// A stopped import keeps the data that was there, which the game can still go on with.
-		final boolean usable = found || ((status == Status.IMPORT_FAILED) && (this.kind != DataFolderCheck.Kind.NONE));
-		look(this.continueButton,
-				usable || (status == Status.WRITE_FAILED) ? (importNext ? Look.NORMAL : Look.NEXT) : Look.DISABLED);
+		return this.oldGame != null ? Status.OLD_GAME : Status.MISSING;
+	}
 
-		final int failFill = Color.rgb(0x2A, 0x14, 0x14);
-		final int failStroke = Color.rgb(0x6A, 0x2E, 0x2E);
+	/** Something of the player's is installed to go back to: the launcher's own look and a Cancel belong to the windows. */
+	private boolean installed() {
+		return this.appHasData || this.savedUsable;
+	}
+
+	private String importFileTip() {
+		return getString(R.string.data_folder_import_file_tip);
+	}
+
+	/** The way to a package of the game data, beside the choice of a folder. */
+	private SetupWindow withFile(final SetupWindow window) {
+		return window.left(SetupWindow.Act.IMPORT_FILE, getString(R.string.data_folder_import_file), importFileTip());
+	}
+
+	/** The game data in the app's own folder, when the window is not already there. */
+	private SetupWindow withAppFolder(final SetupWindow window) {
+		if (this.appHasData && ((this.dataFolder == null) || !isInAppFolder(this.dataFolder))) {
+			window.left(SetupWindow.Act.USE_APP_FOLDER, getString(R.string.data_folder_use_app));
+		}
+		return window;
+	}
+
+	private SetupWindow problemWindow(final String title, final String text, final boolean file,
+			final boolean choose) {
+		final SetupWindow window = new SetupWindow(title, SetupWindow.Art.INSTALLED).icon()
+				.line(SetupWindow.Row.TEXT, text);
+		if (installed()) {
+			window.left(SetupWindow.Act.CANCEL, getString(R.string.data_folder_import_cancel));
+		}
+		if (file) {
+			withFile(window);
+		}
+		if (choose) {
+			window.right(SetupWindow.Act.CHOOSE_FOLDER, getString(R.string.setup_choose_other));
+		}
+		return window;
+	}
+
+	/** The window of the folder the player chose, from what the check found. */
+	private SetupWindow gateWindow() {
+		final GameSetupText.Texts texts = setupTexts();
+		final boolean installed = installed();
+		final Status status = gateStatus();
+		if ((status != Status.CHECKING) && (status != Status.IMPORTING)) {
+			this.stageClock.reset();
+		}
 		switch (status) {
+		case IMPORTING:
+			return importWindow(importJob);
 		case CHECKING:
-			showStatus("↻", TEXT_DIM, Color.rgb(0x0B, 0x12, 0x30), Color.rgb(0x2B, 0x3F, 0xBF),
-					getString(R.string.data_folder_checking), getString(R.string.data_folder_checking_detail));
-			break;
-		case FOUND:
-			showStatus("✓", GREEN, Color.rgb(0x10, 0x22, 0x16), Color.rgb(0x2F, 0x5A, 0x3A),
-					getString(this.kind == DataFolderCheck.Kind.CASC ? R.string.data_folder_casc
-							: R.string.data_folder_extracted),
-					this.description);
-			break;
+			return SetupWindows.searching(texts, installed, this.stageClock.fraction("search", -1, 0.9, 5));
+		case FOUND: {
+			if (this.importDone) {
+				return new SetupWindow(getString(R.string.setup_title), SetupWindow.Art.INSTALLED)
+						.game(this.description == null ? "" : this.description)
+						.step(getString(R.string.setup_step_looking), 1, SetupWindows.percent(1, texts))
+						.line(SetupWindow.Row.STATUS, getString(R.string.import_done))
+						.right(SetupWindow.Act.PLAY, getString(R.string.import_play));
+			}
+			return foundWindow(getString(this.kind == DataFolderCheck.Kind.CASC ? R.string.data_folder_casc
+					: R.string.data_folder_extracted), this.description, false);
+		}
 		case FOUND_UNREADABLE:
-			showStatus("!", GOLD, Color.rgb(0x2A, 0x20, 0x12), Color.rgb(0x6A, 0x54, 0x26),
-					getString(R.string.data_folder_found_unreadable, this.readability.unreadable),
+			return foundWindow(getString(R.string.data_folder_found_unreadable, this.readability.unreadable),
 					getString(R.string.data_folder_found_unreadable_detail, this.description,
-							this.readability.firstNames()));
-			break;
+							this.readability.firstNames()), true);
 		case FOUND_INCOMPLETE:
-			showStatus("!", GOLD, Color.rgb(0x2A, 0x20, 0x12), Color.rgb(0x6A, 0x54, 0x26),
-					problemText(this.contentProblems.get(0)),
+			if ((this.kind != DataFolderCheck.Kind.CASC) && DataContentCheck.blocksLauncher(this.contentProblems)) {
+				return blockedWindow(problemText(this.contentProblems.get(0)),
+						getString(R.string.data_folder_blocked_detail, this.description + incompleteMore()));
+			}
+			return foundWindow(problemText(this.contentProblems.get(0)),
 					getString(this.contentProblems.get(0) == DataContentCheck.Problem.UNSUPPORTED_VERSION
 							? R.string.data_folder_old_version_detail : R.string.data_folder_incomplete_detail,
-							this.description + incompleteMore()));
-			break;
-		case IMPORTING:
-			showImport(job);
-			break;
-		case IMPORT_FAILED:
-			showStatus("✗", RED, failFill, failStroke, getString(R.string.data_folder_import_failed),
-					this.importProblem);
-			break;
-		case PICK_FAILED:
-			showStatus("✗", RED, failFill, failStroke, getString(R.string.data_folder_pick_failed), this.pickProblem);
-			break;
-		case RESTORE_ACCESS:
-			showStatus("!", GOLD, Color.rgb(0x2A, 0x20, 0x12), Color.rgb(0x6A, 0x54, 0x26),
-					getString(Build.VERSION.SDK_INT < Build.VERSION_CODES.R ? R.string.data_folder_needs_storage
-							: R.string.data_folder_needs_access),
-					getString(R.string.data_folder_restore_detail));
-			break;
-		case NEEDS_ACCESS:
-			if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-				showStatus("!", GOLD, Color.rgb(0x2A, 0x20, 0x12), Color.rgb(0x6A, 0x54, 0x26),
-						getString(R.string.data_folder_needs_storage),
-						getString(this.storageDenied ? R.string.data_folder_storage_denied
-								: R.string.data_folder_needs_storage_detail));
-				break;
+							this.description + incompleteMore()), true);
+		case IMPORT_FAILED: {
+			final SetupWindow window = new SetupWindow(getString(R.string.data_folder_import_failed),
+					SetupWindow.Art.INSTALLED).icon().line(SetupWindow.Row.TEXT, this.importProblem);
+			if (this.kind != DataFolderCheck.Kind.NONE) {
+				window.left(SetupWindow.Act.CONTINUE, getString(R.string.data_folder_continue));
 			}
-			showStatus("!", GOLD, Color.rgb(0x2A, 0x20, 0x12), Color.rgb(0x6A, 0x54, 0x26),
-					getString(R.string.data_folder_needs_access), getString(R.string.data_folder_needs_access_detail));
-			break;
+			return window.link(SetupWindow.Act.CHOOSE_FOLDER, getString(R.string.setup_choose_other))
+					.right(SetupWindow.Act.IMPORT_FILE, getString(R.string.data_folder_import_file), importFileTip());
+		}
+		case PICK_FAILED:
+		{
+			final SetupWindow window = withFile(
+					problemWindow(getString(R.string.data_folder_pick_failed), this.pickProblem, false, true));
+			return this.failedTree != null ? window.link(SetupWindow.Act.ALLOW_ACCESS, getString(R.string.data_folder_allow))
+					: window;
+		}
+		case RESTORE_ACCESS:
+		case NEEDS_ACCESS: {
+			final boolean old = Build.VERSION.SDK_INT < Build.VERSION_CODES.R;
+			final String title = getString(old ? R.string.data_folder_needs_storage : R.string.data_folder_needs_access);
+			final String text = status == Status.RESTORE_ACCESS ? getString(R.string.data_folder_restore_detail)
+					: !old ? getString(R.string.data_folder_needs_access_detail)
+							: getString(this.storageDenied ? R.string.data_folder_storage_denied
+									: R.string.data_folder_needs_storage_detail);
+			final SetupWindow window = new SetupWindow(title, SetupWindow.Art.INSTALLED).icon()
+					.line(SetupWindow.Row.TEXT, text);
+			if (installed) {
+				window.left(SetupWindow.Act.CANCEL, getString(R.string.data_folder_import_cancel));
+			}
+			return window.right(SetupWindow.Act.ALLOW_ACCESS, getString(R.string.data_folder_allow));
+		}
 		case MISSING:
-			showStatus("✗", RED, failFill, failStroke, getString(R.string.data_folder_missing),
-					this.packageZip != null ? getString(R.string.data_folder_zip_package, this.packageZip.getName())
-							: this.zip != null ? getString(R.string.data_folder_zip, this.zip)
-									: getString(R.string.data_folder_missing_detail));
-			break;
+			if (this.packageZip != null) {
+				return problemWindow(getString(R.string.data_folder_missing),
+						getString(R.string.data_folder_zip_package, this.packageZip.getName()), false, false)
+								.link(SetupWindow.Act.CHOOSE_FOLDER, getString(R.string.setup_choose_other))
+								.right(SetupWindow.Act.IMPORT_FILE, getString(R.string.data_folder_import_file),
+										importFileTip());
+			}
+			if (this.zip != null) {
+				return withFile(problemWindow(getString(R.string.data_folder_missing),
+						getString(R.string.data_folder_zip, this.zip), false, true));
+			}
+			return withFile(SetupWindows.noFiles(texts, placeOf(this.dataFolder)));
+		case OLD_GAME:
+			return new SetupWindow(getString(R.string.data_folder_old_game), SetupWindow.Art.INSTALLED)
+					.line(SetupWindow.Row.DETAIL, getString(R.string.data_folder_old_game_detail,
+							this.oldGameArchives.size(),
+							Formatter.formatShortFileSize(this, GameImport.bytesOf(this.oldGameArchives))))
+					.link(SetupWindow.Act.ANOTHER_FOLDER, getString(R.string.setup_another))
+					.right(SetupWindow.Act.IMPORT, getString(R.string.setup_import),
+							getString(R.string.data_folder_import_game_tip));
 		case GONE:
-			showStatus("✗", RED, failFill, failStroke, getString(R.string.data_folder_gone),
-					getString(R.string.data_folder_gone_detail));
-			break;
+			return withAppFolder(withFile(SetupWindows.moved(texts, false)));
+		case MOVED:
+			return withAppFolder(withFile(SetupWindows.moved(texts, this.movedState == 2)));
 		case UNREADABLE:
 			if (hasUnreadableFiles()) {
-				showStatus("✗", RED, failFill, failStroke,
-						getString(this.readability.partial ? R.string.data_folder_unreadable_files_more
-								: R.string.data_folder_unreadable_files, this.readability.unreadable),
-						getString(R.string.data_folder_unreadable_files_detail, this.readability.firstNames()));
-				break;
+				return problemWindow(getString(this.readability.partial ? R.string.data_folder_unreadable_files_more
+						: R.string.data_folder_unreadable_files, this.readability.unreadable),
+						getString(R.string.data_folder_unreadable_files_detail, this.readability.firstNames()), false,
+						false).link(SetupWindow.Act.CHOOSE_FOLDER, getString(R.string.setup_choose_other))
+								.right(SetupWindow.Act.IMPORT_FILE, getString(R.string.data_folder_import_file),
+										importFileTip());
 			}
-			showStatus("✗", RED, failFill, failStroke, getString(R.string.data_folder_unreadable),
-					getString(R.string.data_folder_unreadable_detail));
-			break;
+			return problemWindow(getString(R.string.data_folder_unreadable),
+					getString(R.string.data_folder_unreadable_detail), false, false)
+							.link(SetupWindow.Act.CHOOSE_FOLDER, getString(R.string.setup_choose_other))
+							.right(SetupWindow.Act.IMPORT_FILE, getString(R.string.data_folder_import_file),
+									importFileTip());
 		case WRITE_FAILED:
-			showStatus("✗", RED, failFill, failStroke, getString(R.string.data_folder_write_failed),
-					getString(R.string.data_folder_write_failed_detail));
-			break;
+			return new SetupWindow(getString(R.string.data_folder_write_failed), SetupWindow.Art.INSTALLED).icon()
+					.line(SetupWindow.Row.TEXT, getString(R.string.data_folder_write_failed_detail))
+					.right(SetupWindow.Act.RETRY, getString(R.string.data_folder_retry));
 		default:
-			showStatus("○", TEXT_DIM, Color.rgb(0x0B, 0x12, 0x30), Color.rgb(0x2B, 0x3F, 0xBF),
-					getString(R.string.data_folder_waiting), getString(R.string.data_folder_waiting_detail));
-			break;
+			return withAppFolder(withFile(SetupWindows.absent(texts, installed)));
 		}
+	}
+
+	/** Game data of the player's own folder that is there to use: its kind and what the check read of it. */
+	private SetupWindow foundWindow(final String title, final String detail, final boolean importNext) {
+		final SetupWindow window = new SetupWindow(getString(R.string.setup_title), SetupWindow.Art.INSTALLED)
+				.game(title).step(getString(R.string.setup_step_looking), 1, SetupWindows.percent(1, setupTexts()))
+				.line(SetupWindow.Row.DETAIL, detail == null ? "" : detail)
+				.line(SetupWindow.Row.DETAIL, placeOf(this.dataFolder));
+		window.link(SetupWindow.Act.ANOTHER_FOLDER, getString(R.string.setup_another));
+		if (importNext) {
+			withFile(window);
+		}
+		return window.right(SetupWindow.Act.CONTINUE, getString(R.string.setup_continue));
+	}
+
+	/** Data that lacks files the launcher cannot start without: no Continue, only another folder or a full package. */
+	private SetupWindow blockedWindow(final String title, final String detail) {
+		return new SetupWindow(getString(R.string.setup_title), SetupWindow.Art.INSTALLED).game(title)
+				.step(getString(R.string.setup_step_looking), 1, SetupWindows.percent(1, setupTexts()))
+				.line(SetupWindow.Row.DETAIL, detail).line(SetupWindow.Row.DETAIL, placeOf(this.dataFolder))
+				.link(SetupWindow.Act.CHOOSE_FOLDER, getString(R.string.setup_choose_other))
+				.right(SetupWindow.Act.IMPORT_FILE, getString(R.string.data_folder_import_file), importFileTip());
+	}
+
+	/** A package unpacked into the game data folder: what it is, and how far it has got. */
+	private SetupWindow importWindow(final ImportJob job) {
+		final boolean checking = job.opened && (job.totalFiles > 0) && (job.files >= job.totalFiles);
+		final GameSetupText.Texts texts = setupTexts();
+		final SetupWindow window = new SetupWindow(getString(R.string.setup_title), SetupWindow.Art.INSTALLED)
+				.step(getString(R.string.setup_step_looking), 1, SetupWindows.percent(1, texts));
+		if (job.summary != null) {
+			window.game(job.summary);
+		}
+		if (!job.opened) {
+			final double fraction = this.stageClock.fraction("open", -1, 0.9, 6);
+			window.step(getString(R.string.import_notification_title), fraction, SetupWindows.percent(fraction, texts))
+					.notes(getString(R.string.data_folder_importing_open), "");
+		}
+		else {
+			final double fraction = checking ? 1 : job.totalBytes > 0 ? Math.min(1, (double) job.bytes / job.totalBytes) : 0;
+			window.step(getString(R.string.import_notification_title), fraction, SetupWindows.percent(fraction, texts));
+			if (checking) {
+				final double processing = this.stageClock.fraction("commit", -1, 0.9, 4);
+				window.step(getString(R.string.import_committing), processing, SetupWindows.percent(processing, texts));
+			}
+			window.notes(job.cancelled ? getString(R.string.data_folder_import_cancelling)
+					: getString(R.string.import_files, job.files, job.totalFiles,
+							Formatter.formatShortFileSize(this, job.bytes),
+							Formatter.formatShortFileSize(this, job.totalBytes)),
+					"");
+		}
+		return checking ? window : window.end(SetupWindow.Act.CANCEL, getString(R.string.data_folder_import_cancel));
 	}
 
 	private boolean hasUnreadableFiles() {
 		return (this.readability != null) && (this.readability.unreadable > 0);
-	}
-
-	private void showImport(final ImportJob job) {
-		final String detail;
-		final int permille;
-		if (job.cancelled) {
-			detail = getString(R.string.data_folder_import_cancelling);
-			permille = this.progressBar.getProgress();
-		}
-		else if (!job.opened) {
-			detail = getString(R.string.data_folder_importing_open);
-			permille = 0;
-		}
-		else if ((job.totalFiles > 0) && (job.files >= job.totalFiles)) {
-			detail = getString(R.string.data_folder_importing_check);
-			permille = 1000;
-		}
-		else {
-			permille = job.totalBytes > 0 ? (int) ((job.bytes * 1000) / job.totalBytes) : 0;
-			detail = getString(R.string.data_folder_importing_detail, permille / 10,
-					Formatter.formatShortFileSize(this, job.bytes), Formatter.formatShortFileSize(this, job.totalBytes),
-					job.files, job.totalFiles);
-		}
-		this.progressBar.setProgress(permille);
-		showStatus("↻", GOLD, Color.rgb(0x0B, 0x12, 0x30), Color.rgb(0x2B, 0x3F, 0xBF),
-				getString(R.string.data_folder_importing), job.summary != null ? job.summary + "\n" + detail : detail);
 	}
 
 	private void chooseZip() {
@@ -948,7 +1098,7 @@ public class DataFolderActivity extends Activity {
 						? app.getString(R.string.data_folder_import_set, name, dataPackage.setName(),
 								dataPackage.fileCount(), Formatter.formatShortFileSize(app, dataPackage.totalBytes))
 						: app.getString(R.string.data_folder_import_package, name,
-								dataPackage.gameVersion.isEmpty() ? "?" : dataPackage.gameVersion,
+								dataPackage.shownVersion.isEmpty() ? "?" : dataPackage.shownVersion,
 								dataPackage.fileCount(), Formatter.formatShortFileSize(app, dataPackage.totalBytes));
 				final File target = dataPackage.addsToClassic() && (current != null) ? current : appTarget;
 				job.target = target;
@@ -963,6 +1113,7 @@ public class DataFolderActivity extends Activity {
 				}
 				job.opened = true;
 				dataPackage.importInto(target, job, () -> job.cancelled);
+				SkinCache.invalidateAll(app);
 				Log.i(TAG, "Game data imported from " + name + ": " + dataPackage.fileCount() + " files");
 			}
 			catch (final DataPackage.ImportException e) {
@@ -1001,7 +1152,7 @@ public class DataFolderActivity extends Activity {
 	private void watchImport() {
 		this.handler.removeCallbacks(this.importWatch);
 		final ImportJob job = importJob;
-		if ((job == null) || (this.folderField == null)) {
+		if ((job == null) || (this.setupPanel == null)) {
 			return;
 		}
 		if (!job.finished) {
@@ -1017,6 +1168,9 @@ public class DataFolderActivity extends Activity {
 			this.dataFolder = job.target != null ? job.target : appDataFolder();
 			this.chosenFolder = this.dataFolder;
 			this.writeFailed = false;
+			this.importDone = true;
+			this.movedState = 0;
+			this.installedArtLooked = false;
 		}
 		refresh();
 	}
@@ -1061,57 +1215,6 @@ public class DataFolderActivity extends Activity {
 		default:
 			return getString(R.string.data_folder_import_not_zip, name);
 		}
-	}
-
-	private void showStatus(final String icon, final int color, final int fill, final int stroke, final String title,
-			final String detail) {
-		this.statusBox.setBackground(box(fill, stroke, line(2)));
-		this.statusIcon.setText(icon);
-		this.statusIcon.setTextColor(color);
-		this.statusText.setText(title);
-		this.statusText.setTextColor(color);
-		this.statusDetail.setText(detail);
-	}
-
-	/** The chosen folder as the system names it, and in green the subfolder the data was found in. */
-	private void showFolder() {
-		if (this.dataFolder == null) {
-			this.folderField.setText(R.string.data_folder_none);
-			this.folderField.setTextColor(TEXT_DIM);
-			return;
-		}
-		this.folderField.setTextColor(TEXT);
-		final File chosen = this.chosenFolder != null ? this.chosenFolder : this.dataFolder;
-		final String chosenPath = chosen.getAbsolutePath();
-		final String foundPath = this.dataFolder.getAbsolutePath();
-		if (!foundPath.startsWith(chosenPath + File.separator)) {
-			this.folderField.setText(displayPath(this.dataFolder));
-			return;
-		}
-		final SpannableStringBuilder shown = new SpannableStringBuilder(displayPath(chosen));
-		final int start = shown.length();
-		shown.append(" › ").append(foundPath.substring(chosenPath.length() + 1).replace("/", " › "));
-		shown.setSpan(new ForegroundColorSpan(GREEN), start, shown.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-		this.folderField.setText(shown);
-	}
-
-	/** Shows a folder as the system names it: "Internal storage / WC3" rather than the raw path. */
-	private String displayPath(final File folder) {
-		final String path = folder.getAbsolutePath();
-		final String appFolder = EngineResources.appFolder(this).getAbsolutePath();
-		if (path.startsWith(appFolder)) {
-			return "App folder" + path.substring(appFolder.length()).replace("/", " / ");
-		}
-		final String primary = Environment.getExternalStorageDirectory().getAbsolutePath();
-		if (path.startsWith(primary)) {
-			final String rest = path.substring(primary.length()).replace("/", " / ");
-			return "Internal storage" + rest;
-		}
-		final String[] volume = path.split("/", 4);
-		if ((volume.length == 4) && volume[1].equals("storage")) {
-			return "SD card" + ("/" + volume[3]).replace("/", " / ");
-		}
-		return path;
 	}
 
 	/**
@@ -1169,18 +1272,37 @@ public class DataFolderActivity extends Activity {
 	public void onRequestPermissionsResult(final int requestCode, final String[] permissions,
 			final int[] grantResults) {
 		super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+		if (requestCode == REQUEST_NOTIFICATIONS) {
+			return;
+		}
 		if (requestCode != REQUEST_STORAGE) {
 			return;
 		}
 		this.storageDenied = lacksStorageAccess();
+		final Uri tree = this.pendingTree;
+		this.pendingTree = null;
+		if (tree != null) {
+			useTree(tree);
+			return;
+		}
+		final Uri gameFile = this.pendingGameFile;
+		this.pendingGameFile = null;
+		if (gameFile != null) {
+			useGameFile(gameFile);
+			return;
+		}
 		ProfileStorageAndroid.recheck(this);
-		if (this.folderField != null) {
+		if (this.setupPanel != null) {
 			refresh();
 		}
 	}
 
 	private void chooseFolder() {
+		this.failedTree = null;
 		final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+		// A game read through the picked tree is still read after the system ended the process in the middle of the build.
+		intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+				| Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
 		// Pickers of Android 8 to 10 keep the internal storage out of the list unless asked.
 		intent.putExtra("android.content.extra.SHOW_ADVANCED", true);
 		intent.putExtra("android.provider.extra.SHOW_ADVANCED", true);
@@ -1194,19 +1316,84 @@ public class DataFolderActivity extends Activity {
 			return;
 		}
 		if (requestCode == REQUEST_ZIP) {
+			if (displayName(data.getData()).toLowerCase(java.util.Locale.ROOT).endsWith(".mpq")) {
+				if (needsStoragePermissionToPlace(data.getData(), false)) {
+					this.pendingGameFile = data.getData();
+					requestAllFilesAccess();
+					return;
+				}
+				useGameFile(data.getData());
+				return;
+			}
 			importDocument(data.getData());
 			return;
 		}
 		if (requestCode != REQUEST_FOLDER) {
 			return;
 		}
-		final StorageTree.Result result = resolveTree(data.getData());
+		final Uri tree = data.getData();
+		if (needsStoragePermissionToPlace(tree, true)) {
+			// Android 10 tells where a Downloads folder is only to an app that may read the storage.
+			this.pendingTree = tree;
+			requestAllFilesAccess();
+			return;
+		}
+		useTree(tree);
+	}
+
+	private boolean needsStoragePermissionToPlace(final Uri picked, final boolean tree) {
+		if ((Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+				|| !lacksStorageAccess()
+				|| (this.storageDenied && !shouldShowRequestPermissionRationale(Manifest.permission.READ_EXTERNAL_STORAGE))) {
+			return false;
+		}
+		try {
+			return isDownloadsRow(picked, tree);
+		}
+		catch (final IllegalArgumentException e) {
+			return false;
+		}
+	}
+
+	/** A Downloads folder or file that Android 10 names by its MediaStore row. */
+	private static boolean isDownloadsRow(final Uri picked, final boolean tree) {
+		if (!StorageTree.AUTHORITY_DOWNLOADS.equals(picked.getAuthority())) {
+			return false;
+		}
+		final String id = tree ? DocumentsContract.getTreeDocumentId(picked) : DocumentsContract.getDocumentId(picked);
+		return id.startsWith("msd:") || id.startsWith("msf:");
+	}
+
+	private void useTree(final Uri tree) {
+		this.failedTree = null;
+		final StorageTree.Result result = resolveTree(this, tree);
+		// Without access to the storage's files an old game is still read through the picked tree.
+		if (lacksStorageAccess() || !result.ok()) {
+			DocumentTreeAccess access = null;
+			try {
+				access = DocumentTreeAccess.of(this, tree);
+			}
+			catch (final IllegalArgumentException e) {
+				Log.w(TAG, "Not a tree: " + tree, e);
+			}
+			if ((access != null) && access.holdsOldGame()) {
+				this.pickProblem = null;
+				this.importProblem = null;
+				planGameImport(tree, access);
+				return;
+			}
+		}
 		// A card that was taken out, or a provider that names a place the device does not have, gives a path with nothing there.
 		// Before the storage permission is given the folder cannot be seen on Android 6 to 10, so it is checked only then.
 		if (!result.ok() || ((!lacksStorageAccess() || isInAppFolder(result.folder)) && !result.folder.isDirectory())) {
 			final StorageTree.Problem problem = result.ok() ? StorageTree.Problem.INVALID : result.problem;
-			Log.w(TAG, "Folder not usable: " + data.getData() + " " + problem);
-			this.pickProblem = treeProblemText(this, problem);
+			Log.w(TAG, "Folder not usable: " + tree + " " + problem);
+			this.pickProblem = result.ok() ? invalidFolderText(result.folder)
+					: treeProblemText(this, problem, tree, true);
+			if ((problem == StorageTree.Problem.NO_PATH) && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+					&& lacksStorageAccess() && isDownloadsRow(tree, true)) {
+				this.failedTree = tree;
+			}
 			this.importProblem = null;
 			show(null);
 			return;
@@ -1218,6 +1405,9 @@ public class DataFolderActivity extends Activity {
 		this.importProblem = null;
 		this.pickProblem = null;
 		this.storageDenied = false;
+		this.setupPending = true;
+		this.movedState = 0;
+		this.importDone = false;
 		refresh();
 		if ((Build.VERSION.SDK_INT < Build.VERSION_CODES.R) && lacksStorageAccess() && !isInAppFolder(folder)) {
 			requestAllFilesAccess();
@@ -1228,7 +1418,7 @@ public class DataFolderActivity extends Activity {
 	 * The engine reads its data through plain files, so a picked tree is turned back into the path it stands for:
 	 * "primary:Games/WC3" is internal storage, "1234-ABCD:WC3" a removable card, a Downloads "raw:" id its own path.
 	 */
-	static StorageTree.Result resolveTree(final Uri treeUri) {
+	static StorageTree.Result resolveTree(final Context context, final Uri treeUri) {
 		String documentId = null;
 		try {
 			documentId = DocumentsContract.getTreeDocumentId(treeUri);
@@ -1237,12 +1427,81 @@ public class DataFolderActivity extends Activity {
 			Log.w(TAG, "Not a tree: " + treeUri, e);
 		}
 		return StorageTree.resolve(treeUri.getAuthority(), documentId, Environment.getExternalStorageDirectory(),
-				Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS));
+				Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+				row -> downloadsLocation(context, row));
+	}
+
+	/**
+	 * Android 10's Downloads provider names a folder or file by its MediaStore row ("msd:12", "msf:12"); the row tells where the folder is,
+	 * but only to an app that has the storage permission.
+	 */
+	private static StorageTree.Location downloadsLocation(final Context context, final String documentId) {
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+			return null;
+		}
+		final long row;
+		try {
+			row = Long.parseLong(documentId.substring(documentId.indexOf(':') + 1));
+		}
+		catch (final NumberFormatException e) {
+			return null;
+		}
+		final Uri files = android.provider.MediaStore.Files.getContentUri("external", row);
+		try (Cursor cursor = context.getContentResolver().query(files,
+				new String[] { android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+					android.provider.MediaStore.MediaColumns.DISPLAY_NAME },
+				null, null, null)) {
+			if ((cursor != null) && cursor.moveToFirst()) {
+				return new StorageTree.Location(cursor.getString(0), cursor.getString(1));
+			}
+		}
+		catch (final SecurityException e) {
+			Log.w(TAG, "The Downloads folder " + documentId + " cannot be read without the storage permission", e);
+		}
+		return null;
 	}
 
 	/** The folder of a picked tree, or null when it stands for no path of the device storage. */
-	static File folderOfTree(final Uri treeUri) {
-		return resolveTree(treeUri).folder;
+	static File folderOfTree(final Context context, final Uri treeUri) {
+		return resolveTree(context, treeUri).folder;
+	}
+
+	/**
+	 * As {@link #treeProblemText(Context, StorageTree.Problem)}; a Downloads folder that Android 10 names only by a
+	 * number is placed once the storage permission is given, so without it the permission is what to ask for.
+	 */
+	static String treeProblemText(final Context context, final StorageTree.Problem problem, final Uri picked,
+			final boolean tree) {
+		if ((problem == StorageTree.Problem.NO_PATH) && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+				&& !Environment.isExternalStorageManager()) {
+			try {
+				if (isDownloadsRow(picked, tree)) {
+					return context.getString(R.string.data_folder_pick_downloads_all_files);
+				}
+			}
+			catch (final IllegalArgumentException e) {
+				Log.w(TAG, "Not a picked document: " + picked, e);
+			}
+		}
+		if ((problem == StorageTree.Problem.NO_PATH) && (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q)
+				&& (context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+						!= PackageManager.PERMISSION_GRANTED)) {
+			try {
+				if (isDownloadsRow(picked, tree)) {
+					return context.getString(R.string.data_folder_pick_downloads_access);
+				}
+			}
+			catch (final IllegalArgumentException e) {
+				Log.w(TAG, "Not a picked document: " + picked, e);
+			}
+		}
+		return treeProblemText(context, problem);
+	}
+
+	/** What the provider named and whether anything is there, so a card, a second user space or an OTG drive can be told. */
+	private String invalidFolderText(final File folder) {
+		return getString(folder.exists() ? R.string.data_folder_pick_invalid_file : R.string.data_folder_pick_invalid_missing,
+				folder.getPath());
 	}
 
 	/** Tells the player why a picked folder cannot be used and what to pick instead. */
@@ -1254,6 +1513,590 @@ public class DataFolderActivity extends Activity {
 			return context.getString(R.string.data_folder_pick_no_path);
 		default:
 			return context.getString(R.string.data_folder_pick_invalid);
+		}
+	}
+
+	// ---------------------------------------------------------------- import your game
+
+	private GameSetupText.Texts setupTexts() {
+		return (name, arguments) -> {
+			final int id = getResources().getIdentifier(name, "string", getPackageName());
+			if (id == 0) {
+				throw new IllegalArgumentException(name);
+			}
+			return arguments.length == 0 ? getString(id) : getString(id, arguments);
+		};
+	}
+
+	/** A game was found in the folder: the window shows it, and the player goes on or chooses another folder. */
+	private void beginSetup(final File folder) {
+		this.setupStage = 1;
+		this.gameSetup.inspect(folder);
+		watchSetup();
+	}
+
+	/** After the game's launcher updated the game: checks it again, writes the pointer again, then goes on. */
+	private void checkPointerAgain() {
+		this.setupStage = 2;
+		this.gameSetup.checkAgain(appDataFolder());
+		watchSetup();
+	}
+
+	/** The window the import shows now, or null when the gate below is the one to show. */
+	private SetupWindow setupWindow(final GameImportRunner runner) {
+		final GameSetupText.Texts texts = setupTexts();
+		if ((runner != null) && (runner.flow.phase() != GameImport.Phase.IDLE)) {
+			final GameImport flow = runner.flow;
+			if (flow.phase() == GameImport.Phase.CANCELLED) {
+				// Stopped by the player: what was written is kept, and the window of the game shows again.
+				final File source = flow.source();
+				runner.close();
+				flow.reset();
+				if (source != null) {
+					this.setupStage = 1;
+					this.gameSetup.inspect(source);
+				}
+				return setupWindow(null);
+			}
+			runner.tick();
+			if (runner.startIfClear()) {
+				// The build goes on in the service when this window is left; the player is not asked anything.
+				startBuildService(runner);
+			}
+			if (flow.phase() == GameImport.Phase.DONE) {
+				final List<File> originals = GameImport.originals(flow.source(), runner.target());
+				// The bytes first: the window reads them once the count says there are archives.
+				runner.state.originalsBytes = GameImport.bytesOf(originals);
+				runner.state.originalsCount = originals.size();
+			}
+			return SetupWindows.importing(flow, runner.state, texts);
+		}
+		final GameSetup.Found found = this.gameSetup.found();
+		switch (this.gameSetup.phase()) {
+		case INSPECTING:
+			return SetupWindows.searching(texts, installed(), this.gameSetup.inspectFraction());
+		case CHECKING:
+			return SetupWindows.checking(found, texts, this.gameSetup.checkFraction());
+		case FOUND:
+			return SetupWindows.found(found, placeOf(found.folder), texts);
+		case BLOCKED:
+			return SetupWindows.blocked(found, this.gameSetup.problems(), texts);
+		case FAILED:
+			return this.gameSetup.notAGame() ? SetupWindows.noFiles(texts, placeOf(this.dataFolder))
+					: SetupWindows.unreadable(texts);
+		default:
+			return null;
+		}
+	}
+
+	/** "Internal storage > Games > Warcraft III": where a folder is, as the player knows the storage. */
+	private String placeOf(final File folder) {
+		if (folder == null) {
+			return "";
+		}
+		final String root = Environment.getExternalStorageDirectory().getAbsolutePath();
+		final String path = folder.getAbsolutePath();
+		final String below = path.startsWith(root) ? path.substring(root.length()) : path;
+		final StringBuilder place = new StringBuilder(path.startsWith(root) ? "Internal storage" : "");
+		for (final String part : below.split("/")) {
+			if (!part.isEmpty()) {
+				place.append(place.length() == 0 ? "" : " › ").append(part);
+			}
+		}
+		return place.toString();
+	}
+
+	/** Redraws the window from the flow while one shows; the gate is shown again when none does. */
+	private void watchSetup() {
+		this.handler.removeCallbacks(this.setupWatch);
+		if (this.setupPanel == null) {
+			return;
+		}
+		final GameImportRunner runner = GameImportService.existing();
+		final boolean importing = (runner != null) && (runner.flow.phase() != GameImport.Phase.IDLE);
+		if (!importing && (this.gameSetup.phase() == GameSetup.Phase.READY)) {
+			this.setupStage = 0;
+			this.gameSetup.reset();
+			// The data folder is now the pointer, which stands for the game wherever it is.
+			this.dataFolder = appDataFolder();
+			this.chosenFolder = this.dataFolder;
+			this.kind = DataFolderCheck.detect(this.dataFolder);
+			this.movedState = 0;
+			if (this.kind == DataFolderCheck.Kind.NONE) {
+				refresh();
+			}
+			else {
+				start();
+			}
+			return;
+		}
+		SetupWindow window = setupWindow(runner);
+		if (window == null) {
+			window = gateWindow();
+		}
+		this.setupPanel.show(window, setupArt(window, runner));
+		if (((runner != null) && runner.flow.busy()) || (importJob != null)) {
+			getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+		}
+		else {
+			getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+		}
+		this.handler.postDelayed(this.setupWatch, PROGRESS_MILLIS);
+	}
+
+	// ---------------------------------------------------------------- the art of the windows
+
+	/**
+	 * The art a window is drawn with: the installed game's skin, else (for the windows that show the game found) the
+	 * pictures made from that game, else null for the plain look.
+	 */
+	private SkinCache.Art setupArt(final SetupWindow window, final GameImportRunner runner) {
+		final SkinCache.Art installed = installedArt();
+		if (installed != null) {
+			return installed;
+		}
+		return window.art == SetupWindow.Art.FOUND ? foundArt(runner) : null;
+	}
+
+	private SharedPreferences launcherPreferences() {
+		return getSharedPreferences(LauncherKeys.PREFERENCES, MODE_PRIVATE);
+	}
+
+	private SkinCache.Art installedArt() {
+		if (!this.installedArtLooked) {
+			this.installedArtLooked = true;
+			final File iniFile = SkinCache.iniFile(this);
+			if (this.appHasData && iniFile.isFile()) {
+				try {
+					final DataTable ini = AndroidLauncher.loadWarsmashIni(iniFile);
+					final SkinCache cache = SkinCache.forConfiguration(this, ini, SkinChoice
+							.resolve(launcherPreferences().getString(LauncherKeys.KEY_SKIN, null),
+									SkinCache.hasReforged(this)));
+					if ((cache != null) && cache.isCurrent()) {
+						this.installedArt = new SkinCache.Art(cache);
+					}
+				}
+				catch (final IOException | RuntimeException e) {
+					Log.w(TAG, "The installed game's art could not be read", e);
+				}
+			}
+		}
+		return this.installedArt;
+	}
+
+	/** The pictures of the game that is being looked at, once they are made; they are made in the background. */
+	private SkinCache.Art foundArt(final GameImportRunner runner) {
+		final GameSetup.Found found = this.gameSetup.found();
+		final File folder;
+		final boolean casc;
+		final String locale;
+		boolean reforged = false;
+		if ((runner != null) && (runner.flow.phase() != GameImport.Phase.IDLE)) {
+			folder = runner.flow.source();
+			casc = false;
+			locale = runner.flow.plan() == null ? "" : runner.flow.plan().locale;
+		}
+		else if (found != null) {
+			folder = found.folder;
+			casc = !found.needsImport();
+			locale = found.locale;
+			reforged = found.graphicsNames().contains("HD") || found.graphicsNames().contains("DE");
+		}
+		else {
+			return null;
+		}
+		final String key = folder + "|" + casc;
+		if (!key.equals(this.foundArtKey)) {
+			this.foundArtKey = key;
+			this.foundArt = null;
+			this.foundCache = null;
+			final String section = GameArtSource.dataSources(folder, casc);
+			if (section != null) {
+				final String skin = SkinChoice.resolve(launcherPreferences().getString(LauncherKeys.KEY_SKIN, null),
+						reforged);
+				try {
+					final DataTable ini = new DataTable(com.etheller.warsmash.util.StringBundle.EMPTY);
+					ini.readTXT(new java.io.ByteArrayInputStream(section.getBytes(StandardCharsets.UTF_8)), true);
+					final SkinCache cache = SkinCache.forSetup(this, ini, skin);
+					if (cache != null) {
+						this.foundCache = cache;
+						new Thread(() -> {
+							try {
+								cache.prepareSetup(ini, locale, new boolean[1]);
+							}
+							catch (final IOException | RuntimeException | LinkageError e) {
+								Log.w(TAG, "The found game's art could not be made", e);
+							}
+							runOnUiThread(() -> {
+								// A window made again after a turn of the screen makes its own pictures.
+								if (!isDestroyed() && key.equals(this.foundArtKey) && cache.setupReady()) {
+									this.foundArt = new SkinCache.Art(cache);
+									watchSetup();
+								}
+							});
+						}, "SetupArt").start();
+					}
+				}
+				catch (final IOException | RuntimeException e) {
+					Log.w(TAG, "The found game's art could not be read", e);
+				}
+			}
+		}
+		return this.foundArt;
+	}
+
+	// ---------------------------------------------------------------- import your game
+
+	/** What the buttons of the windows do. */
+	private void setupAct(final SetupWindow.Act act) {
+		final GameImportRunner runner = GameImportService.existing();
+		final boolean importing = (runner != null) && (runner.flow.phase() != GameImport.Phase.IDLE);
+		switch (act) {
+		case CANCEL:
+			setupCancel(runner, importing);
+			return;
+		case CHOOSE_FOLDER:
+		case ANOTHER_FOLDER:
+			if (importing) {
+				runner.close();
+				runner.flow.reset();
+			}
+			this.gameSetup.reset();
+			this.setupStage = 0;
+			this.importDone = false;
+			watchSetup();
+			chooseFolder();
+			return;
+		case CONTINUE:
+			if (this.gameSetup.phase() == GameSetup.Phase.FOUND) {
+				this.setupStage = 2;
+				this.gameSetup.useWhereItIs(appDataFolder());
+				break;
+			}
+			gateContinue();
+			return;
+		case IMPORT_FILE:
+			this.importProblem = null;
+			this.importDone = false;
+			if ((this.packageZip != null) && this.packageZip.canRead() && (this.gateStatus() == Status.MISSING)) {
+				final File zipFile = this.packageZip;
+				startImport(zipFile.getName(), () -> DataPackage.open(zipFile));
+			}
+			else {
+				chooseZip();
+			}
+			return;
+		case ALLOW_ACCESS:
+			requestAllFilesAccess();
+			return;
+		case USE_APP_FOLDER:
+			this.dataFolder = appDataFolder();
+			this.chosenFolder = this.dataFolder;
+			this.writeFailed = false;
+			this.importProblem = null;
+			this.pickProblem = null;
+			this.movedState = 0;
+			refresh();
+			return;
+		case IMPORT: {
+			final GameSetup.Found found = this.gameSetup.found();
+			if (found != null) {
+				final File folder = found.folder;
+				this.gameSetup.reset();
+				this.setupStage = 0;
+				planGameImport(folder);
+			}
+			else if (this.oldGame != null) {
+				planGameImport(this.oldGame);
+			}
+			return;
+		}
+		case RETRY:
+			if (!importing) {
+				this.writeFailed = false;
+				gateContinue();
+				return;
+			}
+			if (importing) {
+				final File source = runner.flow.source();
+				if (source != null) {
+					runner.plan(source);
+				}
+			}
+			break;
+		case CLOSE:
+			if (importing) {
+				final File source = runner.flow.source();
+				runner.close();
+				runner.flow.reset();
+				if (source != null) {
+					beginSetup(source);
+					return;
+				}
+			}
+			break;
+		case REPORT:
+			if (importing) {
+				makeImportReport(runner);
+			}
+			break;
+		case START_OVER:
+			if (importing) {
+				runner.startOver();
+			}
+			break;
+		case RESUME:
+			if (importing) {
+				runner.flow.start();
+				startBuildService(runner);
+				runner.build();
+			}
+			break;
+		case PLAY:
+			if (!importing) {
+				gateContinue();
+				return;
+			}
+			if (importing) {
+				runner.flow.reset();
+				this.dataFolder = appDataFolder();
+				this.chosenFolder = this.dataFolder;
+				this.writeFailed = false;
+				this.importProblem = null;
+				this.pickProblem = null;
+				refresh();
+				return;
+			}
+			break;
+		case ASK_DELETE_ORIGINALS:
+			if (runner != null) {
+				runner.state.askingDelete = true;
+			}
+			break;
+		case KEEP_ORIGINALS:
+			if (runner != null) {
+				runner.state.askingDelete = false;
+			}
+			break;
+		case DELETE_ORIGINALS:
+			if (importing) {
+				deleteOriginals(runner);
+			}
+			break;
+		default:
+			break;
+		}
+		watchSetup();
+	}
+
+	/**
+	 * Cancel goes back to where the player came from: a build is stopped (what it wrote is kept) and the window of the
+	 * game shows again; any other window leaves the import, for the launcher when the window was opened from it, and
+	 * for the gate otherwise.
+	 */
+	private void setupCancel(final GameImportRunner runner, final boolean importing) {
+		final ImportJob job = importJob;
+		if (job != null) {
+			job.cancelled = true;
+			watchImport();
+			return;
+		}
+final GameImport.Phase phase = importing ? runner.flow.phase() : GameImport.Phase.IDLE;
+		if ((phase == GameImport.Phase.PLANNING) || (phase == GameImport.Phase.RUNNING)
+				|| (phase == GameImport.Phase.PAUSED)) {
+			runner.cancel();
+			watchSetup();
+			return;
+		}
+		final boolean tftRefused = importing && (runner.flow.failure() == GameImport.Failure.TFT_REQUIRED);
+		final File source = importing ? runner.flow.source() : null;
+		if (importing) {
+			runner.close();
+			runner.flow.reset();
+		}
+		this.gameSetup.reset();
+		this.setupStage = 0;
+		this.setupPending = false;
+		if (!tftRefused && (source != null) && !this.appHasData) {
+			beginSetup(source);
+			return;
+		}
+		leaveWindow();
+	}
+
+	/**
+	 * Back from a window that asked for something: to the launcher when a game is installed (the window was opened from
+	 * it, or the game data in use is the one to go on with), else to the first window.
+	 */
+	private void leaveWindow() {
+		this.checks++;
+		this.gateChecking = null;
+		this.importDone = false;
+		if (installed()) {
+			if (getIntent().getBooleanExtra(EXTRA_OPEN, false)) {
+				finish();
+				return;
+			}
+			final String saved = getSharedPreferences(PREFERENCES, MODE_PRIVATE).getString(KEY_DATA_FOLDER, null);
+			this.dataFolder = (saved != null) && this.savedUsable ? new File(saved) : appDataFolder();
+			this.chosenFolder = this.dataFolder;
+			this.kind = DataFolderCheck.detect(this.dataFolder);
+			if ((this.kind != DataFolderCheck.Kind.NONE) && start()) {
+				return;
+			}
+		}
+		this.dataFolder = null;
+		this.chosenFolder = null;
+		this.kind = DataFolderCheck.Kind.NONE;
+		this.importProblem = null;
+		this.pickProblem = null;
+		this.contentProblems = Collections.emptyList();
+		this.oldGame = null;
+		this.packageZip = null;
+		this.zip = null;
+		watchSetup();
+	}
+
+	/** The folder in the window is the game data to use: the launcher opens (a CASC game first gets its pointer). */
+	private void gateContinue() {
+		// A second tap before the window is gone would open the launcher twice.
+		if (isFinishing() || (!this.writeFailed && (this.kind == DataFolderCheck.Kind.NONE))) {
+			return;
+		}
+		this.writeFailed = false;
+		if ((this.kind == DataFolderCheck.Kind.CASC) && (this.setupStage == 0)
+				&& (GamePointer.location(this.dataFolder) == null)) {
+			beginSetup(this.dataFolder);
+		}
+		else {
+			start();
+		}
+	}
+
+	/** Reads the game in the folder; its build starts by itself once the plan allows it. */
+	private void planGameImport(final File game) {
+		final GameImportRunner runner = GameImportService.runner(this);
+		if (runner.flow.busy()) {
+			watchSetup();
+			return;
+		}
+		runner.state.askingDelete = false;
+		runner.state.freedBytes = -1;
+		runner.plan(game);
+		watchSetup();
+	}
+
+	/** The same for a game of a picked document tree, which has no file path: it is read through the provider. */
+	private void planGameImport(final Uri tree, final DocumentTreeAccess access) {
+		final GameImportRunner runner = GameImportService.runner(this);
+		if (runner.flow.busy()) {
+			watchSetup();
+			return;
+		}
+		runner.state.askingDelete = false;
+		runner.state.freedBytes = -1;
+		// The picked folder may have changed since the access listed it for the check that found the game.
+		access.invalidate();
+		runner.plan(new File(String.valueOf(tree.getLastPathSegment())), access, keepTree(tree));
+		watchSetup();
+	}
+
+	/** The service keeps the build going away from this window; without it the build runs while the window is open. */
+	private void startBuildService(final GameImportRunner runner) {
+		if (!LanSessionService.notificationsAllowed(this)) {
+			LanSessionService.requestNotificationPermission(this, REQUEST_NOTIFICATIONS);
+		}
+		try {
+			GameImportService.start(this);
+		}
+		catch (final RuntimeException e) {
+			Log.w(TAG, "The import service did not start", e);
+			runner.flow.log("service " + e);
+		}
+	}
+
+	/** Only when the player says so, and only the archives the build read. */
+	private void deleteOriginals(final GameImportRunner runner) {
+		final List<File> originals = GameImport.originals(runner.flow.source(), runner.target());
+		runner.state.askingDelete = false;
+		new Thread(() -> {
+			final long freed = GameImport.deleteOriginals(originals);
+			runner.flow.log("originals deleted " + freed);
+			// The state is the build's, so a window made again meanwhile reads the result by itself.
+			runner.state.freedBytes = freed;
+			runOnUiThread(() -> {
+				if (!isDestroyed()) {
+					watchSetup();
+				}
+			});
+		}, "GameImportDelete").start();
+	}
+
+	/** The build's log beside the phone's part of a problem report; the share sheet hands it on. */
+	private void makeImportReport(final GameImportRunner runner) {
+		final Context app = getApplicationContext();
+		final List<String> log = runner.flow.logLines();
+		new Thread(() -> {
+			try {
+				final File folder = CrashLogs.privateFolder(app);
+				folder.mkdirs();
+				final File logFile = new File(folder, "import-log.txt");
+				final StringBuilder text = new StringBuilder("Game data import\n");
+				for (final String line : log) {
+					text.append(line).append('\n');
+				}
+				java.nio.file.Files.write(logFile.toPath(), text.toString().getBytes(StandardCharsets.UTF_8));
+				final com.etheller.warsmash.launcher.ProblemReport.Request request = CrashLogs.reportRequest(app);
+				request.facts.put("Game data import", runner.flow.failure() + " " + runner.flow.failedFile());
+				request.sessionLogs.add(0, logFile);
+				final com.etheller.warsmash.launcher.ProblemReport.Result result = com.etheller.warsmash.launcher.ProblemReport
+						.write(request, folder, java.time.ZoneId.systemDefault());
+				runOnUiThread(() -> {
+					if (!isDestroyed()) {
+						CrashLogs.share(this, result.file, "Warsmash game data import");
+					}
+				});
+			}
+			catch (final IOException | RuntimeException e) {
+				Log.e(TAG, "The import report could not be made", e);
+				runOnUiThread(() -> android.widget.Toast
+						.makeText(app, R.string.import_report_failed, android.widget.Toast.LENGTH_LONG).show());
+			}
+		}, "GameImportReport").start();
+	}
+
+	/** A picked file of a game (war3.mpq): its folder is taken as the chosen one, which then offers the import. */
+	private void useGameFile(final Uri document) {
+		String documentId = null;
+		try {
+			documentId = DocumentsContract.getDocumentId(document);
+		}
+		catch (final IllegalArgumentException e) {
+			Log.w(TAG, "Not a document: " + document, e);
+		}
+		final StorageTree.Result result = StorageTree.resolve(document.getAuthority(), documentId,
+				Environment.getExternalStorageDirectory(),
+				Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+				row -> downloadsLocation(this, row));
+		final File folder = result.ok() ? result.folder.getParentFile() : null;
+		if (folder == null) {
+			this.pickProblem = treeProblemText(this, result.ok() ? StorageTree.Problem.INVALID : result.problem,
+					document, false);
+			this.importProblem = null;
+			show(null);
+			return;
+		}
+		this.dataFolder = folder;
+		this.chosenFolder = folder;
+		this.writeFailed = false;
+		this.importProblem = null;
+		this.pickProblem = null;
+		this.setupPending = true;
+		this.movedState = 0;
+		this.importDone = false;
+		refresh();
+		if (lacksStorageAccess() && !isInAppFolder(folder)) {
+			requestAllFilesAccess();
 		}
 	}
 
@@ -1269,7 +2112,7 @@ public class DataFolderActivity extends Activity {
 		catch (final IOException e) {
 			Log.e(TAG, "Unable to write the engine configuration", e);
 			this.writeFailed = true;
-			if (this.folderField != null) {
+			if (this.setupPanel != null) {
 				refresh();
 			}
 			return false;

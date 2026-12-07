@@ -150,8 +150,8 @@ public class MPQArchive {
 			hashTable = null;
 			return;
 		// hashtable size not power of 2
-		}else if( (htsize & htsize - 1) != 0 )
-			throw new MPQException("hashtable was not power of two ( was " + htsize + " )");
+		}else if( htsize <= 0 || htsize > MAX_TABLE_ENTRIES || (htsize & htsize - 1) != 0 )
+			throw new MPQException("hashtable size must be a power of two from 1 to " + MAX_TABLE_ENTRIES + " ( was " + htsize + " )");
 		
 		// *** read MPQ archive hashtable
 		ByteBuffer buffer = ByteBuffer.allocate(rsize);
@@ -224,6 +224,12 @@ public class MPQArchive {
 		}else if( btsize > 1 << 20 || btsize < 0 ){
 			Log.warn("blocktable is stupidly large ( " + btsize + " ) so was clamped to " + (1 << 20));
 			btsize = 1 << 20;
+			rsize = btsize * BlockTableEntry.STRUCT_SIZE;
+			rhsize = rhsize == 0 ? 0 : btsize * 2;
+			if( version < 3 ){
+				csize = rsize;
+				chsize = rhsize;
+			}
 		}
 		
 		// *** read MPQ archive blocktable

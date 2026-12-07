@@ -12,6 +12,7 @@ import com.etheller.warsmash.viewer5.ModelViewer;
 import com.etheller.warsmash.viewer5.Scene;
 import com.etheller.warsmash.viewer5.Texture;
 import com.etheller.warsmash.viewer5.gl.DataTexture;
+import com.etheller.warsmash.viewer5.gl.DrawState;
 import com.etheller.warsmash.viewer5.gl.WebGL;
 import com.etheller.warsmash.viewer5.handlers.w3x.DynamicShadowManager;
 import com.etheller.warsmash.viewer5.handlers.w3x.W3xSceneLightManager;
@@ -59,8 +60,44 @@ public class BatchGroup extends GenericGroup {
 		}
 	}
 
+	/**
+	 * Whether any batch of the group is shown by its geoset and layer alphas: a group of an instance that has all
+	 * of them faded out (a glow between its flashes, a hidden attachment's geosets) draws nothing, and getting the
+	 * program, the lights, the bones and the buffers ready for it is many calls into the driver.
+	 */
+	private boolean anyBatchShown(final MdxComplexInstance instance) {
+		final List<Batch> batches = this.model.batches;
+		final int[] indices = getObjectArray();
+		if (this.hd) {
+			for (final int index : indices) {
+				final Batch batch = batches.get(index);
+				if ((instance.geosetColors[batch.geoset.index][3] > 0.01)
+						&& (instance.layerAlphas[batch.material.layers.get(0).index] > 0)) {
+					return true;
+				}
+			}
+			return false;
+		}
+		final List<Integer> replaceables = this.model.replaceables;
+		for (final int index : indices) {
+			final Batch batch = batches.get(index);
+			final int layerIndex = batch.layer.index;
+			if ((instance.geosetColors[batch.geoset.index][3] > 0.01) && (instance.layerAlphas[layerIndex] > 0.01)
+					&& !(instance.teamGlowHidden
+							&& (replaceables.get(Math.max(0, instance.layerTextures[layerIndex])) == 2))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	@Override
 	public void render(final MdxComplexInstance instance, final Matrix4 mvp) {
+		if (!anyBatchShown(instance)) {
+			PerfStats.count(PerfStats.Count.MODEL_GROUPS_SKIPPED, 1);
+			return;
+		}
+		EmitterGroup.endSession();
 		final Scene scene = instance.scene;
 		final Camera camera = scene.camera;
 		final MdxModel model = this.model;
@@ -151,9 +188,9 @@ public class BatchGroup extends GenericGroup {
 				shader.setUniformf(locations.tone, 0f, 0f, 1f, 0f);
 			}
 
-			gl.glEnable(GL20.GL_BLEND);
-			gl.glEnable(GL20.GL_DEPTH_TEST);
-			gl.glDepthMask(true);
+			DrawState.blend(gl, true);
+			DrawState.depthTest(gl, true);
+			DrawState.depthMask(gl, true);
 
 			shader.setUniformMatrix(locations.mv, camera.viewMatrix);
 
@@ -327,7 +364,7 @@ public class BatchGroup extends GenericGroup {
 
 					if (instance.additiveOverrideMeshMode) {
 						layer.bindBlended(shader, locations.filterMode);
-						gl.glBlendFunc(FilterMode.ADDITIVE_ALPHA[0], FilterMode.ADDITIVE_ALPHA[1]);
+						DrawState.blendFunc(gl, FilterMode.ADDITIVE_ALPHA[0], FilterMode.ADDITIVE_ALPHA[1]);
 					}
 					else if (instance.vertexColor[3] < 1.0f) {
 						layer.bindBlended(shader, locations.filterMode);
@@ -356,6 +393,7 @@ public class BatchGroup extends GenericGroup {
 					if (isPending(texture)) {
 						continue;
 					}
+					PerfStats.count(PerfStats.Count.BATCH_DRAWS, 1);
 					viewer.webGL.bindTexture(texture, 0);
 
 					if (skinningType == SkinningType.ExtendedVertexGroups) {

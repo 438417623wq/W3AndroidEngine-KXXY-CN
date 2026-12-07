@@ -93,7 +93,6 @@ final class MenuSkirmish {
 				this.menu.warsmashIni);
 		this.skirmishMapList = mapListContainer;
 		mapListContainer.addSelectionListener(new ListBoxSelelectionListener() {
-			War3Map lastMapListMap;
 			String prevSelectedItem = "";
 
 			@Override
@@ -110,15 +109,8 @@ final class MenuSkirmish {
 					try {
 						final War3Map map = War3MapViewer.beginLoadingMap(MenuSkirmish.this.menu.dataSource,
 								newSelectedItem);
-						if (this.lastMapListMap != null) {
-							try {
-								this.lastMapListMap.close();
-							}
-							catch (final IOException e) {
-								Log.error(e);
-							}
-						}
-						this.lastMapListMap = map;
+						releaseListedMap();
+						MenuSkirmish.this.listedMap = map;
 						selectMap(map, newSelectedItem, teamSetupPane);
 					}
 					catch (final IOException e) {
@@ -143,6 +135,21 @@ final class MenuSkirmish {
 	}
 
 	/** The map the list selects: its information, its script's player setup, and the screen's panes for it. */
+	/** The map the list has selected, read for the lobby; the game that starts reads the map again for itself. */
+	private War3Map listedMap;
+
+	private void releaseListedMap() {
+		if (this.listedMap != null) {
+			try {
+				this.listedMap.close();
+			}
+			catch (final IOException e) {
+				Log.error(e);
+			}
+			this.listedMap = null;
+		}
+	}
+
 	private void selectMap(final War3Map map, final String mapPath, final TeamSetupPane teamSetupPane)
 			throws IOException {
 		final GameUI rootFrame = this.menu.rootFrame;
@@ -202,6 +209,8 @@ final class MenuSkirmish {
 			this.menu.campaigns.setMissionSelectMenuVisible(false);
 			this.skirmish.setVisible(false);
 			this.menu.setGlueLayersSequence("Death");
+			// A map kept in memory would be there twice for the length of the game.
+			releaseListedMap();
 			final War3MapConfig currentMapConfig = this.menu.currentMapConfig;
 			this.skirmishAdvancedOptionsPane.applyTo(currentMapConfig);
 			// The lobby marks a closed slot as playing without a controller; in the game it is empty, as in

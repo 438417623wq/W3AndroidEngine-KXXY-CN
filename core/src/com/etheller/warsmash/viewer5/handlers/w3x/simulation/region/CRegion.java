@@ -16,7 +16,7 @@ public class CRegion extends AllocatedHandle {
 
 	public void addRect(final Rectangle rect, final CRegionManager regionManager) {
 		if (this.currentBounds == null) {
-			this.currentBounds = new Rectangle(rect);
+			this.currentBounds = regionManager.snapToCells(rect);
 			regionManager.addRectForRegion(this, this.currentBounds);
 		}
 		else {
@@ -92,7 +92,7 @@ public class CRegion extends AllocatedHandle {
 	private void complexRegionAddRect(final Rectangle rect, final CRegionManager regionManager) {
 		regionManager.removeRectForRegion(this, this.currentBounds);
 		regionManager.addComplexRegionCells(this, rect);
-		this.currentBounds = this.currentBounds.merge(rect);
+		this.currentBounds = this.currentBounds.merge(regionManager.snapToCells(rect));
 		regionManager.addRectForRegion(this, this.currentBounds);
 	}
 
@@ -101,7 +101,7 @@ public class CRegion extends AllocatedHandle {
 		this.complexRegion = true;
 		regionManager.addComplexRegionCells(this, this.currentBounds);
 		regionManager.addComplexRegionCells(this, rect);
-		this.currentBounds = this.currentBounds.merge(rect);
+		this.currentBounds = this.currentBounds.merge(regionManager.snapToCells(rect));
 		regionManager.addRectForRegion(this, this.currentBounds);
 	}
 
@@ -116,7 +116,11 @@ public class CRegion extends AllocatedHandle {
 		if (this.complexRegion) {
 			return regionManager.isPointInComplexRegion(this, x, y);
 		}
-		return this.currentBounds.contains(x, y);
+		return isPointInSimpleCells(x, y, regionManager);
+	}
+
+	boolean isPointInSimpleCells(final float x, final float y, final CRegionManager regionManager) {
+		return (this.currentBounds != null) && regionManager.isPointInCellBounds(this.currentBounds, x, y);
 	}
 
 	public List<CRegionTriggerEnter> getEnterTriggers() {

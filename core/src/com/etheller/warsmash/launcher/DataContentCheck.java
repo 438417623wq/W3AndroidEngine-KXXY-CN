@@ -50,8 +50,9 @@ public final class DataContentCheck {
 	private static final String[] REQUIRED = { "Scripts\\common.j", "Scripts\\Blizzard.j", "UI\\war3skins.txt",
 		"UI\\MiscData.txt", "Units\\CommandFunc.txt", "Units\\CommandStrings.txt" };
 	private static final String DEFAULT_CAMPAIGN_FILE = "UI\\CampaignInfo.txt";
-	/** The stock melee maps are named "(2)Name.w3x" by their player count. */
-	private static final Pattern MELEE_MAP = Pattern.compile("^maps\\\\(?:[^\\\\]+\\\\)*\\(\\d+\\)[^\\\\]*\\.w3[xm]$");
+	/** The stock melee maps are named "(2)Name.w3x" by their player count; a map kept unpacked is a folder of that name. */
+	private static final Pattern MELEE_MAP = Pattern
+			.compile("^maps\\\\(?:[^\\\\]+\\\\)*\\(\\d+\\)[^\\\\]*\\.w3[xm](?:\\\\war3map\\.w3i)?$");
 
 	private DataContentCheck() {
 	}
@@ -136,6 +137,14 @@ public final class DataContentCheck {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * Whether the launcher refuses extracted data with these problems: it cannot read the skin, the command texts or
+	 * the scripts, so continuing leads to a screen that only offers another source.
+	 */
+	public static boolean blocksLauncher(final Collection<Problem> problems) {
+		return problems.contains(Problem.SCRIPTS) || problems.contains(Problem.REQUIRED_FILES);
 	}
 
 	private static boolean preparedMeleeOnly(final File folder) {

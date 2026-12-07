@@ -68,8 +68,9 @@ public class CUpgradeType {
 	}
 
 	public UpgradeLevel getLevel(final int index) {
-		if ((index >= 0) && (index < this.levelData.size())) {
-			return this.levelData.get(index);
+		if ((index >= 0) && (index < this.levelCount) && !this.levelData.isEmpty()) {
+			// the last entry stands for every level after it (CUpgradeData keeps one past the levels with own data)
+			return this.levelData.get(Math.min(index, this.levelData.size() - 1));
 		}
 		else {
 			return null;

@@ -3,6 +3,7 @@ package com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.etheller.interpreter.ast.util.EventLists;
 import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.interpreter.ast.scope.trigger.RemovableTriggerEvent;
 import com.etheller.interpreter.ast.scope.trigger.Trigger;
@@ -37,7 +38,7 @@ public final class CCommandEvents {
 	 * @param orderId   the order the button issues; a research order carries the upgrade's id
 	 */
 	public void fire(final GlobalScope globalScope, final CUnit unit, final War3ID abilityId, final int orderId) {
-		for (final Registration registration : new ArrayList<>(this.registrations)) {
+		for (final Registration registration : EventLists.firing(this.registrations)) {
 			if (registration.matches(abilityId, orderId)) {
 				final CommonTriggerExecutionScope scope = CommonTriggerExecutionScope.unitOrderScope(
 						JassGameEventsWar3.EVENT_UNIT_ISSUED_ORDER, registration.trigger, unit, orderId);

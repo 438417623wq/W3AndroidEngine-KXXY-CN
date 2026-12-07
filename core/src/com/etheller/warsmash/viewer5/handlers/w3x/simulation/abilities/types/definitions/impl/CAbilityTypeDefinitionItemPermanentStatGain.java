@@ -24,7 +24,8 @@ public class CAbilityTypeDefinitionItemPermanentStatGain
 	@Override
 	protected CAbilityType<?> innerCreateAbilityType(final War3ID alias, final GameObject abilityEditorData,
 			final List<CAbilityTypeItemStatBonusLevelData> levelData) {
-		return new CAbilityTypeItemPermanentStatGain(alias, abilityEditorData.getFieldAsWar3ID(CODE, -1), levelData);
+		return new CAbilityTypeItemPermanentStatGain(alias, abilityEditorData.getFieldAsWar3ID(CODE, -1), levelData,
+				abilityEditorData);
 	}
 
 }

@@ -7,18 +7,15 @@ import com.badlogic.gdx.InputProcessor;
 /**
  * The pen under the mouse and keyboard scheme: a mouse with hover. The tip is the left button from the moment it
  * touches, so a click happens at once and a drag draws the selection box; there is no tap delay and no gesture
- * recognition. A mouse has a right button and a pen has none (its side button is Shift), so a tip held still for the
- * long press time gives a right click instead (not when the pen button is the camera drag or the right click, which press the
- * middle or right button instead); the left press already sent is abandoned first so that it selects nothing.
+ * recognition. The side button is the right button. A pen without one gives a right click by holding the tip still
+ * for the long press time; the left press already sent is abandoned first so that it selects nothing.
  */
 final class PenMouse {
 	private final TouchSettings settings;
 	private boolean down;
 	private boolean held;
 	private int button = Input.Buttons.LEFT;
-	private volatile PenButton penButton = PenButton.SHIFT;
 	private boolean dragged;
-	private boolean panPending;
 	private float downX;
 	private float downY;
 	private long downTime;
@@ -26,10 +23,6 @@ final class PenMouse {
 
 	PenMouse(final TouchSettings settings) {
 		this.settings = settings;
-	}
-
-	void setPenButton(final PenButton penButton) {
-		this.penButton = penButton;
 	}
 
 	void hover(final InputProcessor processor, final float x, final float y) {
@@ -50,22 +43,15 @@ final class PenMouse {
 			}
 			this.down = true;
 			this.held = false;
-			final boolean buttonHeld = (event.buttons & PointerEvent.PEN_BUTTON_MASK) != 0;
-			final boolean panning = (this.penButton == PenButton.DRAG) && buttonHeld;
-			this.button = panning ? Input.Buttons.MIDDLE
-					: ((this.penButton == PenButton.RIGHT_CLICK) && buttonHeld) ? Input.Buttons.RIGHT
-							: Input.Buttons.LEFT;
+			this.button = ((event.buttons & PointerEvent.PEN_BUTTON_MASK) != 0) ? Input.Buttons.RIGHT
+					: Input.Buttons.LEFT;
 			this.dragged = false;
 			this.pointerId = event.pointerId;
 			this.downX = event.x;
 			this.downY = event.y;
 			this.downTime = event.timeMillis;
 			hover(processor, event.x, event.y);
-			// The camera drag button must not turn a tap into a middle click: that press waits for the tip to move.
-			this.panPending = panning;
-			if (!panning) {
-				processor.touchDown(x, y, 0, this.button);
-			}
+			processor.touchDown(x, y, 0, this.button);
 			break;
 		case MOVE:
 			if (this.down && (event.pointerId == this.pointerId) && !this.held) {
@@ -73,26 +59,13 @@ final class PenMouse {
 					this.dragged = true;
 				}
 				VirtualCursor.moveTo(x, y);
-				if (this.panPending) {
-					if (!this.dragged) {
-						break;
-					}
-					this.panPending = false;
-					processor.touchDown(Math.round(this.downX), Math.round(this.downY), 0, this.button);
-				}
 				processor.touchDragged(x, y, 0);
 			}
 			break;
 		case UP:
 			if (this.down && (event.pointerId == this.pointerId)) {
 				this.down = false;
-				if (this.panPending) {
-					this.panPending = false;
-					VirtualCursor.moveTo(x, y);
-					processor.touchDown(x, y, 0, Input.Buttons.LEFT);
-					processor.touchUp(x, y, 0, Input.Buttons.LEFT);
-				}
-				else if (!this.held) {
+				if (!this.held) {
 					VirtualCursor.moveTo(x, y);
 					processor.touchUp(x, y, 0, this.button);
 				}
@@ -101,13 +74,7 @@ final class PenMouse {
 		case CANCEL:
 			if (this.down) {
 				this.down = false;
-				if (this.panPending) {
-					this.panPending = false;
-					break;
-				}
-				if (processor instanceof TouchTarget) {
-					((TouchTarget) processor).cancelPointerDrag();
-				}
+				cancelPointerDrag(processor);
 			}
 			break;
 		default:
@@ -125,13 +92,18 @@ final class PenMouse {
 			return;
 		}
 		this.held = true;
-		if (processor instanceof TouchTarget) {
-			((TouchTarget) processor).cancelPointerDrag();
-		}
+		cancelPointerDrag(processor);
 		final int x = Math.round(this.downX);
 		final int y = Math.round(this.downY);
 		processor.touchDown(x, y, 0, Input.Buttons.RIGHT);
 		processor.touchUp(x, y, 0, Input.Buttons.RIGHT);
+	}
+
+	private static void cancelPointerDrag(final InputProcessor processor) {
+		final TouchTarget target = TouchTarget.of(processor);
+		if (target != null) {
+			target.cancelPointerDrag();
+		}
 	}
 
 	boolean isDown() {

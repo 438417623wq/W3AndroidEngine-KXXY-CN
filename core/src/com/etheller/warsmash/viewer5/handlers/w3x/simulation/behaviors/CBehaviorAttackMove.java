@@ -46,6 +46,12 @@ public class CBehaviorAttackMove implements CRangedBehavior {
 		return this;
 	}
 
+	/** Whether the unit is walking this attack-move now, not fighting on the way or on another order. */
+	public boolean isCurrentOrder() {
+		final CBehaviorMove moveBehavior = this.unit.getMoveBehavior();
+		return (this.unit.getCurrentBehavior() == moveBehavior) && (moveBehavior.getRangedBehavior() == this);
+	}
+
 	@Override
 	public int getHighlightOrderId() {
 		return OrderIds.attack;

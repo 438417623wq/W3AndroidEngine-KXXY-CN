@@ -66,28 +66,54 @@ class MapRulesTest {
 		return b;
 	}
 
+	private static byte[] hm3w(final byte[] b) {
+		b[0] = 'H';
+		b[1] = 'M';
+		b[2] = '3';
+		b[3] = 'W';
+		return b;
+	}
+
 	@Test
-	void checksTheMpqHeader() {
-		assertNull(MapRules.checkHeader(mpq(0, 32), 1024));
-		assertNull(MapRules.checkHeader(mpq(0, 44), 1024));
-		final byte[] hm3w = mpq(512, 32);
-		hm3w[0] = 'H';
-		hm3w[1] = 'M';
-		hm3w[2] = '3';
-		hm3w[3] = 'W';
-		assertNull(MapRules.checkHeader(hm3w, 1024));
-		assertNotNull(MapRules.checkHeader(mpq(0, 0), 1024), "header size 0");
-		assertNotNull(MapRules.checkHeader(mpq(0, 1 << 20), 1024), "header size huge");
-		assertNotNull(MapRules.checkHeader(mpq(256, 32), 1024), "archive at a odd place");
-		hm3w[512] = 'X';
-		assertNotNull(MapRules.checkHeader(hm3w, 1024), "HM3W without archive");
-		assertNotNull(MapRules.checkHeader(new byte[1024], 1024));
+	void findsTheArchiveWhereTheGameDoes() {
+		assertNull(MapRules.checkHeader(mpq(0, 32), MapRules.HEADER_BYTES));
+		assertNull(MapRules.checkHeader(mpq(0, 44), MapRules.HEADER_BYTES));
+		assertNull(MapRules.checkHeader(hm3w(mpq(512, 32)), MapRules.HEADER_BYTES));
+		assertNull(MapRules.checkHeader(hm3w(mpq(1024, 32)), MapRules.HEADER_BYTES), "archive moved by a protector");
+		assertNull(MapRules.checkHeader(hm3w(mpq(2048, 32)), MapRules.HEADER_BYTES));
+		assertNull(MapRules.checkHeader(mpq(2048, 44), MapRules.HEADER_BYTES), "no map header, archive after padding");
+		final byte[] userData = hm3w(mpq(512, 32));
+		userData[515] = 0x1B;
+		assertNull(MapRules.checkHeader(userData, MapRules.HEADER_BYTES), "MPQ user data header");
+		assertNull(MapRules.checkHeader(mpq(512, 32), 544), "small complete file");
+	}
+
+	@Test
+	void ignoresHeaderFieldsTheGameIgnores() {
+		assertNull(MapRules.checkHeader(mpq(0, 0), MapRules.HEADER_BYTES), "header size 0");
+		assertNull(MapRules.checkHeader(mpq(0, 1 << 20), MapRules.HEADER_BYTES), "header size 1 MB");
+		assertNull(MapRules.checkHeader(hm3w(mpq(512, 0xFFFF)), MapRules.HEADER_BYTES), "header size junk");
+		final byte[] junk = hm3w(mpq(512, 32));
+		for (int i = 520; i < 560; i++) {
+			junk[i] = (byte) 0xFF;
+		}
+		assertNull(MapRules.checkHeader(junk, MapRules.HEADER_BYTES), "bogus archive size and table fields");
+	}
+
+	@Test
+	void refusesFilesWithoutAnArchive() {
+		assertNotNull(MapRules.checkHeader(mpq(256, 32), MapRules.HEADER_BYTES), "signature off the 512 grid");
+		final byte[] noArchive = hm3w(mpq(512, 32));
+		noArchive[512] = 'X';
+		assertNotNull(MapRules.checkHeader(noArchive, MapRules.HEADER_BYTES), "HM3W without archive");
+		assertNotNull(MapRules.checkHeader(new byte[MapRules.HEADER_BYTES], MapRules.HEADER_BYTES));
 		assertNotNull(MapRules.checkHeader(new byte[2], 2));
-		assertNotNull(MapRules.checkHeader(mpq(0, 32), 6), "too short to hold the header size");
-		final byte[] pk = new byte[1024];
+		assertNotNull(MapRules.checkHeader(mpq(0, 32), 6), "too short to hold an archive header");
+		assertNotNull(MapRules.checkHeader(mpq(0, 32), 20), "too short to hold an archive header");
+		final byte[] pk = new byte[MapRules.HEADER_BYTES];
 		pk[0] = 'P';
 		pk[1] = 'K';
-		assertNotNull(MapRules.checkHeader(pk, 1024), "a zip is not a map");
+		assertNotNull(MapRules.checkHeader(pk, MapRules.HEADER_BYTES), "a zip is not a map");
 	}
 
 	@Test

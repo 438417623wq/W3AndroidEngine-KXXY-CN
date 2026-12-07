@@ -111,6 +111,57 @@ public enum RenderMathUtils {
 		out.val[Matrix4.M33] = 1;
 	}
 
+	/**
+	 * Copies a few floats. System.arraycopy of a float array is a call out of managed code on Android, which costs
+	 * more than the few values; the poses and matrices of every node are copied each frame.
+	 */
+	public static void copy(final float[] from, final int fromOffset, final float[] to, final int toOffset,
+			final int length) {
+		for (int i = 0; i < length; i++) {
+			to[toOffset + i] = from[fromOffset + i];
+		}
+	}
+
+	/**
+	 * out = a * b with the matrices at the given offsets, in the order of terms {@link Matrix4#mul(float[], float[])}
+	 * sums them (out must not overlap a or b).
+	 */
+	public static void mulMatrices(final float[] a, final int ao, final float[] b, final int bo, final float[] out,
+			final int oo) {
+		final float a00 = a[ao + Matrix4.M00], a01 = a[ao + Matrix4.M01], a02 = a[ao + Matrix4.M02],
+				a03 = a[ao + Matrix4.M03];
+		final float a10 = a[ao + Matrix4.M10], a11 = a[ao + Matrix4.M11], a12 = a[ao + Matrix4.M12],
+				a13 = a[ao + Matrix4.M13];
+		final float a20 = a[ao + Matrix4.M20], a21 = a[ao + Matrix4.M21], a22 = a[ao + Matrix4.M22],
+				a23 = a[ao + Matrix4.M23];
+		final float a30 = a[ao + Matrix4.M30], a31 = a[ao + Matrix4.M31], a32 = a[ao + Matrix4.M32],
+				a33 = a[ao + Matrix4.M33];
+		final float b00 = b[bo + Matrix4.M00], b01 = b[bo + Matrix4.M01], b02 = b[bo + Matrix4.M02],
+				b03 = b[bo + Matrix4.M03];
+		final float b10 = b[bo + Matrix4.M10], b11 = b[bo + Matrix4.M11], b12 = b[bo + Matrix4.M12],
+				b13 = b[bo + Matrix4.M13];
+		final float b20 = b[bo + Matrix4.M20], b21 = b[bo + Matrix4.M21], b22 = b[bo + Matrix4.M22],
+				b23 = b[bo + Matrix4.M23];
+		final float b30 = b[bo + Matrix4.M30], b31 = b[bo + Matrix4.M31], b32 = b[bo + Matrix4.M32],
+				b33 = b[bo + Matrix4.M33];
+		out[oo + Matrix4.M00] = a00 * b00 + a01 * b10 + a02 * b20 + a03 * b30;
+		out[oo + Matrix4.M01] = a00 * b01 + a01 * b11 + a02 * b21 + a03 * b31;
+		out[oo + Matrix4.M02] = a00 * b02 + a01 * b12 + a02 * b22 + a03 * b32;
+		out[oo + Matrix4.M03] = a00 * b03 + a01 * b13 + a02 * b23 + a03 * b33;
+		out[oo + Matrix4.M10] = a10 * b00 + a11 * b10 + a12 * b20 + a13 * b30;
+		out[oo + Matrix4.M11] = a10 * b01 + a11 * b11 + a12 * b21 + a13 * b31;
+		out[oo + Matrix4.M12] = a10 * b02 + a11 * b12 + a12 * b22 + a13 * b32;
+		out[oo + Matrix4.M13] = a10 * b03 + a11 * b13 + a12 * b23 + a13 * b33;
+		out[oo + Matrix4.M20] = a20 * b00 + a21 * b10 + a22 * b20 + a23 * b30;
+		out[oo + Matrix4.M21] = a20 * b01 + a21 * b11 + a22 * b21 + a23 * b31;
+		out[oo + Matrix4.M22] = a20 * b02 + a21 * b12 + a22 * b22 + a23 * b32;
+		out[oo + Matrix4.M23] = a20 * b03 + a21 * b13 + a22 * b23 + a23 * b33;
+		out[oo + Matrix4.M30] = a30 * b00 + a31 * b10 + a32 * b20 + a33 * b30;
+		out[oo + Matrix4.M31] = a30 * b01 + a31 * b11 + a32 * b21 + a33 * b31;
+		out[oo + Matrix4.M32] = a30 * b02 + a31 * b12 + a32 * b22 + a33 * b32;
+		out[oo + Matrix4.M33] = a30 * b03 + a31 * b13 + a32 * b23 + a33 * b33;
+	}
+
 	public static void mul(final Matrix4 dest, final Matrix4 left, final Matrix4 right) {
 		dest.set(left); // TODO better performance here, remove the extra
 						// copying

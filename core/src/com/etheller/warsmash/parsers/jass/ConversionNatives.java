@@ -465,7 +465,7 @@ final class ConversionNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final String key = arguments.get(0).visit(StringJassValueVisitor.getInstance());
 					if (key == null) {
-						return new StringJassValue("");
+						return StringJassValue.of(null);
 					}
 					// 1.32+ dialogue keys (SetDialogueSpeakerNameKey "TRIGSTR_405") are map string keys too.
 					if (key.startsWith(WTS.KEY_PREFIX)) {

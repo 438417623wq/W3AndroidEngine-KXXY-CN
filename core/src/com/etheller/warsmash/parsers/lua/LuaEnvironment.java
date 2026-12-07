@@ -17,6 +17,8 @@ import com.etheller.interpreter.ast.function.JassParameter;
 import com.etheller.interpreter.ast.function.NativeJassFunction;
 import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.interpreter.ast.scope.TriggerExecutionScope;
+import com.etheller.interpreter.ast.util.CAllocatedHandle;
+import com.etheller.interpreter.ast.util.HandleReferences;
 import com.etheller.interpreter.ast.util.JassNumbers;
 import com.etheller.interpreter.ast.util.JassStrings;
 import com.etheller.interpreter.ast.value.ArrayJassValue;
@@ -96,7 +98,7 @@ public final class LuaEnvironment implements AutoCloseable {
 			// Generated scripts keep their real globals in this table and fill it by calling it with a function.
 			"do",
 			"  local store = {}",
-			"  _G.globals = setmetatable({}, {",
+			"  globals = setmetatable({}, {",
 			"    __index = function(t, k) local v = store[k] if v ~= nil then return v end return _G[k] end,",
 			"    __newindex = function(t, k, v)",
 			"      local old = store[k]",
@@ -287,7 +289,7 @@ public final class LuaEnvironment implements AutoCloseable {
 				&& (name.startsWith("Destroy") || REMOVING_NATIVES.contains(name));
 	}
 
-	private static final String[] SLEEPING_NATIVES = { "TriggerSleepAction", "TriggerWaitForSound" };
+	private static final String[] SLEEPING_NATIVES = { "TriggerSleepAction", "TriggerWaitForSound", "Sleep" };
 	/** Natives that run their code at once and keep nothing of it. */
 	private static final Set<String> CODE_ONLY_DURING_CALL = new java.util.HashSet<>(
 			java.util.Arrays.asList("ForGroup", "ForForce", "EnumDestructablesInRect", "EnumItemsInRect"));
@@ -397,10 +399,26 @@ public final class LuaEnvironment implements AutoCloseable {
 	}
 
 	/**
+	 * Run by a wait before the thread yields: every transpiled local that points at a handle by its starting value
+	 * only (its __c_ flag is false) counts that handle now, in the functions of the whole stack, as the interpreter does.
+	 */
+	private static final String SLEEP_COUNT = "__wc_count = (function() local getinfo, getlocal, setlocal, sub = "
+			+ "debug.getinfo, debug.getlocal, debug.setlocal, string.sub "
+			+ "return function() local level = 2 while getinfo(level, 'l') do "
+			+ "local values, pending, i = {}, {}, 1 "
+			+ "while true do local name, value = getlocal(level, i) if not name then break end "
+			+ "if sub(name, 1, 4) == '__c_' then if value == false then pending[#pending + 1] = i end "
+			+ "else values[name] = value end i = i + 1 end "
+			+ "for _, index in ipairs(pending) do local name = getlocal(level, index) "
+			+ "local value = values[sub(name, 5)] if value ~= nil then __href(nil, value) end "
+			+ "setlocal(level, index, true) end "
+			+ "level = level + 1 end end end)() ";
+
+	/**
 	 * What the game's Lua does not have: no debug library and no collectgarbage. The engine keeps the traceback for its own
 	 * error reports.
 	 */
-	private static final String HIDDEN_LIBRARIES = "__wc_traceback = debug.traceback _G.debug = nil "
+	private static final String HIDDEN_LIBRARIES = SLEEP_COUNT + "__wc_traceback = debug.traceback _G.debug = nil "
 			+ "_G.collectgarbage = nil";
 
 	/** The registry's key of the engine's own table: what it defines for itself, out of the script's globals. */
@@ -464,6 +482,21 @@ public final class LuaEnvironment implements AutoCloseable {
 		registerEngine("__i2r", state -> {
 			state.pushNumber(JassNumbers.fromInt((int) state.toInteger(1)));
 			return 1;
+		});
+		// The variables of transpiled JASS count the handles they point at, as the interpreter's do.
+		registerEngine("__href", state -> {
+			HandleReferences.replace(this.handles.objectOf(state.toLightUserdata(1)),
+					this.handles.objectOf(state.toLightUserdata(2)));
+			return 0;
+		});
+		registerEngine("__hkeep", state -> {
+			for (int i = 1; i <= state.getTop(); i++) {
+				final Object handle = this.handles.objectOf(state.toLightUserdata(i));
+				if (handle instanceof CAllocatedHandle) {
+					((CAllocatedHandle) handle).keepHandleId();
+				}
+			}
+			return 0;
 		});
 	}
 
@@ -538,6 +571,68 @@ public final class LuaEnvironment implements AutoCloseable {
 			this.nativeNames.add(entry.getValue());
 			this.lua.register(entry.getValue(), new LuaNative(function));
 		}
+	}
+
+	private static final java.util.regex.Pattern COMMON_AI_NATIVE = java.util.regex.Pattern
+			.compile("^\\s*native\\s+(\\w+)\\s+takes\\s+(.*?)\\s+returns\\s+(\\w+)", java.util.regex.Pattern.MULTILINE);
+
+	/**
+	 * The natives common.ai declares are globals of the script too. The ones the game has code for outside a computer
+	 * player's script (Sleep, the Debug and DisplayText ones) run that code; the others act on the script of one computer
+	 * player, which a map's script is not, so a call from it does nothing and reads as nothing.
+	 *
+	 * @param commonAi the text of common.ai
+	 * @param natives the natives the game made code for, or null
+	 * @return the names that were added
+	 */
+	public List<String> bindCommonAiNatives(final String commonAi,
+			final com.etheller.interpreter.ast.function.JassNativeManager natives) {
+		final List<String> added = new ArrayList<>();
+		final java.util.regex.Matcher matcher = COMMON_AI_NATIVE.matcher(commonAi);
+		while (matcher.find()) {
+			final String name = matcher.group(1);
+			this.lua.getGlobal(name);
+			final boolean exists = this.lua.type(-1) != LuaState.TYPE_NIL;
+			this.lua.pop(1);
+			if (exists) {
+				continue;
+			}
+			final List<JassParameter> parameters = new ArrayList<>();
+			final JassType returnType;
+			try {
+				final String takes = matcher.group(2).trim();
+				if (!"nothing".equals(takes)) {
+					for (final String part : takes.split(",")) {
+						final String[] words = part.trim().split("\\s+");
+						parameters.add(new JassParameter(this.globalScope.parseType(words[0]), words[1]));
+					}
+				}
+				returnType = this.globalScope.parseType(matcher.group(3));
+			}
+			catch (final RuntimeException e) {
+				Log.warn("Lua: common.ai native " + name + " has a type the game does not know: " + e.getMessage());
+				continue;
+			}
+			com.etheller.interpreter.ast.function.JassFunction code = natives == null ? null
+					: natives.getUndeclaredNative(name);
+			if (code == null) {
+				code = (arguments, scope, trigger) -> {
+					if (this.missingReported.add(name)) {
+						Log.warn("Lua: common.ai native " + name
+								+ " acts on a computer player's script; the call from a map script does nothing");
+					}
+					return returnType == JassType.NOTHING ? null : returnType.getNullValue();
+				};
+			}
+			this.lua.register(name, new LuaNative(new NativeJassFunction(parameters, returnType, name, code)));
+			added.add(name);
+		}
+		if (!added.isEmpty()) {
+			// a saved game names the functions the game gives a script, as __wc_freeze_perms does for the others
+			runEngine("for name in ('" + String.join(",", added) + "'):gmatch('[^,]+') do local f = _G[name] "
+					+ "if __wc_perms[f] == nil then __wc_perms[f] = 'wc._G.' .. name end end");
+		}
+		return added;
 	}
 
 	private final class LuaNative implements LuaFunction {
@@ -631,9 +726,14 @@ public final class LuaEnvironment implements AutoCloseable {
 				}
 			}
 			state.setTop(0);
+			final boolean yields = this.sleeps && (active != null) && (current != null)
+					&& (current == active.getThread()) && current.isSleeping();
+			if (yields) {
+				getEngine("__wc_count");
+				state.call(0, 0);
+			}
 			final int pushed = pushJassValue(withoutNullObject(result)) ? 1 : 0;
-			if (this.sleeps && (active != null) && (current != null) && (current == active.getThread())
-					&& current.isSleeping()) {
+			if (yields) {
 				return state.yield(pushed);
 			}
 			return pushed;

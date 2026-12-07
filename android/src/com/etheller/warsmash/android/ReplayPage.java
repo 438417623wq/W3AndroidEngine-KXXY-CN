@@ -34,7 +34,7 @@ final class ReplayPage extends LauncherViews {
 	private List<GameCatalog.ReplayEntry> replays;
 	private FrameLayout replayInfo;
 	private LauncherKit.GlueButton viewReplayButton;
-	private LauncherKit.GlueButton deleteReplayButton;
+	private static final float EDIT_SIZE = 56;
 
 	ReplayPage(final LauncherActivity activity) {
 		super(activity);
@@ -45,23 +45,21 @@ final class ReplayPage extends LauncherViews {
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_REPLAY);
-		final FrameLayout content = content(view, 0);
+		// On the phone the list reaches the bottom, where the other layout has its buttons.
+		final float extra = t ? 0 : b.fullExtra();
+		final FrameLayout content = content(view, extra);
 		final float listW = t ? 1300 : 700;
-		final FrameLayout listPanel = framed(content, 0, 0, listW, b.contentH);
+		final FrameLayout listPanel = framed(content, 0, 0, listW, b.contentH + extra);
 		final float infoX = t ? 1340 : 716;
 		this.replayInfo = framed(content, infoX, 0, b.contentW - infoX, b.contentH);
 		final float frame = b.pageInset;
 		final TextView note = text(getString(R.string.game_loading_list), b.body, this.activity.art.text2());
 		place(listPanel, note, frame, frame, listW - (2 * frame), -1);
-		action(view, 0, glueLabel("BACK", getString(R.string.launcher_back)), v -> this.activity.homePage.showHome());
-		this.deleteReplayButton = action(view, 1, glueLabel("DELETE"), v -> askDeleteReplay());
-		this.deleteReplayButton.setTone(LauncherKit.GlueButton.TONE_DANGER);
-		this.viewReplayButton = action(view, 2,
-				this.activity.art.reforged() ? glueLabel("WATCH_REPLAY")
-				: glueLabel("KEY_VIEW_REPLAY"),
-				v -> startReplay());
+		final CharSequence watch = this.activity.art.reforged() ? glueLabel("WATCH_REPLAY") : glueLabel("KEY_VIEW_REPLAY");
+		// On the phone the main button is as wide as the frame above it, as Load is.
+		this.viewReplayButton = t ? action(view, 2, watch, v -> startReplay())
+				: action(view, 2, b.contentX + infoX, b.contentW - infoX, watch, v -> startReplay());
 		this.viewReplayButton.setTone(LauncherKit.GlueButton.TONE_CONFIRM);
-		this.deleteReplayButton.setEnabled(false);
 		this.viewReplayButton.setEnabled(false);
 		this.activity.setPage(view, LauncherActivity.PAGE_REPLAY);
 		final int generation = this.activity.generation;
@@ -115,7 +113,7 @@ final class ReplayPage extends LauncherViews {
 		final float frame = b.pageInset;
 		final float rowH = t ? 150 : 96;
 		final LinearLayout rows = scrollList(listPanel, frame, frame + (t ? 8 : 4), rowW,
-				b.contentH - (2 * frame) - (t ? 8 : 4));
+				b.contentH + (t ? 0 : b.fullExtra()) - (2 * frame) - (t ? 8 : 4));
 		final GameCatalog.ReplayEntry chosen = chosenReplay();
 		final List<View> replayRows = new ArrayList<>();
 		final DateFormat format = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT);
@@ -156,6 +154,7 @@ final class ReplayPage extends LauncherViews {
 			final LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0,
 					ViewGroup.LayoutParams.WRAP_CONTENT, 1);
 			textParams.leftMargin = px(16);
+			textParams.rightMargin = px(t ? 0 : 14);
 			row.addView(texts, textParams);
 			final TextView when = text(t ? format.format(new Date(entry.recorded)) : CampaignChoice.elapsed(entry.length),
 					t ? 30 : 19, playable ? this.activity.art.text2() : LauncherKit.DISABLED);
@@ -163,6 +162,11 @@ final class ReplayPage extends LauncherViews {
 					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 			whenParams.leftMargin = px(12);
 			row.addView(when, whenParams);
+			final float deleteSize = rowH * (t ? 0.4f : 0.56f);
+			final LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(px(deleteSize), px(deleteSize));
+			deleteParams.leftMargin = px(20);
+			row.addView(rowDelete(deleteSize, glue("DELETE") + " " + entry.name, v -> askDeleteReplay(entry)),
+					deleteParams);
 			row.setContentDescription(entry.unsupported
 					? entry.name + ", " + getString(R.string.replay_not_supported, entry.version)
 					: entry.name);
@@ -197,7 +201,6 @@ final class ReplayPage extends LauncherViews {
 		info.removeAllViews();
 		final boolean playable = entry.playable();
 		this.viewReplayButton.setEnabled(playable || entry.canTryAnyway());
-		this.deleteReplayButton.setEnabled(true);
 		final float frame = b.pageInset;
 		final float w = b.contentW - (t ? 1340 : 716);
 		final float inner = w - (2 * frame);
@@ -205,7 +208,16 @@ final class ReplayPage extends LauncherViews {
 		title.setGravity(t ? Gravity.CENTER_HORIZONTAL : Gravity.START);
 		title.setSingleLine(true);
 		title.setEllipsize(TextUtils.TruncateAt.END);
-		place(info, title, frame, frame, inner, -1);
+		if (t) {
+			place(info, title, frame, frame, inner, -1);
+		}
+		else {
+			// On the phone the blue edit button stands after the name and renames the replay.
+			title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+			place(info, title, frame, frame, inner - EDIT_SIZE - 10, EDIT_SIZE);
+			place(info, editButton(EDIT_SIZE, getString(R.string.replay_rename), v -> showRenameReplay(entry)),
+					(frame + inner) - EDIT_SIZE, frame, EDIT_SIZE, EDIT_SIZE);
+		}
 		final float picture = t ? 400 : 150;
 		final ImageView minimap = new ImageView(this.activity);
 		minimap.setScaleType(ImageView.ScaleType.FIT_XY);
@@ -216,7 +228,7 @@ final class ReplayPage extends LauncherViews {
 		if (!playable) {
 			minimap.setAlpha(0.5f);
 		}
-		final float pictureY = frame + (t ? 76 : 48);
+		final float pictureY = frame + (t ? 76 : EDIT_SIZE + 6);
 		place(info, minimap, t ? (w - picture) / 2 : frame, pictureY, picture, picture);
 		final float factsX = t ? frame + 12 : frame + picture + 14;
 		final float factsY = t ? pictureY + picture + 32 : pictureY;
@@ -251,7 +263,10 @@ final class ReplayPage extends LauncherViews {
 			final TextView reason = lines(entry.unsupported ? why : glue("REPLAY_CONFIRM") + "\n" + why, size, ERROR,
 					4);
 			place(info, reason, factsX, y + (step * 0.3f), factsW, -1);
-			y += step * 3.5f;
+			// The players start below the lines the reason really takes.
+			reason.measure(View.MeasureSpec.makeMeasureSpec(px(factsW), View.MeasureSpec.EXACTLY),
+					View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+			y += Math.max(step * 3.5f, (step * 0.6f) + (reason.getMeasuredHeight() * 100f / px(100)));
 		}
 		else {
 			y = Math.max(y, pictureY + picture) + (step * 0.3f);
@@ -260,7 +275,7 @@ final class ReplayPage extends LauncherViews {
 		final float playersW = t ? factsW : inner;
 		final float square = size * 0.8f;
 		for (final GameCatalog.ReplayPlayer player : entry.players) {
-			if ((y + step) > (b.contentH - frame - (t ? 120 : 100))) {
+			if ((y + step) > (b.contentH - frame - (t ? 120 : 4))) {
 				break;
 			}
 			final View color = new View(this.activity);
@@ -284,11 +299,13 @@ final class ReplayPage extends LauncherViews {
 			place(info, race, playersX + (playersW * 0.6f), y, playersW * 0.4f, -1);
 			y += step;
 		}
-		final float renameW = t ? 320 : 220;
-		final float renameH = t ? 112 : 96;
-		final LauncherKit.GlueButton rename = button(getString(R.string.replay_rename), renameH, b.buttonText,
-				v -> showRenameReplay(entry));
-		place(info, rename, w - frame - renameW, b.contentH - frame - renameH, renameW, renameH);
+		if (t) {
+			final float renameW = 320;
+			final float renameH = 112;
+			final LauncherKit.GlueButton rename = button(getString(R.string.replay_rename), renameH, b.buttonText,
+					v -> showRenameReplay(entry));
+			place(info, rename, w - frame - renameW, b.contentH - frame - renameH, renameW, renameH);
+		}
 		if (entry.mapFile == null) {
 			return;
 		}
@@ -302,8 +319,7 @@ final class ReplayPage extends LauncherViews {
 		});
 	}
 
-	private void askDeleteReplay() {
-		final GameCatalog.ReplayEntry entry = this.replays == null ? null : chosenReplay();
+	private void askDeleteReplay(final GameCatalog.ReplayEntry entry) {
 		if (entry == null) {
 			return;
 		}
@@ -321,11 +337,15 @@ final class ReplayPage extends LauncherViews {
 
 	private void startReplay() {
 		final GameCatalog.ReplayEntry entry = this.replays == null ? null : chosenReplay();
-		if (entry == null) {
-			return;
+		if (entry != null) {
+			play(entry, LauncherActivity.PAGE_REPLAY);
 		}
+	}
+
+	/** Plays a replay of the list, as its page does; the launcher is on {@code returnPage} again when it is over. */
+	void play(final GameCatalog.ReplayEntry entry, final int returnPage) {
 		if (entry.playable()) {
-			this.activity.launchGame(LaunchRequest.replay(entry), LauncherActivity.PAGE_REPLAY);
+			this.activity.launchGame(LaunchRequest.replay(entry), returnPage);
 		}
 		else if (entry.canTryAnyway()) {
 			// The original asks before it plays a replay of another version, ignoring the recorded checksums.
@@ -334,7 +354,7 @@ final class ReplayPage extends LauncherViews {
 					new CharSequence[] { glueLabel("NO", getString(R.string.game_no)),
 						glueLabel("YES", getString(R.string.game_yes)) },
 					new Runnable[] { null, () -> this.activity.launchGame(LaunchRequest.replay(entry, true),
-							LauncherActivity.PAGE_REPLAY) });
+							returnPage) });
 		}
 	}
 

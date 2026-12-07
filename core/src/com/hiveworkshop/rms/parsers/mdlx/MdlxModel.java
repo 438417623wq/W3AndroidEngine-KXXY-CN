@@ -109,9 +109,26 @@ public class MdlxModel {
 		if ((buffer.get(0) == 77) && (buffer.get(1) == 68) && (buffer.get(2) == 76) && (buffer.get(3) == 88)) {
 			loadMdx(buffer);
 		}
-		else {
+		else if (isText(buffer)) {
 			loadMdl(buffer);
 		}
+		else {
+			throw new IllegalStateException("Not a model: the file is neither MDX nor MDL text (it starts with "
+					+ String.format("%02x %02x %02x %02x", buffer.get(0), buffer.get(1), buffer.get(2), buffer.get(3))
+					+ ")");
+		}
+	}
+
+	/** MDL is text; a file with control bytes in its start is something else (damaged, packed or protected). */
+	private static boolean isText(final ByteBuffer buffer) {
+		final int end = Math.min(buffer.limit(), 256);
+		for (int i = 0; i < end; i++) {
+			final int c = buffer.get(i) & 0xFF;
+			if ((c < 9) || ((c > 13) && (c < 32))) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	public void loadMdx(final ByteBuffer buffer) {
@@ -216,7 +233,10 @@ public class MdlxModel {
 			loadBindPoseChunk(reader, size);
 			break;
 		default:
-			Log.warn("Unknown chunk: " + new War3ID(tag));
+			// The game reads a chunk by its size and skips the ones it has no use for (no model of the installed game
+			// has MDVI, model tools add such chunks); it is kept so that a saved model holds it again.
+			Log.info("Model " + this.name + ": chunk " + new War3ID(tag) + " (" + size
+					+ " bytes) is not one the game reads; it is kept and not used");
 			this.unknownChunks.add(new MdlxUnknownChunk(reader, size, new War3ID(tag)));
 			break;
 		}
@@ -478,7 +498,25 @@ public class MdlxModel {
 				loadBindPoseBlock(stream);
 				break;
 			default:
-				throw new IllegalStateException("Unsupported block: " + token);
+				// A block of a newer editor or tool: its braces say where it ends, and the model keeps the rest.
+				Log.warn("Unsupported MDL block skipped: " + token);
+				skipBlock(stream);
+			}
+		}
+	}
+
+	private static void skipBlock(final MdlTokenInputStream stream) {
+		String token;
+		while (((token = stream.read()) != null) && !"{".equals(token)) {
+			// the name or the count of the block
+		}
+		int depth = 1;
+		while ((depth > 0) && ((token = stream.read()) != null)) {
+			if ("{".equals(token)) {
+				depth++;
+			}
+			else if ("}".equals(token)) {
+				depth--;
 			}
 		}
 	}

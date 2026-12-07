@@ -124,6 +124,16 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 	}
 
 	@Override
+	public boolean isChanneling() {
+		return this.doneEffect && this.channeling;
+	}
+
+	@Override
+	public boolean isInBackswing() {
+		return this.doneEffect && !this.channeling;
+	}
+
+	@Override
 	public CBehavior reset(final CSimulation game, final AbilityPointTarget target, final boolean autoOrder) {
 		this.doneCastTime = false;
 		this.doneEffect = false;
@@ -489,9 +499,16 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 		return null;
 	}
 
+	/** An item ability of an item that is in no inventory slot is used the moment it is picked up; a carried item casts. */
+	private boolean usedOnPickup() {
+		final Object slot = this.localStore.get(ABLocalStoreKeys.ITEMSLOT);
+		return (this.ability.getItem() != null) && this.ability.getItem().getItemType().isActivelyUsed()
+				&& ((slot == null) || (((Integer) slot) < 0));
+	}
+
 	@Override
 	public void begin(final CSimulation game) {
-		if (ability.getItem() != null && ability.getItem().getItemType().isActivelyUsed()) {
+		if (usedOnPickup()) {
 			// This is for runes/glyphs that use on pickup. We will never see an update loop
 			// for these
 
@@ -610,6 +627,9 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 	}
 
 	public void setCastId(int castId) {
+		if (castId != this.castId) {
+			ABLocalStoreKeys.cleanUpEndedCast(this.localStore, this.castId);
+		}
 		this.previousCastId = this.castId;
 		this.castId = castId;
 	}

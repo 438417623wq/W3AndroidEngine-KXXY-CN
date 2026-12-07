@@ -26,14 +26,26 @@ public class CAbilityItemExperienceGain extends AbstractCAbilityItemInstantUse {
 	public boolean checkBeforeQueue(final CSimulation game, final CUnit caster, final int playerIndex,
 			final int orderId, final boolean autoOrder, final AbilityTarget target) {
 		if (orderId == OrderIds.itemxpgain) {
-			final CAbilityHero heroData = caster.getHeroData();
-			heroData.addXp(game, caster, this.xpToGain, true);
-			game.createTemporarySpellEffectOnUnit(caster, getAlias(), CEffectType.CASTER);
+			useNow(game, caster, () -> gainXp(game, caster));
 			return false;
 		}
 		else {
 			return true;
 		}
+	}
+
+	private void gainXp(final CSimulation game, final CUnit caster) {
+		final CAbilityHero heroData = caster.getHeroData();
+		if (heroData == null) {
+			return;
+		}
+		heroData.addXp(game, caster, this.xpToGain, true);
+		game.createTemporarySpellEffectOnUnit(caster, getAlias(), CEffectType.CASTER);
+	}
+
+	@Override
+	protected boolean hasInstantSpellForm() {
+		return true;
 	}
 
 	@Override

@@ -51,7 +51,7 @@ import com.hiveworkshop.json.JSONObject;
 import com.hiveworkshop.json.JSONTokener;
 
 public class CascDataSource implements DataSource {
-	private final PathIndex.Prefix[] indexPrefixes;
+	private PathIndex.Prefix[] indexPrefixes;
 	private final Mount mount;
 	private Map<String, String> fileAliases = Collections.emptyMap();
 	/** The hash codes of the alias sources, so that a path without an alias is looked up without normalizing it. */
@@ -76,6 +76,7 @@ public class CascDataSource implements DataSource {
 		catch (final IOException e) {
 			throw new RuntimeException(e);
 		}
+		useArchiveLayout(prefixes);
 		try {
 			if (this.has("filealiases.json")) {
 				try (InputStream stream = this.getResourceAsStream("filealiases.json")) {
@@ -94,6 +95,40 @@ public class CascDataSource implements DataSource {
 		catch (final RuntimeException e) {
 			Mount.release(this.mount);
 			throw e;
+		}
+	}
+
+	/**
+	 * 1.30 keeps the Classic files in folders named like its old archives ("war3.mpq", "enus-war3local.mpq") instead of
+	 * "war3.w3mod". When the prefixes name the w3mod layout and the storage has only the archive one, the same layers
+	 * are read from the archive folders.
+	 */
+	private void useArchiveLayout(final String[] reversedPrefixes) {
+		final String probe = "units\\unitdata.slk";
+		if ((this.mount.index.indexOf("war3.w3mod", probe) >= 0) || (this.mount.index.indexOf("war3.mpq", probe) < 0)) {
+			return;
+		}
+		String locale = null;
+		boolean w3mod = false;
+		for (final String prefix : reversedPrefixes) {
+			final String lower = prefix.toLowerCase(Locale.ROOT);
+			w3mod |= lower.startsWith("war3.w3mod");
+			final int at = lower.indexOf("_locales\\");
+			if ((at >= 0) && lower.endsWith(".w3mod")) {
+				locale = lower.substring(at + "_locales\\".length(), lower.length() - ".w3mod".length());
+			}
+		}
+		if (!w3mod) {
+			return;
+		}
+		final List<String> archives = new ArrayList<>();
+		if (locale != null) {
+			archives.add(locale + "-war3local.mpq");
+		}
+		archives.add("war3.mpq");
+		this.indexPrefixes = new PathIndex.Prefix[archives.size()];
+		for (int i = 0; i < this.indexPrefixes.length; i++) {
+			this.indexPrefixes[i] = new PathIndex.Prefix(archives.get(i));
 		}
 	}
 

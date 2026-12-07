@@ -2,6 +2,7 @@ package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import com.badlogic.gdx.Gdx;
@@ -9,6 +10,8 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.etheller.warsmash.datasources.GraphicsSettings;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
+import com.etheller.warsmash.input.touch.TouchLayout;
+import com.etheller.warsmash.launcher.TouchHudLayoutStore;
 import com.etheller.warsmash.launcher.CustomFolderChooser;
 import com.etheller.warsmash.launcher.LauncherOptions;
 import com.etheller.warsmash.launcher.RenderScaleStore;
@@ -46,6 +49,15 @@ final class GameOptionsDialog {
 			return false;
 		}
 
+		/** Whether this menu is a game's, whose touch buttons the player can arrange on the interface. */
+		default boolean offersTouchLayoutEditor() {
+			return false;
+		}
+
+		/** The player asked to arrange the touch buttons; the menu is over and the editor opens on the interface. */
+		default void touchLayoutEditorRequested() {
+		}
+
 		/** The player chose the folder to keep their own maps in (null: none); the game uses it from now on. */
 		default void customFolderChosen(final File folder) {
 		}
@@ -54,6 +66,9 @@ final class GameOptionsDialog {
 	// The data gives the panel no size of its own; it shares the backdrop of the main panel of the game menu.
 	private static final float PANEL_WIDTH = 0.288f;
 	private static final float PANEL_HEIGHT = 0.384f;
+	private static final float TOUCH_ROWS_HEIGHT = 0.07f;
+	/** One more button's line, which the Hero Arena scheme adds under the other two. */
+	private static final float ARENA_ROW_HEIGHT = 0.032f;
 
 	private final GameUI rootFrame;
 	private final Viewport uiViewport;
@@ -67,6 +82,12 @@ final class GameOptionsDialog {
 	private UIFrame optionsPanel;
 	private UIFrame bottomPanel;
 	private UIFrame activePanel;
+	private UIFrame gameplayPanel;
+	private boolean touchRows;
+	private int optionButtons;
+	private GlueTextButtonFrame schemeButton;
+	private GlueTextButtonFrame editorButton;
+	private GlueTextButtonFrame multiboardButton;
 	private Runnable activeWrite;
 	private boolean showing;
 
@@ -85,6 +106,8 @@ final class GameOptionsDialog {
 	private int unitShadows;
 	private int renderScale;
 	private int frameCap;
+	private int perfIndicator;
+	private PopupMenuFrame perfIndicatorMenu;
 	private PopupMenuFrame renderScaleMenu;
 	private PopupMenuFrame frameCapMenu;
 
@@ -191,6 +214,7 @@ final class GameOptionsDialog {
 		this.bottomPanel = frame("BottomButtonPanel");
 
 		final UIFrame gameplayPanel = frame("GameplayPanel");
+		this.gameplayPanel = gameplayPanel;
 		final UIFrame videoPanel = frame("VideoPanel");
 		final UIFrame soundPanel = frame("SoundPanel");
 		frame("NetworkPanel").setVisible(false);
@@ -243,6 +267,129 @@ final class GameOptionsDialog {
 				"OPTIONS_NEW_HERO_BARS",
 				this.rootFrame.smashString("SMASH_NEW_HERO_BARS", "New hero bars"));
 		addCustomFolderRow();
+		addTouchLayoutRow();
+	}
+
+	/**
+	 * Two buttons in the place the hidden lines leave free: the touch scheme, which takes the next one of
+	 * {@link TouchLayout} at each press and applies at once (the mouse scheme is never switched to or from in a game),
+	 * and the editor of the touch buttons.
+	 */
+	private void addTouchLayoutRow() {
+		final UIFrame above = frame("NewHeroBarsCheckBox");
+		if (!this.host.offersTouchLayoutEditor() || !TouchInputRouter.isActive() || (above == null)
+				|| !(above.getParent() instanceof AbstractUIFrame)
+				|| (this.rootFrame.getTemplates().getFrame("EscMenuButtonTemplate") == null)) {
+			return;
+		}
+		final GlueTextButtonFrame scheme = touchButton(above, null, "");
+		if (scheme == null) {
+			return;
+		}
+		this.touchRows = true;
+		this.schemeButton = scheme;
+		showTouchScheme(scheme);
+		scheme.setOnClick(() -> {
+			final TouchHudLayoutStore store = TouchHudLayoutStore.Holder.get();
+			final TouchLayout[] all = TouchLayout.selectable((store != null) && store.experimentalControls());
+			final TouchLayout next = all[(TouchLayout.indexOf(all, TouchInputRouter.installedRouter().touchLayout()) + 1)
+					% all.length];
+			final TouchInputRouter router = TouchInputRouter.installedRouter();
+			if (router != null) {
+				router.setTouchLayout(next);
+			}
+			if (store != null) {
+				store.saveTouchLayout(next);
+			}
+			showTouchScheme(scheme);
+		});
+		final GlueTextButtonFrame editor = touchButton(scheme, this.rootFrame.smashString("SMASH_TOUCH_STICK",
+				"Hero Stick..."), null);
+		this.editorButton = editor;
+		if (editor != null) {
+			editor.setOnClick(() -> {
+				close();
+				this.host.touchLayoutEditorRequested();
+			});
+		}
+		final GlueTextButtonFrame multiboard = touchButton(editor != null ? editor : scheme, "", null);
+		this.multiboardButton = multiboard;
+		if (multiboard != null) {
+			multiboard.setOnClick(() -> {
+				final TouchHudLayoutStore store = TouchHudLayoutStore.Holder.get();
+				if (store != null) {
+					store.saveArenaMultiboard(!store.arenaMultiboard());
+				}
+				showMultiboardChoice();
+				this.host.applied();
+			});
+		}
+	}
+
+	/** Whether the touch scheme in force has a layout the player can edit here: the Hero Arena stick. */
+	static boolean offersLayoutEditor(final TouchLayout layout) {
+		return layout == TouchLayout.HERO_ARENA;
+	}
+
+	/** Whether the touch scheme in force hides the multiboards until the player turns them on here: the Hero Arena. */
+	static boolean offersMultiboardChoice(final TouchLayout layout) {
+		return layout == TouchLayout.HERO_ARENA;
+	}
+
+	private void showMultiboardChoice() {
+		if (this.multiboardButton == null) {
+			return;
+		}
+		final TouchHudLayoutStore store = TouchHudLayoutStore.Holder.get();
+		final boolean shown = (store != null) && store.arenaMultiboard();
+		this.multiboardButton.setVisible(offersMultiboardChoice(TouchInputRouter.installedRouter().touchLayout()));
+		if (this.multiboardButton.getButtonText() instanceof StringFrame) {
+			this.rootFrame.setText((StringFrame) this.multiboardButton.getButtonText(),
+					this.rootFrame.smashString("SMASH_TOUCH_MULTIBOARD", "Multiboard:") + " "
+							+ this.rootFrame.smashString(shown ? "SMASH_TOUCH_SHOWN" : "SMASH_TOUCH_HIDDEN",
+									shown ? "Shown" : "Hidden"));
+		}
+	}
+
+	private void showTouchScheme(final GlueTextButtonFrame button) {
+		final TouchLayout layout = TouchInputRouter.installedRouter().touchLayout();
+		if (this.editorButton != null) {
+			this.editorButton.setVisible(offersLayoutEditor(layout));
+		}
+		showMultiboardChoice();
+		if (this.activePanel == this.gameplayPanel) {
+			fit();
+		}
+		if (button.getButtonText() instanceof StringFrame) {
+			this.rootFrame.setText((StringFrame) button.getButtonText(),
+					this.rootFrame.smashString("SMASH_TOUCH_CONTROLS", "Touch controls:") + " "
+							+ this.rootFrame.smashString("SMASH_LAYOUT_" + layout.textKey.toUpperCase(java.util.Locale.ROOT),
+									layout.englishName));
+		}
+	}
+
+	private GlueTextButtonFrame touchButton(final UIFrame above, final String label, final String unused) {
+		return textButton("SmashOptionsButton" + this.optionButtons++, label == null ? "" : label, above);
+	}
+
+	/**
+	 * A button of the menu's own look under another frame, made as the menu's other added buttons are: the text is a
+	 * frame of its own that the button names, which a button made from the bare template does not have. Null when
+	 * the data lacks the templates.
+	 */
+	private GlueTextButtonFrame textButton(final String name, final String label, final UIFrame above) {
+		if (!(above.getParent() instanceof AbstractUIFrame)) {
+			return null;
+		}
+		final AbstractUIFrame panel = (AbstractUIFrame) above.getParent();
+		final GlueTextButtonFrame made = MenuButtons.make(this.rootFrame, name, label, panel, 0.2f, 0.028f);
+		if (made == null) {
+			return null;
+		}
+		made.addSetPoint(new SetPoint(FramePoint.TOPLEFT, above, FramePoint.BOTTOMLEFT, 0,
+				GameUI.convertY(this.uiViewport, -0.004f)));
+		panel.add(made);
+		return made;
 	}
 
 	/**
@@ -259,20 +406,11 @@ final class GameOptionsDialog {
 			return;
 		}
 		final AbstractUIFrame panel = (AbstractUIFrame) above.getParent();
-		final UIFrame made = this.rootFrame.createFrame("EscMenuButtonTemplate", panel, 0, 0);
-		if (!(made instanceof GlueTextButtonFrame)) {
+		final GlueTextButtonFrame button = textButton("SmashCustomFolderButton",
+				this.rootFrame.smashString("SMASH_CUSTOM_CONTENT_FOLDER", "Custom Content Folder..."), above);
+		if (button == null) {
 			return;
 		}
-		final GlueTextButtonFrame button = (GlueTextButtonFrame) made;
-		button.setWidth(GameUI.convertX(this.uiViewport, 0.2f));
-		button.setHeight(GameUI.convertY(this.uiViewport, 0.028f));
-		button.addSetPoint(new SetPoint(FramePoint.TOPLEFT, above, FramePoint.BOTTOMLEFT, 0,
-				GameUI.convertY(this.uiViewport, -0.004f)));
-		if (button.getButtonText() instanceof StringFrame) {
-			this.rootFrame.setText((StringFrame) button.getButtonText(),
-					this.rootFrame.smashString("SMASH_CUSTOM_CONTENT_FOLDER", "Custom Content Folder..."));
-		}
-		panel.add(button);
 
 		final FrameDefinition label = new FrameDefinition(FrameClass.Frame, "TEXT", "CustomFolderValue");
 		label.inheritFrom(labelTemplate, false);
@@ -336,12 +474,19 @@ final class GameOptionsDialog {
 			// The screen's own refresh always syncs here and the screen has one fixed mode, so these lines are left
 			// out and the ones below move up.
 			this.vSync = null;
-			hide("VSyncLabel", "VSyncCheckBox", "WindowModeLabel", "EscOptionsWindowModeMenu", "ResolutionLabel",
-					"EscOptionsResolutionMenu");
+			hide("VSyncLabel", "VSyncCheckBox", "WindowModeLabel", "EscOptionsWindowModeMenu");
 			final UIFrame particlesLabel = frame("ParticlesLabel");
 			final UIFrame gammaLabel = frame("GammaLabel");
-			if ((particlesLabel != null) && (gammaLabel != null)) {
-				particlesLabel.addSetPoint(new SetPoint(FramePoint.TOPLEFT, gammaLabel, FramePoint.BOTTOMLEFT, 0,
+			// The resolution line stays, as the performance display's, and takes the place the lines above it left.
+			final UIFrame resolutionLabel = frame("ResolutionLabel");
+			UIFrame above = gammaLabel;
+			if ((resolutionLabel != null) && (gammaLabel != null)) {
+				resolutionLabel.addSetPoint(new SetPoint(FramePoint.TOPLEFT, gammaLabel, FramePoint.BOTTOMLEFT, 0,
+						GameUI.convertY(this.uiViewport, -0.03f)));
+				above = resolutionLabel;
+			}
+			if ((particlesLabel != null) && (above != null)) {
+				particlesLabel.addSetPoint(new SetPoint(FramePoint.TOPLEFT, above, FramePoint.BOTTOMLEFT, 0,
 						GameUI.convertY(this.uiViewport, -0.03f)));
 			}
 		}
@@ -350,7 +495,6 @@ final class GameOptionsDialog {
 		if (GameOptions.isVSyncAdjustable()) {
 			disablePopup("EscOptionsWindowModeMenu", this.rootFrame.getTemplates().getDecoratedString(
 					Gdx.graphics.isFullscreen() ? "WINDOW_MODE_FULLSCREEN" : "WINDOW_MODE_WINDOWED"));
-			disablePopup("EscOptionsResolutionMenu", Gdx.graphics.getWidth() + " x " + Gdx.graphics.getHeight());
 		}
 		// The panel has no lines for these two; the lights and occlusion lines, which no setting backs, make room.
 		final List<String> scales = new ArrayList<>();
@@ -372,8 +516,14 @@ final class GameOptionsDialog {
 		this.frameCapMenu = reuseLine("EscOptionsOcclusionMenu", "OcclusionLabel",
 				this.rootFrame.smashString("SMASH_FRAME_RATE_LIMIT", "Frame rate limit:"), caps,
 				index -> this.frameCap = index);
+		// The resolution line, which shows what no setting backs, makes room for the performance display.
+		this.perfIndicatorMenu = reuseLine("EscOptionsResolutionMenu", "ResolutionLabel",
+				this.rootFrame.smashString("SMASH_PERF_INDICATOR", "Performance display:"),
+				Arrays.asList(this.rootFrame.smashString("SMASH_PERF_OFF", "Off"), "FPS",
+						this.rootFrame.smashString("SMASH_PERF_FULL", "Full")),
+				index -> this.perfIndicator = index);
 		hide("ModelDetailLabel", "ModelDetailValue", "AnimQualityLabel", "AnimQualityValue", "TextureQualityLabel",
-				"TextureQualityValue", "ResolutionLabel", "ResolutionValue", "SpellFilterLabel", "SpellFilterValue",
+				"TextureQualityValue", "ResolutionValue", "SpellFilterLabel", "SpellFilterValue",
 				"SpellDetailLabel", "SpellDetailValue", "GammaValue");
 	}
 
@@ -527,6 +677,13 @@ final class GameOptionsDialog {
 	}
 
 	private void fit() {
+		// The two touch buttons take two lines under the usual ones, so the gameplay panel is taller with them.
+		float extra = (this.touchRows && (this.activePanel == this.gameplayPanel)) ? TOUCH_ROWS_HEIGHT : 0;
+		if ((extra > 0) && (this.multiboardButton != null)
+				&& offersMultiboardChoice(TouchInputRouter.installedRouter().touchLayout())) {
+			extra += ARENA_ROW_HEIGHT;
+		}
+		this.optionsPanel.setHeight(GameUI.convertY(this.uiViewport, PANEL_HEIGHT + extra));
 		SavedGameDialog.fit(this.holder, this.backdrop, this.optionsPanel, this.rootFrame, this.uiViewport);
 	}
 
@@ -547,6 +704,14 @@ final class GameOptionsDialog {
 
 	private void readGameplay() {
 		final GameOptions options = GameOptions.get();
+		// The labels are set again with the panel on view, where the text of a button made in a hidden panel shows.
+		if (this.schemeButton != null) {
+			showTouchScheme(this.schemeButton);
+		}
+		if ((this.editorButton != null) && (this.editorButton.getButtonText() instanceof StringFrame)) {
+			this.rootFrame.setText((StringFrame) this.editorButton.getButtonText(),
+					this.rootFrame.smashString("SMASH_TOUCH_STICK", "Hero Stick..."));
+		}
 		setSlider(this.mouseScroll, options.getMouseScroll());
 		setSlider(this.keyScroll, options.getKeyboardScroll());
 		check(this.mouseScrollDisable, options.isMouseScrollDisabled());
@@ -586,6 +751,10 @@ final class GameOptionsDialog {
 			this.frameCap = LauncherOptions.frameCapChoice(options.getFrameCap());
 			showPopupValue(this.frameCapMenu, this.frameCap);
 		}
+		if (this.perfIndicatorMenu != null) {
+			this.perfIndicator = options.getPerfIndicator();
+			showPopupValue(this.perfIndicatorMenu, this.perfIndicator);
+		}
 	}
 
 	private void writeVideo() {
@@ -603,6 +772,9 @@ final class GameOptionsDialog {
 		}
 		if (this.frameCapMenu != null) {
 			options.setFrameCap(LauncherOptions.FRAME_CAPS[this.frameCap]);
+		}
+		if (this.perfIndicatorMenu != null) {
+			options.setPerfIndicator(this.perfIndicator);
 		}
 	}
 

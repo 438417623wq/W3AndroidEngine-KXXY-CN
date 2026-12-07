@@ -270,6 +270,11 @@ final class MeleeUIInfoPanel {
 				.getFrameByName("SimpleDestructableNameValue", 0);
 		this.ui.simpleInfoPanelDestructableDetail.setVisible(false);
 
+		// The hold's name and description lines, kept for scripts: the selected transport's cargo is drawn as the
+		// unit icons of the unit panel.
+		this.ui.rootFrame.createSimpleFrame("SimpleInfoPanelCargoDetail", this.ui.smashSimpleInfoPanel, 0)
+				.setVisible(false);
+
 		this.ui.queueIconFrames[0] = new QueueIcon("SmashBuildQueueIcon0", this.ui.smashSimpleInfoPanel, this.ui, 0);
 		final TextureFrame queueIconFrameBackdrop0 = new TextureFrame("SmashBuildQueueIcon0Backdrop",
 				this.ui.queueIconFrames[0], false, new Vector4Definition(0, 1, 0, 1));
@@ -767,7 +772,7 @@ final class MeleeUIInfoPanel {
 						this.modelInstance.setBlendTime(portraitModel.blendTime);
 						this.modelInstance.setSequenceLoopMode(SequenceLoopMode.NEVER_LOOP);
 						this.modelInstance.setScene(this.portraitScene);
-						this.modelInstance.setVertexColor(unit.instance.vertexColor);
+						this.modelInstance.setVertexColor(unit.getPortraitVertexColoring());
 						this.modelInstance.setTeamColor(unit.playerIndex);
 						showNewModel();
 					}
@@ -1679,6 +1684,12 @@ final class MeleeUIInfoPanel {
 
 		@Override
 		public void onClick(final int button) {
+			// While a command waits for its target the portrait is the selected unit as a target, like its icon in a
+			// multiple selection.
+			if ((MeleeUIInfoPanel.this.ui.activeCommand != null) && (MeleeUIInfoPanel.this.ui.selectedUnit != null)) {
+				MeleeUIInfoPanel.this.ui.commands.useActiveCommandOnUnit(MeleeUIInput.isShiftDown(),
+						MeleeUIInfoPanel.this.ui.selectedUnit);
+			}
 		}
 
 		@Override

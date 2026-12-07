@@ -21,6 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import net.warsmash.lan.LanTestSupport;
 import net.warsmash.lan.maps.MapHash;
+import net.warsmash.lan.maps.MapRules;
 import net.warsmash.lan.maps.MapTestFiles;
 import net.warsmash.lan.protocol.LanData;
 import net.warsmash.lan.protocol.LanMessages;
@@ -83,6 +84,13 @@ class MapDownloadTest {
 
 	private <T> T onLoop(final Callable<T> c) throws Exception {
 		return this.loop.call(c);
+	}
+
+	/** A map long enough for the header check to run before the download ends. */
+	private void useBigMap() throws Exception {
+		this.source = MapTestFiles.writeMap(this.tmp.resolve("Big.w3x").toFile(), 3L * MapRules.HEADER_BYTES, 12);
+		this.bytes = Files.readAllBytes(this.source.toPath());
+		this.info = MapHash.describe(this.source, MapHash.compute(this.source));
 	}
 
 	private MapDownload create(final int stallMs) {
@@ -207,11 +215,13 @@ class MapDownloadTest {
 
 	@Test
 	void notAnArchiveIsRefusedAsSoonAsTheHeaderIsHere() throws Exception {
-		Arrays.fill(this.bytes, 0, 2048, (byte) 'x');
+		useBigMap();
+		Arrays.fill(this.bytes, 0, MapRules.HEADER_BYTES, (byte) 'x');
 		final MapDownload d = create(10000);
 		onLoop(d::begin);
-		assertTrue(onLoop(() -> d.onChunk(chunk(0, 512))));
-		assertFalse(onLoop(() -> d.onChunk(chunk(512, 1024))));
+		final int half = MapRules.HEADER_BYTES / 2;
+		assertTrue(onLoop(() -> d.onChunk(chunk(0, half))));
+		assertFalse(onLoop(() -> d.onChunk(chunk(half, half))));
 		assertEquals(MapDownload.FAIL_BAD_HEADER, this.failure);
 		assertEquals(0, listing().length);
 	}
@@ -255,8 +265,9 @@ class MapDownloadTest {
 
 	@Test
 	void aPartWithTheWrongStartIsDroppedOnResume() throws Exception {
+		useBigMap();
 		this.dir.mkdirs();
-		final byte[] junk = new byte[30000];
+		final byte[] junk = new byte[MapRules.HEADER_BYTES + 1000];
 		Arrays.fill(junk, (byte) 'j');
 		Files.write(part().toPath(), junk);
 		final MapDownload d = create(10000);

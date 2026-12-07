@@ -65,6 +65,10 @@ final class CUnitOwnership {
 			}
 		}
 		self.setPlayerIndex(simulation, newPlayerIndex, changeColor);
+		if (self.aggro.guarding && simulation.isNeutralAggressive(previousPlayerIndex)
+				&& !simulation.isNeutralAggressive(newPlayerIndex)) {
+			releaseCreep(self, simulation);
+		}
 		if (alive) {
 			if (self.production.constructing) {
 				newPlayer.addTechtreeInProgress(simulation, self.unitType.getTypeId());
@@ -87,6 +91,20 @@ final class CUnitOwnership {
 			self.order(simulation, (COrder) null, false);
 		}
 		CUnitEvents.fireChangeOwnerEvents(self, simulation, previousPlayer, newPlayer);
+	}
+
+	/**
+	 * A creep given to another player stops being one: it no longer sleeps at night or walks back to its camp,
+	 * and a player can order it like any unit of its own.
+	 */
+	private static void releaseCreep(final CUnit self, final CSimulation simulation) {
+		CUnitUpdate.wakeFromNaturalSleep(self, simulation);
+		self.aggro.guarding = false;
+		self.aggro.guardReturn = CUnit.GUARD_RETURN_NONE;
+		self.aggro.guardEngaged = false;
+		self.aggro.guardAwayTick = -1;
+		self.aggro.postFight = false;
+		self.aggro.postFightFromArea = false;
 	}
 
 	/**

@@ -1,5 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.orc.farseer;
 
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedAddedFields;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedLightning;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -25,11 +27,26 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.C
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CWeaponSoundTypeJass;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.SimulationRenderComponentLightning;
 
-public class CAbilityChainLightning extends CAbilityTargetSpellBase {
+public class CAbilityChainLightning extends CAbilityTargetSpellBase implements SavedAddedFields {
 	private static final float SECONDS_BETWEEN_JUMPS = 0.25f;
 	private static final float BOLT_LIFETIME_SECONDS = 2.00f;
+	private String lightningNamePrimary;
+	private String lightningNameSecondary;
+	/** Held only by saves made when lightning types were ids; the names are made from them on load. */
 	private War3ID lightningIdPrimary;
 	private War3ID lightningIdSecondary;
+
+	@Override
+	public void initAddedFields(final java.util.Set<String> fieldNames) {
+		if (lightningIdPrimary != null) {
+			lightningNamePrimary = SavedLightning.legacyName(lightningIdPrimary);
+			lightningIdPrimary = null;
+		}
+		if (lightningIdSecondary != null) {
+			lightningNameSecondary = SavedLightning.legacyName(lightningIdSecondary);
+			lightningIdSecondary = null;
+		}
+	}
 	private float damagePerTarget;
 	private float damageReductionPerTarget;
 	private int numberOfTargetsHit;
@@ -46,8 +63,8 @@ public class CAbilityChainLightning extends CAbilityTargetSpellBase {
 
 	@Override
 	public void populateData(final GameObject worldEditorAbility, final int level) {
-		this.lightningIdPrimary = AbstractCAbilityTypeDefinition.getLightningId(worldEditorAbility, level, 0);
-		this.lightningIdSecondary = AbstractCAbilityTypeDefinition.getLightningId(worldEditorAbility, level, 1);
+		this.lightningNamePrimary = AbstractCAbilityTypeDefinition.getLightningName(worldEditorAbility, level, 0);
+		this.lightningNameSecondary = AbstractCAbilityTypeDefinition.getLightningName(worldEditorAbility, level, 1);
 		this.damagePerTarget = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_A + level, 0);
 		this.damageReductionPerTarget = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_C + level, 0);
 		this.numberOfTargetsHit = worldEditorAbility.getFieldAsInteger(AbilityFields.DATA_B + level, 0);
@@ -58,7 +75,7 @@ public class CAbilityChainLightning extends CAbilityTargetSpellBase {
 	public boolean doEffect(final CSimulation simulation, final CUnit caster, final AbilityTarget target) {
 		final CUnit targetUnit = target.visit(AbilityTargetVisitor.UNIT);
 		if (targetUnit != null) {
-			final SimulationRenderComponentLightning lightning = simulation.createLightning(caster, lightningIdPrimary,
+			final SimulationRenderComponentLightning lightning = simulation.createLightning(caster, lightningNamePrimary,
 					targetUnit);
 			simulation.createTemporarySpellEffectOnUnit(targetUnit, getAlias(), CEffectType.TARGET);
 			final int jumpDelayEndTick = simulation.getGameTurnTick()
@@ -72,13 +89,13 @@ public class CAbilityChainLightning extends CAbilityTargetSpellBase {
 			previousTargets.add(targetUnit);
 			simulation.registerEffect(new CEffectChainLightningBolt(boltLifetimeEndTick, jumpDelayEndTick,
 					damagePerTarget * remainingDamageJumpMultiplier, remainingDamageJumpMultiplier, caster, targetUnit,
-					lightning, getAlias(), lightningIdSecondary, getTargetsAllowed(), this.areaOfEffect,
+					lightning, getAlias(), lightningNameSecondary, getTargetsAllowed(), this.areaOfEffect,
 					this.numberOfTargetsHit - 1, previousTargets));
 		}
 		return false;
 	}
 
-	private static final class CEffectChainLightningBolt implements CEffect {
+	private static final class CEffectChainLightningBolt implements CEffect, SavedAddedFields {
 
 		private final int boltLifetimeEndTick;
 		private final float remainingDamage;
@@ -87,7 +104,17 @@ public class CAbilityChainLightning extends CAbilityTargetSpellBase {
 		private final CUnit targetUnit;
 		private final SimulationRenderComponentLightning boltFx;
 		private final War3ID abilityId;
-		private final War3ID jumpLightningId;
+		private String jumpLightningName;
+		/** Held only by saves made when lightning types were ids. */
+		private War3ID jumpLightningId;
+
+		@Override
+		public void initAddedFields(final java.util.Set<String> fieldNames) {
+			if (jumpLightningId != null) {
+				jumpLightningName = SavedLightning.legacyName(jumpLightningId);
+				jumpLightningId = null;
+			}
+		}
 		private final EnumSet<CTargetType> jumpTargetsAllowed;
 		private final float jumpRadius;
 		private final int remainingJumps;
@@ -98,7 +125,7 @@ public class CAbilityChainLightning extends CAbilityTargetSpellBase {
 		public CEffectChainLightningBolt(final int boltLifetimeEndTick, final int jumpDelayEndTick,
 				final float remainingDamage, final float remainingDamageJumpMultiplier, final CUnit caster,
 				final CUnit targetUnit, final SimulationRenderComponentLightning boltFx, final War3ID abilityId,
-				final War3ID jumpLightningId, final EnumSet<CTargetType> jumpTargetsAllowed, final float jumpRadius,
+				final String jumpLightningName, final EnumSet<CTargetType> jumpTargetsAllowed, final float jumpRadius,
 				final int remainingJumps, final Set<CUnit> previousTargets) {
 			this.boltLifetimeEndTick = boltLifetimeEndTick;
 			this.jumpDelayEndTick = jumpDelayEndTick;
@@ -108,7 +135,7 @@ public class CAbilityChainLightning extends CAbilityTargetSpellBase {
 			this.targetUnit = targetUnit;
 			this.boltFx = boltFx;
 			this.abilityId = abilityId;
-			this.jumpLightningId = jumpLightningId;
+			this.jumpLightningName = jumpLightningName;
 			this.jumpTargetsAllowed = jumpTargetsAllowed;
 			this.jumpRadius = jumpRadius;
 			this.remainingJumps = remainingJumps;
@@ -133,7 +160,7 @@ public class CAbilityChainLightning extends CAbilityTargetSpellBase {
 							.get(game.getSeededRandom().nextInt(possibleJumpTargets.size()));
 
 					final SimulationRenderComponentLightning lightning = game.createLightning(targetUnit,
-							jumpLightningId, nextJumpTarget);
+							jumpLightningName, nextJumpTarget);
 					game.createTemporarySpellEffectOnUnit(nextJumpTarget, abilityId, CEffectType.TARGET);
 					final int jumpDelayEndTick = gameTurnTick
 							+ CTimer.ceilSteps(SECONDS_BETWEEN_JUMPS);
@@ -144,7 +171,7 @@ public class CAbilityChainLightning extends CAbilityTargetSpellBase {
 					previousTargets.add(nextJumpTarget);
 					game.registerEffect(new CEffectChainLightningBolt(boltLifetimeEndTick, jumpDelayEndTick,
 							remainingDamage * remainingDamageJumpMultiplier, remainingDamageJumpMultiplier, caster,
-							nextJumpTarget, lightning, abilityId, jumpLightningId, jumpTargetsAllowed, jumpRadius,
+							nextJumpTarget, lightning, abilityId, jumpLightningName, jumpTargetsAllowed, jumpRadius,
 							remainingJumps - 1, previousTargets));
 				}
 				this.jumpDelayEndTick = Integer.MAX_VALUE;

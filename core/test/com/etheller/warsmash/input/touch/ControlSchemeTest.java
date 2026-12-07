@@ -17,11 +17,6 @@ class ControlSchemeTest {
 	@AfterEach
 	void reset() {
 		TouchInputRouter.install(null);
-		VirtualModifiers.setPenButtonHeld(false, PenButton.SHIFT);
-	}
-
-	private static PointerEvent pen(final PointerEvent.Action action, final int buttons) {
-		return new PointerEvent(0, PointerEvent.Tool.STYLUS, action, 10, 10, buttons, 1, 0, 0, 0);
 	}
 
 	@Test
@@ -30,8 +25,12 @@ class ControlSchemeTest {
 		assertEquals(ControlScheme.MOUSE_KEYBOARD, ControlScheme.parse(" Mouse ", ControlScheme.TOUCH));
 		assertEquals(ControlScheme.TOUCH, ControlScheme.parse("", ControlScheme.TOUCH));
 		assertEquals(ControlScheme.MOUSE_KEYBOARD, ControlScheme.parse("bogus", ControlScheme.MOUSE_KEYBOARD));
-		assertEquals(TouchStyle.DOUBLE_TAP, TouchStyle.parse("doubletap", TouchStyle.TAP_HOLD));
-		assertEquals(TouchStyle.TAP_HOLD, TouchStyle.parse(null, TouchStyle.TAP_HOLD));
+		assertEquals(TouchLayout.SMART, TouchLayout.parse("smart", TouchLayout.CLASSIC));
+		assertEquals(TouchLayout.SMART, TouchLayout.parse("TapOrders", TouchLayout.CLASSIC));
+		assertEquals(TouchLayout.DOUBLE_TAP, TouchLayout.parse(" DoubleTap ", TouchLayout.CLASSIC));
+		assertEquals(TouchLayout.DOUBLE_TAP, TouchLayout.parse("singlefinger", TouchLayout.CLASSIC));
+		assertEquals(TouchLayout.CLASSIC, TouchLayout.parse(null, TouchLayout.CLASSIC));
+		assertEquals(TouchLayout.CLASSIC, TouchLayout.parse("bogus", TouchLayout.CLASSIC));
 	}
 
 	@Test
@@ -39,7 +38,7 @@ class ControlSchemeTest {
 		assertEquals(ControlScheme.TOUCH, TouchSettings.defaults(2f, ControlScheme.TOUCH).controlScheme);
 		assertEquals(ControlScheme.MOUSE_KEYBOARD,
 				TouchSettings.defaults(1f, ControlScheme.MOUSE_KEYBOARD).controlScheme);
-		assertEquals(TouchStyle.DOUBLE_TAP, TouchSettings.defaults(1f, ControlScheme.TOUCH).touchStyle);
+		assertEquals(TouchLayout.CLASSIC, TouchSettings.defaults(1f, ControlScheme.TOUCH).touchLayout);
 		assertEquals(64f, TouchSettings.defaults(2f, ControlScheme.TOUCH).doubleTapSlopPx);
 	}
 
@@ -66,62 +65,17 @@ class ControlSchemeTest {
 	}
 
 	@Test
-	void penButtonIsShiftWhileHeld() {
-		assertFalse(VirtualModifiers.isShiftDown());
-		TouchInputRouter.followPenButton(pen(PointerEvent.Action.HOVER_MOVE, 32), PenButton.SHIFT);
-		assertTrue(VirtualModifiers.isShiftDown());
-		TouchInputRouter.followPenButton(pen(PointerEvent.Action.DOWN, 32), PenButton.SHIFT);
-		assertTrue(VirtualModifiers.isShiftDown());
-		TouchInputRouter.followPenButton(pen(PointerEvent.Action.MOVE, 0), PenButton.SHIFT);
-		assertFalse(VirtualModifiers.isShiftDown());
-		TouchInputRouter.followPenButton(pen(PointerEvent.Action.MOVE, 2), PenButton.SHIFT);
-		assertTrue(VirtualModifiers.isShiftDown());
-		TouchInputRouter.followPenButton(pen(PointerEvent.Action.UP, 0), PenButton.SHIFT);
-		assertFalse(VirtualModifiers.isShiftDown());
-		TouchInputRouter.followPenButton(pen(PointerEvent.Action.HOVER_MOVE, 32), PenButton.SHIFT);
-		TouchInputRouter.followPenButton(pen(PointerEvent.Action.HOVER_EXIT, 0), PenButton.SHIFT);
-		assertFalse(VirtualModifiers.isShiftDown());
-	}
-
-	@Test
-	void penButtonCanBeCtrlOrNoKeyAtAll() {
-		TouchInputRouter.followPenButton(pen(PointerEvent.Action.HOVER_MOVE, 32), PenButton.CTRL);
-		assertTrue(VirtualModifiers.isControlDown());
-		assertFalse(VirtualModifiers.isShiftDown());
-		TouchInputRouter.followPenButton(pen(PointerEvent.Action.UP, 0), PenButton.CTRL);
-		assertFalse(VirtualModifiers.isControlDown());
-		TouchInputRouter.followPenButton(pen(PointerEvent.Action.DOWN, 32), PenButton.DRAG);
-		assertFalse(VirtualModifiers.isControlDown());
-		assertFalse(VirtualModifiers.isShiftDown());
-		TouchInputRouter.followPenButton(pen(PointerEvent.Action.DOWN, 32), PenButton.SHIFT);
-		assertTrue(VirtualModifiers.isShiftDown());
-		assertFalse(VirtualModifiers.isControlDown());
-	}
-
-	@Test
-	void parsesPenButtonAndKeepsShiftAsDefault() {
-		assertEquals(PenButton.DRAG, PenButton.parse("drag", PenButton.SHIFT));
-		assertEquals(PenButton.CTRL, PenButton.parse(" Ctrl ", PenButton.SHIFT));
-		assertEquals(PenButton.SHIFT, PenButton.parse("", PenButton.SHIFT));
-		assertEquals(PenButton.SHIFT, PenButton.parse("bogus", PenButton.SHIFT));
-		assertEquals(PenButton.SHIFT, TouchSettings.defaults(1f, ControlScheme.TOUCH).penButton);
-	}
-
-	@Test
 	void oldAndNewConfigurationValuesAreRead(@TempDir final File folder) throws IOException {
 		final File ini = new File(folder, "warsmash.ini");
 		Files.write(ini.toPath(), "[Touch]\nTouchControls=Off\nTapSlopDp=10\n".getBytes(StandardCharsets.UTF_8));
 		final EngineSettings engine = new EngineSettings(folder, "p", ini);
 		assertEquals(ControlScheme.MOUSE_KEYBOARD, engine.controlScheme(ControlScheme.TOUCH));
-		assertEquals(TouchStyle.DOUBLE_TAP, engine.touchStyle());
-		assertEquals(PenButton.SHIFT, engine.penButton());
+		assertEquals(TouchLayout.CLASSIC, engine.touchLayout());
 		engine.setControlScheme(ControlScheme.TOUCH);
-		engine.setTouchStyle(TouchStyle.TAP_HOLD);
-		engine.setPenButton(PenButton.DRAG);
+		engine.setTouchLayout(TouchLayout.DOUBLE_TAP);
 		final EngineSettings again = new EngineSettings(folder, "p", ini);
 		assertEquals(ControlScheme.TOUCH, again.controlScheme(ControlScheme.MOUSE_KEYBOARD));
-		assertEquals(TouchStyle.TAP_HOLD, again.touchStyle());
-		assertEquals(PenButton.DRAG, again.penButton());
+		assertEquals(TouchLayout.DOUBLE_TAP, again.touchLayout());
 		assertEquals("10", again.touch("TapSlopDp", ""));
 	}
 }

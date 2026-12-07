@@ -54,6 +54,9 @@ final class LanPages {
 	private String noticeTitle = "";
 	private String noticeLine = "";
 	private boolean blockedHosting;
+	/** The start a guarded launch asked for; it goes on once the lobby that was in the way is left. */
+	private Runnable blockedProceed;
+	private Runnable afterLeave;
 	private long tipUntil;
 	private Object tipFor;
 
@@ -256,7 +259,7 @@ final class LanPages {
 	}
 
 	/** A game was refused by the guard: the dialog that says why. */
-	void blocked(final LaunchGuard.Blocked blocked) {
+	void blocked(final LaunchGuard.Blocked blocked, final Runnable proceed) {
 		if (blocked.lanSession == null) {
 			this.noticeTitle = this.s.s("game_not_started");
 			this.noticeLine = "";
@@ -264,6 +267,7 @@ final class LanPages {
 			return;
 		}
 		this.blockedHosting = blocked.hosting();
+		this.blockedProceed = proceed;
 		// A start made with Enter must not also answer the dialog it opens.
 		this.s.gui.keys.remove(Integer.valueOf(Input.Keys.ENTER));
 		this.s.dialog = LauncherScreen.Dialog.LAN_BLOCK;
@@ -323,7 +327,7 @@ final class LanPages {
 		final float w = t ? 380 : 214;
 		final float gap = t ? 16 : 8;
 		final boolean net = this.model.networkAvailable();
-		final String[] labels = { LauncherText.get("lan_join_game"), LauncherText.get("lan_create_game"), LanText.joinByIp() };
+		final String[] labels = { LauncherText.get("lan_tab_join"), LauncherText.get("lan_tab_host"), LauncherText.get("lan_tab_ip") };
 		final boolean create = this.model.mode() == LanLauncherModel.Mode.CREATE;
 		for (int i = 0; i < 3; i++) {
 			final int tone = !net ? Gui.TONE_OFF : (i == (create ? 1 : 0)) && (i < 2) ? Gui.TONE_DOWN : Gui.TONE_NORMAL;
@@ -390,7 +394,8 @@ final class LanPages {
 					portrait(g, lx + 12, y + ((rowH - p) / 2), p, hostColor, row.found.info.hostName, true);
 				}
 				else {
-					portrait(g, lx + 12, y + ((rowH - p) / 2), p, row.portrait, hostColor, row.found.info.hostName);
+					portrait(g, lx + 12, y + ((rowH - p) / 2), p, row.portraitFile, row.portrait, hostColor,
+							row.found.info.hostName);
 				}
 				final float tx = lx + 12 + p + (t ? 22 : 10);
 				final float tw = lw - p - (t ? 40 : 24);
@@ -465,11 +470,6 @@ final class LanPages {
 					ax, ay + pf + (fs * 3.1f), rw - (2 * pf) - 24, ah - pf - (fs * 3.1f), fs, g.palette.text,
 					Align.left);
 		}
-		final float[] back = { b.backX, b.backW };
-		if (g.button("lanBack", glueBack(), back[0], b.backY, back[1], b.backH, t ? 36 : 30, Gui.TONE_NORMAL)) {
-			this.s.playClick();
-			this.s.showPage(LauncherScreen.Page.HOME);
-		}
 		final float[] go = b.actionSlot(2);
 		final boolean canJoin = net && (chosen != null) && chosen.joinable() && !this.model.isConnecting();
 		if (g.button("lanJoin", chosen != null && chosen.rejoin ? LauncherText.get("lan_rejoin") : LauncherText.get("lan_join_game"), go[0], b.backY, go[1], b.backH,
@@ -483,14 +483,34 @@ final class LanPages {
 		return this.s.glue("BACK");
 	}
 
-	/** A participant's profile portrait framed in the player's color; the colored initial when it is not known. */
-	private void portrait(final Gui g, final float x, final float y, final float size, final int portrait,
-			final int argb, final String name) {
-		final TextureRegion image = portrait < 0 ? null : this.s.art.portrait(portrait);
+	/**
+	 * A participant's profile portrait framed in the player's color: the picture they chose, else its pair in this
+	 * skin, else the colored initial.
+	 */
+	private void portrait(final Gui g, final float x, final float y, final float size, final String file,
+			final int pair, final int argb, final String name) {
+		final String shown = LanPortraitId.pick(file, pair, this.s.art::has);
+		final TextureRegion image = shown == null ? null : this.s.art.image(shown);
 		if (image == null) {
 			portrait(g, x, y, size, argb, name, false);
 			return;
 		}
+		g.fill(x - 3, y - 3, size + 6, size + 6, argb);
+		g.cover(image, x, y, size, size, 0.5f);
+	}
+
+	/** A computer's portrait: the Random race picture inside the player's colour; the initial when the data has none. */
+	private void computerPortrait(final Gui g, final float x, final float y, final float size, final int argb) {
+		final TextureRegion full = this.s.art.image(SkinArt.PORTRAIT_RANDOM);
+		if (full == null) {
+			portrait(g, x, y, size, argb, "C", false);
+			return;
+		}
+		// The picture brings its own metal frame; the player's colour takes its place.
+		final int cutX = Math.round(full.getRegionWidth() * SkinArt.PORTRAIT_RANDOM_FRAME);
+		final int cutY = Math.round(full.getRegionHeight() * SkinArt.PORTRAIT_RANDOM_FRAME);
+		final TextureRegion image = new TextureRegion(full, cutX, cutY, full.getRegionWidth() - (2 * cutX),
+				full.getRegionHeight() - (2 * cutY));
 		g.fill(x - 3, y - 3, size + 6, size + 6, argb);
 		g.cover(image, x, y, size, size, 0.5f);
 	}
@@ -598,10 +618,6 @@ final class LanPages {
 			g.dropdown("lanObservers", observerModes, this.observers, rx + pf + 480, sy + pf + 54,
 					rw - (2 * pf) - 490, 56, 20, true, null, choice -> this.observers = choice);
 		}
-		if (g.button("lanBack", glueBack(), b.backX, b.backY, b.backW, b.backH, t ? 36 : 30, Gui.TONE_NORMAL)) {
-			this.s.playClick();
-			this.s.showPage(LauncherScreen.Page.HOME);
-		}
 		final float[] go = b.actionSlot(2);
 		final boolean ready = (details != null) && !this.creating && this.model.networkAvailable();
 		if (g.button("lanCreate", LauncherText.get("lan_create_game"), go[0], b.backY, go[1], b.backH, t ? 36 : 30,
@@ -640,6 +656,7 @@ final class LanPages {
 			settings.mapFile = shared.file;
 			settings.map = shared.info;
 			settings.maxSlots = shared.playerSlots;
+			settings.playerMask = shared.playerMask;
 			settings.syncWarning = shared.usesSync;
 			settings.issue = shared.issue;
 			settings.gameName = this.gameName.toString();
@@ -724,7 +741,7 @@ final class LanPages {
 					Align.left);
 			y += rowH + gp;
 			for (final LanLobbyView.Watcher w : view.watchers) {
-				portrait(g, x0, y + ((rowH - pp) / 2), pp, w.portrait, 0xFF777777, w.name);
+				portrait(g, x0, y + ((rowH - pp) / 2), pp, w.portraitFile, w.portrait, 0xFF777777, w.name);
 				if (w.kickable) {
 					final int who = w.participantId;
 					g.dropdown("lanWatcher" + who, new String[] { w.name, LauncherText.get("lan_kick") }, 0, x1, y + (rowH * 0.05f),
@@ -739,7 +756,7 @@ final class LanPages {
 							t ? 34 : 19, g.palette.text, Align.left);
 				}
 				if (w.keyboardAndMouse) {
-					kbm(g, w.kickable ? x1 + nameW : x1 + Math.min(nameW * 1.8f, g.width(w.name, t ? 34 : 19) + 14),
+					kbm(g, w.kickable ? x1 + nameW : x1 + Math.min(nameW * 1.8f, g.width(w.name, t ? 34 : 19) + kbmGap(t ? 36 : 24)),
 							y + (rowH * 0.12f), t ? 36 : 24, "lanKbmW" + w.participantId);
 				}
 				g.text(LanText.role(w.role) + (w.role == LanProtocol.ROLE_REFEREE ? " · can pause, chats with all" : ""),
@@ -847,16 +864,11 @@ final class LanPages {
 				this.s.playClick();
 				this.s.dialog = LauncherScreen.Dialog.LAN_MAP;
 			}
-			final LanLobbyView.HostAction action = view.hostAction();
 			final String label = countdown ? LauncherText.get("lan_starting", this.model.countdownSeconds())
-					: action == LanLobbyView.HostAction.START ? this.s.glue("KEY_START_GAME")
-							: action == LanLobbyView.HostAction.NOT_READY ? LauncherText.get("lan_not_ready") : LauncherText.get("lan_ready");
-			final boolean usable = !countdown && ((action == LanLobbyView.HostAction.START) || this.model.canReady());
+					: this.s.glue("KEY_START_GAME");
+			final boolean usable = !countdown && this.model.hostCanStart();
 			if (g.button("lanStart", label, pri[0], b.backY, pri[1], b.backH, t ? 36 : 30,
-					!usable ? Gui.TONE_OFF
-							: action == LanLobbyView.HostAction.START
-									? (this.s.art.reforged ? Gui.TONE_CONFIRM : Gui.TONE_DOWN)
-									: action == LanLobbyView.HostAction.NOT_READY ? Gui.TONE_DOWN : Gui.TONE_NORMAL)) {
+					!usable ? Gui.TONE_OFF : (this.s.art.reforged ? Gui.TONE_CONFIRM : Gui.TONE_DOWN))) {
 				this.s.playClick();
 				if (usable) {
 					this.model.hostPrimary();
@@ -884,31 +896,29 @@ final class LanPages {
 		final boolean human = row.kind == LanLobbyView.PLAYER;
 		final boolean player = human || row.kind == LanLobbyView.COMPUTER;
 		if (player) {
-			portrait(g, x0, y + ((rowH - pp) / 2), pp, row.portrait,
-					CustomGame.PLAYER_COLORS[Math.floorMod(row.color, CustomGame.PLAYER_COLORS.length)],
-					row.kind == LanLobbyView.COMPUTER ? "C" : row.name);
-		}
-		else {
-			g.outline(x0, y + ((rowH - pp) / 2), pp, pp, 3, 0xFF4A4030);
-		}
-		if (row.hostMenu) {
-			final String[] items;
-			final int selected;
-			if (human) {
-				items = new String[] { row.name, LauncherText.get("lan_kick") };
-				selected = 0;
+			final int argb = CustomGame.PLAYER_COLORS[Math.floorMod(row.color, CustomGame.PLAYER_COLORS.length)];
+			if (row.kind == LanLobbyView.COMPUTER) {
+				computerPortrait(g, x0, y + ((rowH - pp) / 2), pp, argb);
 			}
 			else {
-				items = new String[] { this.s.glue("OPEN"), this.s.glue("CLOSED"), LanText.computer(0), LanText.computer(1), LanText.computer(2) };
-				selected = row.kind == LanLobbyView.OPEN ? 0 : row.kind == LanLobbyView.CLOSED ? 1 : 2 + row.computerLevel;
+				portrait(g, x0, y + ((rowH - pp) / 2), pp, row.portraitFile, row.portrait, argb, row.name);
 			}
+		}
+		else {
+			final TextureRegion closed = row.kind == LanLobbyView.CLOSED ? this.s.art.image(SkinArt.SLOT_CLOSED) : null;
+			if (closed != null) {
+				g.cover(closed, x0, y + ((rowH - pp) / 2), pp, pp, 0.5f);
+			}
+			else {
+				g.outline(x0, y + ((rowH - pp) / 2), pp, pp, 3, 0xFF4A4030);
+			}
+		}
+		if (row.hostMenu) {
+			final String[] items = { this.s.glue("OPEN"), this.s.glue("CLOSED"), LanText.computer(0), LanText.computer(1),
+				LanText.computer(2) };
+			final int selected = row.kind == LanLobbyView.OPEN ? 0 : row.kind == LanLobbyView.CLOSED ? 1 : 2 + row.computerLevel;
 			g.dropdown("lanSlot" + slot, items, selected, x1, ry, nameW - 8, ph, size, true, null, choice -> {
-				if (human) {
-					if (choice == 1) {
-						this.model.hostSlot(slot, LanProtocol.ACTION_KICK, 0);
-					}
-				}
-				else if (choice == 0) {
+				if (choice == 0) {
 					this.model.hostSlot(slot, LanProtocol.ACTION_OPEN, 0);
 				}
 				else if (choice == 1) {
@@ -933,14 +943,17 @@ final class LanPages {
 		}
 		else {
 			final boolean kbmShown = row.keyboardAndMouse;
-			final float nameMax = nameW - 8 - (kbmShown ? (t ? 66 : 44) : 0);
-			g.text(row.name, x1, y + (rowH * 0.08f), nameMax, rowH * 0.46f, t ? 34 : 19,
+			final float markSize = t ? 36 : 24;
+			final float nameMax = nameW - 8 - (kbmShown ? (markSize * 1.5f) + kbmGap(markSize) : 0);
+			final String tag = row.host && row.you ? "HOST · you" : row.host ? "HOST" : row.you ? "you" : "";
+			// Without the line under it the name stands in the middle of the portrait.
+			final float ny = tag.isEmpty() ? (rowH * 0.27f) : (rowH * 0.08f);
+			g.text(row.name, x1, y + ny, nameMax, rowH * 0.46f, t ? 34 : 19,
 					player ? g.palette.text : g.palette.text2, Align.left);
 			if (kbmShown) {
-				final float kx = x1 + Math.min(nameMax, g.width(row.name, t ? 34 : 19) + (t ? 10 : 6));
-				kbm(g, kx, y + (rowH * 0.12f), t ? 36 : 24, "lanKbm" + slot);
+				final float kx = x1 + Math.min(nameMax, g.width(row.name, t ? 34 : 19)) + kbmGap(markSize);
+				kbm(g, kx, y + ny + (rowH * 0.04f), markSize, "lanKbm" + slot);
 			}
-			final String tag = row.host && row.you ? "HOST · you" : row.host ? "HOST" : row.you ? "you" : "";
 			if (!tag.isEmpty()) {
 				g.text(tag, x1, y + (rowH * 0.56f), nameMax, rowH * 0.34f, t ? 22 : 14, g.palette.gold, Align.left);
 			}
@@ -977,9 +990,15 @@ final class LanPages {
 		if (human) {
 			final float cx = xr + raceW + teamW + colW + hcW + ((t ? 4 : 3) * gp) + 6;
 			final float box = t ? 44 : 30;
-			g.image(SkinArt.CHECKBOX, cx, y + ((rowH - box) / 2), box, box);
-			if (row.ready) {
-				g.image(SkinArt.CHECKBOX_CHECK, cx, y + ((rowH - box) / 2), box, box);
+			final String mark = row.ready ? SkinArt.READY_YES : SkinArt.READY_NO;
+			if (this.s.art.reforged && (this.s.art.image(mark) != null)) {
+				g.image(mark, cx, y + ((rowH - box) / 2), box, box);
+			}
+			else {
+				g.image(SkinArt.CHECKBOX, cx, y + ((rowH - box) / 2), box, box);
+				if (row.ready) {
+					g.image(SkinArt.CHECKBOX_CHECK, cx, y + ((rowH - box) / 2), box, box);
+				}
 			}
 			if (t && (row.pingMs > 0)) {
 				g.text(row.pingMs + " ms", cx + rdW + gp, y, 150, rowH, 24, g.palette.text2, Align.left);
@@ -993,11 +1012,16 @@ final class LanPages {
 		view.choose(this.model, row, race, team, color, handicap);
 	}
 
+	/** The room between a name and its keyboard and mouse mark, so the mark does not read as part of the name. */
+	private static float kbmGap(final float size) {
+		return size * 0.5f;
+	}
+
 	/** The keyboard and mouse mark after a name; hover (or a tap) shows what it means. */
 	private void kbm(final Gui g, final float x, final float y, final float size, final Object id) {
 		final float w = size * 1.5f;
 		final int state = g.hit(id, x - 6, y - 6, w + 12, size + 12);
-		final int c = 0xFFE8D9A8;
+		final int c = SkinArt.Palette.OK;
 		g.outline(x, y + (size * 0.2f), size, size * 0.62f, Math.max(2, size * 0.07f), c);
 		for (int i = 0; i < 4; i++) {
 			g.fill(x + (size * 0.12f) + (i * size * 0.2f), y + (size * 0.34f), size * 0.1f, size * 0.12f, c);
@@ -1015,12 +1039,20 @@ final class LanPages {
 	}
 
 	private void leave() {
+		leave(null);
+	}
+
+	private void leave(final Runnable then) {
 		final String confirm = this.model.leaveConfirmation();
 		if (confirm != null) {
+			this.afterLeave = then;
 			this.s.dialog = LauncherScreen.Dialog.LAN_LEAVE;
 		}
 		else {
 			this.model.leave();
+			if (then != null) {
+				then.run();
+			}
 		}
 	}
 
@@ -1039,7 +1071,7 @@ final class LanPages {
 			this.s.question(LanText.blockTitle(), LanText.blockText(this.blockedHosting),
 					new String[] { this.s.glue("CANCEL"), LauncherText.get("lan_leave_lobby"), LauncherText.get("lan_back_to_lobby") }, choice -> {
 						if (choice == 1) {
-							leave();
+							leave(this.blockedProceed);
 						}
 						else if (choice == 2) {
 							this.s.showPage(LauncherScreen.Page.LAN);
@@ -1052,8 +1084,13 @@ final class LanPages {
 		case LAN_LEAVE:
 			this.s.question(LanText.leaveTitle(), this.model.leaveConfirmation() == null ? "" : this.model.leaveConfirmation(),
 					new String[] { this.s.glue("CANCEL"), LauncherText.get("lan_leave_lobby") }, choice -> {
+						final Runnable then = this.afterLeave;
+						this.afterLeave = null;
 						if (choice == 1) {
 							this.model.leave();
+							if (then != null) {
+								then.run();
+							}
 						}
 					}, 0);
 			break;
@@ -1142,6 +1179,7 @@ final class LanPages {
 				settings.mapFile = shared.file;
 				settings.map = shared.info;
 				settings.maxSlots = shared.playerSlots;
+				settings.playerMask = shared.playerMask;
 				settings.syncWarning = shared.usesSync;
 				settings.issue = shared.issue;
 				problem = this.model.changeMap(settings);

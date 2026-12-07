@@ -32,6 +32,27 @@ final class FieldMap {
 		}
 	}
 
+	/** The lookup of {@link #get(StringKey)} for a key not made yet: the same hash and the same case blind match. */
+	FieldList get(final String name) {
+		if (this.keys == null) {
+			return null;
+		}
+		final int mask = this.keys.length - 1;
+		for (int i = StringKey.hashOf(name) & mask;; i = (i + 1) & mask) {
+			final StringKey found = this.keys[i];
+			if (found == null) {
+				return null;
+			}
+			if (found.getString().equalsIgnoreCase(name)) {
+				return this.values[i];
+			}
+		}
+	}
+
+	boolean containsKey(final String name) {
+		return get(name) != null;
+	}
+
 	boolean containsKey(final StringKey key) {
 		return get(key) != null;
 	}

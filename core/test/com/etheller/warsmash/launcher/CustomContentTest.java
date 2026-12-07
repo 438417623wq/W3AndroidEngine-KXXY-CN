@@ -137,6 +137,54 @@ class CustomContentTest {
 	}
 
 	@Test
+	void aFileLargerThanTheFreeSpaceIsNotCopied() throws IOException {
+		final File root = new File(this.temp, "content");
+		assertTrue(root.mkdirs());
+		final byte[] junk = "not a map".getBytes(StandardCharsets.UTF_8);
+		final CustomContent.ImportException full = assertThrows(CustomContent.ImportException.class,
+				() -> CustomContent.importMap(root, "big.w3x", new ByteArrayInputStream(junk), Long.MAX_VALUE));
+		assertEquals(CustomContent.Problem.NO_SPACE, full.problem);
+		assertEquals(Long.MAX_VALUE, full.needed);
+		assertEquals(0, new File(root, "Maps/Custom").list().length);
+	}
+
+	@Test
+	void theSpaceCheckAcceptsAnUnknownSize() {
+		assertTrue(CustomContent.fits(-1, 0));
+		assertTrue(CustomContent.fits(100, 100));
+		assertTrue(!CustomContent.fits(101, 100));
+	}
+
+	@Test
+	void theSourceIsClosedAndNoPartialFileIsLeft() throws IOException {
+		final File root = new File(this.temp, "content");
+		assertTrue(root.mkdirs());
+		final boolean[] closed = new boolean[1];
+		final ByteArrayInputStream source = new ByteArrayInputStream("not a map".getBytes(StandardCharsets.UTF_8)) {
+			@Override
+			public void close() throws IOException {
+				closed[0] = true;
+				super.close();
+			}
+		};
+		assertThrows(CustomContent.ImportException.class, () -> CustomContent.importMap(root, "bad.w3x", source, 9));
+		assertTrue(closed[0]);
+		assertEquals(0, new File(root, "Maps/Custom").list().length);
+	}
+
+	@Test
+	void aMapOfTheSameNameIsFoundBeforeImporting() throws IOException {
+		final File root = new File(this.temp, "content");
+		assertTrue(root.mkdirs());
+		assertTrue(CustomContent.ensureStructure(root));
+		assertTrue(!CustomContent.wouldReplace(root, "a.w3x"));
+		assertTrue(new File(root, "Maps/Custom/a.w3x").createNewFile());
+		assertTrue(CustomContent.wouldReplace(root, "dir/a.w3x"));
+		assertTrue(!CustomContent.wouldReplace(root, "b.w3x"));
+		assertTrue(!CustomContent.wouldReplace(root, "a.txt"));
+	}
+
+	@Test
 	void onlyTheMapsFolderOfTheContentFolderIsOfferedAsGameData() throws Exception {
 		final File root = new File(this.temp, "content");
 		write(new File(root, "Maps/Custom/a.w3x"), "a");
@@ -301,5 +349,39 @@ class CustomContentTest {
 			assertFalse(MapListContainer.isListedMap(file), file);
 		}
 		assertFalse(source.has("Campaigns\\Story.w3n"));
+	}
+
+	@Test
+	void campaignImportAsksToReplaceOnlyANamedCampaignThatIsThere() throws Exception {
+		final File root = new File(this.temp, "content");
+		assertFalse(CustomCampaigns.wouldReplace(root, "Story.w3n"));
+		write(new File(root, "Campaigns/Story.w3n"), "campaign");
+		assertTrue(CustomCampaigns.wouldReplace(root, "Story.w3n"));
+		assertFalse(CustomCampaigns.wouldReplace(root, "Other.w3n"));
+		assertFalse(CustomCampaigns.wouldReplace(root, "Story.w3x"));
+		assertFalse(CustomCampaigns.wouldReplace(null, "Story.w3n"));
+	}
+
+	@Test
+	void campaignImportStopsBeforeCopyingWhatDoesNotFit() throws Exception {
+		final File root = new File(this.temp, "content");
+		assertTrue(root.mkdirs());
+		final CustomContent.ImportException e = assertThrows(CustomContent.ImportException.class,
+				() -> CustomCampaigns.importCampaign(root, "Story.w3n", new ByteArrayInputStream(new byte[0]),
+						Long.MAX_VALUE));
+		assertEquals(CustomContent.Problem.NO_SPACE, e.problem);
+		assertEquals(Long.MAX_VALUE, e.needed);
+		assertEquals(0, new File(root, "Campaigns").list().length);
+	}
+
+	@Test
+	void campaignThatCannotBeReadIsNotKept() throws Exception {
+		final File root = new File(this.temp, "content");
+		assertTrue(root.mkdirs());
+		final CustomContent.ImportException e = assertThrows(CustomContent.ImportException.class,
+				() -> CustomCampaigns.importCampaign(root, "Story.w3n",
+						new ByteArrayInputStream("not a campaign".getBytes(StandardCharsets.UTF_8)), 14));
+		assertEquals(CustomContent.Problem.UNREADABLE, e.problem);
+		assertEquals(0, new File(root, "Campaigns").list().length);
 	}
 }

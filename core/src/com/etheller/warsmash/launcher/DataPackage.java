@@ -122,6 +122,24 @@ public final class DataPackage implements Closeable {
 	public final String gameVersion;
 	public final String profile;
 	public final String locale;
+	/** The version to show: the manifest's, or for a package that names none the one the game's version history ends at. */
+	public final String shownVersion;
+
+	private String notesVersion() {
+		String best = "";
+		for (final ZipArchiveEntry entry : this.files) {
+			final String name = entry.getName().replace('\\', '/').substring(this.root.length());
+			if (PatchNotesVersion.isNotes(name)) {
+				try (java.io.InputStream in = this.zip.getInputStream(entry)) {
+					best = PatchNotesVersion.newest(in, best);
+				}
+				catch (final IOException e) {
+					// A history that cannot be read says nothing; the version stays unknown.
+				}
+			}
+		}
+		return PatchNotesVersion.shown(best);
+	}
 
 	private DataPackage(final ZipFile zip) throws IOException {
 		this.zip = zip;
@@ -177,6 +195,7 @@ public final class DataPackage implements Closeable {
 			this.gameVersion = "";
 			this.profile = "";
 			this.locale = "";
+			this.shownVersion = "";
 			return;
 		}
 		final List<String> lines = new ArrayList<>();
@@ -190,6 +209,7 @@ public final class DataPackage implements Closeable {
 		this.gameVersion = field(lines, "gameVersion");
 		this.profile = field(lines, "profile");
 		this.locale = field(lines, "locale");
+		this.shownVersion = PatchNotesVersion.isUnknown(this.gameVersion) ? notesVersion() : this.gameVersion;
 		if (this.tool.isEmpty() || (!this.language.isEmpty() && !this.locale.isEmpty()
 				&& !this.language.equals(GameLanguage.canonical(this.locale)))) {
 			throw new ImportException(Problem.NO_MARKER, "");
@@ -423,22 +443,43 @@ public final class DataPackage implements Closeable {
 		boolean done = false;
 		try {
 			unpack(staging, progress, cancelled);
-			if (DataFolderCheck.detect(staging) == DataFolderCheck.Kind.NONE) {
-				throw new ImportException(Problem.NO_GAME_DATA, "");
-			}
-			if (target.exists() && !target.renameTo(old)) {
-				throw new ImportException(Problem.IO, target.getName());
-			}
-			if (!staging.renameTo(target)) {
-				old.renameTo(target);
-				throw new ImportException(Problem.IO, target.getName());
-			}
+			commitStaged(staging, target);
 			done = true;
 		}
 		finally {
 			if (!done) {
 				deleteTree(staging);
 			}
+		}
+		return target;
+	}
+
+	/**
+	 * The end of every import: a complete package folder made beside the target (unpacked from a zip, or written by the
+	 * launcher's packer from the player's own game) takes the target's place. It must be game data; the old folder is
+	 * moved aside first and removed only after the swap, its graphics sets and language layers are kept, and what the
+	 * engine knew of the folder is read again. A failed swap gives the old folder back and leaves the package where it
+	 * was.
+	 *
+	 * @return the target folder
+	 */
+	public static File commitStaged(final File staging, final File target) throws ImportException {
+		final File parent = target.getAbsoluteFile().getParentFile();
+		final File old = new File(parent, target.getName() + ".old");
+		if (!target.exists() && old.isDirectory()) {
+			old.renameTo(target);
+		}
+		keepGraphicsSets(old, target);
+		deleteTree(old);
+		if (DataFolderCheck.detect(staging) == DataFolderCheck.Kind.NONE) {
+			throw new ImportException(Problem.NO_GAME_DATA, "");
+		}
+		if (target.exists() && !target.renameTo(old)) {
+			throw new ImportException(Problem.IO, target.getName());
+		}
+		if (!staging.renameTo(target)) {
+			old.renameTo(target);
+			throw new ImportException(Problem.IO, target.getName());
 		}
 		keepGraphicsSets(old, target);
 		deleteTree(old);

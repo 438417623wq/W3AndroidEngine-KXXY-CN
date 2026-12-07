@@ -4,11 +4,14 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+
+import com.etheller.warsmash.parsers.jass.PreloadFiles;
 
 /**
  * Where the profiles of a player are kept so that they outlive the application: a folder of its own in the shared
@@ -18,9 +21,14 @@ public final class ProfileStorage {
 	/** The folder below the shared storage, with Save, Replay and the manifest of the profile list. */
 	public static final String SHARED_PATH = "WC3-Android/Profiles";
 	public static final String CONFLICTS = "Conflicts";
-	/** The folders of the engine's own storage that go with the profiles. */
-	public static final String[] FOLDERS = { "Save", "Replay" };
+	/** The folders of the engine's own storage that go with the profiles (CustomMapData holds the maps' save codes). */
+	public static final String[] FOLDERS = { "Save", "Replay", PreloadFiles.FOLDER };
 	private static final String PART = ".part";
+	private static final int FAILED = 0;
+	private static final int COPIED = 1;
+	private static final int SAME = 2;
+	/** One copy at a time: two runs over the same files would share the temporary name and race on the final move. */
+	private static final Object COPY_LOCK = new Object();
 
 	private ProfileStorage() {
 	}
@@ -103,9 +111,102 @@ public final class ProfileStorage {
 		if (!from.isDirectory()) {
 			return result;
 		}
-		copy(from, to, conflicts, result);
-		verify(from, to, conflicts, result);
+		synchronized (COPY_LOCK) {
+			copy(from, to, conflicts, result);
+			verify(from, to, conflicts, result);
+			pruneEmpty(conflicts);
+		}
 		return result;
+	}
+
+	/**
+	 * Copies one file the way {@link #copyTree} copies a folder's files: a missing target is made, an equal one is
+	 * left, a different one stays and the source is kept apart in the conflicts file. The source is never touched.
+	 */
+	public static Result copyOne(final File from, final File to, final File conflict) {
+		final Result result = new Result();
+		if (!from.isFile()) {
+			return result;
+		}
+		synchronized (COPY_LOCK) {
+			if (!to.exists()) {
+				count(copyFile(from, to), from, result, false);
+			}
+			else if (to.isFile() && sameContent(from, to)) {
+				result.skipped++;
+			}
+			else {
+				final File other = conflictFor(from, conflict);
+				if (sameContent(from, other)) {
+					result.skipped++;
+				}
+				else {
+					count(copyFile(from, other), from, result, true);
+				}
+			}
+			pruneEmpty(conflict.getParentFile());
+		}
+		return result;
+	}
+
+	private static void count(final int outcome, final File from, final Result result, final boolean apart) {
+		if (outcome == FAILED) {
+			result.failed.add(from.getPath());
+		}
+		else if (outcome == SAME) {
+			result.skipped++;
+		}
+		else if (apart) {
+			result.conflicts++;
+		}
+		else {
+			result.copied++;
+		}
+	}
+
+	/**
+	 * Where a source that differs from its target is kept apart: the conflicts name itself, or the first of its numbered
+	 * variants that is free or already holds this very file, so that an earlier different copy is never overwritten.
+	 */
+	private static File conflictFor(final File child, final File other) {
+		File candidate = other;
+		for (int i = 1; candidate.exists() && !sameContent(child, candidate) && i < 1000; i++) {
+			candidate = new File(other.getPath() + "." + i);
+		}
+		return candidate;
+	}
+
+	private static boolean keptApart(final File child, final File other) {
+		if (sameContent(child, other)) {
+			return true;
+		}
+		for (int i = 1; i < 1000; i++) {
+			final File candidate = new File(other.getPath() + "." + i);
+			if (!candidate.exists()) {
+				return false;
+			}
+			if (sameContent(child, candidate)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Removes the folders under this one that hold no file, and this one when nothing is left; files stay. */
+	public static void pruneEmpty(final File folder) {
+		final File[] children = (folder == null) ? null : folder.listFiles();
+		if (children == null) {
+			return;
+		}
+		for (final File child : children) {
+			if (child.isDirectory()) {
+				pruneEmpty(child);
+			}
+		}
+		final String[] left = folder.list();
+		if ((left != null) && (left.length == 0)) {
+			folder.delete();
+		}
 	}
 
 	private static void copy(final File from, final File to, final File conflicts, final Result result) {
@@ -129,26 +230,16 @@ public final class ProfileStorage {
 				continue;
 			}
 			else if (!target.exists()) {
-				if (copyFile(child, target)) {
-					result.copied++;
-				}
-				else {
-					result.failed.add(child.getPath());
-				}
+				count(copyFile(child, target), child, result, false);
 			}
 			else if (target.isFile() && sameContent(child, target)) {
 				result.skipped++;
 			}
-			else if (!other.exists() || !sameContent(child, other)) {
-				if (copyFile(child, other)) {
-					result.conflicts++;
-				}
-				else {
-					result.failed.add(child.getPath());
-				}
+			else if (keptApart(child, other)) {
+				result.conflicts++;
 			}
 			else {
-				result.conflicts++;
+				count(copyFile(child, conflictFor(child, other)), child, result, true);
 			}
 		}
 	}
@@ -164,29 +255,42 @@ public final class ProfileStorage {
 			if (child.isDirectory()) {
 				verify(child, target, other, result);
 			}
-			else if (!child.getName().endsWith(PART) && !sameContent(child, target) && !sameContent(child, other)) {
+			else if (!child.getName().endsWith(PART) && !sameContent(child, target) && !keptApart(child, other)) {
 				result.unverified.add(child.getPath());
 			}
 		}
 	}
 
-	private static boolean copyFile(final File from, final File to) {
+	/** Copies a file that is not at the target yet; a target that turns out to hold the same bytes is not an error. */
+	private static int copyFile(final File from, final File to) {
+		if (to.isFile() && sameContent(from, to)) {
+			return SAME;
+		}
 		final File part = new File(to.getPath() + PART);
 		try {
 			to.getParentFile().mkdirs();
 			Files.copy(from.toPath(), part.toPath(), StandardCopyOption.REPLACE_EXISTING);
 			if (part.length() != from.length()) {
 				part.delete();
-				return false;
+				return FAILED;
 			}
 			part.setLastModified(from.lastModified());
-			Files.move(part.toPath(), to.toPath());
-			return true;
+			try {
+				Files.move(part.toPath(), to.toPath());
+			}
+			catch (final FileAlreadyExistsException exists) {
+				part.delete();
+				if (sameContent(from, to)) {
+					return SAME;
+				}
+				throw exists;
+			}
+			return COPIED;
 		}
 		catch (final IOException | RuntimeException e) {
 			part.delete();
 			LauncherLog.w("Unable to copy " + from + " to " + to, e);
-			return false;
+			return FAILED;
 		}
 	}
 

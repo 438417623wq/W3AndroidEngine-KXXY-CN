@@ -69,7 +69,8 @@ final class SharedFileSounds<S> {
 	 * As {@link #acquire}, for a caller that can wait for its sound: a sound not made yet is made in the background,
 	 * and the caller, which holds it from now, is given it when it is, at once when it is already.
 	 */
-	void acquireLater(final String fileName, final float fileSeconds, final Consumer<S> ready) {
+	void acquireLater(final String path, final float fileSeconds, final Consumer<S> ready) {
+		final String fileName = noneIfNull(path);
 		final String key = fileName.toLowerCase(Locale.ROOT);
 		Entry<S> entry = this.byKey.get(key);
 		if (entry == null) {
@@ -141,7 +142,13 @@ final class SharedFileSounds<S> {
 		return entry.sound;
 	}
 
-	private Entry<S> entry(final String fileName, final float fileSeconds) {
+	/** A script that never assigned a sound path passes null, which names no file as the empty path does. */
+	private static String noneIfNull(final String path) {
+		return path == null ? "" : path;
+	}
+
+	private Entry<S> entry(final String path, final float fileSeconds) {
+		final String fileName = noneIfNull(path);
 		final String key = fileName.toLowerCase(Locale.ROOT);
 		Entry<S> entry = this.byKey.get(key);
 		if (entry == null) {

@@ -21,6 +21,7 @@ import com.etheller.interpreter.ast.value.visitor.ObjectJassValueVisitor;
 import com.etheller.interpreter.ast.value.visitor.RealJassValueVisitor;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.parsers.jass.ai.AIController;
+import com.etheller.warsmash.parsers.jass.ai.AITrace;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.Scene;
@@ -50,6 +51,8 @@ public class JassAIEnvironment {
 	public void setScript(final String scriptFile, final String mainFunction) {
 		this.scriptFile = scriptFile;
 		this.mainFunction = mainFunction;
+		this.controller.trace().script(this.simulation.getGameTurnTick(), AITrace.SCRIPT_START, scriptFile,
+				mainFunction);
 	}
 
 	public String getScriptFile() {
@@ -481,6 +484,8 @@ public class JassAIEnvironment {
 	 */
 	public void stop() {
 		this.paused = true;
+		this.controller.trace().script(this.simulation.getGameTurnTick(), AITrace.SCRIPT_STOP, this.scriptFile,
+				this.mainFunction);
 		this.simulation.unregisterSleepTimersOf(this.jassProgram.getGlobalScope());
 	}
 
@@ -494,6 +499,7 @@ public class JassAIEnvironment {
 		}
 		catch (final Exception exception) {
 			// One broken native must not end the game for every player; the AI keeps running on its other threads.
+			this.controller.trace().error(this.simulation.getGameTurnTick(), exception);
 			if (this.errors++ < MAX_REPORTED_ERRORS) {
 				Log.error(exception);
 				JassLog.report(exception);

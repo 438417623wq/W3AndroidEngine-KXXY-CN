@@ -2,6 +2,7 @@ package com.etheller.warsmash.launcher.lan;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Predicate;
 
 import com.etheller.warsmash.launcher.SkinArt;
 
@@ -12,8 +13,8 @@ import net.warsmash.lan.protocol.LanProtocol;
  * numbers it, so the wire carries the skin and the portrait's stable name there: {@code c:BTNArthas} for the classic
  * skin (the command button it shows), {@code r:17} for Reforged (its p017). A plain number is what earlier builds
  * sent; it is read as the number in the receiver's own skin, as before. A portrait the receiver's skin does not have
- * (the other skin's) is shown as the portrait {@link LanPortraitTable} pairs it with, and when it has no pair the
- * player's colored initial stands in.
+ * (the other skin's) is shown from its own picture when the device has it ({@link #file}), else as the portrait
+ * {@link LanPortraitTable} pairs it with, and only when neither can be found the player's colored initial.
  */
 public final class LanPortraitId {
 	public static final int NONE = -1;
@@ -65,6 +66,41 @@ public final class LanPortraitId {
 			return index == null ? NONE : index;
 		}
 		return number(s, 0, Integer.MAX_VALUE);
+	}
+
+	/**
+	 * The prepared picture of the very portrait the sender chose, in the receiver's skin art (the other skin's
+	 * portraits are prepared beside its own), or null when the identity names none.
+	 */
+	public static String file(final String id, final boolean reforged) {
+		if (id == null) {
+			return null;
+		}
+		final String s = id.trim();
+		if (s.startsWith(CLASSIC)) {
+			final Integer index = classicIndexes().get(s.substring(CLASSIC.length()));
+			return index == null ? null : SkinArt.portraitFile(false, index, reforged);
+		}
+		if (s.startsWith(REFORGED)) {
+			final int number = number(s.substring(REFORGED.length()), 1, SkinArt.portraitCount(true));
+			return number < 1 ? null : SkinArt.portraitFile(true, number - 1, reforged);
+		}
+		final int index = number(s, 0, Integer.MAX_VALUE);
+		return index < 0 ? null : SkinArt.portraitFile(index);
+	}
+
+	/**
+	 * What a player's square shows: the portrait they chose when this device has its picture, else its pair in this
+	 * skin, else null for the colored initial.
+	 */
+	public static String pick(final String file, final int pair, final Predicate<String> has) {
+		if ((file != null) && has.test(file)) {
+			return file;
+		}
+		if ((pair >= 0) && has.test(SkinArt.portraitFile(pair))) {
+			return SkinArt.portraitFile(pair);
+		}
+		return null;
 	}
 
 	private static int number(final String text, final int min, final int max) {

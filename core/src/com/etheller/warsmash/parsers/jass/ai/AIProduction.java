@@ -341,11 +341,15 @@ final class AIProduction {
 				}
 				if (skill != 0) {
 					heroData.selectHeroSkill(ai.simulation, unit, new War3ID(skill));
+					ai.trace().heroSkill(ai.simulation.getGameTurnTick(), unit.getHandleId(), skill,
+							heroData.getSkillPoints() != before);
 				}
 				if (heroData.getSkillPoints() == before) {
 					for (final War3ID other : unit.getUnitType().getHeroAbilityList()) {
 						heroData.selectHeroSkill(ai.simulation, unit, other);
 						if (heroData.getSkillPoints() != before) {
+							ai.trace().heroSkill(ai.simulation.getGameTurnTick(), unit.getHandleId(), other.getValue(),
+									true);
 							break;
 						}
 					}

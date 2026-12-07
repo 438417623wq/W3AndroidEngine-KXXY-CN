@@ -600,13 +600,13 @@ final class RegionNatives extends CommonNatives {
 					final float y = arguments.get(1).visit(RealJassValueVisitor.getInstance()).floatValue();
 					final CPathingTypeJass pathingType = nullable(arguments, 2,
 							ObjectJassValueVisitor.<CPathingTypeJass>getInstance());
-					final Rectangle entireMap = war3MapViewer.terrain.getEntireMap();
+					final Rectangle entireMap = this.simulation.getEntireMapBounds();
 					if ((pathingType == null) || (pathingType == CPathingTypeJass.ANY) || (x < entireMap.x)
 							|| (y < entireMap.y) || (x >= (entireMap.x + entireMap.width))
 							|| (y >= (entireMap.y + entireMap.height))) {
 						return BooleanJassValue.TRUE;
 					}
-					if (!war3MapViewer.terrain.getPlayableMapArea().contains(x, y)) {
+					if (!this.simulation.getPlayableMapArea().contains(x, y)) {
 						return BooleanJassValue.of(pathingType != CPathingTypeJass.FLOATABILITY);
 					}
 					final short pathing = this.simulation.getPathingGrid().getTerrainPathing(x,

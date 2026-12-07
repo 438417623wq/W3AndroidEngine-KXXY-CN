@@ -111,6 +111,20 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 		this.framePointToAssignment.clear();
 	}
 
+	/** Whether the frame has no point but this one (none when null), so nothing else has placed it since. */
+	public boolean isPlacedOnlyBy(final SetPoint setPoint) {
+		if (setPoint == null) {
+			return this.framePointToAssignment.isEmpty();
+		}
+		return (this.framePointToAssignment.size() == 1)
+				&& (this.framePointToAssignment.get(setPoint.getMyPoint()) == setPoint);
+	}
+
+	/** Whether the game shows the frame, whatever a script has hidden over it. */
+	public boolean isShownByGame() {
+		return this.visible;
+	}
+
 	/** Opposite anchors decide the size of a frame; a size given before them does not apply. */
 	public void anchorsDecideSize() {
 		if ((getLeftAnchor() != null) && (getRightAnchor() != null)) {

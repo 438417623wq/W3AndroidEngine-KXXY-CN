@@ -20,6 +20,18 @@ public final class PerfStats {
 		UNITS, PROJECTILES, PATHING, TIMERS, JASS, AI, FOG, POST, TAIL, TURN, SAVES
 	}
 
+	/** Parts inside the render sections, timed by the code itself (microseconds a frame in the report). */
+	public enum Micro {
+		INSTANCE_UPDATE, INSTANCE_SORT, BONE_PACK, EMITTER_UPDATE, OPAQUE_MODELS, TRANSLUCENT_MODELS,
+		TRANSLUCENT_EMITTERS, NODE_UPDATE, BATCH_UPDATE, EMITTER_STAGING, EMITTER_UPLOAD, EMITTER_DRAW
+	}
+
+	/** Things counted inside a frame (a frame's average in the report). */
+	public enum Count {
+		VISIBLE_INSTANCES, EMITTER_GROUPS, EMITTER_GROUPS_DRAWN, MODEL_GROUPS, MODEL_GROUPS_SKIPPED, BATCH_DRAWS,
+		NODES, NODES_RECALCULATED, INSTANCES_UPDATED, EMITTER_PARTICLES, EMITTERS_DRAWN, UI_SCENES, UI_INSTANCES
+	}
+
 	public static boolean ENABLED = System.getProperty("warsmash.perf") != null;
 	/** Waits for the GPU at the end of every frame to time it (changes frame pacing; only while measuring). */
 	private static boolean finish = System.getProperty("warsmash.perf.finish") != null;
@@ -33,6 +45,8 @@ public final class PerfStats {
 	private static final int SECTION_COUNT = Section.values().length;
 	private static final long[] FRAME_SECTIONS = new long[SECTION_COUNT + Step.values().length];
 	private static final long[] WORST_SECTIONS = new long[FRAME_SECTIONS.length];
+	private static final long[] MICROS = new long[Micro.values().length];
+	private static final long[] COUNTS = new long[Count.values().length];
 	private static long stepStart;
 	private static long frameStart;
 	private static long sectionStart;
@@ -363,6 +377,23 @@ public final class PerfStats {
 		}
 	}
 
+	/** The time to measure a part with {@link #micro}; 0 while the statistics are off. */
+	public static long microStart() {
+		return ENABLED ? System.nanoTime() : 0L;
+	}
+
+	public static void micro(final Micro part, final long start) {
+		if (ENABLED) {
+			MICROS[part.ordinal()] += System.nanoTime() - start;
+		}
+	}
+
+	public static void count(final Count what, final int amount) {
+		if (ENABLED) {
+			COUNTS[what.ordinal()] += amount;
+		}
+	}
+
 	private static boolean probe() {
 		if (!probedRuntime) {
 			probedRuntime = true;
@@ -595,6 +626,18 @@ public final class PerfStats {
 		}
 		line.append(String.format(Locale.ROOT, " sim_gap=%.2f", frames == 0 ? 0 : simGapTotal / 1e6 / frames));
 		simGapTotal = 0;
+		line.append(" | micro:");
+		for (final Micro micro : Micro.values()) {
+			line.append(' ').append(micro.name().toLowerCase(Locale.ROOT)).append('=')
+					.append(String.format(Locale.ROOT, "%.2f", frames == 0 ? 0 : MICROS[micro.ordinal()] / 1e6 / frames));
+			MICROS[micro.ordinal()] = 0;
+		}
+		line.append(" | count:");
+		for (final Count count : Count.values()) {
+			line.append(' ').append(count.name().toLowerCase(Locale.ROOT)).append('=')
+					.append(String.format(Locale.ROOT, "%.1f", frames == 0 ? 0 : (double) COUNTS[count.ordinal()] / frames));
+			COUNTS[count.ordinal()] = 0;
+		}
 		line.append(" |");
 		for (final Step step : Step.values()) {
 			final long total = STEP_TOTALS[step.ordinal()];

@@ -129,6 +129,17 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope {
 		super(triggeringTrigger);
 	}
 
+	/**
+	 * The scope a native reads event responses from. A thread outside any event (map main, config, ExecuteFunc,
+	 * TriggerExecute) has a plain scope: its responses are empty, as in the original, not an error.
+	 */
+	public static CommonTriggerExecutionScope of(final TriggerExecutionScope scope) {
+		if (scope instanceof CommonTriggerExecutionScope) {
+			return (CommonTriggerExecutionScope) scope;
+		}
+		return new CommonTriggerExecutionScope(scope == null ? null : scope.getTriggeringTrigger());
+	}
+
 	public CommonTriggerExecutionScope(final Trigger triggeringTrigger, final TriggerExecutionScope parentScope) {
 		super(triggeringTrigger);
 		if (parentScope instanceof CommonTriggerExecutionScope) {
@@ -161,6 +172,16 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope {
 		this.learnedSkill = parentScope.learnedSkill;
 		this.learnedSkillLevel = parentScope.learnedSkillLevel;
 		this.revivableUnit = parentScope.revivableUnit;
+		this.revivingUnit = parentScope.revivingUnit;
+		this.spellAbility = parentScope.spellAbility;
+		this.spellAbilityUnit = parentScope.spellAbilityUnit;
+		this.spellTargetUnit = parentScope.spellTargetUnit;
+		this.spellTargetDestructable = parentScope.spellTargetDestructable;
+		this.spellTargetItem = parentScope.spellTargetItem;
+		this.spellTargetPoint = parentScope.spellTargetPoint;
+		this.spellAbilityId = parentScope.spellAbilityId;
+		this.spellAbilityOrderId = parentScope.spellAbilityOrderId;
+		this.triggerCastId = parentScope.triggerCastId;
 		this.attacker = parentScope.attacker;
 		this.eventTargetUnit = parentScope.eventTargetUnit;
 		this.rescuer = parentScope.rescuer;

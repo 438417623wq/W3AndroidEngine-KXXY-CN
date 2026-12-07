@@ -1457,6 +1457,12 @@ public final class SavedObjectGraph {
 					readFields(object, info);
 					if (!info.addedFieldNames().isEmpty()) {
 						this.rules.inPlaceFieldsMissing(object, Collections.unmodifiableSet(info.addedFieldNames));
+						if (object instanceof SavedAddedFields) {
+							// An object read in place keeps the loading game's value of a field the save lacks, which
+							// need not fit the fields the save did bring.
+							this.addedFieldHooks.add(() -> ((SavedAddedFields) object)
+									.initAddedFields(Collections.unmodifiableSet(info.addedFieldNames)));
+						}
 					}
 				}
 				break;

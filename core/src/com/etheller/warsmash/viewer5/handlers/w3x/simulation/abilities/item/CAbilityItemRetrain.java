@@ -32,17 +32,34 @@ public class CAbilityItemRetrain extends AbstractCAbilityItemInstantUse {
 	@Override
 	public boolean checkBeforeQueue(final CSimulation game, final CUnit caster, final int playerIndex,
 			final int orderId, final boolean autoOrder, final AbilityTarget target) {
-		if (orderId == getBaseOrderId()) {
+		if ((orderId == getBaseOrderId()) && !isSpellCast()) {
 			final CAbilityHero heroData = caster.getHeroData();
 			if (heroData == null) {
 				return false;
 			}
-			game.createTemporarySpellEffectOnUnit(caster, getAlias(), CEffectType.CASTER);
-			game.unitSoundEffectEvent(caster, getAlias());
-			heroData.retrain(game, caster);
+			useNow(game, caster, () -> {
+				game.createTemporarySpellEffectOnUnit(caster, getAlias(), CEffectType.CASTER);
+				game.unitSoundEffectEvent(caster, getAlias());
+				heroData.retrain(game, caster);
+			});
 			return false;
 		}
 		return true;
+	}
+
+	@Override
+	protected boolean hasSpellForm() {
+		return true;
+	}
+
+	@Override
+	protected void applySpellEffect(final CSimulation game, final CUnit caster) {
+		final CAbilityHero heroData = caster.getHeroData();
+		if (heroData == null) {
+			return;
+		}
+		game.createTemporarySpellEffectOnUnit(caster, getAlias(), CEffectType.CASTER);
+		heroData.retrain(game, caster);
 	}
 
 	@Override
@@ -54,6 +71,6 @@ public class CAbilityItemRetrain extends AbstractCAbilityItemInstantUse {
 					CommandStringErrorKeys.ONLY_HEROES_THAT_HAVE_LEARNED_SPELLS_NOT_IN_COOLDOWN_CAN_USE_THIS_ITEM);
 			return;
 		}
-		receiver.useOk();
+		super.innerCheckCanUse(game, unit, playerIndex, orderId, receiver);
 	}
 }

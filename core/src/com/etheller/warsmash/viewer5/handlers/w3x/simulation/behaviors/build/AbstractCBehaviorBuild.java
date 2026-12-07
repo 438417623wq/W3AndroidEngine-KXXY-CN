@@ -1,5 +1,6 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.build;
 
+import com.badlogic.gdx.math.Rectangle;
 import com.etheller.warsmash.util.ArgbImage;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.util.WarsmashConstants;
@@ -62,6 +63,36 @@ public abstract class AbstractCBehaviorBuild extends CAbstractRangedBehavior {
 		}
 		return this.unit.canReachToPathing(0, simulation.getGameplayConstants().getBuildingAngle(),
 				buildingPathingPixelMap, this.target.getX(), this.target.getY());
+	}
+
+	/**
+	 * Measured on 1.29: a worker of a group ordered to build one structure on the same site walks only until another
+	 * structure stands there; it then drops the order and gets its cost back.
+	 */
+	@Override
+	public boolean isTargetTaken(final CSimulation simulation) {
+		if (!this.charged) {
+			return false;
+		}
+		final CUnitType unitType = simulation.getUnitData().getUnitType(this.orderId);
+		final ArgbImage pathingPixelMap = unitType.getBuildingPathingPixelMap();
+		if ((pathingPixelMap == null) || unitType.isCanBeBuiltOnThem()) {
+			return false;
+		}
+		final float width = pathingPixelMap.getWidth() * 32f;
+		final float height = pathingPixelMap.getHeight() * 32f;
+		final Rectangle footprint = new Rectangle(this.target.getX() - (width / 2), this.target.getY() - (height / 2),
+				width, height);
+		final boolean[] structureThere = new boolean[1];
+		simulation.getWorldCollision().enumUnitsInRectReadOnly(footprint, other -> {
+			if (other.isBuilding() && !other.isHidden() && !other.isDead()) {
+				structureThere[0] = true;
+			}
+			return structureThere[0];
+		}, 0);
+		return structureThere[0] && AbstractCAbilityBuild.isBuildLocationObstructed(simulation, unitType,
+				pathingPixelMap, false, this.target.getX(), this.target.getY(), this.unit,
+				this.buildOnBuildingIntersector);
 	}
 
 	protected float getRangeWithoutPathing(final CUnitType unitType) {

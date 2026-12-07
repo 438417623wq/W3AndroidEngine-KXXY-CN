@@ -117,7 +117,7 @@ final class MeleeUIMinimapPanel {
 		final Texture[] teamColors = new Texture[this.ui.war3MapViewer.getGameData().getMaxPlayers()];
 		for (int i = 0; i < teamColors.length; i++) {
 			teamColors[i] = ImageUtils.getAnyExtensionTexture(war3MapViewer.dataSource,
-					"ReplaceableTextures\\" + ReplaceableIds.getPathString(1) + ReplaceableIds.getIdString(i) + ".blp");
+					ReplaceableIds.getTeamTexturePath(war3MapViewer.dataSource, 1, i));
 		}
 		final Texture[] specialIcons = new Texture[6];
 		specialIcons[0] = ImageUtils.getAnyExtensionTexture(war3MapViewer.mapMpq, "UI\\MiniMap\\minimap-gold.blp");

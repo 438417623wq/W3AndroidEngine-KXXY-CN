@@ -31,7 +31,7 @@ public class CAbilityDarkConversion extends CAbilityTargetSpellBase {
 	@Override
 	public void populateData(final GameObject worldEditorAbility, final int level) {
 		this.targetRace = worldEditorAbility.getFieldAsString(AbilityFields.DATA_A + level, 0);
-		this.convertedUnitId = War3ID.fromString(worldEditorAbility.getFieldAsString(AbilityFields.UNIT_ID + level, 0));
+		this.convertedUnitId = War3ID.fromFieldValue(worldEditorAbility.getFieldAsString(AbilityFields.UNIT_ID + level, 0));
 		this.buffId = AbstractCAbilityTypeDefinition.getBuffId(worldEditorAbility, level);
 	}
 

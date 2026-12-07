@@ -158,7 +158,7 @@ class LanSessionTest {
 		final Node v = this.env.join(wrongVersion);
 		waitFor("version reject", () -> !v.rec.rejects.isEmpty());
 		assertEquals(LanProtocol.REJECT_VERSION, v.rec.rejects.get(0).reason);
-		assertEquals(LanTestSupport.VERSION, v.rec.rejects.get(0).hostVersion);
+		assertEquals(LanTestSupport.VERSION + " (abc)", v.rec.rejects.get(0).hostVersion);
 
 		final LanClient.Config wrongData = LanTestSupport.clientConfig("D");
 		wrongData.dataChecksum = 99;
@@ -274,13 +274,15 @@ class LanSessionTest {
 	void changingTheOptionsClearsReadyAndLateLobbyMessagesAreHarmless() throws Exception {
 		this.env.startHost();
 		final Node a = this.env.joinAndWait("A");
-		a.client.setReady(true);
-		waitFor("ready", () -> a.rec.lobby.slots.get(0).ready);
+		final Node b = this.env.joinAndWait("B");
+		b.client.setReady(true);
+		waitFor("ready", () -> a.rec.lobby.slots.get(1).ready);
+		assertTrue(a.rec.lobby.slots.get(0).ready, "the owner is ready by being the owner");
 		final LanData.Options o = a.rec.lobby.options.copy();
 		o.gameName = "Renamed";
 		a.client.hostOptions(o);
-		waitFor("options", () -> a.rec.lobby.options.gameName.equals("Renamed") && !a.rec.lobby.slots.get(0).ready);
-		this.env.startGame(a);
+		waitFor("options", () -> a.rec.lobby.options.gameName.equals("Renamed") && !a.rec.lobby.slots.get(1).ready);
+		this.env.startGame(a, b);
 		a.client.setReady(true);
 		a.client.slotRequest(0, 1, 1, 1, 100);
 		Thread.sleep(100);
@@ -362,8 +364,9 @@ class LanSessionTest {
 		final Node a = this.env.joinAndWait("A");
 		final Node b = this.env.joinAndWait("B");
 		a.client.hostSlot(3, LanProtocol.ACTION_COMPUTER, 0);
-		a.client.setReady(true);
+		b.client.setReady(true);
 		waitFor("computer", () -> a.rec.lobby.slots.get(3).kind == LanProtocol.SLOT_COMPUTER);
+		waitFor("b ready", () -> a.rec.lobby.slots.get(1).ready);
 		final LanData.MapInfo bigger = new LanData.MapInfo();
 		bigger.name = "Maps\\Six.w3x";
 		bigger.title = "Six Players";
@@ -372,7 +375,8 @@ class LanSessionTest {
 		waitFor("six slots", () -> b.rec.lobby.slots.size() == 6 && "Six Players".equals(b.rec.lobby.map.title));
 		assertTrue(b.rec.lobby.syncWarning);
 		assertEquals(LanProtocol.SLOT_COMPUTER, b.rec.lobby.slots.get(3).kind);
-		assertFalse(a.rec.lobby.slots.get(0).ready, "a new map needs everyone ready again");
+		waitFor("b not ready", () -> !a.rec.lobby.slots.get(1).ready);
+		assertTrue(a.rec.lobby.slots.get(0).ready, "the owner stays ready");
 
 		b.client.slotRequest(5, 0, 5, 5, 100);
 		waitFor("b in slot 5", () -> b.rec.lobby.slots.get(5).kind == LanProtocol.SLOT_HUMAN);

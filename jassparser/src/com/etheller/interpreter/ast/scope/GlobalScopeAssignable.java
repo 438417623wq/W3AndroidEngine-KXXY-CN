@@ -3,6 +3,7 @@ package com.etheller.interpreter.ast.scope;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.etheller.interpreter.ast.util.EventLists;
 import com.etheller.interpreter.ast.Assignable;
 import com.etheller.interpreter.ast.scope.variableevent.VariableEvent;
 import com.etheller.interpreter.ast.value.JassType;
@@ -27,7 +28,7 @@ public class GlobalScopeAssignable extends Assignable {
 		if (!this.variableEvents.isEmpty()) {
 			final Double prevReal = prevValue.visit(RealJassValueVisitor.getInstance());
 			final Double newReal = value.visit(RealJassValueVisitor.getInstance());
-			for (final VariableEvent variableEvent : this.variableEvents) {
+			for (final VariableEvent variableEvent : EventLists.firing(this.variableEvents)) {
 				if (!variableEvent.isMatching(prevReal.doubleValue())
 						&& variableEvent.isMatching(newReal.doubleValue())) {
 					variableEvent.fire(this.globalScope);

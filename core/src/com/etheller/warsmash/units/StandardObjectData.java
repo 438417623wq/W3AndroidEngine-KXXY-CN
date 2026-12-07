@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -29,6 +30,23 @@ public class StandardObjectData {
 			"unitSound", "defScale", "minScale", "maxScale", "texFile", "texID", "portraitmodel", "lightweight",
 			"selSize", "colorR", "colorG", "colorB", "Casterart", "Targetart", "Specialart", "Effectart",
 			"projectileVisOffsetX", "projectileVisOffsetY", "Art", "Researchart"));
+	private static final String[] UNIT_TEXT_FILES = { "Units\\CampaignUnitFunc.txt", "Units\\CampaignUnitStrings.txt",
+			"Units\\HumanUnitFunc.txt", "Units\\HumanUnitStrings.txt", "Units\\NeutralUnitFunc.txt",
+			"Units\\NeutralUnitStrings.txt", "Units\\NightElfUnitFunc.txt", "Units\\NightElfUnitStrings.txt",
+			"Units\\OrcUnitFunc.txt", "Units\\OrcUnitStrings.txt", "Units\\UndeadUnitFunc.txt",
+			"Units\\UndeadUnitStrings.txt" };
+	private static final String[] ABILITY_TEXT_FILES = { "Units\\CampaignAbilityFunc.txt",
+			"Units\\CampaignAbilityStrings.txt", "Units\\CommonAbilityFunc.txt", "Units\\CommonAbilityStrings.txt",
+			"Units\\HumanAbilityFunc.txt", "Units\\HumanAbilityStrings.txt", "Units\\NeutralAbilityFunc.txt",
+			"Units\\NeutralAbilityStrings.txt", "Units\\NightElfAbilityFunc.txt", "Units\\NightElfAbilityStrings.txt",
+			"Units\\OrcAbilityFunc.txt", "Units\\OrcAbilityStrings.txt", "Units\\UndeadAbilityFunc.txt",
+			"Units\\UndeadAbilityStrings.txt", "Units\\ItemAbilityFunc.txt", "Units\\ItemAbilityStrings.txt" };
+	private static final String[] ITEM_TEXT_FILES = { "Units\\ItemFunc.txt", "Units\\ItemStrings.txt" };
+	private static final String[] UPGRADE_TEXT_FILES = { "Units\\CampaignUpgradeFunc.txt",
+			"Units\\CampaignUpgradeStrings.txt", "Units\\HumanUpgradeFunc.txt", "Units\\HumanUpgradeStrings.txt",
+			"Units\\NeutralUpgradeFunc.txt", "Units\\NeutralUpgradeStrings.txt", "Units\\NightElfUpgradeFunc.txt",
+			"Units\\NightElfUpgradeStrings.txt", "Units\\OrcUpgradeFunc.txt", "Units\\OrcUpgradeStrings.txt",
+			"Units\\UndeadUpgradeFunc.txt", "Units\\UndeadUpgradeStrings.txt" };
 	private WorldEditStrings worldEditStrings;
 	private DataSource source;
 	private final GraphicsSet graphics;
@@ -54,21 +72,35 @@ public class StandardObjectData {
 	}
 
 	/**
-	 * The skin file of 2.0 and later data repeats fields of the tables (the model, scale and colours of a unit, the
-	 * art of a destructable) and is read over them. A map made for earlier data replaces a table with its own copy
-	 * that still has those fields; the cells in which it differs from the game's skin win, as the changes of its
-	 * object data do. Where it repeats the skin's value, the skin's graphics quality still applies.
+	 * The skin files of 2.0 and later data repeat fields of the tables (the model, scale and colours of a unit, the
+	 * art of a destructable, the hero and minimap flags of a unit) and are read over them. A map made for earlier data
+	 * replaces a table or a text file with its own copy that still has those fields; the cells in which it differs
+	 * from the game's skin win, as the changes of its object data do. Where it repeats the skin's value, the skin's
+	 * graphics quality still applies.
 	 *
-	 * @param target the table the skin was read into
-	 * @param tables pairs of the path of a table and the table as read (null to read it again from the data)
+	 * @param target    the table the skins were read into
+	 * @param skinPaths the skin files read into the target
+	 * @param tables    pairs of the path of a table or text file and the table as read (null to read it again from
+	 *                  the data)
 	 */
-	private void keepMapCells(final DataTable target, final String skinPath, final Object... tables)
+	private void keepMapCells(final DataTable target, final String[] skinPaths, final Object... tables)
 			throws IOException {
-		// A map with a skin file of its own made its tables and that file together.
-		if ((this.mapFiles == null) || !this.source.has(skinPath) || this.mapFiles.has(skinPath)) {
+		if (this.mapFiles == null) {
 			return;
 		}
 		DataTable skin = null;
+		for (final String skinPath : skinPaths) {
+			// A map with a skin file of its own made its tables and that file together.
+			if (this.source.has(skinPath) && !this.mapFiles.has(skinPath)) {
+				if (skin == null) {
+					skin = new DataTable(this.worldEditStrings);
+				}
+				skin.readTXT(this.source.getResourceAsStream(skinPath), true);
+			}
+		}
+		if (skin == null) {
+			return;
+		}
 		for (int i = 0; i < tables.length; i += 2) {
 			final String path = (String) tables[i];
 			if (!this.mapFiles.has(path)) {
@@ -77,11 +109,12 @@ public class StandardObjectData {
 			DataTable mapTable = (DataTable) tables[i + 1];
 			if (mapTable == null) {
 				mapTable = new DataTable(this.worldEditStrings);
-				mapTable.readSLK(this.source.getResourceAsStream(path));
-			}
-			if (skin == null) {
-				skin = new DataTable(this.worldEditStrings);
-				skin.readTXT(this.source.getResourceAsStream(skinPath), true);
+				if (path.toLowerCase(Locale.ROOT).endsWith(".txt")) {
+					mapTable.readTXT(this.source.getResourceAsStream(path), true);
+				}
+				else {
+					mapTable.readSLK(this.source.getResourceAsStream(path));
+				}
 			}
 			for (final String id : mapTable.keySet()) {
 				final Element skinEntry = skin.get(id);
@@ -98,6 +131,69 @@ public class StandardObjectData {
 				}
 			}
 		}
+	}
+
+	/** The text files read into a profile table, with no table of their own to pass on. */
+	private static Object[] textFiles(final String... paths) {
+		final Object[] tables = new Object[paths.length * 2];
+		for (int i = 0; i < paths.length; i++) {
+			tables[i * 2] = paths[i];
+		}
+		return tables;
+	}
+
+	/**
+	 * The game reads every Func and Strings file into one profile, whichever kind of object a section is for; a map
+	 * may keep its item or unit texts in any of the files it ships (DotA 6.90 has its item names and icons in
+	 * OrcAbilityStrings.txt and empties ItemFunc.txt). The sections of the map's other text files fill the fields an
+	 * object of the table does not have yet, so that its icon and texts are there.
+	 *
+	 * @param profile the text table of one kind of object
+	 * @param ids     the rawcodes of that kind of object
+	 * @param ownPaths the text files the profile was read from
+	 */
+	private void fillFromMapTextFiles(final DataTable profile, final Set<String> ids, final String[] ownPaths)
+			throws IOException {
+		if (this.mapFiles == null) {
+			return;
+		}
+		final Set<String> own = new HashSet<>(Arrays.asList(ownPaths));
+		for (final String[] group : new String[][] { ITEM_TEXT_FILES, UNIT_TEXT_FILES, ABILITY_TEXT_FILES,
+				UPGRADE_TEXT_FILES }) {
+			for (final String path : group) {
+				if (own.contains(path) || !this.mapFiles.has(path)) {
+					continue;
+				}
+				final InputStream stream = this.source.getResourceAsStream(path);
+				if (stream == null) {
+					continue;
+				}
+				final DataTable foreign = new DataTable(this.worldEditStrings);
+				foreign.readTXT(stream, true);
+				for (final String id : foreign.keySet()) {
+					if (!ids.contains(id)) {
+						continue;
+					}
+					final Element from = foreign.get(id);
+					Element into = profile.get(id);
+					if (into == null) {
+						into = new LMUnit(id, profile);
+						profile.put(id, into);
+					}
+					for (final String field : from.keySet()) {
+						if (!into.hasField(field)) {
+							into.setField(field, from.getFieldAsList(field));
+						}
+					}
+				}
+			}
+		}
+	}
+
+	private static Object[] concat(final Object[] a, final Object... b) {
+		final Object[] result = Arrays.copyOf(a, a.length + b.length);
+		System.arraycopy(b, 0, result, a.length, b.length);
+		return result;
 	}
 
 	private void applyQualities(final DataTable table) {
@@ -130,18 +226,9 @@ public class StandardObjectData {
 		final DataTable unitWeapons = new DataTable(this.worldEditStrings);
 
 		try {
-			profile.readTXT(this.source.getResourceAsStream("Units\\CampaignUnitFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\CampaignUnitStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\HumanUnitFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\HumanUnitStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\NeutralUnitFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\NeutralUnitStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\NightElfUnitFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\NightElfUnitStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\OrcUnitFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\OrcUnitStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\UndeadUnitFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\UndeadUnitStrings.txt"), true);
+			for (final String path : UNIT_TEXT_FILES) {
+				profile.readTXT(this.source.getResourceAsStream(path), true);
+			}
 
 			unitAbilities.readSLK(this.source.getResourceAsStream("Units\\UnitAbilities.slk"));
 
@@ -164,10 +251,12 @@ public class StandardObjectData {
 			if (unitWeaponsSkin != null) {
 				profile.readTXT(unitWeaponsSkin, true);
 			}
+			fillFromMapTextFiles(profile, unitData.keySet(), UNIT_TEXT_FILES);
 			applyQualities(profile);
-			keepMapCells(profile, "Units\\UnitSkin.txt", "Units\\UnitUI.slk", unitUI, "Units\\UnitData.slk", unitData,
-					"Units\\UnitBalance.slk", unitBalance, "Units\\UnitAbilities.slk", unitAbilities);
-			keepMapCells(profile, "Units\\UnitWeaponsSkin.txt", "Units\\UnitWeapons.slk", unitWeapons);
+			keepMapCells(profile, new String[] { "Units\\UnitSkin.txt", "Units\\UnitWeaponsSkin.txt" },
+					concat(textFiles(UNIT_TEXT_FILES), "Units\\UnitWeaponsFunc.txt", null, "Units\\UnitUI.slk", unitUI,
+							"Units\\UnitData.slk", unitData, "Units\\UnitBalance.slk", unitBalance,
+							"Units\\UnitAbilities.slk", unitAbilities, "Units\\UnitWeapons.slk", unitWeapons));
 		}
 		catch (final IOException e) {
 			throw new RuntimeException(e);
@@ -197,8 +286,10 @@ public class StandardObjectData {
 			if (itemSkin != null) {
 				profile.readTXT(itemSkin, true);
 			}
+			fillFromMapTextFiles(profile, itemData.keySet(), ITEM_TEXT_FILES);
 			applyQualities(profile);
-			keepMapCells(profile, "Units\\ItemSkin.txt", "Units\\ItemData.slk", itemData);
+			keepMapCells(profile, new String[] { "Units\\ItemSkin.txt" }, "Units\\ItemFunc.txt", null,
+					"Units\\ItemStrings.txt", null, "Units\\ItemData.slk", itemData);
 		}
 		catch (final IOException e) {
 			throw new RuntimeException(e);
@@ -222,7 +313,8 @@ public class StandardObjectData {
 				destructableData.readTXT(unitSkin, true);
 			}
 			applyQualities(destructableData);
-			keepMapCells(destructableData, "Units\\DestructableSkin.txt", "Units\\DestructableData.slk", null);
+			keepMapCells(destructableData, new String[] { "Units\\DestructableSkin.txt" },
+					"Units\\DestructableData.slk", null);
 		}
 		catch (final IOException e) {
 			throw new RuntimeException(e);
@@ -246,7 +338,7 @@ public class StandardObjectData {
 				destructableData.readTXT(unitSkin, true);
 			}
 			applyQualities(destructableData);
-			keepMapCells(destructableData, "Doodads\\DoodadSkins.txt", "Doodads\\Doodads.slk", null);
+			keepMapCells(destructableData, new String[] { "Doodads\\DoodadSkins.txt" }, "Doodads\\Doodads.slk", null);
 		}
 		catch (final IOException e) {
 			throw new RuntimeException(e);
@@ -298,31 +390,20 @@ public class StandardObjectData {
 		final DataTable abilityData = new DataTable(this.worldEditStrings);
 
 		try {
-			profile.readTXT(this.source.getResourceAsStream("Units\\CampaignAbilityFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\CampaignAbilityStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\CommonAbilityFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\CommonAbilityStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\HumanAbilityFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\HumanAbilityStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\NeutralAbilityFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\NeutralAbilityStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\NightElfAbilityFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\NightElfAbilityStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\OrcAbilityFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\OrcAbilityStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\UndeadAbilityFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\UndeadAbilityStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\ItemAbilityFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\ItemAbilityStrings.txt"), true);
+			for (final String path : ABILITY_TEXT_FILES) {
+				profile.readTXT(this.source.getResourceAsStream(path), true);
+			}
 
 			final InputStream unitSkin = this.source.getResourceAsStream("Units\\AbilitySkin.txt");
 			if (unitSkin != null) {
 				profile.readTXT(unitSkin, true);
 			}
-			applyQualities(profile);
 
 			abilityData.readSLK(this.source.getResourceAsStream("Units\\AbilityData.slk"));
-			keepMapCells(profile, "Units\\AbilitySkin.txt", "Units\\AbilityData.slk", abilityData);
+			fillFromMapTextFiles(profile, abilityData.keySet(), ABILITY_TEXT_FILES);
+			applyQualities(profile);
+			keepMapCells(profile, new String[] { "Units\\AbilitySkin.txt" },
+					concat(textFiles(ABILITY_TEXT_FILES), "Units\\AbilityData.slk", abilityData));
 		}
 		catch (final IOException e) {
 			throw new RuntimeException(e);
@@ -341,24 +422,20 @@ public class StandardObjectData {
 		final DataTable abilityData = new DataTable(this.worldEditStrings);
 
 		try {
-			profile.readTXT(this.source.getResourceAsStream("Units\\CampaignAbilityFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\CampaignAbilityStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\CommonAbilityFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\CommonAbilityStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\HumanAbilityFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\HumanAbilityStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\NeutralAbilityFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\NeutralAbilityStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\NightElfAbilityFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\NightElfAbilityStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\OrcAbilityFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\OrcAbilityStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\UndeadAbilityFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\UndeadAbilityStrings.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\ItemAbilityFunc.txt"), true);
-			profile.readTXT(this.source.getResourceAsStream("Units\\ItemAbilityStrings.txt"), true);
+			for (final String path : ABILITY_TEXT_FILES) {
+				profile.readTXT(this.source.getResourceAsStream(path), true);
+			}
+
+			final InputStream buffSkin = this.source.getResourceAsStream("Units\\AbilityBuffSkin.txt");
+			if (buffSkin != null) {
+				profile.readTXT(buffSkin, true);
+			}
 
 			abilityData.readSLK(this.source.getResourceAsStream("Units\\AbilityBuffData.slk"));
+			fillFromMapTextFiles(profile, abilityData.keySet(), ABILITY_TEXT_FILES);
+			applyQualities(profile);
+			keepMapCells(profile, new String[] { "Units\\AbilityBuffSkin.txt" },
+					concat(textFiles(ABILITY_TEXT_FILES), "Units\\AbilityBuffData.slk", abilityData));
 		}
 		catch (final IOException e) {
 			throw new RuntimeException(e);
@@ -390,7 +467,16 @@ public class StandardObjectData {
 			profile.readTXT(this.source.getResourceAsStream("Units\\UndeadUpgradeFunc.txt"), true);
 			profile.readTXT(this.source.getResourceAsStream("Units\\UndeadUpgradeStrings.txt"), true);
 
+			final InputStream upgradeSkin = this.source.getResourceAsStream("Units\\UpgradeSkin.txt");
+			if (upgradeSkin != null) {
+				profile.readTXT(upgradeSkin, true);
+			}
+
 			upgradeData.readSLK(this.source.getResourceAsStream("Units\\UpgradeData.slk"));
+			fillFromMapTextFiles(profile, upgradeData.keySet(), UPGRADE_TEXT_FILES);
+			applyQualities(profile);
+			keepMapCells(profile, new String[] { "Units\\UpgradeSkin.txt" },
+					concat(textFiles(UPGRADE_TEXT_FILES), "Units\\UpgradeData.slk", upgradeData));
 		}
 		catch (final IOException e) {
 			throw new RuntimeException(e);
@@ -629,13 +715,6 @@ public class StandardObjectData {
 		}
 
 		@Override
-		public String getFieldOfTable(final String slk, final String field) {
-			final DataTable table = this.dataSource.getTable(slk);
-			final Element element = table == null ? null : table.get(this.id);
-			return (element != null) && element.hasField(field) ? element.getField(field) : null;
-		}
-
-		@Override
 		public String getField(final String field, final int index) {
 			for (final DataTable table : this.dataSource.getTables()) {
 				final Element element = table.get(this.id);
@@ -861,7 +940,10 @@ public class StandardObjectData {
 		public Set<String> keySet() {
 			final Set<String> keySet = new HashSet<>();
 			for (final DataTable table : this.dataSource.tables) {
-				keySet.addAll(table.get(this.id).keySet());
+				final Element element = table.get(this.id);
+				if (element != null) {
+					keySet.addAll(element.keySet());
+				}
 			}
 			return keySet;
 		}

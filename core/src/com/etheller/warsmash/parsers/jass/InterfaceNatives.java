@@ -1,6 +1,7 @@
 package com.etheller.warsmash.parsers.jass;
 
-import com.badlogic.gdx.Gdx;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.RenderEvent;
+import com.badlogic.gdx.files.FileHandle;
 import com.etheller.interpreter.ast.function.JassFunction;
 import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.interpreter.ast.scope.TriggerExecutionScope;
@@ -17,6 +18,7 @@ import com.etheller.warsmash.parsers.jass.Jass2.CommonEnvironment;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.viewer5.Bounds;
 import com.etheller.warsmash.viewer5.handlers.w3x.TextTag;
+import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
@@ -73,8 +75,8 @@ final class InterfaceNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("SetTextTagText",
 				(arguments, globalScope, triggerScope) -> {
 					final TextTag textTag = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
-					String textValue = nullable(arguments, 1, StringJassValueVisitor.getInstance());
-					textValue = war3MapViewer.getGameUI().getTrigStr(textValue);
+					final String textValue = war3MapViewer.getGameUI()
+							.getDisplayedTrigStr(nullable(arguments, 1, StringJassValueVisitor.getInstance()));
 					final float height = arguments.get(2).visit(RealJassValueVisitor.getInstance()).floatValue();
 					if (textTag != null) {
 						textTag.setText(textValue);
@@ -90,7 +92,8 @@ final class InterfaceNatives extends CommonNatives {
 					final float heightOffset = arguments.get(3).visit(RealJassValueVisitor.getInstance())
 							.floatValue();
 					if (textTag != null) {
-						textTag.setPosition(x, y, war3MapViewer.terrain.getGroundHeight(x, y) + heightOffset);
+						textTag.setPosition(x, y,
+								this.simulation.getTerrainData().getMeshGroundZ(x, y) + heightOffset);
 					}
 					return null;
 				});
@@ -108,14 +111,15 @@ final class InterfaceNatives extends CommonNatives {
 						// whichUnit model, but according to their notes that value changes from
 						// bloodlust but not SetUnitScale, some crazy bugs, we are not reproducing those
 						// at the moment
-						final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
-						final Bounds bounds = renderPeer == null ? null : renderPeer.instance.getBounds();
-						float estimatedBoundsMaxZ = 0;
-						if (bounds != null) {
-							estimatedBoundsMaxZ = bounds.getEstimatedMaxZ();
-						}
-						textTag.setPosition(x, y, war3MapViewer.getFlyHeightBase(whichUnit, x, y) + flyHeight
-								+ estimatedBoundsMaxZ + heightOffset);
+						// the model's bounds and the flyer height map belong to the render side
+						final boolean flyer = War3MapViewer.isDrawnOnFlyerHeight(whichUnit);
+						final float[] drawn = this.link.onRender("SetTextTagPosUnit", () -> {
+							final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
+							final Bounds bounds = renderPeer == null ? null : renderPeer.instance.getBounds();
+							return new float[] { war3MapViewer.getFlyHeightBase(flyer, x, y),
+									bounds == null ? 0f : bounds.getEstimatedMaxZ() };
+						});
+						textTag.setPosition(x, y, drawn[0] + flyHeight + drawn[1] + heightOffset);
 					}
 					return null;
 				});
@@ -260,7 +264,7 @@ final class InterfaceNatives extends CommonNatives {
 							? filename.substring(0, PRELOAD_LINE_LIMIT) : filename);
 				}
 				if (filename != null) {
-					ScriptPreload.load(war3MapViewer, filename);
+					InterfaceNatives.this.link.send(RenderEvent.FRAME_COMMAND, () -> ScriptPreload.load(war3MapViewer, filename));
 				}
 				return null;
 			}
@@ -293,12 +297,13 @@ final class InterfaceNatives extends CommonNatives {
 					this.preloadGenLines = null;
 					return null;
 				});
-		jassProgramVisitor.getJassNativeManager().createNative("EndGame",
+		createRenderNative("EndGame",
 				(arguments, globalScope, triggerScope) -> {
+					war3MapViewer.noteScriptEndGame();
 					meleeUI.endGame(arguments.get(0).visit(BooleanJassValueVisitor.getInstance()));
 					return null;
 				});
-		jassProgramVisitor.getJassNativeManager().createNative("RestartGame",
+		createRenderNative("RestartGame",
 				(arguments, globalScope, triggerScope) -> {
 					final boolean showScoreScreen = arguments.get(0).visit(BooleanJassValueVisitor.getInstance());
 					war3MapViewer.runAfterPendingSave(() -> {
@@ -315,12 +320,12 @@ final class InterfaceNatives extends CommonNatives {
 				return null;
 			}
 		});
-		jassProgramVisitor.getJassNativeManager().createNative("Preloader",
+		createRenderNative("Preloader",
 				(arguments, globalScope, triggerScope) -> {
 					final String filename = arguments.get(0).visit(StringJassValueVisitor.getInstance());
 					// Campaign maps name .pld files the game data does not ship (NightElfX05); a preload list
 					// only warms the cache.
-					if ((filename != null) && dataSource.has(filename)) {
+					if ((filename != null) && (dataSource.has(filename) || PreloadFiles.exists(filename))) {
 						Jass2.doPreloadScript(dataSource, uiViewport, uiScene, war3MapViewer, filename, meleeUI,
 								originalFiles, jassProgramVisitor, "PreloadFiles", true);
 					}
@@ -330,14 +335,14 @@ final class InterfaceNatives extends CommonNatives {
 
 	/** A null message is shown as an empty line (1.29), not a failed native. */
 	private String displayedText(final List<JassValue> arguments, final int index) {
-		final String text = this.gameUI.getTrigStr(nullable(arguments, index, StringJassValueVisitor.getInstance()));
-		return text == null ? "" : text;
+		return this.gameUI.getDisplayedTrigStr(nullable(arguments, index, StringJassValueVisitor.getInstance()));
 	}
 
 	private void registerMessagesAndInterface() {
 		jassProgramVisitor.getJassNativeManager().createNative("EnableUserUI",
 				(arguments, globalScope, triggerScope) -> {
-					meleeUI.enableUserUI(arguments.get(0).visit(BooleanJassValueVisitor.getInstance()));
+					final boolean enable = arguments.get(0).visit(BooleanJassValueVisitor.getInstance());
+					this.link.send(RenderEvent.FRAME_COMMAND, () -> meleeUI.enableUserUI(enable));
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("DisplayTimedTextToPlayer",
@@ -348,8 +353,14 @@ final class InterfaceNatives extends CommonNatives {
 					final float duration = arguments.get(3).visit(RealJassValueVisitor.getInstance()).floatValue();
 					final String message = displayedText(arguments, 4);
 					Log.warn("DisplayTimedTextToPlayer: " + message.replace("\\n", "\n"));
-					if ((whichPlayer != null) && war3MapViewer.isViewedPlayer(whichPlayer.getId())) {
-						meleeUI.displayTimedText(x, y, duration, message);
+					if (whichPlayer != null) {
+						final int playerIndex = whichPlayer.getId();
+						// who is viewed is the interface's to say
+						this.link.send(RenderEvent.DISPLAY_TEXT, () -> {
+							if (war3MapViewer.isViewedPlayer(playerIndex)) {
+								meleeUI.displayTimedText(x, y, duration, message);
+							}
+						});
 					}
 					return null;
 				});
@@ -363,7 +374,7 @@ final class InterfaceNatives extends CommonNatives {
 					final String message = format.replace("%s",
 							fromPlayer == null ? "" : fromPlayer.getName());
 					Log.warn("DisplayTimedTextFromPlayer: " + message.replace("\\n", "\n"));
-					meleeUI.displayTimedText(x, y, duration, message);
+					this.link.send(RenderEvent.DISPLAY_TEXT, () -> meleeUI.displayTimedText(x, y, duration, message));
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("DisplayTextToPlayer",
@@ -375,13 +386,14 @@ final class InterfaceNatives extends CommonNatives {
 					if (whichPlayer == this.simulation
 							.getPlayer(war3MapViewer.getLocalPlayerIndex())) {
 						// Measured on 1.29: longer texts stay longer, up to about 10.7 s.
-						meleeUI.displayTimedText(x, y, Math.min(2.8f + (0.1f * message.length()), 10.7f), message);
+						final float duration = Math.min(2.8f + (0.1f * message.length()), 10.7f);
+						this.link.send(RenderEvent.DISPLAY_TEXT, () -> meleeUI.displayTimedText(x, y, duration, message));
 					}
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("ClearTextMessages",
 				(arguments, globalScope, triggerScope) -> {
-					meleeUI.clearTextMessages();
+					this.link.send(RenderEvent.DISPLAY_TEXT, () -> meleeUI.clearTextMessages());
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("ShowInterface",
@@ -389,13 +401,13 @@ final class InterfaceNatives extends CommonNatives {
 					final boolean show = arguments.get(0).visit(BooleanJassValueVisitor.getInstance());
 					final float fadeDuration = arguments.get(1).visit(RealJassValueVisitor.getInstance())
 							.floatValue();
-					meleeUI.showInterface(show, fadeDuration);
+					this.link.send(RenderEvent.FRAME_COMMAND, () -> meleeUI.showInterface(show, fadeDuration));
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("EnableUserControl",
 				(arguments, globalScope, triggerScope) -> {
 					final boolean value = arguments.get(0).visit(BooleanJassValueVisitor.getInstance());
-					meleeUI.enableUserControl(value);
+					this.link.send(RenderEvent.FRAME_COMMAND, () -> meleeUI.enableUserControl(value));
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetCinematicScene",
@@ -410,37 +422,39 @@ final class InterfaceNatives extends CommonNatives {
 					final float voiceoverDuration = arguments.get(5).visit(RealJassValueVisitor.getInstance())
 							.floatValue();
 
-					speakerTitle = this.gameUI.getTrigStr(speakerTitle);
-					text = this.gameUI.getTrigStr(text);
-					if (text != null) {
-						text = DIALOGUE_ANIMATION_TAG.matcher(text).replaceAll("").trim();
-					}
+					speakerTitle = this.gameUI.getDisplayedTrigStr(speakerTitle);
+					text = DIALOGUE_ANIMATION_TAG.matcher(this.gameUI.getDisplayedTrigStr(text)).replaceAll("").trim();
 
-					meleeUI.setCinematicScene(portraitUnitId, color, speakerTitle, text, sceneDuration,
-							voiceoverDuration);
+					final String title = speakerTitle;
+					final String sceneText = text;
+					this.link.send(RenderEvent.DISPLAY_TEXT, () -> meleeUI.setCinematicScene(portraitUnitId, color, title,
+							sceneText, sceneDuration, voiceoverDuration));
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("EndCinematicScene",
 				(arguments, globalScope, triggerScope) -> {
-					meleeUI.endCinematicScene();
+					this.link.send(RenderEvent.DISPLAY_TEXT, () -> meleeUI.endCinematicScene());
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("ForceCinematicSubtitles",
 				(arguments, globalScope, triggerScope) -> {
 					final boolean value = arguments.get(0).visit(BooleanJassValueVisitor.getInstance());
-					meleeUI.forceCinematicSubtitles(value);
+					this.link.send(RenderEvent.DISPLAY_TEXT, () -> meleeUI.forceCinematicSubtitles(value));
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("BlzHideCinematicPanels",
 				(arguments, globalScope, triggerScope) -> {
-					meleeUI.hideCinematicPanels(arguments.get(0).visit(BooleanJassValueVisitor.getInstance()));
+					final boolean hide = arguments.get(0).visit(BooleanJassValueVisitor.getInstance());
+					this.link.send(RenderEvent.DISPLAY_TEXT, () -> meleeUI.hideCinematicPanels(hide));
 					return null;
 				});
 		// Measured: it acts as an Escape press, so it also fires EVENT_PLAYER_END_CINEMATIC (skips a cinematic).
 		jassProgramVisitor.getJassNativeManager().createNative("ForceUICancel",
 				(arguments, globalScope, triggerScope) -> {
-					meleeUI.keyDown(com.badlogic.gdx.Input.Keys.ESCAPE);
-					meleeUI.keyUp(com.badlogic.gdx.Input.Keys.ESCAPE);
+					this.link.send(RenderEvent.FRAME_COMMAND, () -> {
+						meleeUI.keyDown(com.badlogic.gdx.Input.Keys.ESCAPE);
+						meleeUI.keyUp(com.badlogic.gdx.Input.Keys.ESCAPE);
+					});
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("ShowInterfaceError",
@@ -468,26 +482,28 @@ final class InterfaceNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> RealJassValue.of(100));
 	}
 
-	/**
-	 * Same layout as the original game's preload files (CustomMapData), which maps read back as save codes.
-	 */
 	private void clearPreloadGenLines() {
 		if (this.preloadGenLines != null) {
 			this.preloadGenLines.clear();
 		}
 	}
 
+	/** Byte for byte the file of the original game's PreloadGenEnd (CustomMapData), which maps read back as save codes. */
 	private static void writePreloadFile(final String filename, final List<String> lines) {
 		final StringBuilder text = new StringBuilder();
-		text.append("function PreloadFiles takes nothing returns nothing\r\n\r\n\tcall PreloadStart()\r\n");
+		text.append("function PreloadFiles takes nothing returns nothing\n\r\n");
 		for (final String line : lines) {
 			// Measured: the game doubles a backslash, so that Preloader reads the line back as it was given.
 			text.append("\tcall Preload( \"").append(line.replace("\\", "\\\\")).append("\" )\r\n");
 		}
-		text.append("\tcall PreloadEnd( 0.0 )\r\n\r\nendfunction\r\n\r\n");
+		text.append("\tcall PreloadEnd( 0.0 )\r\n\nendfunction\n\n\r\n");
 		try {
-			Gdx.files.local("CustomMapData/" + filename.replace('\\', '/')).writeString(text.toString(), false,
-					"UTF-8");
+			final FileHandle file = PreloadFiles.file(filename);
+			if (file == null) {
+				Log.error("PreloadGenEnd(\"" + filename + "\") names a file outside the preload folder");
+				return;
+			}
+			file.writeString(text.toString(), false, "UTF-8");
 		}
 		catch (final Exception exc) {
 			Log.error("PreloadGenEnd(\"" + filename + "\") failed!");

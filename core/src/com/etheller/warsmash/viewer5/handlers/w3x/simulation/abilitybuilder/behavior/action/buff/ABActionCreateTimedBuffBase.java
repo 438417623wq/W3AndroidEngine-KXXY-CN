@@ -206,6 +206,6 @@ public abstract class ABActionCreateTimedBuffBase implements ABAction {
 				+ jassTextGenerator.functionPointerByName(expireFunctionName) + ", "
 				+ (withTick ? jassTextGenerator.functionPointerByName(tickFunctionName) + ", " : "")
 				+ showIconExpression + ", " + artTypeExpression
-				+ (withTick ? ", " + jassTextGenerator.getCastId() : "") + ")";
+				+ ", " + jassTextGenerator.getCastId() + ")";
 	}
 }

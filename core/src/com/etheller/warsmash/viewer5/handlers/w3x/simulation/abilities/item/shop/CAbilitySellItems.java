@@ -86,7 +86,7 @@ public final class CAbilitySellItems extends AbstractCAbility {
 					receiver.activationCheckFailed(CommandStringErrorKeys.A_VALID_PATRON_MUST_BE_NEARBY);
 				}
 				else if (itemSellState.getStock() > 0) {
-					if (buyerInventoryFull(unit, playerIndex, itemType)) {
+					if (buyerInventoryFull(game, unit, playerIndex, itemType)) {
 						receiver.activationCheckFailed(CommandStringErrorKeys.INVENTORY_IS_FULL);
 						return;
 					}
@@ -122,15 +122,18 @@ public final class CAbilitySellItems extends AbstractCAbility {
 	 * Measured on 1.29: a purchase for a unit whose inventory has no room for the item (no free slot, no stack with
 	 * room) is refused before it takes any gold or stock.
 	 */
-	private static boolean buyerInventoryFull(final CUnit shop, final int playerIndex, final CItemType itemType) {
+	private static boolean buyerInventoryFull(final CSimulation game, final CUnit shop, final int playerIndex, final CItemType itemType) {
 		final CAbilityNeutralBuilding neutralBuildingData = shop.getNeutralBuildingData();
 		if (neutralBuildingData == null) {
 			return false;
 		}
-		final CUnit buyer = neutralBuildingData.getSelectedPlayerUnit(playerIndex);
-		final CAbilityInventory inventory = (buyer == null) ? null : buyer.getInventoryData();
-		if ((inventory == null) || itemType.isUseAutomaticallyWhenAcquired()) {
+		final CUnit buyer = neutralBuildingData.getPatron(playerIndex);
+		if ((buyer == null) || itemType.isUseAutomaticallyWhenAcquired()) {
 			return false;
+		}
+		final CAbilityInventory inventory = buyer.getInventoryData();
+		if ((inventory == null) || !inventory.isRequirementsMet(game, buyer)) {
+			return true;
 		}
 		final int stackMax = itemType.getStackMax();
 		for (int i = 0; i < inventory.getItemCapacity(); i++) {

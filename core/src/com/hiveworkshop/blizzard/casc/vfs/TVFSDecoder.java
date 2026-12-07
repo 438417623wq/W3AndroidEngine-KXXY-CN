@@ -61,6 +61,10 @@ public class TVFSDecoder {
 	/** The file references of the TVFS file being loaded. */
 	private References references;
 	
+	/** The storage entries have no ESpec index byte unless the TVFS has write support (flags & 2). */
+	private static final int WRITE_SUPPORT = 0x2;
+
+	/** Forces entries without the ESpec byte whatever the flags say; the flags decide otherwise. */
 	private final boolean old131Format;
 
 	public TVFSDecoder(final boolean old131Format) {
@@ -130,6 +134,10 @@ public class TVFSDecoder {
 		return node;
 	}
 
+	private boolean hasEspecIndex() {
+		return !old131Format && ((flags & WRITE_SUPPORT) != 0);
+	}
+
 	private StorageReference[] getFileReferences(final int fileOffset) throws MalformedCASCStructureException {
 		if (fileOffset > logicalBuffer.limit()) {
 			throw new MalformedCASCStructureException("logical offset beyond file reference chunk");
@@ -159,7 +167,7 @@ public class TVFSDecoder {
 					storageBuffer.get(encodingKeyDecoder);
 
 					final int physicalSize = storageBuffer.getInt();
-					if (!old131Format) {
+					if (hasEspecIndex()) {
 						storageBuffer.get();
 					}
 					final int actualSize = storageBuffer.getInt();
@@ -252,7 +260,7 @@ public class TVFSDecoder {
 		localBuffer.clear();
 
 		this.references = new References(logicalBuffer, storageBuffer, encodingKeySize, contentsOffsetSize,
-				old131Format);
+				hasEspecIndex());
 
 		final List<PathNode> rootNodes = decodeContainer();
 		this.references = null;
@@ -271,15 +279,15 @@ public class TVFSDecoder {
 		private final byte[] storage;
 		private final int encodingKeySize;
 		private final int contentsOffsetSize;
-		private final boolean old131Format;
+		private final boolean especIndex;
 
 		References(final ByteBuffer logicalBuffer, final ByteBuffer storageBuffer, final int encodingKeySize,
-				final int contentsOffsetSize, final boolean old131Format) {
+				final int contentsOffsetSize, final boolean especIndex) {
 			this.logical = wholeOf(logicalBuffer);
 			this.storage = wholeOf(storageBuffer);
 			this.encodingKeySize = encodingKeySize;
 			this.contentsOffsetSize = contentsOffsetSize;
-			this.old131Format = old131Format;
+			this.especIndex = especIndex;
 		}
 
 		private static byte[] wholeOf(final ByteBuffer buffer) {
@@ -314,7 +322,7 @@ public class TVFSDecoder {
 			storagePosition += this.encodingKeySize;
 			final int physicalSize = readInt(this.storage, storagePosition);
 			storagePosition += Integer.BYTES;
-			if (!this.old131Format) {
+			if (this.especIndex) {
 				storagePosition += 1;
 			}
 			final int actualSize = readInt(this.storage, storagePosition);

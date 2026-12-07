@@ -98,6 +98,11 @@ class LanMapIndexTest {
 			}
 
 			@Override
+			public java.util.List<String> pathsOfSize(final long size) {
+				return new java.util.ArrayList<String>();
+			}
+
+			@Override
 			public File extract(final String path) {
 				return path.contains("Other") ? other : inArchive;
 			}
@@ -169,5 +174,50 @@ class LanMapIndexTest {
 		assertFalse(old.exists());
 		assertTrue(fresh.exists());
 		assertTrue(keep.exists());
+	}
+
+	@Test
+	void findsACopyKeptUnderAnotherNameAmongTheGameDataMaps() throws IOException {
+		final File data = dir("Data");
+		final File mine = MapTestFiles.writeMap(new File(data, "Bleach vs One Piece v2.08b.w3x"), 70000, 7);
+		final File decoy = MapTestFiles.writeMap(new File(data, "Decoy.w3x"), 70000, 8);
+		final LanData.MapInfo wanted = MapHash.describe(mine, MapHash.compute(mine));
+		wanted.name = "Their Name.w3x";
+		final LanMapIndex.VirtualMaps virtual = new LanMapIndex.VirtualMaps() {
+			@Override
+			public java.util.List<String> pathsNamed(final String fileName) {
+				return new java.util.ArrayList<String>();
+			}
+
+			@Override
+			public java.util.List<String> pathsOfSize(final long size) {
+				final java.util.List<String> paths = new java.util.ArrayList<String>();
+				paths.add("Maps/Custom/Sub/" + decoy.getName());
+				paths.add("Maps/Custom/Sub/" + mine.getName());
+				return paths;
+			}
+
+			@Override
+			public File extract(final String path) {
+				return path.endsWith(decoy.getName()) ? decoy : mine;
+			}
+
+			@Override
+			public long stamp() {
+				return 1;
+			}
+		};
+		final LanMapIndex index = new LanMapIndex(null, dir("Download")).setVirtualMaps(virtual);
+		assertEquals(mine, index.find(wanted), "found by content although the name is not the announced one");
+	}
+
+	@Test
+	void findsANameWithSpacesInAFolderOfTheRoot() throws IOException {
+		final File maps = dir("Maps");
+		final File mine = MapTestFiles.writeMap(new File(maps, "Custom/Sub folder/Bleach vs One Piece v2.08b.w3x"),
+				70000, 7);
+		final LanMapIndex index = new LanMapIndex(null, dir("Download")).addRoot(maps);
+		final LanData.MapInfo wanted = MapHash.describe(mine, MapHash.compute(mine));
+		assertEquals(mine, index.find(wanted));
 	}
 }

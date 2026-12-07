@@ -39,6 +39,16 @@ public class CAbilityItemRebirth extends AbstractCAbilityItemInstantUse {
 		if (orderId != getBaseOrderId()) {
 			return true;
 		}
+		useNow(game, caster, () -> rebirth(game, caster));
+		return false;
+	}
+
+	@Override
+	protected boolean hasInstantSpellForm() {
+		return true;
+	}
+
+	private void rebirth(final CSimulation game, final CUnit caster) {
 		final CItem item = getItem();
 		game.unitSoundEffectEvent(caster, getAlias());
 		final War3ID dropId = item == null ? null : item.getDropId();
@@ -51,6 +61,5 @@ public class CAbilityItemRebirth extends AbstractCAbilityItemInstantUse {
 				game.createTemporarySpellEffectOnUnit(reborn, getAlias(), CEffectType.TARGET);
 			}
 		}
-		return false;
 	}
 }

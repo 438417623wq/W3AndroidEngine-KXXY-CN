@@ -233,7 +233,7 @@ public class OpenALAudio implements Audio {
 		final IndependentStream.Opener opener = openerOf(file);
 		if ("wav".equalsIgnoreCase(file.extension())) {
 			// Most of a wav's newSound is reading it out of the game data (an MPQ decompresses it).
-			final String path = file.path();
+			final String path = DataSourceFileHandle.storageKey(file);
 			if (!this.prefetchedWav.containsKey(path)) {
 				if (opener != null) {
 					this.prefetchedSizes.put(path, 0L);
@@ -266,8 +266,8 @@ public class OpenALAudio implements Audio {
 		if (!flac && !mp3 && !"ogg".equalsIgnoreCase(file.extension())) {
 			return;
 		}
-		if (this.prefetchedOgg.containsKey(file.path())) {
-			this.prefetchedOggExtraTakes.merge(file.path(), 1, Integer::sum);
+		if (this.prefetchedOgg.containsKey(DataSourceFileHandle.storageKey(file))) {
+			this.prefetchedOggExtraTakes.merge(DataSourceFileHandle.storageKey(file), 1, Integer::sum);
 			return;
 		}
 		byte[] readHere = null;
@@ -280,11 +280,12 @@ public class OpenALAudio implements Audio {
 			}
 		}
 		final byte[] given = readHere;
-		final String path = file.path();
+		final String path = DataSourceFileHandle.storageKey(file);
 		this.prefetchedSizes.put(path, given != null ? given.length : 0L);
 		this.prefetchedOgg.put(path, runPrefetch(() -> {
 			try {
 				final byte[] bytes = given != null ? given : readAll(opener);
+				this.prefetchedSizes.replace(path, (long) bytes.length);
 				final java.io.ByteArrayInputStream stream = new java.io.ByteArrayInputStream(bytes);
 				final OggPcm pcm = flac ? Flac.decode(bytes) : mp3 ? Mp3.decode(stream) : Ogg.decode(stream);
 				pcm.prepare();
@@ -315,7 +316,7 @@ public class OpenALAudio implements Audio {
 		if (!wav && !"ogg".equals(extension) && !"flac".equals(extension) && !"mp3".equals(extension)) {
 			return false;
 		}
-		final String path = file.path();
+		final String path = DataSourceFileHandle.storageKey(file);
 		CompletableFuture<?> pending = wav ? this.prefetchedWav.get(path) : this.prefetchedOgg.get(path);
 		if (pending == null) {
 			if ((openerOf(file) == null) || (prefetchedBytes() >= PREFETCH_BUDGET)) {
@@ -386,9 +387,9 @@ public class OpenALAudio implements Audio {
 		if (!wav && !"ogg".equals(extension) && !"flac".equals(extension) && !"mp3".equals(extension)) {
 			return newSound(file);
 		}
-		final CompletableFuture<?> pending = wav ? this.prefetchedWav.get(file.path())
-				: this.prefetchedOgg.get(file.path());
-		return (pending != null) && pending.isDone() && (wav || !isSpread(file.path())) ? newSound(file) : null;
+		final CompletableFuture<?> pending = wav ? this.prefetchedWav.get(DataSourceFileHandle.storageKey(file))
+				: this.prefetchedOgg.get(DataSourceFileHandle.storageKey(file));
+		return (pending != null) && pending.isDone() && (wav || !isSpread(DataSourceFileHandle.storageKey(file))) ? newSound(file) : null;
 	}
 
 	private long prefetchedBytes() {
@@ -401,8 +402,8 @@ public class OpenALAudio implements Audio {
 
 	/** @return the wav file read ahead, handing it over once, or null when there is none */
 	byte[] takePrefetchedWav(final FileHandle file) {
-		this.prefetchedSizes.remove(file.path());
-		final CompletableFuture<byte[]> future = this.prefetchedWav.remove(file.path());
+		this.prefetchedSizes.remove(DataSourceFileHandle.storageKey(file));
+		final CompletableFuture<byte[]> future = this.prefetchedWav.remove(DataSourceFileHandle.storageKey(file));
 		if (future == null) {
 			return null;
 		}
@@ -444,16 +445,16 @@ public class OpenALAudio implements Audio {
 
 	/** @return the sound decoded ahead for this file, handing it over once, or null when there is none */
 	OggPcm takePrefetched(final FileHandle file) {
-		final Integer extraTakes = this.prefetchedOggExtraTakes.remove(file.path());
+		final Integer extraTakes = this.prefetchedOggExtraTakes.remove(DataSourceFileHandle.storageKey(file));
 		final CompletableFuture<OggPcm> future;
 		if (extraTakes == null) {
-			future = this.prefetchedOgg.remove(file.path());
-			this.prefetchedSizes.remove(file.path());
+			future = this.prefetchedOgg.remove(DataSourceFileHandle.storageKey(file));
+			this.prefetchedSizes.remove(DataSourceFileHandle.storageKey(file));
 		}
 		else {
-			future = this.prefetchedOgg.get(file.path());
+			future = this.prefetchedOgg.get(DataSourceFileHandle.storageKey(file));
 			if (extraTakes > 1) {
-				this.prefetchedOggExtraTakes.put(file.path(), extraTakes - 1);
+				this.prefetchedOggExtraTakes.put(DataSourceFileHandle.storageKey(file), extraTakes - 1);
 			}
 		}
 		if (future == null) {
@@ -494,7 +495,7 @@ public class OpenALAudio implements Audio {
 		if (file == null) {
 			throw new IllegalArgumentException("file cannot be null.");
 		}
-		final Class<? extends OpenALMusic> musicClass = this.extensionToMusicClass.get(file.extension().toLowerCase());
+		final Class<? extends OpenALMusic> musicClass = this.extensionToMusicClass.get(AudioContent.extensionOf(file));
 		if (musicClass == null) {
 			throw new GdxRuntimeException("Unknown file extension for music: " + file);
 		}

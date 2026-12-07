@@ -16,6 +16,8 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import com.hiveworkshop.rms.parsers.mdlx.AnimationMap;
 import com.etheller.warsmash.util.Log;
+import com.etheller.warsmash.util.PerfStats;
+import com.etheller.warsmash.util.RenderMathUtils;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.Bounds;
 import com.etheller.warsmash.viewer5.GenericNode;
@@ -89,10 +91,13 @@ public class MdxComplexInstance extends ModelInstance {
 	/** What a layer without a texture animation shows, shared by all of them as nothing writes to it. */
 	private static final float[] UV_NOT_ANIMATED = { 0, 0, 0, 1, 1 };
 	public float[][] uvAnims;
-	/** The world transforms of the nodes, {@link SkeletalNode#WORLD_STRIDE} values each in the order of nodes. */
-	private float[] nodeWorlds;
-	// Filled first and copied in one call: one put per float into a direct buffer is slow on Android.
-	private float[] worldMatricesCopyArray;
+	/** The world matrices of the nodes in the order of nodes, so that the bones' come first in one run. */
+	private float[] nodeMatrices;
+	/** The world rotations and scales of the nodes, {@link SkeletalNode#EXTRA_STRIDE} values each. */
+	private float[] nodeExtras;
+	/** Whether a node of the bones was posed; until then the bones of the instance are all zero. */
+	private boolean bonesPosed;
+	private static float[] noBones = new float[0];
 	// Only for frames in which the instance was not packed into its scene's bone atlas.
 	private DataTexture boneTexture;
 	private boolean boneTextureStale = true;
@@ -157,8 +162,7 @@ public class MdxComplexInstance extends ModelInstance {
 			this.uvAnims[i] = model.layers.get(i).textureAnimation == null ? UV_NOT_ANIMATED : new float[5];
 		}
 
-		// only the bones are drawn with, and they come first among the nodes
-		this.worldMatricesCopyArray = null;
+		this.bonesPosed = false;
 		this.attachingContext = attachingModels.isEmpty() ? null : attachingModels.toArray(new MdxModel[0]);
 		this.skeletonPending = true;
 
@@ -200,10 +204,12 @@ public class MdxComplexInstance extends ModelInstance {
 		this.attachingContext = null;
 
 		final int nodeCount = model.genericObjects.size();
-		this.nodeWorlds = new float[nodeCount * SkeletalNode.WORLD_STRIDE];
+		this.nodeMatrices = new float[nodeCount * SkeletalNode.MATRIX_STRIDE];
+		this.nodeExtras = new float[nodeCount * SkeletalNode.EXTRA_STRIDE];
 		this.nodes = new MdxNode[nodeCount];
 		for (int i = 0; i < nodeCount; i++) {
-			this.nodes[i] = new MdxNode(this.nodeWorlds, i * SkeletalNode.WORLD_STRIDE);
+			this.nodes[i] = new MdxNode(this.nodeMatrices, i * SkeletalNode.MATRIX_STRIDE, this.nodeExtras,
+					i * SkeletalNode.EXTRA_STRIDE);
 		}
 		int nodeIndex = 0;
 
@@ -441,6 +447,7 @@ public class MdxComplexInstance extends ModelInstance {
 			return false;
 		}
 		boolean updated = false;
+		int recalculated = 0;
 		final int sequence = this.sequence;
 		final int frame = this.frame;
 		final int counter = this.counter;
@@ -559,6 +566,7 @@ public class MdxComplexInstance extends ModelInstance {
 				if (wasReallyDirty) {
 					node.recalculateTransformation(scene, blendTimeRatio);
 					updated = true;
+					recalculated++;
 				}
 
 				// If there is an instance object associated with this node, and the node is
@@ -576,6 +584,10 @@ public class MdxComplexInstance extends ModelInstance {
 				// children, and so on.
 				node.updateChildren(dt, scene);
 			}
+		}
+		if (PerfStats.ENABLED) {
+			PerfStats.count(PerfStats.Count.NODES, sortedNodes.length);
+			PerfStats.count(PerfStats.Count.NODES_RECALCULATED, recalculated);
 		}
 		return updated;
 	}
@@ -704,23 +716,23 @@ public class MdxComplexInstance extends ModelInstance {
 		return ((texels + BoneAtlas.WIDTH - 1) / BoneAtlas.WIDTH) * BoneAtlas.WIDTH;
 	}
 
-	/** Made when the instance is first drawn: most of a big map's doodads are never in view. */
-	private float[] worldMatricesCopy() {
-		if (this.worldMatricesCopyArray == null) {
-			this.worldMatricesCopyArray = new float[16 * ((MdxModel) this.model).bones.size()];
+	/**
+	 * The matrices the bones are drawn with: only the bones (they come first among the nodes) are drawn with, and
+	 * the textures hold no more of them.
+	 */
+	private float[] boneMatrices(final int floats) {
+		if (this.bonesPosed) {
+			return this.nodeMatrices;
 		}
-		return this.worldMatricesCopyArray;
+		if (noBones.length < floats) {
+			noBones = new float[floats];
+		}
+		return noBones;
 	}
 
 	public void updateBoneTexture() {
 		if (this.hasBones) {
-			final float[] copy = worldMatricesCopy();
-			// Only the bones are drawn with (they come first among the nodes); the textures hold no more of them.
-			final int bones = ((MdxModel) this.model).bones.size();
-			final float[] worlds = this.nodeWorlds;
-			for (int i = 0; i < bones; i++) {
-				System.arraycopy(worlds, (i * SkeletalNode.WORLD_STRIDE) + SkeletalNode.WORLD_MATRIX, copy, i * 16, 16);
-			}
+			this.bonesPosed = true;
 			this.boneTextureStale = true;
 		}
 	}
@@ -728,9 +740,10 @@ public class MdxComplexInstance extends ModelInstance {
 	@Override
 	public void packBones(final BoneAtlas atlas) {
 		if (this.hasBones) {
+			final int floats = ((MdxModel) this.model).bones.size() * 16;
 			this.packedAtlas = atlas;
 			this.packedStamp = atlas.getStamp();
-			this.packedBase = atlas.add(worldMatricesCopy(), ((MdxModel) this.model).bones.size() * 16);
+			this.packedBase = atlas.add(boneMatrices(floats), floats);
 		}
 	}
 
@@ -778,7 +791,7 @@ public class MdxComplexInstance extends ModelInstance {
 			if (this.boneTextureStale) {
 				final int bones = ((MdxModel) this.model).bones.size();
 				final FloatBuffer upload = boneUploadBuffer(boneTextureTexels(bones) * 4);
-				upload.put(worldMatricesCopy(), 0, bones * 16);
+				upload.put(boneMatrices(bones * 16), 0, bones * 16);
 				while (upload.hasRemaining()) {
 					upload.put(0f);
 				}
@@ -850,7 +863,16 @@ public class MdxComplexInstance extends ModelInstance {
 			if (this.afterlife && !(group instanceof EmitterGroup)) {
 				continue;
 			}
-			group.render(this, this.scene.camera.viewProjectionMatrix);
+			if (PerfStats.ENABLED && (group instanceof EmitterGroup)) {
+				final long emitterStart = PerfStats.microStart();
+				group.render(this, this.scene.camera.viewProjectionMatrix);
+				PerfStats.micro(PerfStats.Micro.TRANSLUCENT_EMITTERS, emitterStart);
+				PerfStats.count(PerfStats.Count.EMITTER_GROUPS, 1);
+			}
+			else {
+				group.render(this, this.scene.camera.viewProjectionMatrix);
+				PerfStats.count(PerfStats.Count.MODEL_GROUPS, 1);
+			}
 
 			if (WarsmashConstants.ENABLE_DEBUG) {
 				final int glGetError = Gdx.gl.glGetError();
@@ -1020,14 +1042,19 @@ public class MdxComplexInstance extends ModelInstance {
 
 			// if (forced || variants.nodes[sequenceId]) {
 			// Update the nodes
+			final long nodesStart = PerfStats.microStart();
 			if (updateNodes(dt, forced)) {
 				updateBoneTexture();
 			}
+			PerfStats.micro(PerfStats.Micro.NODE_UPDATE, nodesStart);
+			PerfStats.count(PerfStats.Count.INSTANCES_UPDATED, 1);
 			// }
 
 			// if (forced || variants.batches[sequenceId]) {
 			// Update the batches
+			final long batchesStart = PerfStats.microStart();
 			updateBatches(forced);
+			PerfStats.micro(PerfStats.Micro.BATCH_UPDATE, batchesStart);
 			// }
 		}
 
@@ -1102,10 +1129,10 @@ public class MdxComplexInstance extends ModelInstance {
 	public MdxComplexInstance setTeamColor(final int id) {
 		this.teamColor = id;
 		ownReplaceableTextures()[1] = (Texture) this.model.viewer.loadInstanceTexture(
-				"ReplaceableTextures\\" + ReplaceableIds.getPathString(1) + ReplaceableIds.getIdString(id) + ".blp",
+				ReplaceableIds.getTeamTexturePath(this.model.viewer.dataSource, 1, id),
 				PathSolver.DEFAULT, null);
 		ownReplaceableTextures()[2] = (Texture) this.model.viewer.loadInstanceTexture(
-				"ReplaceableTextures\\" + ReplaceableIds.getPathString(2) + ReplaceableIds.getIdString(id) + ".blp",
+				ReplaceableIds.getTeamTexturePath(this.model.viewer.dataSource, 2, id),
 				PathSolver.DEFAULT, null);
 		for (final AttachmentInstance attachmentInstance : this.attachments) {
 			if (attachmentInstance.internalInstance != null) {
@@ -1166,7 +1193,7 @@ public class MdxComplexInstance extends ModelInstance {
 	 * Set the vertex color of this instance.
 	 */
 	public MdxComplexInstance setVertexColor(final float[] color) {
-		System.arraycopy(color, 0, this.vertexColor, 0, color.length);
+		RenderMathUtils.copy(color, 0, this.vertexColor, 0, color.length);
 
 		return this;
 	}

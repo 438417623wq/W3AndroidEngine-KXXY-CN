@@ -80,8 +80,6 @@ public class WarsmashConstants {
 	public static final float GAME_SPEED_TIME_FACTOR = 1f;
 	public static final int ONGOING_BEHAVIOR_NOTIFICATION_TICKS = CTimer.wholeSteps(0.5f);
 
-	public static final boolean SHOW_FPS = true;
-
 	public static List<String> ABILITY_COMPATIBILITY = null;
 
 	/**

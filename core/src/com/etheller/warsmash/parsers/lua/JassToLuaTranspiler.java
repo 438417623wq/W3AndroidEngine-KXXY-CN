@@ -26,7 +26,7 @@ public final class JassToLuaTranspiler {
 	 * the game's globals have no such functions, and scripts that look through the globals find none.
 	 */
 	private static final String PRELUDE = String.join("\n",
-			"local __ra, __rs, __rm, __rd, __req, __i2r = ...",
+			"local __ra, __rs, __rm, __rd, __req, __i2r, __href, __hkeep = ...",
 			"local function __idiv(a, b)",
 			"  local q = a // b",
 			"  if q < 0 and q * b ~= a then q = q + 1 end",
@@ -39,7 +39,8 @@ public final class JassToLuaTranspiler {
 
 	/** True for a script this transpiler wrote, which takes the arithmetic of reals as the arguments of its chunk. */
 	public static boolean isWritten(final byte[] script) {
-		final byte[] start = PRELUDE.substring(0, PRELUDE.indexOf('\n')).getBytes(StandardCharsets.UTF_8);
+		// scripts written before the handle counting took two more arguments are still recognized
+		final byte[] start = "local __ra, __rs, __rm, __rd, __req, __i2r".getBytes(StandardCharsets.UTF_8);
 		return (script.length >= start.length) && Arrays.equals(Arrays.copyOf(script, start.length), start);
 	}
 
@@ -803,6 +804,9 @@ public final class JassToLuaTranspiler {
 	private final Map<String, Boolean> globalArrays = new HashMap<>();
 	private Map<String, String> localTypes = new HashMap<>();
 	private Map<String, Boolean> localArrays = new HashMap<>();
+	/** The handle variables the locals of the function being written declare; 1.29 keeps the ids they point at. */
+	private List<String> handleLocals = new ArrayList<>();
+	private final Set<String> parameterNames = new HashSet<>();
 	private Function current;
 	private final StringBuilder out = new StringBuilder();
 
@@ -952,8 +956,27 @@ public final class JassToLuaTranspiler {
 			this.localArrays.put(name, false);
 		}
 		this.out.append(")\n");
+		this.parameterNames.clear();
+		this.parameterNames.addAll(function.parameterNames);
+		this.handleLocals = new ArrayList<>();
+		for (final Statement statement : function.body) {
+			if (statement instanceof Local) {
+				final Local local = (Local) statement;
+				if (!local.array && isHandleType(local.type)) {
+					this.handleLocals.add(lua(local.id));
+				}
+			}
+		}
 		writeBlock(function.body, 1);
+		if (!this.handleLocals.isEmpty()) {
+			this.out.append("  ").append(keepLocals()).append('\n');
+		}
 		this.out.append("end\n");
+	}
+
+	/** At a return, the handles the locals still point at keep their ids for good, as in 1.29. */
+	private String keepLocals() {
+		return "__hkeep(" + String.join(", ", this.handleLocals) + ")";
 	}
 
 	private void indent(final int level) {
@@ -976,12 +999,37 @@ public final class JassToLuaTranspiler {
 			this.localArrays.put(local.id, local.array);
 			final String value = (local.init == null) || local.array ? defaultValue(local.type, local.array)
 					: coerce(expression(local.init), local.type);
-			this.out.append("local ").append(lua(local.id)).append(" = ").append(value).append('\n');
+			this.out.append("local ").append(lua(local.id)).append(" = ").append(value);
+			if (!local.array && isHandleType(local.type)) {
+				// the starting value points at no handle yet; the first set counts the new one only
+				this.out.append(" local __c_").append(lua(local.id)).append(" = false");
+			}
+			this.out.append('\n');
 		}
 		else if (statement instanceof Set_) {
 			final Set_ set = (Set_) statement;
 			final String type = typeOfVariable(set.id);
-			this.out.append(lua(set.id));
+			final String name = lua(set.id);
+			final boolean local = this.localTypes.containsKey(set.id);
+			if (isHandleType(type) && !this.parameterNames.contains(set.id)) {
+				// A handle variable points at the handle it holds, which a destroyed handle's id waits for.
+				final String value = coerce(expression(set.value), type);
+				if (set.index != null) {
+					this.out.append("do local __i, __n = ").append(expression(set.index).code).append(", ").append(value)
+							.append(" __href(").append(name).append("[__i], __n) ").append(name).append("[__i] = __n end\n");
+				}
+				else if (local) {
+					this.out.append("do local __n = ").append(value).append(" __href(__c_").append(name)
+							.append(" and ").append(name).append(" or nil, __n) __c_").append(name).append(" = true ")
+							.append(name).append(" = __n end\n");
+				}
+				else {
+					this.out.append("do local __n = ").append(value).append(" __href(").append(name).append(", __n) ")
+							.append(name).append(" = __n end\n");
+				}
+				return;
+			}
+			this.out.append(name);
 			if (set.index != null) {
 				this.out.append('[').append(expression(set.index).code).append(']');
 			}
@@ -1019,12 +1067,17 @@ public final class JassToLuaTranspiler {
 		}
 		else if (statement instanceof Return) {
 			final Return result = (Return) statement;
+			final String keep = this.handleLocals.isEmpty() ? "" : keepLocals() + " ";
 			if (result.value == null) {
-				this.out.append("do return end\n");
+				this.out.append("do ").append(keep).append("return end\n");
 			}
-			else {
+			else if (keep.isEmpty()) {
 				this.out.append("do return ").append(coerce(expression(result.value), this.current.returnType))
 						.append(" end\n");
+			}
+			else {
+				this.out.append("do local __r = ").append(coerce(expression(result.value), this.current.returnType))
+						.append(' ').append(keep).append("return __r end\n");
 			}
 		}
 	}
@@ -1200,12 +1253,18 @@ public final class JassToLuaTranspiler {
 	private static String integerLiteral(final String text) {
 		if (text.startsWith("0x") || text.startsWith("0X")) {
 			// JASS integers have 32 bits: 0xFFFFFFFF is -1.
-			return Long.toString((int) Long.parseLong(text.substring(2), 16));
+			return integerCode((int) Long.parseLong(text.substring(2), 16));
 		}
 		if ((text.length() > 1) && text.startsWith("0")) {
-			return Long.toString((int) Long.parseLong(text, 8));
+			return integerCode((int) Long.parseLong(text, 8));
 		}
-		return text;
+		// decimal literals wrap at 32 bits too: 4294967297 is 1
+		return integerCode(new java.math.BigInteger(text).intValue());
+	}
+
+	/** Lua reads 2147483648 as a real, so the smallest integer is written as a sum. */
+	private static String integerCode(final int value) {
+		return value == Integer.MIN_VALUE ? "(-2147483647 - 1)" : Integer.toString(value);
 	}
 
 	private static long rawcode(final String text) {

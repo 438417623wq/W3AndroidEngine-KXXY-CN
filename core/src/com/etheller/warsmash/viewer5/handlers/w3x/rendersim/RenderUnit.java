@@ -409,6 +409,10 @@ public class RenderUnit implements RenderWidget {
 		this.instance.groundShadow = building ? !dead && map.getDynamicShadowManager().isSceneShadows()
 				: (!dead || map.getDynamicShadowManager().isSceneShadows())
 						&& this.typeData.getRenderShadowType() != null;
+		if (!dead && this.dead) {
+			restoreDeathFade(map);
+			restoreLivingPose();
+		}
 		if (dead) {
 			if (!this.dead) {
 				this.unitAnimationListenerImpl.playAnimation(true, PrimaryTag.DEATH, SequenceUtils.EMPTY, 1.0f, true);
@@ -929,20 +933,56 @@ public class RenderUnit implements RenderWidget {
 		return this.currentColor;
 	}
 
+	/**
+	 * The color the portrait is drawn in: what the map set, and the illusion tint, but not the half transparency of an
+	 * invisible unit or the fade of a dying one, which belong to the unit in the world.
+	 */
+	public float[] getPortraitVertexColoring() {
+		if (this.illusionTint) {
+			return new float[] { this.currentColor[0] * ILLUSION_TINT[0], this.currentColor[1] * ILLUSION_TINT[1],
+					this.currentColor[2] * ILLUSION_TINT[2], this.currentColor[3] };
+		}
+		return this.currentColor.clone();
+	}
+
 	public void queueAnimation(final String whichAnimation) {
 		final EnumSet<AnimationTokens.PrimaryTag> primaryTags = EnumSet.noneOf(AnimationTokens.PrimaryTag.class);
 		final EnumSet<AnimationTokens.SecondaryTag> secondaryTag = EnumSet.noneOf(AnimationTokens.SecondaryTag.class);
-		Sequence.populateTags(primaryTags, secondaryTag, whichAnimation);
+		final boolean tagsOnly = Sequence.populateTags(primaryTags, secondaryTag, whichAnimation);
 		final AnimationTokens.PrimaryTag primaryTag = Sequence.any(primaryTags);
-		this.unitAnimationListenerImpl.queueAnimation(primaryTag, secondaryTag, true);
+		if (tagsOnly) {
+			this.unitAnimationListenerImpl.queueAnimation(primaryTag, secondaryTag, true);
+		}
+		else {
+			this.unitAnimationListenerImpl.queueAnimationNamed(whichAnimation, primaryTag, secondaryTag, true);
+		}
 	}
 
 	public void playAnimation(final String whichAnimation) {
 		final EnumSet<AnimationTokens.PrimaryTag> primaryTags = EnumSet.noneOf(AnimationTokens.PrimaryTag.class);
 		final EnumSet<AnimationTokens.SecondaryTag> secondaryTag = EnumSet.noneOf(AnimationTokens.SecondaryTag.class);
-		Sequence.populateTags(primaryTags, secondaryTag, whichAnimation);
+		final boolean tagsOnly = Sequence.populateTags(primaryTags, secondaryTag, whichAnimation);
 		final AnimationTokens.PrimaryTag primaryTag = Sequence.any(primaryTags);
+		if (!tagsOnly && this.unitAnimationListenerImpl.playAnimationNamed(whichAnimation, primaryTag, secondaryTag,
+				true)) {
+			return;
+		}
 		this.unitAnimationListenerImpl.playAnimation(true, primaryTag, secondaryTag, 1.0f, true);
+	}
+
+	/**
+	 * A unit brought back by an ability or a script no longer fades or dissipates as it did when it died, wherever
+	 * the revive came from.
+	 */
+	private void restoreDeathFade(final War3MapViewer map) {
+		this.instance.additiveOverrideMeshMode = false;
+		updateColor(map);
+	}
+
+	private void restoreLivingPose() {
+		if (this.unitAnimationListenerImpl.isDeathAnimation()) {
+			resetAnimation();
+		}
 	}
 
 	public void resetAnimation() {
@@ -957,13 +997,25 @@ public class RenderUnit implements RenderWidget {
 	public void playAnimationWithRarity(final String whichAnimation, final CRarityControl control) {
 		final EnumSet<AnimationTokens.PrimaryTag> primaryTags = EnumSet.noneOf(AnimationTokens.PrimaryTag.class);
 		final EnumSet<AnimationTokens.SecondaryTag> secondaryTag = EnumSet.noneOf(AnimationTokens.SecondaryTag.class);
-		Sequence.populateTags(primaryTags, secondaryTag, whichAnimation);
+		final boolean tagsOnly = Sequence.populateTags(primaryTags, secondaryTag, whichAnimation);
 		final AnimationTokens.PrimaryTag primaryTag = Sequence.any(primaryTags);
+		if (!tagsOnly && this.unitAnimationListenerImpl.playAnimationNamed(whichAnimation, primaryTag, secondaryTag,
+				control == CRarityControl.RARE)) {
+			return;
+		}
 		// TODO: below is not doing probably what it should.... We can assume "control
 		// == RARE" means to INTENTIONALLY PLAY THE RARE ONES but at the moment, this
 		// flag we are passing means to ALLOW SOMETIMES playing the rare ones
 		this.unitAnimationListenerImpl.playAnimation(true, primaryTag, secondaryTag, 1.0f,
 				control == CRarityControl.RARE);
+	}
+
+	public void setAnimationWalkSpeed(final float speed) {
+		this.unitAnimationListenerImpl.setAnimationWalkSpeed(speed);
+	}
+
+	public void setAnimationRunSpeed(final float speed) {
+		this.unitAnimationListenerImpl.setAnimationRunSpeed(speed);
 	}
 
 	public void addAnimationProperties(final String properties, final boolean add) {

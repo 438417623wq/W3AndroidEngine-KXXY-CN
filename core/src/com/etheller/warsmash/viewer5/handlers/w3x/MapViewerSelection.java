@@ -396,7 +396,36 @@ final class MapViewerSelection {
 		return rayPickUnit(viewer, x, y, CWidgetFilterFunction.ACCEPT_ALL);
 	}
 
+	/**
+	 * A tap picks at the same point several times (hover, kind of target, order target, button up) and every pick walks
+	 * all widgets; a pick that nothing changed since the last one answers from {@link PickCache}.
+	 */
 	static RenderWidget rayPickUnit(final War3MapViewer viewer, final float x, final float y, final CWidgetFilterFunction filter) {
+		if (!PickCache.isCacheable(filter)) {
+			return rayPickUnitUncached(viewer, x, y, filter);
+		}
+		final float[] key = viewer.pickKey;
+		final float[] ray = War3MapViewer.rayHeap;
+		War3MapViewer.mousePosHeap.set(x, y);
+		viewer.worldScene.camera.screenToWorldRay(ray, War3MapViewer.mousePosHeap);
+		key[0] = x;
+		key[1] = y;
+		System.arraycopy(ray, 0, key, 2, 6);
+		System.arraycopy(viewer.worldScene.camera.viewProjectionMatrix.val, 0, key, 8, 16);
+		final int frame = viewer.pickFrame;
+		final int listVersion = viewer.widgets.version();
+		final int listSize = viewer.widgets.size();
+		final int slot = viewer.pickCache.find(filter, key, frame, listVersion, listSize);
+		if (slot >= 0) {
+			return viewer.pickCache.result(slot);
+		}
+		final RenderWidget found = rayPickUnitUncached(viewer, x, y, filter);
+		viewer.pickCache.put(filter, key, frame, listVersion, listSize, found);
+		return found;
+	}
+
+	private static RenderWidget rayPickUnitUncached(final War3MapViewer viewer, final float x, final float y,
+			final CWidgetFilterFunction filter) {
 		final float[] ray = War3MapViewer.rayHeap;
 		War3MapViewer.mousePosHeap.set(x, y);
 		viewer.worldScene.camera.screenToWorldRay(ray, War3MapViewer.mousePosHeap);
@@ -645,6 +674,36 @@ final class MapViewerSelection {
 			if ((distance <= (radius * radius)) && (distance < bestDistance) && filter.call(tree)) {
 				best = widget;
 				bestDistance = distance;
+			}
+		}
+		return best;
+	}
+
+	/**
+	 * A fingertip covers more ground than a unit's feet, so a tap that misses every unit takes the one whose selection
+	 * circle, widened by the finger tolerance, lies nearest the touched ground point.
+	 */
+	static RenderWidget pickNearestUnit(final War3MapViewer viewer, final float x, final float y,
+			final float tolerancePx, final CWidgetFilterFunction filter) {
+		getClickLocation(viewer, viewer.constructionPickHeap, (int) x, (int) y, false, false);
+		final float pickX = viewer.constructionPickHeap.x;
+		final float pickY = viewer.constructionPickHeap.y;
+		getClickLocation(viewer, viewer.constructionPickHeap, (int) (x + tolerancePx), (int) y, false, false);
+		final float tolerance = (float) Math.hypot(viewer.constructionPickHeap.x - pickX,
+				viewer.constructionPickHeap.y - pickY);
+		RenderWidget best = null;
+		float bestGap = Float.MAX_VALUE;
+		for (final RenderWidget widget : viewer.widgets) {
+			if (!(widget instanceof RenderUnit) || !widget.getInstance().shown()
+					|| !widget.getInstance().isVisible(viewer.worldScene.camera)) {
+				continue;
+			}
+			final CUnit unit = ((RenderUnit) widget).getSimulationUnit();
+			final float radius = widget.getSelectionScale() / 2;
+			final float gap = (float) Math.hypot(unit.getX() - pickX, unit.getY() - pickY) - radius;
+			if ((gap <= tolerance) && (gap < bestGap) && filter.call(unit)) {
+				best = widget;
+				bestGap = gap;
 			}
 		}
 		return best;

@@ -44,6 +44,10 @@ final class HeroBarIcon extends MultiSelectionIcon {
 		return this.pointsOverlay;
 	}
 
+	SpriteFrame getPointsGlow() {
+		return this.pointsGlow;
+	}
+
 	/** The idle worker button shows its count on the same number overlay. */
 	void setCount(final int count) {
 		setSkillPoints(count, false);

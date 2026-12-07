@@ -14,9 +14,12 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- The Wi-Fi lock and the CPU lock that keep a hosted game's turns going with the screen off -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- The session service keeps the process and its network thread alive while the app is in the background -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Making the game data from the player's own game keeps going in the background as a data sync service -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Android 13+: the service notification; the service runs when it is denied -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission
@@ -72,6 +75,10 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps a local network game connected while the app is in the background" />
         </service>
+        <service
+            android:name=".GameImportService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <!-- The share sheet reads a crash log through this; nothing else is served -->
         <provider
             android:name=".CrashLogProvider"

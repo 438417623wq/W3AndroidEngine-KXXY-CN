@@ -12,6 +12,7 @@ import android.util.Log;
 import android.util.SparseArray;
 
 import com.badlogic.gdx.audio.Sound;
+import com.etheller.warsmash.viewer5.SoundStreamWorker;
 
 /**
  * The game's short sounds, on one SoundPool. A SoundPool decodes a file in the background after it is loaded and does
@@ -33,6 +34,8 @@ final class PooledSounds {
 	private static boolean inBackground;
 
 	private final SoundPool pool;
+	// Every call that starts, changes or ends a stream of the pool runs here, not on the thread that plays sounds.
+	private final SoundStreamWorker worker;
 	private final SparseArray<PooledSound> loading = new SparseArray<>();
 	private final SparseArray<Long> pooledBytes = new SparseArray<>();
 	private long totalPooledBytes;
@@ -50,7 +53,7 @@ final class PooledSounds {
 	static synchronized void pauseAll() {
 		inBackground = true;
 		if (instance != null) {
-			instance.pool.autoPause();
+			instance.worker.autoPause();
 		}
 		StreamedSound.pauseAll();
 	}
@@ -58,7 +61,7 @@ final class PooledSounds {
 	static synchronized void resumeAll() {
 		inBackground = false;
 		if (instance != null) {
-			instance.pool.autoResume();
+			instance.worker.autoResume();
 		}
 		StreamedSound.resumeAll();
 	}
@@ -68,6 +71,60 @@ final class PooledSounds {
 				.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
 						.setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
 				.build();
+		final SoundPool streams = this.pool;
+		this.worker = new SoundStreamWorker("SoundPoolWorker", new SoundStreamWorker.Backend() {
+			@Override
+			public int play(final int sampleId, final float left, final float right, final int loop,
+					final float rate) {
+				return streams.play(sampleId, left, right, 1, loop, rate);
+			}
+
+			@Override
+			public void stop(final int streamId) {
+				streams.stop(streamId);
+			}
+
+			@Override
+			public void pause(final int streamId) {
+				streams.pause(streamId);
+			}
+
+			@Override
+			public void resume(final int streamId) {
+				streams.resume(streamId);
+			}
+
+			@Override
+			public void setLoop(final int streamId, final int loop) {
+				streams.setLoop(streamId, loop);
+			}
+
+			@Override
+			public void setRate(final int streamId, final float rate) {
+				streams.setRate(streamId, rate);
+			}
+
+			@Override
+			public void setVolume(final int streamId, final float left, final float right) {
+				streams.setVolume(streamId, left, right);
+			}
+
+			@Override
+			public void autoPause() {
+				streams.autoPause();
+			}
+
+			@Override
+			public void autoResume() {
+				streams.autoResume();
+			}
+
+			@Override
+			public void unload(final int sampleId) {
+				streams.unload(sampleId);
+			}
+		}, PooledSounds::isInBackground, SystemClock::uptimeMillis, MAX_LATE_START_MILLIS,
+				e -> Log.e(TAG, "Sound pool call failed", e));
 		this.pool.setOnLoadCompleteListener((soundPool, sampleId, status) -> loaded(sampleId, status == 0));
 	}
 
@@ -166,30 +223,20 @@ final class PooledSounds {
 			this.pooledBytes.remove(sampleId);
 		}
 		notifyAll();
-		this.pool.unload(sampleId);
-	}
-
-	private static final class Play {
-		private int streamId;
-		private float volume;
-		private float pan;
-		private float pitch;
-		private boolean looping;
-		private boolean paused;
-		private final long askedAt = SystemClock.uptimeMillis();
+		this.worker.unload(sampleId);
 	}
 
 	private static final class PooledSound implements Sound {
 		private final PooledSounds owner;
-		private final SoundPool pool;
+		private final SoundStreamWorker worker;
 		private final int sampleId;
-		private final Map<Long, Play> plays = new LinkedHashMap<>();
+		private final Map<Long, SoundStreamWorker.Stream> plays = new LinkedHashMap<>();
 		private boolean ready;
 		private boolean gone;
 
 		private PooledSound(final PooledSounds owner, final int sampleId) {
 			this.owner = owner;
-			this.pool = owner.pool;
+			this.worker = owner.worker;
 			this.sampleId = sampleId;
 		}
 
@@ -204,60 +251,43 @@ final class PooledSounds {
 			}
 			this.ready = true;
 			final long now = SystemClock.uptimeMillis();
-			final Iterator<Play> iterator = this.plays.values().iterator();
+			final Iterator<Map.Entry<Long, SoundStreamWorker.Stream>> iterator = this.plays.entrySet().iterator();
 			while (iterator.hasNext()) {
-				final Play play = iterator.next();
-				if (!play.looping && ((now - play.askedAt) > MAX_LATE_START_MILLIS)) {
+				final Map.Entry<Long, SoundStreamWorker.Stream> entry = iterator.next();
+				final SoundStreamWorker.Stream play = entry.getValue();
+				if (!play.isLooping() && ((now - play.askedAt()) > MAX_LATE_START_MILLIS)) {
 					iterator.remove();
 				}
-				else if (!startStream(play)) {
-					iterator.remove();
+				else {
+					startStream(entry.getKey(), play);
 				}
 			}
 		}
 
-		private boolean startStream(final Play play) {
-			play.streamId = this.pool.play(this.sampleId, leftVolume(play), rightVolume(play), 1,
-					play.looping ? -1 : 0, play.pitch);
-			if (play.streamId == 0) {
-				return false;
-			}
-			if (play.paused) {
-				this.pool.pause(play.streamId);
-			}
-			else if (isInBackground()) {
-				// autoPause only holds what played when it was called, and autoResume lets go of the same.
-				this.pool.autoPause();
-			}
-			return true;
+		// The pool starts it on the worker; a play it does not start is forgotten there.
+		private void startStream(final long id, final SoundStreamWorker.Stream play) {
+			this.worker.play(play, () -> forget(id));
 		}
 
-		private static float leftVolume(final Play play) {
-			return play.pan > 0 ? play.volume * (1 - play.pan) : play.volume;
-		}
-
-		private static float rightVolume(final Play play) {
-			return play.pan < 0 ? play.volume * (1 + play.pan) : play.volume;
+		private synchronized void forget(final long id) {
+			this.plays.remove(id);
 		}
 
 		private synchronized long start(final float volume, final float pitch, final float pan, final boolean looping) {
 			if (this.gone) {
 				return -1;
 			}
-			final Play play = new Play();
-			play.volume = volume;
-			play.pitch = pitch;
-			play.pan = pan;
-			play.looping = looping;
-			if (this.ready && !startStream(play)) {
-				return -1;
-			}
+			final SoundStreamWorker.Stream play = new SoundStreamWorker.Stream(this.sampleId, volume, pitch, pan,
+					looping, SystemClock.uptimeMillis());
 			final long id = this.owner.nextPlayId();
+			if (this.ready) {
+				startStream(id, play);
+			}
 			this.plays.put(id, play);
 			if (this.plays.size() > MAX_TRACKED_PLAYS) {
-				final Iterator<Play> iterator = this.plays.values().iterator();
+				final Iterator<SoundStreamWorker.Stream> iterator = this.plays.values().iterator();
 				while (iterator.hasNext()) {
-					if (!iterator.next().looping) {
+					if (!iterator.next().isLooping()) {
 						iterator.remove();
 						break;
 					}
@@ -298,31 +328,23 @@ final class PooledSounds {
 
 		@Override
 		public synchronized void stop() {
-			for (final Play play : this.plays.values()) {
-				if (play.streamId != 0) {
-					this.pool.stop(play.streamId);
-				}
+			for (final SoundStreamWorker.Stream play : this.plays.values()) {
+				this.worker.stop(play);
 			}
 			this.plays.clear();
 		}
 
 		@Override
 		public synchronized void pause() {
-			for (final Play play : this.plays.values()) {
-				play.paused = true;
-				if (play.streamId != 0) {
-					this.pool.pause(play.streamId);
-				}
+			for (final SoundStreamWorker.Stream play : this.plays.values()) {
+				this.worker.pause(play);
 			}
 		}
 
 		@Override
 		public synchronized void resume() {
-			for (final Play play : this.plays.values()) {
-				play.paused = false;
-				if (play.streamId != 0) {
-					this.pool.resume(play.streamId);
-				}
+			for (final SoundStreamWorker.Stream play : this.plays.values()) {
+				this.worker.resume(play);
 			}
 		}
 
@@ -342,53 +364,41 @@ final class PooledSounds {
 
 		@Override
 		public synchronized void stop(final long soundId) {
-			final Play play = this.plays.remove(soundId);
-			if ((play != null) && (play.streamId != 0)) {
-				this.pool.stop(play.streamId);
+			final SoundStreamWorker.Stream play = this.plays.remove(soundId);
+			if (play != null) {
+				this.worker.stop(play);
 			}
 		}
 
 		@Override
 		public synchronized void pause(final long soundId) {
-			final Play play = this.plays.get(soundId);
+			final SoundStreamWorker.Stream play = this.plays.get(soundId);
 			if (play != null) {
-				play.paused = true;
-				if (play.streamId != 0) {
-					this.pool.pause(play.streamId);
-				}
+				this.worker.pause(play);
 			}
 		}
 
 		@Override
 		public synchronized void resume(final long soundId) {
-			final Play play = this.plays.get(soundId);
+			final SoundStreamWorker.Stream play = this.plays.get(soundId);
 			if (play != null) {
-				play.paused = false;
-				if (play.streamId != 0) {
-					this.pool.resume(play.streamId);
-				}
+				this.worker.resume(play);
 			}
 		}
 
 		@Override
 		public synchronized void setLooping(final long soundId, final boolean looping) {
-			final Play play = this.plays.get(soundId);
+			final SoundStreamWorker.Stream play = this.plays.get(soundId);
 			if (play != null) {
-				play.looping = looping;
-				if (play.streamId != 0) {
-					this.pool.setLoop(play.streamId, looping ? -1 : 0);
-				}
+				this.worker.setLooping(play, looping);
 			}
 		}
 
 		@Override
 		public synchronized void setPitch(final long soundId, final float pitch) {
-			final Play play = this.plays.get(soundId);
+			final SoundStreamWorker.Stream play = this.plays.get(soundId);
 			if (play != null) {
-				play.pitch = pitch;
-				if (play.streamId != 0) {
-					this.pool.setRate(play.streamId, pitch);
-				}
+				this.worker.setPitch(play, pitch);
 			}
 		}
 
@@ -399,13 +409,9 @@ final class PooledSounds {
 
 		@Override
 		public synchronized void setPan(final long soundId, final float pan, final float volume) {
-			final Play play = this.plays.get(soundId);
+			final SoundStreamWorker.Stream play = this.plays.get(soundId);
 			if (play != null) {
-				play.pan = pan;
-				play.volume = volume;
-				if (play.streamId != 0) {
-					this.pool.setVolume(play.streamId, leftVolume(play), rightVolume(play));
-				}
+				this.worker.setVolume(play, pan, volume);
 			}
 		}
 	}

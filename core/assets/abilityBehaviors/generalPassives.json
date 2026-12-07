@@ -2023,6 +2023,11 @@
 										}
 									},
 									"thenActions": [{
+										"type": "if",
+										"condition": {
+											"type": "hasAbilityProjectileArt"
+										},
+										"thenActions": [{
 										"type": "createLocationTargetedProjectile",
 										"source": {
 											"type": "getCastingUnit"
@@ -2068,6 +2073,8 @@
 												}
 											}
 										}
+										}],
+										"elseActions": []
 									}],
 									"elseActions": []
 								}]
@@ -2084,6 +2091,82 @@
 				}
 		}],
 		"onRemoveAbility": [{
+				"type": "for",
+				"times": {
+					"type": "getAbilityTargetAttachmentPoints"
+				},
+				"actions": [{
+					"type": "if",
+					"condition": {
+						"type": "bool",
+						"bool": {
+							"type": "getStoredBooleanByKey",
+							"key": {
+								"type": "catStrings",
+								"stringList": [{
+										"type": "rawString",
+										"value": "sph"
+									},{
+										"type": "i2s",
+										"value": {
+											"type": "iterator"
+										}
+								}]
+							},
+							"instanceValue": {
+								"type": "rawBoolean",
+								"value": "false"
+							}
+						}
+					},
+					"thenActions": [{
+							"type": "storeValueLocally",
+							"key": {
+								"type": "catStrings",
+								"stringList": [{
+										"type": "rawString",
+										"value": "sph"
+									},{
+										"type": "i2s",
+										"value": {
+											"type": "iterator"
+										}
+								}]
+							},
+							"instanceValue": {
+								"type": "rawBoolean",
+								"value": "false"
+							},
+							"valueToStore": {
+								"type": "rawBoolean",
+								"value": "false"
+							}
+						},{
+							"type": "removeEffect",
+							"effect": {
+								"type": "getStoredFXByKey",
+								"key": {
+									"type": "catStrings",
+									"stringList": [{
+											"type": "rawString",
+											"value": "sphart"
+										},{
+											"type": "i2s",
+											"value": {
+												"type": "iterator"
+											}
+									}]
+								},
+								"instanceValue": {
+									"type": "rawBoolean",
+									"value": "false"
+								}
+							}
+						}
+					],
+					"elseActions": []
+				}]
+			},{
 				"type": "killTimer",
 				"timer": {
 					"type": "getStoredTimerByKey",
@@ -2098,10 +2181,10 @@
 				}
 			},{
 				"type": "removeBehaviorChangeListener",
-				"targetUnit": {
+				"unit": {
 					"type": "getCastingUnit"
 				},
-				"buff": {
+				"listener": {
 					"type": "getLastCreatedBehaviorChangeListener"
 				}
 		}]

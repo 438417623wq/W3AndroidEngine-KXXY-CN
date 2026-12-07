@@ -15,6 +15,7 @@ import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.os.Build;
 
+import com.etheller.interpreter.ast.util.JassLog;
 import com.etheller.warsmash.BuildInfo;
 import com.etheller.warsmash.launcher.BuildOrigin;
 import com.etheller.warsmash.launcher.LauncherKeys;
@@ -31,6 +32,7 @@ public class WarsmashApplication extends Application {
 		super.onCreate();
 		PrefsRepair.run(this);
 		AndroidSessionLog.start(this);
+		JassLog.setFolder(CrashLogs.scriptLogFolder(this));
 		BugShot.setEncoder(WarsmashApplication::jpeg);
 		LauncherLanguage.use(getSharedPreferences(LauncherKeys.PREFERENCES, MODE_PRIVATE)
 				.getString(LauncherLanguage.KEY, LauncherLanguage.ENGLISH));

@@ -116,6 +116,11 @@ public class DataTable implements ObjectData {
 				}
 			}
 			else if (input.contains("=")) {
+				if (currentUnit == null) {
+					// A field before the first [section] belongs to no entry (a damaged or cut-and-pasted file).
+					Log.warn("DataTable: a field before the first section is skipped: " + input);
+					continue;
+				}
 				final int eIndex = input.indexOf("=");
 				final String fieldValue = input.substring(eIndex + 1);
 				final StringBuilder builder = new StringBuilder();
@@ -169,6 +174,17 @@ public class DataTable implements ObjectData {
 	}
 
 	public void readSLK(final InputStream txt) throws IOException {
+		try {
+			readSLKTable(txt);
+		}
+		catch (final NullPointerException | IndexOutOfBoundsException | NumberFormatException
+				| NegativeArraySizeException e) {
+			// The record layout is only partly checked while reading; a cut or damaged table ends up here.
+			throw new IOException("The SLK table is damaged or cut short (" + e + ")", e);
+		}
+	}
+
+	private void readSLKTable(final InputStream txt) throws IOException {
 		if (txt == null) {
 			return;
 		}

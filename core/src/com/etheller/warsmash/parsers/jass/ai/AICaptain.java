@@ -34,6 +34,10 @@ public class AICaptain {
 	private boolean retreating;
 	private int generation;
 
+	public int size() {
+		return this.members.size();
+	}
+
 	public List<CUnit> getMembers() {
 		return Collections.unmodifiableList(this.members);
 	}

@@ -13,4 +13,10 @@ class War3IDFieldValueTest {
 		assertEquals(War3ID.fromString("Bslo"), War3ID.fromFieldValue("Bslo11"));
 		assertEquals(War3ID.fromString("Bslo"), War3ID.fromFieldValue("Bslo"));
 	}
+
+	@Test
+	void emptyFieldIsNoId() {
+		assertEquals(War3ID.NONE, War3ID.fromFieldValue(""));
+		assertEquals(War3ID.NONE, War3ID.fromFieldValue(null));
+	}
 }

@@ -104,6 +104,16 @@ class GameResultTest {
 	}
 
 	@Test
+	void aMapThatRefusesSinglePlayerIsNotAGamePlayed() {
+		final GameResult ended = new GameResult();
+		ended.result = "victory";
+		ended.issue = MapIssue.NO_SINGLE_PLAYER;
+		final GameResult read = GameResult.fromJson(ended.toJson());
+		assertEquals(MapIssue.NO_SINGLE_PLAYER, read.issue);
+		assertTrue(read.failed());
+	}
+
+	@Test
 	void aFailedStartKeepsItsReasonUnderTheMap() {
 		final GameResult failed = new GameResult();
 		failed.result = "error";
@@ -259,6 +269,19 @@ class GameResultTest {
 	}
 
 	@Test
+	void theRaceChosenInTheLobbyComesBackAndOlderResultsDoNotTellIt() {
+		final GameResult result = won();
+		assertEquals(-1, result.chosenRace);
+		assertEquals(-1, GameResult.fromJson(result.toJson()).chosenRace);
+		assertFalse(result.toJson().contains("chosenRace"));
+		result.chosenRace = 0;
+		assertEquals(0, GameResult.fromJson(result.toJson()).chosenRace);
+		result.chosenRace = 3;
+		assertEquals(3, GameResult.fromJson(result.toJson()).chosenRace);
+		assertEquals(-1, GameResult.fromJson("{ \"result\": \"victory\", \"race\": 2 }").chosenRace);
+	}
+
+	@Test
 	void resultFollowsTheCampaignOfTheGamePlayedNotOfTheOneStarted() {
 		final LaunchRequest started = new LaunchRequest();
 		started.campaign = 1;
@@ -297,5 +320,69 @@ class GameResultTest {
 		assertEquals("CONTINUE", CampaignResult.buttonLabel(result));
 		result.result = "defeat";
 		assertEquals("RESTART", CampaignResult.buttonLabel(result));
+	}
+
+	@Test
+	void theThirdFormatKeepsWhatTheProfileNeeds() {
+		final GameResult result = won();
+		result.kind = GameResult.KIND_CAMPAIGN;
+		result.mapKey = "reforged:campaign/human/human01";
+		result.mapHash = "0123456789abcdef";
+		result.opponents.add(new GameResult.Opponent(GameResult.Opponent.AI, "insane", 3, 2));
+		result.opponents.add(new GameResult.Opponent(GameResult.Opponent.HUMAN, "", 1, 1));
+		result.actions = 412;
+		result.cheat = true;
+		result.saveLoaded = true;
+		result.observer = true;
+		result.replay = "Replay/LastReplay.wsr";
+		final GameResult read = GameResult.fromJson(result.toJson());
+		assertEquals(GameResult.FORMAT, 4);
+		assertEquals("campaign", read.kind);
+		assertEquals("reforged:campaign/human/human01", read.mapKey);
+		assertEquals("0123456789abcdef", read.mapHash);
+		assertEquals(2, read.opponents.size());
+		assertEquals("ai:insane:3:2", read.opponents.get(0).token());
+		assertEquals("human::1:1", read.opponents.get(1).token());
+		assertEquals(412, read.actions);
+		assertTrue(read.cheat);
+		assertTrue(read.saveLoaded);
+		assertTrue(read.observer);
+		assertEquals("Replay/LastReplay.wsr", read.replay);
+	}
+
+	@Test
+	void aResultOfTheSecondFormatReadsWithTheNewFieldsEmpty() {
+		final GameResult read = GameResult.fromJson("{\n  \"version\": 2,\n  \"result\": \"victory\",\n"
+				+ "  \"source\": \"custom\",\n  \"map\": \"a.w3x\",\n  \"seconds\": 600,\n"
+				+ "  \"difficulty\": \"normal\"\n}");
+		assertEquals("victory", read.result);
+		assertEquals(600, read.seconds);
+		assertEquals("", read.kind);
+		assertEquals("", read.mapKey);
+		assertEquals("", read.mapHash);
+		assertTrue(read.opponents.isEmpty());
+		assertEquals(0, read.actions);
+		assertFalse(read.cheat);
+		assertFalse(read.saveLoaded);
+		assertFalse(read.observer);
+		assertEquals("", read.replay);
+	}
+
+	@Test
+	void aResultWithoutTheNewMarksWritesNone() {
+		final String json = won().toJson();
+		for (final String name : new String[] { "kind", "mapKey", "mapHash", "opponents", "actions", "cheat",
+				"saveLoaded", "observer", "replay" }) {
+			assertFalse(json.contains("\"" + name + "\""), name);
+		}
+	}
+
+	@Test
+	void anOpponentTokenThatIsNoneIsRefusedAndAnEngineNewbieIsEasy() {
+		assertNull(GameResult.Opponent.ofToken("ai:insane"));
+		assertNull(GameResult.Opponent.ofToken("bot:normal:1:1"));
+		assertNull(GameResult.Opponent.ofToken("ai:normal:x:1"));
+		assertEquals("easy", GameResult.Opponent.difficultyName("NEWBIE"));
+		assertEquals("insane", GameResult.Opponent.difficultyName("INSANE"));
 	}
 }

@@ -84,6 +84,11 @@ public final class LanHost {
 		public File mapFile;
 		public boolean syncWarning;
 		public int maxSlots = 4;
+		/**
+		 * The slots (player numbers) the map defines, bit by bit; the others are never offered. 0 offers every slot,
+		 * which is what a map numbering its players from 0 without a gap needs.
+		 */
+		public int playerMask;
 		public int port = LanProtocol.DEFAULT_PORT;
 		public int portTries = LanProtocol.PORT_TRIES;
 		public int turnSteps = 2;
@@ -110,6 +115,7 @@ public final class LanHost {
 			c.mapFile = this.mapFile;
 			c.syncWarning = this.syncWarning;
 			c.maxSlots = this.maxSlots;
+			c.playerMask = this.playerMask;
 			c.port = this.port;
 			c.portTries = this.portTries;
 			c.turnSteps = this.turnSteps;
@@ -330,9 +336,47 @@ public final class LanHost {
 			final SlotInfo s = new SlotInfo();
 			s.index = i;
 			s.color = i;
-			s.team = i;
+			s.team = rank(config.playerMask, i);
+			if (!defined(config.playerMask, i)) {
+				s.kind = LanProtocol.SLOT_UNUSED;
+			}
 			this.slots.add(s);
 		}
+	}
+
+	private static boolean defined(final int playerMask, final int slot) {
+		return (playerMask == 0) || ((playerMask & (1 << slot)) != 0);
+	}
+
+	/** The place of a slot among the slots the map defines: a team is named by a number up to their count. */
+	private static int rank(final int playerMask, final int slot) {
+		return playerMask == 0 ? slot : Integer.bitCount(playerMask & ((1 << slot) - 1));
+	}
+
+	/** How many slots the lobby offers. */
+	private int offeredSlots() {
+		int offered = 0;
+		for (final SlotInfo s : this.slots) {
+			if (s.kind != LanProtocol.SLOT_UNUSED) {
+				offered++;
+			}
+		}
+		return offered;
+	}
+
+	/** The slots the lobby offers, as {@link Config#playerMask} names them; 0 when it offers all. */
+	private int definedSlots() {
+		int mask = 0;
+		boolean all = true;
+		for (final SlotInfo s : this.slots) {
+			if (s.kind == LanProtocol.SLOT_UNUSED) {
+				all = false;
+			}
+			else {
+				mask |= 1 << s.index;
+			}
+		}
+		return all ? 0 : mask;
 	}
 
 	public void setListener(final Listener listener) {
@@ -348,7 +392,7 @@ public final class LanHost {
 	 * (and get ready again) for it. {@code file} is served to those who lack it.
 	 */
 	public void setMap(final LanData.MapInfo info, final File file) {
-		changeMap(info, file, this.config.maxSlots, this.config.syncWarning);
+		changeMap(info, file, this.config.maxSlots, this.config.playerMask, this.config.syncWarning);
 	}
 
 	/**
@@ -358,6 +402,12 @@ public final class LanHost {
 	 * would not fit.
 	 */
 	public boolean changeMap(final LanData.MapInfo info, final File file, final int maxSlots,
+			final boolean syncWarning) {
+		return changeMap(info, file, maxSlots, 0, syncWarning);
+	}
+
+	/** As above, for a map that defines only the slots of {@code playerMask} (see {@link Config#playerMask}). */
+	public boolean changeMap(final LanData.MapInfo info, final File file, final int maxSlots, final int playerMask,
 			final boolean syncWarning) {
 		if (file != null && file.length() != info.size) {
 			throw new IllegalArgumentException("map file does not have the announced size");
@@ -372,12 +422,13 @@ public final class LanHost {
 					return false;
 				}
 				final int count = Math.max(1, Math.min(maxSlots, LanProtocol.MAX_SLOTS));
-				if (!resizeSlots(count)) {
+				if (!resizeSlots(count, playerMask)) {
 					return false;
 				}
 				LanHost.this.config.map = info;
 				LanHost.this.config.mapFile = file;
 				LanHost.this.config.maxSlots = count;
+				LanHost.this.config.playerMask = playerMask;
 				LanHost.this.config.syncWarning = syncWarning;
 				LanHost.this.maps.setMap(file, info.size);
 				for (final Participant p : LanHost.this.participants.values()) {
@@ -395,30 +446,52 @@ public final class LanHost {
 		});
 	}
 
-	/** Gives the lobby this many slots; the players of the slots that go move to open ones. False when they do not fit. */
-	private boolean resizeSlots(final int count) {
-		if (count < this.slots.size()) {
-			final List<SlotInfo> spare = new ArrayList<SlotInfo>();
-			for (int i = 0; i < count; i++) {
-				if (this.slots.get(i).kind == LanProtocol.SLOT_OPEN) {
-					spare.add(this.slots.get(i));
-				}
+	/**
+	 * Gives the lobby this many slots, those of {@code mask} defined by the map; the players of the slots that go move
+	 * to open ones. False when they do not fit.
+	 */
+	private boolean resizeSlots(final int count, final int mask) {
+		int moving = 0;
+		for (final SlotInfo s : this.slots) {
+			if (s.kind == LanProtocol.SLOT_HUMAN && !(s.index < count && defined(mask, s.index))) {
+				moving++;
 			}
-			int moving = 0;
-			for (int i = count; i < this.slots.size(); i++) {
-				if (this.slots.get(i).kind == LanProtocol.SLOT_HUMAN) {
-					moving++;
-				}
+		}
+		int spare = 0;
+		for (int i = 0; i < count; i++) {
+			if (defined(mask, i) && (i >= this.slots.size() || this.slots.get(i).kind == LanProtocol.SLOT_OPEN
+					|| this.slots.get(i).kind == LanProtocol.SLOT_UNUSED)) {
+				spare++;
 			}
-			if (moving > spare.size()) {
-				return false;
+		}
+		if (moving > spare) {
+			return false;
+		}
+		final int before = this.slots.size();
+		while (this.slots.size() < count) {
+			final SlotInfo s = new SlotInfo();
+			s.index = this.slots.size();
+			s.color = colorFree(s.index, null);
+			s.team = rank(mask, s.index);
+			this.slots.add(s);
+		}
+		final List<SlotInfo> free = new ArrayList<SlotInfo>();
+		for (int i = 0; i < count; i++) {
+			final SlotInfo s = this.slots.get(i);
+			if (defined(mask, i) && s.kind == LanProtocol.SLOT_UNUSED) {
+				s.kind = LanProtocol.SLOT_OPEN;
 			}
-			for (int i = count; i < this.slots.size(); i++) {
-				final SlotInfo gone = this.slots.get(i);
-				if (gone.kind != LanProtocol.SLOT_HUMAN) {
-					continue;
-				}
-				final SlotInfo to = spare.remove(0);
+			if (defined(mask, i) && s.kind == LanProtocol.SLOT_OPEN) {
+				free.add(s);
+			}
+		}
+		for (int i = 0; i < Math.max(before, count); i++) {
+			final SlotInfo gone = this.slots.get(i);
+			if (i < count && defined(mask, i)) {
+				continue;
+			}
+			if (gone.kind == LanProtocol.SLOT_HUMAN) {
+				final SlotInfo to = free.remove(0);
 				to.kind = LanProtocol.SLOT_HUMAN;
 				to.participantId = gone.participantId;
 				to.race = gone.race;
@@ -430,43 +503,43 @@ public final class LanHost {
 					p.slot = to.index;
 				}
 			}
-			while (this.slots.size() > count) {
-				this.slots.remove(this.slots.size() - 1);
-			}
-			// A team is named by a number up to the slot count; the computers keep theirs through the change.
-			for (final SlotInfo s : this.slots) {
-				s.team = Math.min(s.team, count - 1);
+			if (i < count) {
+				gone.kind = LanProtocol.SLOT_UNUSED;
+				gone.participantId = LanProtocol.NO_PARTICIPANT;
+				gone.name = "";
+				gone.ready = false;
 			}
 		}
-		else {
-			while (this.slots.size() < count) {
-				final SlotInfo s = new SlotInfo();
-				s.index = this.slots.size();
-				s.color = colorFree(s.index, null);
-				s.team = s.index;
-				this.slots.add(s);
-			}
+		while (this.slots.size() > count) {
+			this.slots.remove(this.slots.size() - 1);
+		}
+		// A team is named by a number up to the slot count; the computers keep theirs through the change.
+		final int teams = Math.max(1, offeredSlots());
+		for (final SlotInfo s : this.slots) {
+			s.team = Math.min(s.team, teams - 1);
 		}
 		return true;
 	}
 
 	/** The wanted color when no other slot in play has it, else the lowest one nobody has. */
 	private int colorFree(final int wanted, final SlotInfo except) {
-		for (int c = wanted;; c = c == wanted ? 0 : c + 1) {
+		for (int k = 0; k <= LanProtocol.MAX_SLOTS; k++) {
+			final int c = k == 0 ? wanted : k - 1;
+			if ((k > 0) && (c == wanted)) {
+				continue;
+			}
 			boolean taken = false;
 			for (final SlotInfo s : this.slots) {
 				if (s != except && s.kind != LanProtocol.SLOT_OPEN && s.kind != LanProtocol.SLOT_CLOSED
-						&& s.color == c) {
+						&& s.kind != LanProtocol.SLOT_UNUSED && s.color == c) {
 					taken = true;
 				}
 			}
 			if (!taken) {
 				return c;
 			}
-			if (c >= LanProtocol.MAX_SLOTS) {
-				return wanted;
-			}
 		}
+		return wanted;
 	}
 
 	/** The participant's last reported {@code MAP_STATUS_*}, or -1. */
@@ -649,6 +722,7 @@ public final class LanHost {
 			this.config.map = l.map;
 			this.config.syncWarning = l.syncWarning;
 			this.config.maxSlots = Math.max(1, this.slots.size());
+			this.config.playerMask = definedSlots();
 			this.config.mapFile = t.mapFile;
 			if (t.mapFile != null) {
 				this.maps.setMap(t.mapFile, l.map.size);
@@ -663,6 +737,7 @@ public final class LanHost {
 			this.config.map = t.setup.map;
 			this.config.mapFile = t.mapFile;
 			this.config.maxSlots = Math.max(1, t.setup.slots.size());
+			this.config.playerMask = definedSlots();
 			if (t.mapFile != null) {
 				this.maps.setMap(t.mapFile, t.setup.map.size);
 			}
@@ -1000,7 +1075,10 @@ public final class LanHost {
 	}
 
 	private void reject(final LanConnection c, final LanMessages.Reject r) {
-		r.hostVersion = this.config.engineVersion;
+		final String commit = this.config.buildCommit;
+		r.hostVersion = (r.reason == LanProtocol.REJECT_VERSION) && (commit != null) && !commit.isEmpty()
+				? this.config.engineVersion + " (" + commit + ")"
+				: this.config.engineVersion;
 		c.send(r);
 		c.closeAfterFlush("rejected");
 	}
@@ -1463,7 +1541,7 @@ public final class LanHost {
 			final Participant p = s.kind == LanProtocol.SLOT_HUMAN ? this.participants.get(s.participantId) : null;
 			if (p != null) {
 				c.name = p.name;
-				c.ready = p.ready;
+				c.ready = isReady(p);
 				c.pingMs = p.conn == null ? 0 : Math.max(0, Math.min(65535, p.conn.rttMs()));
 				c.controlScheme = p.controlScheme;
 			}
@@ -1551,6 +1629,11 @@ public final class LanHost {
 		}
 	}
 
+	/** The host counts as ready always; the others by their own mark. */
+	private boolean isReady(final Participant p) {
+		return p.ready || (p.id == this.ownerId);
+	}
+
 	private void clearReady() {
 		for (final Participant p : this.participants.values()) {
 			p.ready = false;
@@ -1607,6 +1690,11 @@ public final class LanHost {
 		case LanProtocol.READY:
 			if (((LanMessages.Ready) m).ready && mapRequired() && p.mapStatus != LanProtocol.MAP_STATUS_HAVE) {
 				// sent back so its UI drops a checkmark the host will not honour
+				p.conn.send(lobbyState());
+				return;
+			}
+			if (p.id == this.ownerId) {
+				// the host is always ready; its own mark is not a choice
 				p.conn.send(lobbyState());
 				return;
 			}
@@ -1687,12 +1775,12 @@ public final class LanHost {
 		boolean colorTaken = false;
 		for (final SlotInfo s : this.slots) {
 			if (s != target && s.kind != LanProtocol.SLOT_OPEN && s.kind != LanProtocol.SLOT_CLOSED
-					&& s.color == color) {
+					&& s.kind != LanProtocol.SLOT_UNUSED && s.color == color) {
 				colorTaken = true;
 			}
 		}
 		target.race = race;
-		target.team = Math.min(team, this.slots.size() - 1);
+		target.team = Math.min(team, Math.max(1, offeredSlots()) - 1);
 		if (!colorTaken) {
 			target.color = color;
 		}
@@ -1829,7 +1917,7 @@ public final class LanHost {
 		for (final Participant p : this.participants.values()) {
 			if (p.role == LanProtocol.ROLE_PLAYER) {
 				anyPlayer = true;
-				if (!p.ready) {
+				if (!isReady(p)) {
 					return;
 				}
 			}
@@ -2650,7 +2738,7 @@ public final class LanHost {
 			if (s.kind == LanProtocol.SLOT_HUMAN || s.kind == LanProtocol.SLOT_COMPUTER) {
 				humans++;
 			}
-			if (s.kind != LanProtocol.SLOT_CLOSED) {
+			if (s.kind != LanProtocol.SLOT_CLOSED && s.kind != LanProtocol.SLOT_UNUSED) {
 				open++;
 			}
 		}

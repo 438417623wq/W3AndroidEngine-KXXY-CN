@@ -11,6 +11,11 @@ public class PrimitiveJassTypeToken implements JassTypeToken {
 	}
 
 	@Override
+	public String typeName() {
+		return this.id;
+	}
+
+	@Override
 	public JassType resolve(final Scope globalScope) {
 		return globalScope.parseType(this.id);
 	}

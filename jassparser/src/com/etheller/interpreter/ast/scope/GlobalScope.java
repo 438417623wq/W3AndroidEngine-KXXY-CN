@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.etheller.interpreter.ast.util.EventLists;
 import com.etheller.interpreter.ast.Assignable;
 import com.etheller.interpreter.ast.debug.JassException;
 import com.etheller.interpreter.ast.debug.JassStackElement;
@@ -882,7 +883,7 @@ public final class GlobalScope {
 		if (events == null) {
 			return;
 		}
-		for (final VariableEvent event : new ArrayList<>(events)) {
+		for (final VariableEvent event : EventLists.firing(events)) {
 			if (!event.isMatching(previous) && event.isMatching(current)) {
 				event.fire(this);
 			}

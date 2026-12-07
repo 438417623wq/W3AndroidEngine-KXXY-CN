@@ -6,23 +6,32 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import com.etheller.warsmash.input.touch.ControlScheme;
-import com.etheller.warsmash.input.touch.TouchStyle;
+import com.etheller.warsmash.input.touch.TouchLayout;
 
 class ControlTipsTest {
 	@Test
 	void theTouchTipNamesTheGestureThatGivesOrdersNow() {
-		final String held = ControlTips.tip(ControlScheme.TOUCH, TouchStyle.TAP_HOLD, name -> "[" + name + "]");
-		final String doubled = ControlTips.tip(ControlScheme.TOUCH, TouchStyle.DOUBLE_TAP, name -> "[" + name + "]");
-		assertTrue(held.contains("[options_style_hold] – [options_tip_order_line]"), held);
-		assertTrue(doubled.contains("[options_style_double] – [options_tip_order_line]"), doubled);
-		assertEquals("[options_touch_note]", held.split("\n")[0]);
-		assertEquals(9, held.split("\n").length);
+		final String classic = ControlTips.tip(ControlScheme.TOUCH, TouchLayout.CLASSIC, name -> "[" + name + "]");
+		assertTrue(classic.contains("[options_style_double] – [options_tip_order_line]"), classic);
+		assertEquals("[options_touch_note]", classic.split("\n")[0]);
+		assertEquals(9, classic.split("\n").length);
+		final String smart = ControlTips.tip(ControlScheme.TOUCH, TouchLayout.SMART, name -> "[" + name + "]");
+		assertTrue(smart.contains("[options_tip_hold] – [options_tip_hold_select_line]"), smart);
 	}
 
 	@Test
 	void theMouseTipTellsTheClicksAndTheKeyboard() {
-		final String tip = ControlTips.tip(ControlScheme.MOUSE_KEYBOARD, TouchStyle.DOUBLE_TAP, name -> name);
+		final String tip = ControlTips.tip(ControlScheme.MOUSE_KEYBOARD, TouchLayout.SMART, name -> name);
 		assertEquals("options_mouse_note\noptions_tip_left_click – options_tip_tap_line\n"
-				+ "options_touch_style – options_tip_order_line\noptions_tip_keyboard – options_tip_keyboard_line", tip);
+				+ "options_tip_right_click – options_tip_order_line\noptions_tip_keyboard – options_tip_keyboard_line",
+				tip);
+	}
+
+	@Test
+	void theCameraLayoutsChangeTheDragLine() {
+		final String doubleTap = ControlTips.tip(ControlScheme.TOUCH, TouchLayout.DOUBLE_TAP, name -> name);
+		assertTrue(doubleTap.contains("options_tip_drag_camera_line"), doubleTap);
+		final String classic = ControlTips.tip(ControlScheme.TOUCH, TouchLayout.CLASSIC, name -> name);
+		assertTrue(classic.contains("options_tip_drag_line"), classic);
 	}
 }

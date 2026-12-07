@@ -231,8 +231,9 @@ final class AIDefense {
 	}
 
 	/**
-	 * Measured: any visible hostile unit near a town is a threat, creeps too, idle or fighting our allies; paused
-	 * units are not. Fights further out are left alone.
+	 * Measured: any hostile unit near a town is a threat, creeps too, idle or fighting our allies, whatever the fog (the sight
+	 * of a computer player's units is capped, yet its defense notices a creep 1100 away); an invisible one only when seen.
+	 * Paused units are not. Fights further out are left alone.
 	 */
 	private static CUnit findThreat(final AIController ai) {
 		CUnit best = null;
@@ -246,7 +247,8 @@ final class AIDefense {
 			final CUnit[] found = new CUnit[1];
 			final float[] foundDistance = { THREAT_RADIUS };
 			ai.simulation.getWorldCollision().enumUnitsInRange(x, y, THREAT_RADIUS, (unit) -> {
-				if (ai.isEnemy(unit) && !unit.isPaused() && unit.isVisible(ai.simulation, ai.playerIndex)) {
+				if (ai.isEnemy(unit) && !unit.isPaused()
+						&& ((unit.getInvisLevels() == 0) || unit.isVisible(ai.simulation, ai.playerIndex))) {
 					final float d = distance(x, y, unit.getX(), unit.getY());
 					if (d < foundDistance[0]) {
 						foundDistance[0] = d;

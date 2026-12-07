@@ -9,6 +9,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.text.InputType;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -49,6 +50,7 @@ final class LobbyPage extends LauncherViews {
 	private TextView syncNote;
 	private TextView hostTip;
 	private LauncherKit.GlueButton secondary;
+	private LauncherKit.GlueButton ready;
 	private LauncherKit.GlueButton primary;
 	private int shownVersion = -1;
 	private int shownChat;
@@ -58,6 +60,8 @@ final class LobbyPage extends LauncherViews {
 	private Bitmap minimapBitmap;
 	private TextView tooltip;
 	private boolean shown;
+	/** The tablet's name column of a slot row; the column heads stand over the choices after it. */
+	private static final float NAME_W_TABLET = 340;
 
 	LobbyPage(final LauncherActivity activity) {
 		super(activity);
@@ -89,11 +93,11 @@ final class LobbyPage extends LauncherViews {
 		final float headY = frame + (t ? 60 : 28);
 		if (t) {
 			// The column heads sit over the slots' choices.
-			final float xr = frame + 8 + 84 + 20 + 260;
+			final float xr = frame + 8 + 84 + 20 + NAME_W_TABLET;
 			final float[] hx = { xr, xr + 328, xr + 328 + 142, xr + 328 + 142 + 96 };
 			final String[] heads = { glue("RACE"), glue("TEAM"), glue("COLOR"), LauncherText.get("lan_handicap") };
 			for (int i = 0; i < heads.length; i++) {
-				place(left, text(heads[i], 22, this.activity.art.text2()), hx[i], headY - 4, 200, -1);
+				place(left, text(LauncherKit.glueText(heads[i]), 22, this.activity.art.text2()), hx[i], headY - 4, 200, -1);
 			}
 		}
 		this.slotRows = scrollList(left, frame, headY + (t ? 32 : 0), leftW - (2 * frame), b.contentH - (2 * frame) - headY - (t ? 32 : 0));
@@ -143,7 +147,10 @@ final class LobbyPage extends LauncherViews {
 				ch - (2 * frame) - eh - (t ? 120 : 70));
 		action(view, 0, LauncherText.get("lan_leave"), v -> leave());
 		this.secondary = action(view, 1, LauncherText.get("lan_ready"), v -> readyOrCancel());
-		this.primary = action(view, 2, glue("KEY_START_GAME"), v -> this.activity.lan().hostPrimary());
+		this.primary = action(view, 2, glueLabel("KEY_START_GAME"), v -> this.activity.lan().hostPrimary());
+		// The guest's ready check takes the corner where the host's Start Game stands.
+		final float[] corner = b.actionSlot(2);
+		this.ready = action(view, 1, corner[0], corner[1], LauncherText.get("lan_ready"), v -> readyOrCancel());
 		this.shownVersion = -1;
 		this.shownChat = 0;
 		this.activity.setPage(view, LauncherActivity.PAGE_LAN);
@@ -195,18 +202,28 @@ final class LobbyPage extends LauncherViews {
 
 	/** Leave: a host is asked once more; the lobby is left, not the game's own start. */
 	void leave() {
+		leave(null);
+	}
+
+	/** As {@link #leave()}; once the lobby is left, {@code then} goes on to what the player asked for instead of the LAN page. */
+	void leave(final Runnable then) {
 		final LanLauncherModel model = this.activity.lan();
 		final String confirm = model.leaveConfirmation();
-		if (confirm == null) {
+		final Runnable left = () -> {
 			model.leave();
-			this.activity.lanPage.showJoin();
+			if (then != null) {
+				then.run();
+			}
+			else {
+				this.activity.lanPage.showJoin();
+			}
+		};
+		if (confirm == null) {
+			left.run();
 			return;
 		}
 		this.activity.dialogs.showQuestion(LanText.leaveTitle(), confirm,
-				new CharSequence[] { glueLabel("CANCEL"), LauncherText.get("lan_leave_lobby") }, new Runnable[] { null, () -> {
-					model.leave();
-					this.activity.lanPage.showJoin();
-				} });
+				new CharSequence[] { glueLabel("CANCEL"), LauncherText.get("lan_leave_lobby") }, new Runnable[] { null, left });
 	}
 
 	private void refresh() {
@@ -216,7 +233,7 @@ final class LobbyPage extends LauncherViews {
 		if (view == null) {
 			return;
 		}
-		this.title.setText(view.title() + "  ·  " + view.readyText());
+		this.title.setText(LauncherKit.glueText(view.title() + "  ·  " + view.readyText()));
 		fillSlots(view);
 		fillFacts(view);
 		this.syncNote.setVisibility(view.syncWarning ? View.VISIBLE : View.GONE);
@@ -232,23 +249,23 @@ final class LobbyPage extends LauncherViews {
 		}
 		final boolean countdown = model.mode() == LanLauncherModel.Mode.COUNTDOWN;
 		if (view.iAmHost) {
-			this.secondary.setText(countdown ? glue("CANCEL") : LanText.changeMap());
+			this.secondary.setText(countdown ? glueLabel("CANCEL") : LanText.changeMap());
 			this.secondary.setEnabled(true);
 			this.secondary.setVisibility(View.VISIBLE);
 			this.primary.setVisibility(View.VISIBLE);
-			final LanLobbyView.HostAction action = view.hostAction();
-			this.primary.setText(countdown ? LauncherText.get("lan_starting", model.countdownSeconds())
-					: action == LanLobbyView.HostAction.START ? glue("KEY_START_GAME")
-							: action == LanLobbyView.HostAction.NOT_READY ? LauncherText.get("lan_not_ready") : LauncherText.get("lan_ready"));
-			this.primary.setSelected(action == LanLobbyView.HostAction.NOT_READY);
-			this.primary.setEnabled(!countdown && ((action == LanLobbyView.HostAction.START) || model.canReady()));
+			this.ready.setVisibility(View.GONE);
+			// The host is ready by being the host; Start Game is greyed until the others are.
+			this.primary.setText(countdown ? LauncherText.get("lan_starting", model.countdownSeconds()) : glueLabel("KEY_START_GAME"));
+			this.primary.setSelected(false);
+			this.primary.setEnabled(!countdown && model.hostCanStart());
 		}
 		else {
 			final boolean ready = (view.mine != null) && view.mine.ready;
-			this.secondary.setVisibility(View.VISIBLE);
-			this.secondary.setText(ready ? LauncherText.get("lan_not_ready") : LauncherText.get("lan_ready"));
-			this.secondary.setSelected(ready);
-			this.secondary.setEnabled(model.canReady());
+			this.secondary.setVisibility(View.GONE);
+			this.ready.setVisibility(View.VISIBLE);
+			this.ready.setText(ready ? LauncherText.get("lan_not_ready") : LauncherText.get("lan_ready"));
+			this.ready.setSelected(ready);
+			this.ready.setEnabled(model.canReady());
 			// Only the host starts the game: the guest's page has no button for it.
 			this.primary.setVisibility(View.GONE);
 		}
@@ -325,7 +342,7 @@ final class LobbyPage extends LauncherViews {
 		place(panel, minimap, frame + (t ? 8 : 2), frame + (t ? 8 : 2), ms, ms);
 		final float fx = frame + (t ? 8 : 2) + ms + (t ? 30 : 12);
 		final float fw = rightW - fx - frame;
-		place(panel, text(view.mapLabel(), t ? 34 : 18, this.activity.art.text()), fx, frame - 4, fw, -1);
+		place(panel, text(LauncherKit.glueText(view.mapLabel()), t ? 34 : 18, this.activity.art.text()), fx, frame - 4, fw, -1);
 		final float fs = t ? 28 : 15;
 		final String[][] rows = { { LauncherText.get("lan_game_speed_colon"), LanText.speed(view.options.speed) },
 			{ LanText.observersLabel(), LanText.observers(view.options.observers) },
@@ -373,7 +390,7 @@ final class LobbyPage extends LauncherViews {
 		row.setGravity(Gravity.CENTER_VERTICAL);
 		row.setPadding(px(8), 0, px(8), 0);
 		final float pp = t ? 84 : 66;
-		row.addView(LanPage.portraitSquare(this.activity, w.portrait, 0xFF777777, w.name, pp),
+		row.addView(LanPage.portraitSquare(this.activity, w.portraitFile, w.portrait, 0xFF777777, w.name, pp),
 				new LinearLayout.LayoutParams(px(pp), px(pp)));
 		final LinearLayout texts = new LinearLayout(this.activity);
 		texts.setOrientation(LinearLayout.VERTICAL);
@@ -416,16 +433,23 @@ final class LobbyPage extends LauncherViews {
 		final float colW = ph;
 		final float hcW = t ? 180 : 0;
 		final float x1 = 8 + pp + (t ? 20 : 8);
-		final float nameW = t ? 260 : 136;
+		final float nameW = t ? NAME_W_TABLET : Math.max(164, Math.min(230, w - 444));
 		final float xr = x1 + nameW;
 		final float py = (rowH - ph) / 2;
 		final float size = t ? 30 : 17;
 		final boolean human = row.kind == LanLobbyView.PLAYER;
 		final boolean player = human || (row.kind == LanLobbyView.COMPUTER);
 		if (player) {
-			place(cell, LanPage.portraitSquare(this.activity, row.portrait,
-					CustomGame.PLAYER_COLORS[Math.floorMod(row.color, CustomGame.PLAYER_COLORS.length)],
-					row.kind == LanLobbyView.COMPUTER ? "C" : row.name, pp), 8, (rowH - pp) / 2, pp, pp);
+			final int argb = CustomGame.PLAYER_COLORS[Math.floorMod(row.color, CustomGame.PLAYER_COLORS.length)];
+			place(cell, row.kind == LanLobbyView.COMPUTER ? LanPage.computerPortrait(this.activity, argb, pp)
+					: LanPage.portraitSquare(this.activity, row.portraitFile, row.portrait, argb, row.name, pp), 8,
+					(rowH - pp) / 2, pp, pp);
+		}
+		else if ((row.kind == LanLobbyView.CLOSED) && this.activity.art.has(SkinArt.SLOT_CLOSED)) {
+			final ImageView closed = new ImageView(this.activity);
+			closed.setScaleType(ImageView.ScaleType.FIT_XY);
+			closed.setImageBitmap(this.activity.art.bitmap(SkinArt.SLOT_CLOSED));
+			place(cell, closed, 8, (rowH - pp) / 2, pp, pp);
 		}
 		else {
 			final View empty = new View(this.activity);
@@ -435,25 +459,20 @@ final class LobbyPage extends LauncherViews {
 			place(cell, empty, 8, (rowH - pp) / 2, pp, pp);
 		}
 		final int slot = row.slot;
+		// The phone has no room for the full touch box beside a name; the tablet keeps it.
+		final float markW = t ? Math.max(36 * 1.5f, 48 * this.activity.getResources().getDisplayMetrics().density
+				/ this.activity.scale) : (24 * 1.5f) + 4;
+		final String who = row.host && row.you ? "HOST · you" : row.host ? "HOST" : row.you ? "you" : "";
+		// The line under a name: the part the player has and the connection's delay, when it is known.
+		final String tag = (human && (row.pingMs > 0)) ? who + (who.isEmpty() ? "" : " · ") + row.pingMs + " ms" : who;
 		if (row.hostMenu) {
 			final String[] items;
 			final int selected;
-			if (human) {
-				items = new String[] { row.name, LauncherText.get("lan_kick") };
-				selected = 0;
-			}
-			else {
-				items = new String[] { glue("OPEN"), glue("CLOSED"), LanText.computer(0), LanText.computer(1), LanText.computer(2) };
-				selected = row.kind == LanLobbyView.OPEN ? 0 : row.kind == LanLobbyView.CLOSED ? 1 : 2 + row.computerLevel;
-			}
+			items = new String[] { glue("OPEN"), glue("CLOSED"), LanText.computer(0), LanText.computer(1), LanText.computer(2) };
+			selected = row.kind == LanLobbyView.OPEN ? 0 : row.kind == LanLobbyView.CLOSED ? 1 : 2 + row.computerLevel;
 			place(cell, dropdown(items, selected, true, ph, size, choice -> {
 				final LanLauncherModel model = this.activity.lan();
-				if (human) {
-					if (choice == 1) {
-						model.hostSlot(slot, LanProtocol.ACTION_KICK, 0);
-					}
-				}
-				else if (choice == 0) {
+				if (choice == 0) {
 					model.hostSlot(slot, LanProtocol.ACTION_OPEN, 0);
 				}
 				else if (choice == 1) {
@@ -475,16 +494,40 @@ final class LobbyPage extends LauncherViews {
 			final LinearLayout nameLine = new LinearLayout(this.activity);
 			nameLine.setGravity(Gravity.CENTER_VERTICAL);
 			final TextView name = text(row.name, t ? 34 : 19, player ? this.activity.art.text() : this.activity.art.text2());
-			nameLine.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-					ViewGroup.LayoutParams.WRAP_CONTENT));
+			// A long name is cut short before the input mark instead of running under it.
+			name.setSingleLine(true);
+			name.setEllipsize(android.text.TextUtils.TruncateAt.END);
 			if (row.keyboardAndMouse) {
-				nameLine.addView(kbmMark(t ? 36 : 24));
+				name.setMaxWidth(px(nameW - 8 - markW - kbmGap(t ? 36 : 24)));
 			}
-			place(cell, nameLine, x1, rowH * 0.06f, nameW - 8, -1);
-			final String tag = row.host && row.you ? "HOST · you" : row.host ? "HOST" : row.you ? "you" : "";
+			if (row.kind == LanLobbyView.COMPUTER) {
+				// "Computer (Insane)" names the level, so it shrinks to the column rather than losing it.
+				final int fullSize = Math.round((t ? 34 : 19) * this.activity.scale);
+				name.setEllipsize(null);
+				name.setHorizontallyScrolling(false);
+				name.setGravity(Gravity.CENTER_VERTICAL);
+				name.setAutoSizeTextTypeUniformWithConfiguration(Math.max(1, Math.round(fullSize * 0.55f)), fullSize, 1,
+						TypedValue.COMPLEX_UNIT_PX);
+				nameLine.addView(name, new LinearLayout.LayoutParams(px(nameW - 8), px(rowH * 0.5f)));
+			}
+			else {
+				nameLine.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+						ViewGroup.LayoutParams.WRAP_CONTENT));
+			}
+			if (row.keyboardAndMouse) {
+				nameLine.addView(kbmMark(t ? 36 : 24, markW));
+			}
+			// The name and the line under it stand as one block in the middle of the portrait, whether the line is
+			// there or not; a fixed height keeps the mark's touch box from pushing the name off the middle.
+			final LinearLayout block = new LinearLayout(this.activity);
+			block.setOrientation(LinearLayout.VERTICAL);
+			block.setGravity(Gravity.CENTER_VERTICAL);
+			block.addView(nameLine, new LinearLayout.LayoutParams(MATCH, px(rowH * 0.5f)));
 			if (!tag.isEmpty()) {
-				place(cell, text(tag, t ? 22 : 14, this.activity.art.gold()), x1, rowH * 0.58f, nameW - 8, -1);
+				block.addView(text(tag, t ? 22 : 14, this.activity.art.gold()),
+						new LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT));
 			}
+			place(cell, block, x1, 0, nameW - 8, rowH);
 		}
 		if (!player) {
 			return cell;
@@ -533,14 +576,22 @@ final class LobbyPage extends LauncherViews {
 		if (human) {
 			final float cx = xr + raceW + teamW + colW + hcW + ((t ? 4 : 3) * gp) + 6;
 			final float box = t ? 44 : 30;
-			final View check = new View(this.activity);
-			final LauncherKit.CheckDrawable drawable = new LauncherKit.CheckDrawable(this.activity.art);
-			drawable.setChecked(row.ready);
-			check.setBackground(drawable);
-			place(cell, check, cx, (rowH - box) / 2, box, box);
-			if (t && (row.pingMs > 0)) {
-				place(cell, text(row.pingMs + " ms", 24, this.activity.art.text2()), cx + 72, (rowH - 30) / 2, 150, -1);
+			final String mark = row.ready ? SkinArt.READY_YES : SkinArt.READY_NO;
+			final View check;
+			if (this.activity.art.reforged() && this.activity.art.has(mark)) {
+				final ImageView image = new ImageView(this.activity);
+				image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+				image.setImageBitmap(this.activity.art.bitmap(mark));
+				check = image;
 			}
+			else {
+				check = new View(this.activity);
+				final LauncherKit.CheckDrawable drawable = new LauncherKit.CheckDrawable(this.activity.art);
+				drawable.setChecked(row.ready);
+				check.setBackground(drawable);
+			}
+			check.setContentDescription(row.ready ? LauncherText.get("lan_ready") : LauncherText.get("lan_not_ready"));
+			place(cell, check, cx, (rowH - box) / 2, box, box);
 		}
 		return cell;
 	}
@@ -556,13 +607,19 @@ final class LobbyPage extends LauncherViews {
 
 	/** The mark of a keyboard and mouse player; hover, a tap or a long press shows what it means for two seconds. */
 	private View kbmMark(final float size) {
-		final float touch = Math.max(size * 1.5f, 48 * this.activity.getResources().getDisplayMetrics().density
-				/ this.activity.scale);
+		return kbmMark(size, Math.max(size * 1.5f, 48 * this.activity.getResources().getDisplayMetrics().density
+				/ this.activity.scale));
+	}
+
+	private View kbmMark(final float size, final float touch) {
 		final FrameLayout box = new FrameLayout(this.activity);
 		final KbmIcon icon = new KbmIcon(this.activity);
 		box.addView(icon, new FrameLayout.LayoutParams(px(size * 1.5f), px(size), Gravity.CENTER));
-		box.setLayoutParams(new LinearLayout.LayoutParams(px(touch), px(Math.max(size, 48 * this.activity.getResources()
-				.getDisplayMetrics().density / this.activity.scale))));
+		final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(px(touch), px(Math.max(size,
+				48 * this.activity.getResources().getDisplayMetrics().density / this.activity.scale)));
+		// Without a gap the icon sits against the last letter and reads as part of the name.
+		params.leftMargin = px(kbmGap(size));
+		box.setLayoutParams(params);
 		box.setContentDescription(LanText.kbmTooltip());
 		onTap(box, false, v -> showTooltip(box));
 		box.setOnLongClickListener(v -> {
@@ -583,6 +640,10 @@ final class LobbyPage extends LauncherViews {
 			return false;
 		});
 		return box;
+	}
+
+	private static float kbmGap(final float size) {
+		return size * 0.5f;
 	}
 
 	private void showTooltip(final View anchor) {
@@ -619,7 +680,7 @@ final class LobbyPage extends LauncherViews {
 
 		KbmIcon(final Context context) {
 			super(context);
-			final int c = Color.rgb(0xE8, 0xD9, 0xA8);
+			final int c = SkinArt.Palette.OK;
 			this.line.setColor(c);
 			this.line.setStyle(Paint.Style.STROKE);
 			this.fill.setColor(c);

@@ -48,7 +48,7 @@ public class NoRenderController implements SimulationRenderController {
 	}
 
 	@Override
-	public SimulationRenderComponentLightning createLightning(final CSimulation simulation, final War3ID lightningId,
+	public SimulationRenderComponentLightning createLightning(final CSimulation simulation, final String lightningId,
 			final CUnit source, final CUnit target) {
 		if (this.presenting) {
 			return this.world.createLightning(simulation, lightningId, source, target);
@@ -57,7 +57,7 @@ public class NoRenderController implements SimulationRenderController {
 	}
 
 	@Override
-	public SimulationRenderComponentLightning createLightning(final CSimulation simulation, final War3ID lightningId,
+	public SimulationRenderComponentLightning createLightning(final CSimulation simulation, final String lightningId,
 			final CUnit source, final CUnit target, final Float duration) {
 		if (this.presenting) {
 			return this.world.createLightning(simulation, lightningId, source, target, duration);

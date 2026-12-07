@@ -16,7 +16,6 @@ import com.etheller.warsmash.parsers.fdf.frames.SetPoint;
 import com.etheller.warsmash.parsers.fdf.frames.SimpleFrame;
 import com.etheller.warsmash.parsers.fdf.frames.StringFrame;
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
-import com.etheller.warsmash.viewer5.handlers.mdx.ReplaceableIds;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
@@ -37,6 +36,7 @@ public class MeleeAllianceDialog {
 	// miscdata.txt TradingIncSmall and TradingIncLarge.
 	private static final int TRADING_INC_SMALL = 100;
 	private static final int TRADING_INC_LARGE = 200;
+	private static final long AVAILABLE_RECHECK_NANOS = 250_000_000L;
 
 	private final GameUI rootFrame;
 	private final Viewport uiViewport;
@@ -52,6 +52,10 @@ public class MeleeAllianceDialog {
 	 * F11 does nothing. 1.29 does this in every single player game; Custom Game keeps the dialog (owner's choice).
 	 */
 	private final boolean campaign;
+	private java.util.function.Consumer<Runnable> simulationHold = Runnable::run;
+	private java.util.function.BooleanSupplier simulationThreaded = () -> false;
+	private boolean availableShown;
+	private long availableCheckedAt;
 
 	public MeleeAllianceDialog(final GameUI rootFrame, final Viewport uiViewport, final CSimulation simulation,
 			final CPlayer localPlayer, final boolean campaignGame, final CPlayerUnitOrderListener commandListener) {
@@ -113,6 +117,29 @@ public class MeleeAllianceDialog {
 	 * map.
 	 */
 	public boolean isAvailable() {
+		if (!this.simulationThreaded.getAsBoolean()) {
+			return computeAvailable();
+		}
+		// Asked every frame; the players' slots change rarely, so the simulation is held for a look only now and then.
+		final long now = System.nanoTime();
+		if ((now - this.availableCheckedAt) >= AVAILABLE_RECHECK_NANOS) {
+			this.availableCheckedAt = now;
+			this.simulationHold.accept(() -> this.availableShown = computeAvailable());
+		}
+		return this.availableShown;
+	}
+
+	/**
+	 * Reads of the simulation from the render thread (the dialog's own state is the render side's) go through this
+	 * hold; the default runs them at once, with the simulation on the render thread.
+	 */
+	public void setSimulationHold(final java.util.function.Consumer<Runnable> hold,
+			final java.util.function.BooleanSupplier threaded) {
+		this.simulationHold = hold;
+		this.simulationThreaded = threaded;
+	}
+
+	private boolean computeAvailable() {
 		if (this.campaign || (this.localPlayer.getSlotState() != CPlayerSlotState.PLAYING)
 				|| this.localPlayer.isObserver()) {
 			return false;
@@ -128,6 +155,14 @@ public class MeleeAllianceDialog {
 
 	public void setVisible(final boolean visible) {
 		if (visible) {
+			this.simulationHold.accept(this::showRows);
+		}
+		this.container.setVisible(visible);
+		this.container.positionBounds(this.rootFrame, this.uiViewport);
+	}
+
+	private void showRows() {
+		{
 			int rowIndex = 0;
 			for (final Row row : this.rows) {
 				final boolean inGame = row.isInGame();
@@ -141,8 +176,6 @@ public class MeleeAllianceDialog {
 					this.localPlayer.getPlayerState(this.simulation, CPlayerState.ALLIED_VICTORY) != 0);
 			this.alliedVictory.setEnabled(!this.simulation.isAllianceChangesLocked());
 		}
-		this.container.setVisible(visible);
-		this.container.positionBounds(this.rootFrame, this.uiViewport);
 	}
 
 	/**
@@ -153,6 +186,13 @@ public class MeleeAllianceDialog {
 		if (!isVisible()) {
 			return false;
 		}
+		final boolean[] handled = new boolean[1];
+		this.simulationHold.accept(() -> handled[0] = tradeClickHeld(uiX, uiY, decrease, largeStep));
+		return handled[0];
+	}
+
+	private boolean tradeClickHeld(final float uiX, final float uiY, final boolean decrease,
+			final boolean largeStep) {
 		final int step = largeStep ? TRADING_INC_LARGE : TRADING_INC_SMALL;
 		for (final Row row : this.rows) {
 			if (!row.isInGame() || !row.canTrade()) {
@@ -198,6 +238,10 @@ public class MeleeAllianceDialog {
 	}
 
 	private void apply() {
+		this.simulationHold.accept(this::applyHeld);
+	}
+
+	private void applyHeld() {
 		for (final Row row : this.rows) {
 			if (row.isInGame()) {
 				row.apply();
@@ -217,6 +261,7 @@ public class MeleeAllianceDialog {
 		private final AbstractRenderableFrame lumberField;
 		private final StringFrame goldText;
 		private final StringFrame lumberText;
+		private final StringFrame nameLabel;
 		private boolean allyShown;
 		private boolean visionShown;
 		private boolean unitsShown;
@@ -232,9 +277,9 @@ public class MeleeAllianceDialog {
 			MeleeAllianceDialog.this.container.add(this.slot);
 			final GameUI rootFrame = MeleeAllianceDialog.this.rootFrame;
 			((BackdropFrame) rootFrame.getFrameByName("ColorBackdrop", context))
-					.setBackground(rootFrame.loadTexture("ReplaceableTextures\\" + ReplaceableIds.getPathString(1)
-							+ ReplaceableIds.getIdString(other.getColor()) + ".blp"));
-			rootFrame.setText((StringFrame) rootFrame.getFrameByName("PlayerNameLabel", context), other.getName());
+					.setBackground(rootFrame.loadTeamColorTexture(other.getColor()));
+			this.nameLabel = (StringFrame) rootFrame.getFrameByName("PlayerNameLabel", context);
+			rootFrame.setText(this.nameLabel, other.getName());
 			this.ally = (CheckBoxFrame) rootFrame.getFrameByName("AllyCheckBox", context);
 			this.vision = (CheckBoxFrame) rootFrame.getFrameByName("VisionCheckBox", context);
 			this.units = (CheckBoxFrame) rootFrame.getFrameByName("UnitsCheckBox", context);
@@ -258,8 +303,10 @@ public class MeleeAllianceDialog {
 
 		private boolean canTrade() {
 			final CSimulation simulation = MeleeAllianceDialog.this.simulation;
-			return !simulation.isResourceTradingLocked()
-					&& (!simulation.isResourceTradingAlliesOnly() || this.ally.isChecked());
+			final boolean[] result = new boolean[1];
+			MeleeAllianceDialog.this.simulationHold.accept(() -> result[0] = !simulation.isResourceTradingLocked()
+					&& (!simulation.isResourceTradingAlliesOnly() || this.ally.isChecked()));
+			return result[0];
 		}
 
 		private void updateTradeTexts() {
@@ -268,6 +315,8 @@ public class MeleeAllianceDialog {
 		}
 
 		private void refresh() {
+			// A script renames players, and a loaded game's names are read after the dialog is built.
+			MeleeAllianceDialog.this.rootFrame.setText(this.nameLabel, this.other.getName());
 			this.gold = 0;
 			this.lumber = 0;
 			updateTradeTexts();

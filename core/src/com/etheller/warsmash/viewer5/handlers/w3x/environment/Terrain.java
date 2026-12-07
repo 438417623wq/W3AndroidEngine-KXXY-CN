@@ -1894,6 +1894,11 @@ public class Terrain implements GroundShading, GroundFog {
 		private final FloatBuffer heightFloats;
 		private final int heightCount;
 		private float[] rowHeights;
+		/** The lowest and the highest corner height ever written, which bound where a ray can meet the ground. */
+		private float lowest = Float.MAX_VALUE;
+		private float highest = -Float.MAX_VALUE;
+		private float pickDistance;
+		private boolean pickHit;
 		private final int tileColumns;
 		private final float offsetX;
 		private final float offsetY;
@@ -1932,17 +1937,73 @@ public class Terrain implements GroundShading, GroundFog {
 		 * {@link Shapes#quadIndices} within a tile.
 		 */
 		public boolean intersect(final Ray ray, final Vector3 intersection) {
+			final int tileRows = (this.heightCount / 4) / this.tileColumns;
+			this.pickDistance = Float.MAX_VALUE;
+			this.pickHit = false;
+			// Only the tiles under the ray's way between the lowest and the highest ground can be met: a map has tens of
+			// thousands of tiles, and every click and every pointer move asks for a point on the ground.
+			final float dz = ray.direction.z;
+			boolean narrowed = false;
+			if (Math.abs(dz) > 1e-6f) {
+				final float t0 = ((this.lowest - PICK_HEIGHT_MARGIN) - ray.origin.z) / dz;
+				final float t1 = ((this.highest + PICK_HEIGHT_MARGIN) - ray.origin.z) / dz;
+				final float tIn = Math.max(0, Math.min(t0, t1));
+				final float tOut = Math.max(t0, t1);
+				if (tOut < tIn) {
+					return false;
+				}
+				narrowed = true;
+				final double ua = (ray.origin.x + (ray.direction.x * tIn) - this.offsetX) / 128.0;
+				final double va = (ray.origin.y + (ray.direction.y * tIn) - this.offsetY) / 128.0;
+				final double ub = (ray.origin.x + (ray.direction.x * tOut) - this.offsetX) / 128.0;
+				final double vb = (ray.origin.y + (ray.direction.y * tOut) - this.offsetY) / 128.0;
+				final int firstRow = (int) Math.max(0, Math.min(tileRows, Math.floor(Math.min(va, vb)) - 1));
+				final int lastRow = (int) Math.min(tileRows - 1, Math.max(-1, Math.floor(Math.max(va, vb)) + 1));
+				for (int y = firstRow; y <= lastRow; y++) {
+					// the part of the way inside the band of this row and its neighbours
+					double from = Math.min(ua, ub);
+					double to = Math.max(ua, ub);
+					if (Math.abs(vb - va) > 1e-9) {
+						final double s1 = ((y - 1) - va) / (vb - va);
+						final double s2 = ((y + 2) - va) / (vb - va);
+						final double sIn = Math.max(0, Math.min(s1, s2));
+						final double sOut = Math.min(1, Math.max(s1, s2));
+						if (sIn > sOut) {
+							continue;
+						}
+						final double uIn = ua + ((ub - ua) * sIn);
+						final double uOut = ua + ((ub - ua) * sOut);
+						from = Math.min(uIn, uOut);
+						to = Math.max(uIn, uOut);
+					}
+					else if ((va < (y - 1)) || (va > (y + 2))) {
+						continue;
+					}
+					final int firstColumn = (int) Math.max(0, Math.min(this.tileColumns, Math.floor(from) - 1));
+					final int lastColumn = (int) Math.min(this.tileColumns - 1, Math.max(-1, Math.floor(to) + 1));
+					if (firstColumn <= lastColumn) {
+						pickTiles(ray, y, firstColumn, lastColumn);
+					}
+				}
+			}
+			if (!narrowed) {
+				for (int y = 0; y < tileRows; y++) {
+					pickTiles(ray, y, 0, this.tileColumns - 1);
+				}
+			}
+			if (this.pickHit && (intersection != null)) {
+				intersection.set(PICK_BEST);
+			}
+			return this.pickHit;
+		}
+
+		/** Tries the triangles of the tiles from to last of a row; the tiles come in the order of the whole mesh. */
+		private void pickTiles(final Ray ray, final int y, final int from, final int last) {
 			final float[][] quadVertices = Shapes.INSTANCE.quadVertices;
 			final int[][] quadIndices = Shapes.INSTANCE.quadIndices;
-			float minDistance = Float.MAX_VALUE;
-			boolean hit = false;
 			final float[] row = this.rowHeights;
-			for (int instanceId = 0, tiles = this.heightCount / 4; instanceId < tiles; instanceId++) {
-				final int x = instanceId % this.tileColumns;
-				final int y = instanceId / this.tileColumns;
-				if (x == 0) {
-					readRow(y, row);
-				}
+			readRow(y, row);
+			for (int x = from; x <= last; x++) {
 				final int first = x * 4;
 				for (final int[] triangle : quadIndices) {
 					vertex(PICK_A, quadVertices[triangle[0]], x, y, row[first + triangle[0]]);
@@ -1950,18 +2011,14 @@ public class Terrain implements GroundShading, GroundFog {
 					vertex(PICK_C, quadVertices[triangle[2]], x, y, row[first + triangle[2]]);
 					if (FixedIntersector.intersectRayTriangle(ray, PICK_A, PICK_B, PICK_C, PICK_HIT)) {
 						final float distance = ray.origin.dst2(PICK_HIT);
-						if (distance < minDistance) {
-							minDistance = distance;
+						if (distance < this.pickDistance) {
+							this.pickDistance = distance;
 							PICK_BEST.set(PICK_HIT);
-							hit = true;
+							this.pickHit = true;
 						}
 					}
 				}
 			}
-			if (hit && (intersection != null)) {
-				intersection.set(PICK_BEST);
-			}
-			return hit;
 		}
 
 		/** The height at an index of {@link #heights}: corner vertexId of tile instanceId at instanceId * 4 + vertexId. */
@@ -1970,6 +2027,8 @@ public class Terrain implements GroundShading, GroundFog {
 		}
 
 		public void setHeight(final int index, final float height) {
+			this.lowest = Math.min(this.lowest, height);
+			this.highest = Math.max(this.highest, height);
 			this.heights.putFloat(index << 2, height);
 		}
 
@@ -1981,6 +2040,10 @@ public class Terrain implements GroundShading, GroundFog {
 		}
 
 		final void writeRow(final int y, final float[] row) {
+			for (final float height : row) {
+				this.lowest = Math.min(this.lowest, height);
+				this.highest = Math.max(this.highest, height);
+			}
 			synchronized (this.heightFloats) {
 				this.heightFloats.position(y * row.length);
 				this.heightFloats.put(row, 0, row.length);
@@ -1992,6 +2055,8 @@ public class Terrain implements GroundShading, GroundFog {
 		}
 	}
 
+	/** The slack, in map units, round the heights a ray is clipped to. */
+	private static final float PICK_HEIGHT_MARGIN = 1f;
 	private static final Vector3 PICK_A = new Vector3();
 	private static final Vector3 PICK_B = new Vector3();
 	private static final Vector3 PICK_C = new Vector3();

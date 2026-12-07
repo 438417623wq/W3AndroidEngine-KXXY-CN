@@ -33,6 +33,17 @@ import com.etheller.warsmash.parsers.jass.Jass2.CommonEnvironment;
 import com.etheller.warsmash.testing.TestObjects;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitClassification;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitType;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.HandleIdAllocator;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityMove;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CDefenseType;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CTargetType;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
+import com.etheller.warsmash.parsers.jass.triggers.UnitGroup;
+import com.etheller.warsmash.util.War3ID;
 
 /**
  * A script that hands a native a null handle (a unit that was removed, a player that was never set) gets the default
@@ -61,7 +72,7 @@ class NativeNullHandlesTest {
 				|| message.contains("\"pathingGrid\"") || message.contains("\"war3MapViewer\"");
 	}
 
-	private static final int ARGUMENTS = 6;
+	private static final int ARGUMENTS = 12;
 
 	/** One argument as the natives read it: a number or string of 0, or the object a handle holds. */
 	private static final class ProbeValue implements JassValue {
@@ -87,7 +98,8 @@ class NativeNullHandlesTest {
 				return visitor.accept(RealJassValue.of(0));
 			}
 			if (visitor instanceof StringJassValueVisitor) {
-				return visitor.accept(StringJassValue.of(""));
+				this.owner.stringVisited[this.index] = true;
+				return visitor.accept(StringJassValue.of(this.owner.nullString[this.index] ? null : ""));
 			}
 			if (visitor instanceof BooleanJassValueVisitor) {
 				return visitor.accept(BooleanJassValue.FALSE);
@@ -100,6 +112,9 @@ class NativeNullHandlesTest {
 		final HandleJassType handle;
 		final Object[] objects = new Object[ARGUMENTS];
 		final boolean[] visited = new boolean[ARGUMENTS];
+		final boolean[] stringVisited = new boolean[ARGUMENTS];
+		/** The string arguments a script never assigned: the natives read them as null, not as an empty text. */
+		final boolean[] nullString = new boolean[ARGUMENTS];
 		final List<JassValue> values = new ArrayList<>();
 		int lastObjectIndex = -1;
 
@@ -111,7 +126,148 @@ class NativeNullHandlesTest {
 		}
 	}
 
+	/** A simulation with players, two units (one with an ability) and a group, so that natives reach the paths behind them. */
+	private static final class World {
+		CSimulation simulation;
+		CUnit unit;
+		CUnit otherUnit;
+		CAbility ability;
+		UnitGroup group;
+		CPlayer player;
+	}
+
+	private static World world;
+
+	private static Object defaultFor(final Class<?> type, final int depth) {
+		if (type == String.class) {
+			return "";
+		}
+		if ((type == List.class) || (type == java.util.Collection.class) || (type == ArrayList.class)) {
+			return new ArrayList<Object>();
+		}
+		if (type == java.util.LinkedList.class) {
+			return new java.util.LinkedList<Object>();
+		}
+		if ((type == java.util.Map.class) || (type == java.util.HashMap.class)) {
+			return new java.util.HashMap<Object, Object>();
+		}
+		if (type == java.util.LinkedHashMap.class) {
+			return new java.util.LinkedHashMap<Object, Object>();
+		}
+		if ((type == Set.class) || (type == java.util.HashSet.class)) {
+			return new java.util.HashSet<Object>();
+		}
+		if (type == java.util.LinkedHashSet.class) {
+			return new java.util.LinkedHashSet<Object>();
+		}
+		if ((depth <= 0) || type.isEnum() || type.isInterface() || type.isArray()
+				|| java.lang.reflect.Modifier.isAbstract(type.getModifiers())
+				|| !type.getName().startsWith("com.etheller.")) {
+			return null;
+		}
+		try {
+			final java.lang.reflect.Constructor<?> constructor = type.getDeclaredConstructor();
+			constructor.setAccessible(true);
+			return filled(constructor.newInstance(), depth - 1);
+		}
+		catch (final Throwable exc) {
+			try {
+				return filled(TestObjects.allocate(type), depth - 1);
+			}
+			catch (final Throwable exc2) {
+				return null;
+			}
+		}
+	}
+
+	/** Gives an object built without its constructor empty collections, texts and parts, as its constructor would. */
+	private static <T> T filled(final T object, final int depth) {
+		for (Class<?> type = object.getClass(); (type != null) && (type != Object.class); type = type.getSuperclass()) {
+			for (final java.lang.reflect.Field field : type.getDeclaredFields()) {
+				if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) {
+					continue;
+				}
+				try {
+					field.setAccessible(true);
+					if (field.get(object) == null) {
+						final Object value = defaultFor(field.getType(), depth);
+						if (value != null) {
+							field.set(object, value);
+						}
+					}
+				}
+				catch (final ReflectiveOperationException | RuntimeException exc) {
+					// stays null: a native reaching it is reported as missing simulation
+				}
+			}
+		}
+		return object;
+	}
+
+	private static World buildWorld() {
+		final World built = new World();
+		final CSimulation simulation = filled(TestObjects.allocate(CSimulation.class), 2);
+		TestObjects.set(simulation, "handleIdAllocator", new HandleIdAllocator());
+		final List<CPlayer> players = new ArrayList<>();
+		for (int i = 0; i < 16; i++) {
+			final CPlayer player = filled(TestObjects.allocate(CPlayer.class), 1);
+			TestObjects.set(player, "startLocation", new float[2]);
+			players.add(player);
+		}
+		TestObjects.set(simulation, "players", players);
+		built.player = players.get(0);
+		final CUnitType unitType = filled(TestObjects.allocate(CUnitType.class), 1);
+		TestObjects.set(unitType, "classifications", java.util.EnumSet.noneOf(CUnitClassification.class));
+		TestObjects.set(unitType, "targetedAs", java.util.EnumSet.noneOf(CTargetType.class));
+		TestObjects.set(unitType, "defenseType", CDefenseType.values()[0]);
+		built.unit = unit(simulation, unitType, 0, 100f);
+		built.otherUnit = unit(simulation, unitType, 1, 400f);
+		built.ability = new CAbilityMove(simulation.getHandleIdAllocator().createId());
+		@SuppressWarnings("unchecked")
+		final List<CAbility> abilities = (List<CAbility>) TestObjects.get(built.unit, "abilities");
+		abilities.add(built.ability);
+		built.group = new UnitGroup(simulation.getHandleIdAllocator().createHandleId());
+		built.group.add(built.unit);
+		built.group.add(built.otherUnit);
+		built.simulation = simulation;
+		return built;
+	}
+
+	private static CUnit unit(final CSimulation simulation, final CUnitType unitType, final int playerIndex,
+			final float x) {
+		final int handleId = simulation.getHandleIdAllocator().createHandleId();
+		final CUnit unit = new CUnit(handleId, playerIndex, x, x, 100f, War3ID.fromString("hfoo"), 0f, 50f, 100, 1f,
+				50, 270, 522, 0, unitType);
+		TestObjects.set(simulation, "units", listWith(simulation, "units", unit));
+		((java.util.Map<Integer, CUnit>) TestObjects.get(simulation, "handleIdToUnit")).put(handleId, unit);
+		return unit;
+	}
+
+	private static List<CUnit> listWith(final CSimulation simulation, final String field, final CUnit unit) {
+		@SuppressWarnings("unchecked")
+		final List<CUnit> list = (List<CUnit>) TestObjects.get(simulation, field);
+		list.add(unit);
+		return list;
+	}
+
 	private static Object instanceOf(final Class<?> type) {
+		if (world != null) {
+			if (type == CUnit.class) {
+				return world.unit;
+			}
+			if (type == UnitGroup.class) {
+				return world.group;
+			}
+			if (type == CPlayer.class) {
+				return world.player;
+			}
+			if (type == CSimulation.class) {
+				return world.simulation;
+			}
+			if ((type == CAbility.class) || (type == CAbilityMove.class)) {
+				return world.ability;
+			}
+		}
 		if ((type == java.util.List.class) || (type == java.util.Collection.class)) {
 			return new ArrayList<Object>();
 		}
@@ -129,7 +285,7 @@ class NativeNullHandlesTest {
 			return null;
 		}
 		try {
-			return TestObjects.allocate(type);
+			return filled(TestObjects.allocate(type), 1);
 		}
 		catch (final RuntimeException exc) {
 			return null;
@@ -182,10 +338,17 @@ class NativeNullHandlesTest {
 		}
 		final Object[] instances = arguments.objects.clone();
 		final String baseline = failureLine(function, arguments, globals, triggerScope);
+		UNREACHED.put(nativeName, baselineThrow(function, arguments, globals, triggerScope));
 		final List<Integer> positions = new ArrayList<>();
 		for (int i = 0; i < ARGUMENTS; i++) {
 			if (arguments.visited[i] && (instances[i] != null)) {
 				positions.add(i);
+			}
+		}
+		final List<Integer> strings = new ArrayList<>();
+		for (int i = 0; i < ARGUMENTS; i++) {
+			if (arguments.stringVisited[i]) {
+				strings.add(i);
 			}
 		}
 		for (int mask = 1; mask < (1 << positions.size()); mask++) {
@@ -199,6 +362,46 @@ class NativeNullHandlesTest {
 			if ((line != null) && !line.equals(baseline) && !isMissingSimulationPart(line)) {
 				failures.add(nativeName + " @ " + line);
 			}
+		}
+		// A null string with the handles set (and with each handle null in turn): a failure the empty string does not
+		// have is a native that dereferences the text.
+		for (int mask = 0; mask < (1 << positions.size()); mask++) {
+			System.arraycopy(instances, 0, arguments.objects, 0, ARGUMENTS);
+			for (int bit = 0; bit < positions.size(); bit++) {
+				if ((mask & (1 << bit)) != 0) {
+					arguments.objects[positions.get(bit)] = null;
+				}
+			}
+			final String empty = failureLine(function, arguments, globals, triggerScope);
+			for (int variant = 0; variant <= strings.size(); variant++) {
+				java.util.Arrays.fill(arguments.nullString, false);
+				for (int s = 0; s < strings.size(); s++) {
+					arguments.nullString[strings.get(s)] = (variant == strings.size()) || (variant == s);
+				}
+				final String line = failureLine(function, arguments, globals, triggerScope);
+				// A null that a helper class dereferences ("(inside ...)") is the native's too: the empty string passed it.
+				if ((line != null) && !line.equals(empty)
+						&& (line.startsWith("(inside ") || !isMissingSimulationPart(line))) {
+					failures.add(nativeName + " @ " + line);
+				}
+			}
+			java.util.Arrays.fill(arguments.nullString, false);
+		}
+	}
+
+	/** Natives whose call with every handle set still fails, with the failure: the part of the simulation they need. */
+	private static final java.util.Map<String, String> UNREACHED = new java.util.TreeMap<>();
+
+	private static String baselineThrow(final JassFunction function, final ProbeArguments arguments,
+			final GlobalScope globals, final TriggerExecutionScope triggerScope) {
+		try {
+			function.call(arguments.values, globals, triggerScope);
+			return null;
+		}
+		catch (final Throwable exc) {
+			final StackTraceElement[] trace = exc.getStackTrace();
+			return exc.getClass().getSimpleName() + " " + (trace.length > 0 ? trace[0].getClassName() + "."
+					+ trace[0].getMethodName() + ":" + trace[0].getLineNumber() : "") + " " + exc.getMessage();
 		}
 	}
 
@@ -214,7 +417,15 @@ class NativeNullHandlesTest {
 			if ((trace.length > 0) && trace[0].getClassName().startsWith("com.etheller.warsmash.parsers.jass.")) {
 				return trace[0].getFileName() + ":" + trace[0].getLineNumber() + "  " + message;
 			}
-			return "(inside " + trace[0].getClassName() + ")";
+			String caller = "";
+			for (final StackTraceElement frame : trace) {
+				if (frame.getClassName().startsWith("com.etheller.warsmash.parsers.jass.")) {
+					caller = " via " + frame.getFileName() + ":" + frame.getLineNumber();
+					break;
+				}
+			}
+			return "(inside " + (trace.length > 0 ? trace[0].getClassName() + "." + trace[0].getMethodName() : "?")
+					+ caller + ")";
 		}
 		catch (final Throwable exc) {
 			return null;
@@ -224,11 +435,12 @@ class NativeNullHandlesTest {
 
 	@Test
 	void nativesTakeNullHandles() throws Exception {
+		world = buildWorld();
 		final JassProgram program = new JassProgram();
 		final GlobalScope globals = program.getGlobalScope();
 		final CommonEnvironment environment = TestObjects.allocate(CommonEnvironment.class);
 		TestObjects.set(environment, "jassProgramVisitor", program);
-		TestObjects.set(environment, "simulation", TestObjects.allocate(CSimulation.class));
+		TestObjects.set(environment, "simulation", world.simulation);
 		TestObjects.set(environment, "tempRect", new com.badlogic.gdx.math.Rectangle());
 		for (final String name : NATIVE_CLASSES) {
 			final Class<?> type = Class.forName("com.etheller.warsmash.parsers.jass." + name);
@@ -290,9 +502,14 @@ class NativeNullHandlesTest {
 		if (report != null) {
 			try (PrintWriter out = new PrintWriter(Files.newBufferedWriter(Paths.get(report)))) {
 				out.println(names.size() + " natives");
+				UNREACHED.values().removeIf(java.util.Objects::isNull);
+				out.println(UNREACHED.size() + " natives still fail with every handle set");
+				UNREACHED.forEach((name, why) -> out.println("# " + name + " : " + why));
 				failures.forEach(out::println);
 			}
 		}
 		assertTrue(failures.isEmpty(), failures.size() + " natives fail on a null handle: " + failures);
 	}
 }
+
+

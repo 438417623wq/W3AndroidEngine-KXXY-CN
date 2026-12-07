@@ -42,20 +42,101 @@ class JassToLuaTranspilerTest {
 			// The environment gives these to the chunk; here the test does.
 			state.run("arithmetic = {function(a, b) return a + b end, function(a, b) return a - b end, "
 					+ "function(a, b) return a * b end, function(a, b) return a / b end, "
-					+ "function(a, b) return a == b end, function(a) return a + 0.0 end}", "=arithmetic");
+					+ "function(a, b) return a == b end, function(a) return a + 0.0 end, "
+					+ "function(a, b) hrefs = (hrefs or 0) + 1 end, function(...) keeps = (keeps or 0) + 1 end}",
+					"=arithmetic");
 			state.run("function __jarray(default) return setmetatable({}, {__index = function() return default end}) end",
 					"=jarray");
 			state.load(lua, "=transpiled");
 			state.getGlobal("arithmetic");
-			for (int i = 1; i <= 6; i++) {
+			for (int i = 1; i <= 8; i++) {
 				state.getIndex(-i, i);
 			}
-			state.remove(-7);
-			state.call(6, 0);
+			state.remove(-9);
+			state.call(8, 0);
 			state.run("result = tostring(" + call + ")", "=call");
 			state.getGlobal("result");
 			return state.toStringValue(-1);
 		}
+	}
+
+	@Test
+	void decimalLiteralsWrapAt32BitsLikeHexAndOctalOnes() {
+		final String source = String.join("\n",
+				"function Big takes nothing returns integer",
+				"    return 4294967297",
+				"endfunction",
+				"function Over takes nothing returns integer",
+				"    return 2147483648",
+				"endfunction",
+				"function Max takes nothing returns integer",
+				"    return 2147483647",
+				"endfunction",
+				"function Cycle takes nothing returns integer",
+				"    return 4294967296",
+				"endfunction",
+				"function Low takes nothing returns integer",
+				"    return 0x80000000",
+				"endfunction",
+				"function Huge takes nothing returns integer",
+				"    return 99999999999999999999",
+				"endfunction");
+		assertEquals("1", run(source, "Big()"));
+		assertEquals("-2147483648", run(source, "Over()"));
+		assertEquals("2147483647", run(source, "Max()"));
+		assertEquals("0", run(source, "Cycle()"));
+		assertEquals("1661992959", run(source, "Huge()"));
+		assertEquals("-2147483648", run(source, "Low()"));
+		// still an integer in Lua, not a real
+		assertEquals("integer", run(source, "math.type(Over())"));
+	}
+
+	@Test
+	void handleVariablesCountWhatTheyPointAtAndLocalsKeepIt() {
+		final String source = String.join("\n",
+				"globals",
+				"    location gL = null",
+				"    location array gA",
+				"endglobals",
+				"function Sets takes location p returns nothing",
+				"    local location l = gL",
+				"    local integer n = 1",
+				"    set l = gL",
+				"    set gL = l",
+				"    set gA[n] = l",
+				"    set p = null",
+				"    set n = 2",
+				"endfunction",
+				"function Leaves takes nothing returns integer",
+				"    local location a",
+				"    local location b",
+				"    if gL == null then",
+				"        return 1",
+				"    endif",
+				"    return 2",
+				"endfunction",
+				"function Ends takes nothing returns nothing",
+				"    local location a",
+				"endfunction",
+				"function Plain takes integer i returns integer",
+				"    local integer n = i",
+				"    return n",
+				"endfunction");
+		// the locals' starting values and the parameters count nothing; each other set of a handle variable does
+		assertEquals("3", run(source, "(function() hrefs = 0 Sets(nil) return hrefs end)()"));
+		// every way out of a function keeps the handles its locals point at
+		assertEquals("1", run(source, "(function() keeps = 0 Leaves() return keeps end)()"));
+		assertEquals("1", run(source, "(function() keeps = 0 Ends() return keeps end)()"));
+		assertEquals("0", run(source, "(function() keeps = 0 Plain(3) return keeps end)()"));
+		assertEquals("0", run(source, "(function() hrefs = 0 Plain(3) return hrefs end)()"));
+	}
+
+	@Test
+	void scriptsWrittenWithTheEarlierArgumentListAreStillRecognized() {
+		assertTrue(JassToLuaTranspiler.isWritten("local __ra, __rs, __rm, __rd, __req, __i2r = ...\nx = 1\n".getBytes(
+				StandardCharsets.UTF_8)));
+		assertTrue(JassToLuaTranspiler.isWritten(JassToLuaTranspiler.transpile(COMMON, "").getBytes(StandardCharsets.UTF_8)));
+		assertTrue(!JassToLuaTranspiler.isWritten("x = 1\n".getBytes(StandardCharsets.UTF_8)));
 	}
 
 	@Test

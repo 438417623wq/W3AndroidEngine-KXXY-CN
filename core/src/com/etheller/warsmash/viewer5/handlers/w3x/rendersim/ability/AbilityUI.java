@@ -14,14 +14,14 @@ public class AbilityUI {
 	private final List<EffectAttachmentUI> effectArt;
 	private final List<EffectAttachmentUI> areaEffectArt;
 	private final List<EffectAttachmentUIMissile> missileArt;
-	private final List<War3ID> lightningEffects;
+	private final List<String> lightningEffects;
 	private final String effectSound;
 	private final String effectSoundLooped;
 
 	public AbilityUI(IconUI learnIconUI, List<IconUI> onIconUIs, List<IconUI> offIconUIs,
 			List<EffectAttachmentUI> casterArt, List<EffectAttachmentUI> targetArt, List<EffectAttachmentUI> specialArt,
 			List<EffectAttachmentUI> effectArt, List<EffectAttachmentUI> areaEffectArt,
-			List<EffectAttachmentUIMissile> missileArt, List<War3ID> lightningEffects, String effectSound, String effectSoundLooped) {
+			List<EffectAttachmentUIMissile> missileArt, List<String> lightningEffects, String effectSound, String effectSoundLooped) {
 		this.learnIconUI = learnIconUI;
 		this.onIconUIs = onIconUIs;
 		this.offIconUIs = offIconUIs;
@@ -126,7 +126,7 @@ public class AbilityUI {
 		return missileArt;
 	}
 
-	public List<War3ID> getLightningEffects() {
+	public List<String> getLightningEffects() {
 		return lightningEffects;
 	}
 }

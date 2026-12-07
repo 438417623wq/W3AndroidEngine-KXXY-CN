@@ -81,6 +81,7 @@ public class MdxRenderBatch extends RenderBatch {
 			final ClientBuffer buffer = viewer.buffer;
 			final TextureMapper textureMapper = this.textureMapper;
 
+			EmitterGroup.endSession();
 			webGL.useShaderProgram(shader);
 
 			this.bindAndUpdateBuffer(buffer);

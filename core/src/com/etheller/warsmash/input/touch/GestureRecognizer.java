@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Turns finger and pen pointer events into gestures: tap, long press, one finger drag, two finger pan and stepped
+ * Turns finger and pen pointer events into gestures: tap, long press, one finger drag, two finger pan and smooth
  * zoom, two finger tap. Time comes from the events and from {@link #update(long)}, so the recognizer runs the same
  * in tests as on a device. A long press is reported when its threshold passes, and two finger movement is judged
  * once all fingers of a frame have moved (judging after each single finger would see a distance that never
@@ -24,9 +24,13 @@ public final class GestureRecognizer {
 	private State state = State.IDLE;
 	private int primaryId;
 	private boolean pen;
-	private boolean secondary;
 	private boolean rightClick;
-	private volatile PenButton penButton;
+	private volatile TouchLayout touchLayout;
+	private volatile long boxHoldMs;
+	/** The press went down where one finger may drag the camera, so the first move decides camera or box. */
+	private boolean cameraOrBox;
+	private boolean boxArmed;
+	private boolean onePan;
 	private float downX;
 	private float downY;
 	private long downTime;
@@ -44,27 +48,28 @@ public final class GestureRecognizer {
 	private long holdTapDownTime;
 	private float holdTapDownX;
 	private float holdTapDownY;
-	private float zoomStepDistance;
+	private float zoomDistance;
 	private float remainingOffsetX;
 	private float remainingOffsetY;
 
 	public GestureRecognizer(final TouchSettings settings, final GestureListener listener) {
 		this.settings = settings;
 		this.listener = listener;
-		this.penButton = settings.penButton;
+		this.touchLayout = settings.touchLayout;
+		this.boxHoldMs = settings.boxHoldMs;
 	}
 
-	public void setPenButton(final PenButton penButton) {
-		this.penButton = penButton;
+	public void setTouchLayout(final TouchLayout touchLayout) {
+		this.touchLayout = touchLayout;
 	}
 
-	private boolean penDragButton(final PointerEvent event) {
-		return this.pen && (this.penButton == PenButton.DRAG) && ((event.buttons & PointerEvent.PEN_BUTTON_MASK) != 0);
+	public void setBoxHoldMs(final long boxHoldMs) {
+		this.boxHoldMs = boxHoldMs;
 	}
 
+	/** The pen's side button makes the tap a right click, the smart order. */
 	private boolean penRightButton(final PointerEvent event) {
-		return this.pen && (this.penButton == PenButton.RIGHT_CLICK)
-				&& ((event.buttons & PointerEvent.PEN_BUTTON_MASK) != 0);
+		return this.pen && ((event.buttons & PointerEvent.PEN_BUTTON_MASK) != 0);
 	}
 
 	public void onEvent(final PointerEvent event) {
@@ -91,6 +96,12 @@ public final class GestureRecognizer {
 			twoFingerMoved();
 		}
 		this.twoFingerDirty = false;
+		if (this.cameraOrBox && !this.boxArmed && ((this.state == State.PENDING) || (this.state == State.LONG))
+				&& ((nowMillis - this.downTime) >= this.boxHoldMs)) {
+			// Still inside the slop, so the finger learns by itself that moving it now draws a box.
+			this.boxArmed = true;
+			this.listener.boxReady();
+		}
 		if ((this.state == State.PENDING) && ((nowMillis - this.downTime) >= this.settings.longPressMs)) {
 			this.state = State.LONG;
 			final float[] position = this.pointers.get(this.primaryId);
@@ -105,17 +116,27 @@ public final class GestureRecognizer {
 			this.pointers.put(event.pointerId, new float[] { event.x, event.y });
 			this.primaryId = event.pointerId;
 			this.pen = (event.tool == PointerEvent.Tool.STYLUS) || (event.tool == PointerEvent.Tool.ERASER);
-			this.secondary = penDragButton(event);
 			this.rightClick = penRightButton(event);
 			this.downX = event.x;
 			this.downY = event.y;
 			this.downTime = event.timeMillis;
+			this.boxArmed = false;
+			this.onePan = false;
+			this.cameraOrBox = this.touchLayout.oneFingerCamera() && this.listener.panOnDrag(event.x, event.y);
 			this.state = State.PENDING;
 			this.listener.pressed(event.x, event.y, event.timeMillis);
 			this.listener.pointerAt(event.x, event.y);
 			break;
 		case PENDING:
 			if (!this.pen) {
+				startTwoFinger(event);
+			}
+			break;
+		case PAN_REMAINING:
+			if (this.onePan && !this.pen) {
+				// A second finger during a one finger pan turns it into the two finger gesture, so pinch still works.
+				final float[] panning = this.pointers.get(this.primaryId);
+				this.listener.panEnd(panning[0], panning[1]);
 				startTwoFinger(event);
 			}
 			break;
@@ -140,6 +161,8 @@ public final class GestureRecognizer {
 
 	private void startTwoFinger(final PointerEvent event) {
 		this.pointers.put(event.pointerId, new float[] { event.x, event.y });
+		this.onePan = false;
+		this.cameraOrBox = false;
 		this.state = State.TWO_FINGER;
 		this.twoFingerStart = event.timeMillis;
 		final float[] centroid = centroid();
@@ -163,18 +186,12 @@ public final class GestureRecognizer {
 		case PENDING: {
 			final float slop = (this.pen ? this.settings.penSlopPx : this.settings.tapSlopPx)
 					* this.listener.dragSlopFactor(this.downX, this.downY);
-			if (penDragButton(event)) {
-				this.secondary = true;
-			}
 			if (penRightButton(event)) {
 				this.rightClick = true;
 			}
-			if (this.secondary && (Math.hypot(event.x - this.downX, event.y - this.downY) > slop)) {
-				this.state = State.PAN_REMAINING;
-				this.remainingOffsetX = 0;
-				this.remainingOffsetY = 0;
-				this.listener.panStart(this.downX, this.downY);
-				this.listener.pan(event.x, event.y);
+			if ((Math.hypot(event.x - this.downX, event.y - this.downY) > slop) && this.cameraOrBox
+					&& !boxByTime(event.timeMillis)) {
+				startOnePan(event.x, event.y);
 			}
 			else if (Math.hypot(event.x - this.downX, event.y - this.downY) > slop) {
 				this.state = State.DRAG;
@@ -187,7 +204,18 @@ public final class GestureRecognizer {
 			break;
 		}
 		case LONG:
-			if ((event.pointerId == this.primaryId)
+			if (this.cameraOrBox && (event.pointerId == this.primaryId)
+					&& (Math.hypot(event.x - this.downX, event.y - this.downY) > this.settings.tapSlopPx)) {
+				if (boxByTime(event.timeMillis)) {
+					this.state = State.DRAG;
+					this.listener.dragStart(this.downX, this.downY, this.pen);
+					this.listener.drag(event.x, event.y);
+				}
+				else {
+					startOnePan(event.x, event.y);
+				}
+			}
+			else if ((event.pointerId == this.primaryId)
 					&& (Math.hypot(event.x - this.downX, event.y - this.downY) > this.settings.tapSlopPx)
 					&& this.listener.canDragAfterLongPress(this.downX, this.downY)) {
 				this.state = State.DRAG;
@@ -207,6 +235,21 @@ public final class GestureRecognizer {
 		default:
 			break;
 		}
+	}
+
+	/** The one decision of a camera-or-box press, taken when the finger leaves the slop: how long it has rested. */
+	private boolean boxByTime(final long nowMillis) {
+		return this.boxArmed || ((nowMillis - this.downTime) >= this.boxHoldMs);
+	}
+
+	/** The camera is grabbed where the finger crossed the slop, so it does not jump by the slop distance. */
+	private void startOnePan(final float x, final float y) {
+		this.state = State.PAN_REMAINING;
+		this.onePan = true;
+		this.remainingOffsetX = 0;
+		this.remainingOffsetY = 0;
+		this.listener.panStart(x, y);
+		this.listener.pan(x, y);
 	}
 
 	private void twoFingerMoved() {
@@ -237,19 +280,19 @@ public final class GestureRecognizer {
 			final boolean pastStart = (ratio >= this.settings.pinchStartRatio)
 					|| (ratio <= (1 / this.settings.pinchStartRatio));
 			if (pastStart && (change > shift)) {
+				// The zoom starts from where the fingers are, so passing the start ratio does not jump the camera.
 				this.zoomActive = true;
-				this.zoomStepDistance = distance;
-				this.listener.zoomStep(ratio > 1 ? 1 : -1);
+				this.zoomDistance = distance;
 			}
 			return;
 		}
-		while ((distance / this.zoomStepDistance) >= this.settings.pinchStepRatio) {
-			this.zoomStepDistance *= this.settings.pinchStepRatio;
-			this.listener.zoomStep(1);
-		}
-		while ((distance / this.zoomStepDistance) <= (1 / this.settings.pinchStepRatio)) {
-			this.zoomStepDistance /= this.settings.pinchStepRatio;
-			this.listener.zoomStep(-1);
+		// The camera follows the fingers: the distance change since the last report, in camera steps, so the
+		// zoom is as smooth as the fingers and holds where they stop.
+		final float steps = (float) (Math.log(distance / this.zoomDistance)
+				/ Math.log(this.settings.pinchStepRatio));
+		this.zoomDistance = distance;
+		if (steps != 0) {
+			this.listener.zoom(steps);
 		}
 	}
 
@@ -333,6 +376,12 @@ public final class GestureRecognizer {
 	}
 
 	private void cancel() {
+		if ((this.state == State.PAN_REMAINING) && this.onePan) {
+			final float[] panning = this.pointers.get(this.primaryId);
+			if (panning != null) {
+				this.listener.panEnd(panning[0], panning[1]);
+			}
+		}
 		if ((this.state != State.IDLE) && (this.state != State.IGNORE)) {
 			this.listener.cancel();
 		}

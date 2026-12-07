@@ -1,5 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.undead.units;
 
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedAddedFields;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedLightning;
 import com.etheller.warsmash.units.GameObject;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
@@ -23,14 +25,24 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.SimulationRend
  * Possession: the Banshee channels on a land unit that cannot act meanwhile, taking extra damage from attacks;
  * when the channel completes her spirit flies into it, her body is gone and the unit is hers for good.
  */
-public class CAbilityPossession extends CAbilityTargetSpellBase {
+public class CAbilityPossession extends CAbilityTargetSpellBase implements SavedAddedFields {
 	private int maximumCreepLevel;
 	private float damageAmplification;
 	private boolean targetInvulnerable;
 	private boolean targetMagicImmune;
 	private War3ID targetBuffId;
 	private War3ID casterBuffId;
+	private String lightningName;
+	/** Held only by saves made when lightning types were ids; the name is made from it on load. */
 	private War3ID lightningId;
+
+	@Override
+	public void initAddedFields(final java.util.Set<String> fieldNames) {
+		if (lightningId != null) {
+			lightningName = SavedLightning.legacyName(lightningId);
+			lightningId = null;
+		}
+	}
 	private float projectileSpeed;
 	private boolean projectileHomingEnabled;
 
@@ -56,7 +68,7 @@ public class CAbilityPossession extends CAbilityTargetSpellBase {
 		this.targetMagicImmune = worldEditorAbility.getFieldAsBoolean(AbilityFields.DATA_D + level, 0);
 		this.targetBuffId = AbstractCAbilityTypeDefinition.getBuffId(worldEditorAbility, level, 0);
 		this.casterBuffId = AbstractCAbilityTypeDefinition.getBuffId(worldEditorAbility, level, 1);
-		this.lightningId = AbstractCAbilityTypeDefinition.getLightningId(worldEditorAbility, level);
+		this.lightningName = AbstractCAbilityTypeDefinition.getLightningName(worldEditorAbility, level);
 		this.projectileSpeed = worldEditorAbility.getFieldAsFloat(AbilityFields.PROJECTILE_SPEED, 0);
 		this.projectileHomingEnabled = worldEditorAbility.getFieldAsBoolean(AbilityFields.PROJECTILE_HOMING_ENABLED,
 				0);
@@ -100,8 +112,8 @@ public class CAbilityPossession extends CAbilityTargetSpellBase {
 					this.casterBuffId, this.damageAmplification);
 			caster.add(simulation, this.casterBuff);
 		}
-		if (!War3ID.NONE.equals(this.lightningId)) {
-			this.lightning = simulation.createLightning(caster, this.lightningId, targetUnit);
+		if ((this.lightningName != null) && !this.lightningName.isEmpty()) {
+			this.lightning = simulation.createLightning(caster, this.lightningName, targetUnit);
 		}
 		return true;
 	}

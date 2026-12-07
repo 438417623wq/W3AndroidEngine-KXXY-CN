@@ -138,26 +138,40 @@ function StoreCreatedBuffAU takes unit casterUnit, localstore sourceAbility, buf
 	endif
 endfunction
 
+function IsAbilityLeveledAU takes localstore sourceAbility returns boolean
+	if LocalStoreContainsKey(sourceAbility, "_isAbilityLeveld") then
+		return GetLocalStoreBoolean(sourceAbility, "_isAbilityLeveld")
+	endif
+	return false
+endfunction
+
+function IsAbilityMagicAU takes localstore sourceAbility returns boolean
+	if LocalStoreContainsKey(sourceAbility, "_isAbilityMagic") then
+		return GetLocalStoreBoolean(sourceAbility, "_isAbilityMagic")
+	endif
+	return true
+endfunction
+
 function CreatePassiveBuffAU takes unit casterUnit, localstore sourceAbility, integer buffId, boolean showIcon, code onAddAction, code onRemoveAction, effecttype artType, boolean showFx, boolean playSfx, integer castId returns buff
-	local buff theBuff = CreatePassiveBuff(buffId, showIcon, onAddAction, onRemoveAction, artType, showFx, playSfx, sourceAbility, castId)
+	local buff theBuff = CreatePassiveBuff(buffId, showIcon, onAddAction, onRemoveAction, artType, showFx, playSfx, sourceAbility, castId, IsAbilityLeveledAU(sourceAbility), true)
 	call StoreCreatedBuffAU(casterUnit, sourceAbility, theBuff)
 	return theBuff
 endfunction
 
 function CreateTargetingBuffAU takes unit casterUnit, localstore sourceAbility, integer castId, integer buffId returns buff
-	local buff theBuff = CreateTargetingBuff(buffId)
+	local buff theBuff = CreateTargetingBuff(buffId, sourceAbility)
 	call StoreCreatedBuffAU(casterUnit, sourceAbility, theBuff)
 	return theBuff
 endfunction
 
 function CreateTimedArtBuffAU takes unit casterUnit, localstore sourceAbility, integer buffId, real duration, boolean showIcon, effecttype artType returns buff
-	local buff theBuff = CreateTimedArtBuff(buffId, duration, showIcon, artType)
+	local buff theBuff = CreateTimedArtBuff(buffId, duration, showIcon, artType, IsAbilityLeveledAU(sourceAbility), true, IsAbilityMagicAU(sourceAbility), sourceAbility)
 	call StoreCreatedBuffAU(casterUnit, sourceAbility, theBuff)
 	return theBuff
 endfunction
 
-function CreateTimedBuffAU takes unit casterUnit, localstore sourceAbility, integer buffId, real duration, boolean showTimedLifeBar, code onAddAction, code onRemoveAction, code onExpireAction, boolean showIcon, effecttype artType returns buff
-    local buff theBuff = CreateTimedBuff(buffId, duration, showTimedLifeBar, onAddAction, onRemoveAction, onExpireAction, showIcon, artType)
+function CreateTimedBuffAU takes unit casterUnit, localstore sourceAbility, integer buffId, real duration, boolean showTimedLifeBar, code onAddAction, code onRemoveAction, code onExpireAction, boolean showIcon, effecttype artType, integer castId returns buff
+    local buff theBuff = CreateTimedBuff(buffId, duration, showTimedLifeBar, onAddAction, onRemoveAction, onExpireAction, showIcon, artType, sourceAbility, castId, IsAbilityLeveledAU(sourceAbility), true, IsAbilityMagicAU(sourceAbility))
     call StoreCreatedBuffAU(casterUnit, sourceAbility, theBuff)
     return theBuff
 endfunction
@@ -169,25 +183,25 @@ function CreateTimedLifeBuffAU takes unit casterUnit, localstore sourceAbility, 
 endfunction
 
 function CreateTimedTargetingBuffAU takes unit casterUnit, localstore sourceAbility, integer buffId, real duration returns buff
-    local buff theBuff = CreateTimedTargetingBuff(buffId, duration)
+    local buff theBuff = CreateTimedTargetingBuff(buffId, duration, sourceAbility)
     call StoreCreatedBuffAU(casterUnit, sourceAbility, theBuff)
     return theBuff
 endfunction
 
 function CreateTimedTickingBuffAU takes unit casterUnit, localstore sourceAbility, integer buffId, real duration, boolean showTimedLifeBar, code onAddAction, code onRemoveAction, code onExpireAction, code onTickAction, boolean showIcon, effecttype artType, integer castId returns buff
-    local buff theBuff = CreateTimedTickingBuff(buffId, duration, showTimedLifeBar, onAddAction, onRemoveAction, onExpireAction, onTickAction, showIcon, artType, sourceAbility, castId)
+    local buff theBuff = CreateTimedTickingBuff(buffId, duration, showTimedLifeBar, onAddAction, onRemoveAction, onExpireAction, onTickAction, showIcon, artType, sourceAbility, castId, IsAbilityLeveledAU(sourceAbility), true, IsAbilityMagicAU(sourceAbility))
     call StoreCreatedBuffAU(casterUnit, sourceAbility, theBuff)
     return theBuff
 endfunction
 
 function CreateTimedTickingPausedBuffAU takes unit casterUnit, localstore sourceAbility, integer buffId, real duration, boolean showTimedLifeBar, code onAddAction, code onRemoveAction, code onExpireAction, code onTickAction, boolean showIcon, effecttype artType, integer castId returns buff
-    local buff theBuff = CreateTimedTickingPausedBuff(buffId, duration, showTimedLifeBar, onAddAction, onRemoveAction, onExpireAction, onTickAction, showIcon, artType, sourceAbility, castId)
+    local buff theBuff = CreateTimedTickingPausedBuff(buffId, duration, showTimedLifeBar, onAddAction, onRemoveAction, onExpireAction, onTickAction, showIcon, artType, sourceAbility, castId, IsAbilityLeveledAU(sourceAbility), true, IsAbilityMagicAU(sourceAbility))
     call StoreCreatedBuffAU(casterUnit, sourceAbility, theBuff)
     return theBuff
 endfunction
 
 function CreateTimedTickingPostDeathBuffAU takes unit casterUnit, localstore sourceAbility, integer buffId, real duration, boolean showTimedLifeBar, code onAddAction, code onRemoveAction, code onExpireAction, code onTickAction, boolean showIcon, effecttype artType, integer castId returns buff
-    local buff theBuff = CreateTimedTickingPostDeathBuff(buffId, duration, showTimedLifeBar, onAddAction, onRemoveAction, onExpireAction, onTickAction, showIcon, artType, sourceAbility, castId)
+    local buff theBuff = CreateTimedTickingPostDeathBuff(buffId, duration, showTimedLifeBar, onAddAction, onRemoveAction, onExpireAction, onTickAction, showIcon, artType, sourceAbility, castId, IsAbilityLeveledAU(sourceAbility), true, IsAbilityMagicAU(sourceAbility))
     call StoreCreatedBuffAU(casterUnit, sourceAbility, theBuff)
     return theBuff
 endfunction

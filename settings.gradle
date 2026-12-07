@@ -1,1 +1,18 @@
 include 'desktop', 'core', 'server', 'shared', 'fdfparser', 'jassparser', 'android', 'lua'
+
+// The game data packer is a library of its own, pinned by version in build.gradle. To work against a checkout of it,
+// name the checkout as w3packer.dir in local.properties (never committed) or with -Pw3packer.dir=...; a build without
+// it takes the published library.
+def localSettings = new Properties()
+def localSettingsFile = new File(settingsDir, "local.properties")
+if (localSettingsFile.isFile()) {
+    localSettingsFile.withInputStream { localSettings.load(it) }
+}
+def packerCheckout = startParameter.projectProperties.get("w3packer.dir") ?: localSettings.getProperty("w3packer.dir")
+if (packerCheckout) {
+    includeBuild(packerCheckout) {
+        dependencySubstitution {
+            substitute module("com.github.nikoltu:W3AndroidEngine_Extractor_toolkit") using project(":packer")
+        }
+    }
+}

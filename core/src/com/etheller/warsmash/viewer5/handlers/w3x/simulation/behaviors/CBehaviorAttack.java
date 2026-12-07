@@ -40,6 +40,8 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 	/** Game time the cooldown of the last swing ends; 0 in games saved before swings started at exact times. */
 	private double cooldownReadyTime;
 	private double cooldownReadyTimeBeforeSwing;
+	/** The cooldown length the ready time of the last swing was made with. */
+	private float swingCooldownTime;
 	/** Game time an attack order's first swing may start (1.29: after a random wait); 0 for none. */
 	private double firstSwingTime;
 	/** The first swing still waits a random time, drawn once the unit stands in range and faces its target. */
@@ -306,6 +308,27 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 		}
 	}
 
+	/**
+	 * Measured on 1.29: when the attack speed changes while the unit cools down (an attack speed ability added or
+	 * removed), the time still left of the cooldown changes by the same factor, so a faster unit swings again at once
+	 * and a slower one waits longer.
+	 */
+	private void rescaleCooldown(final CSimulation simulation) {
+		final float cooldownTime = this.unitAttack.getCooldownTime();
+		if ((this.swingCooldownTime <= 0) || (cooldownTime == this.swingCooldownTime)) {
+			return;
+		}
+		final double now = CTimer.currentTime(simulation);
+		if (this.cooldownReadyTime > (now + TIME_EPSILON)) {
+			this.cooldownReadyTime = now + (((this.cooldownReadyTime - now) * cooldownTime) / this.swingCooldownTime);
+			final int cooldownEndTick = Math.max(simulation.getGameTurnTick() + 1, (int) StrictMath
+					.ceil((this.cooldownReadyTime / WarsmashConstants.SIMULATION_STEP_TIME) - TIME_EPSILON) - 1);
+			this.unit.setCooldownEndTime(cooldownEndTick);
+			this.thisOrderCooldownEndTime = cooldownEndTick;
+		}
+		this.swingCooldownTime = cooldownTime;
+	}
+
 	/** True when a swing may start now; a start inside the coming step is left to a timer at that time. */
 	private boolean swingReadyNow(final CSimulation simulation) {
 		final double readyTime = Math.max(this.firstSwingTime, this.cooldownReadyTime);
@@ -352,6 +375,7 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 		// The next swing may start at the exact end of the cooldown; the unit counts as cooling down until the
 		// update before it.
 		final double now = CTimer.currentTime(simulation);
+		this.swingCooldownTime = cooldownTime;
 		this.cooldownReadyTime = now + CTimer.exactLength(cooldownTime);
 		final int cooldownEndTick = Math.max(currentTurnTick + 1, (int) StrictMath
 				.ceil((this.cooldownReadyTime / WarsmashConstants.SIMULATION_STEP_TIME) - TIME_EPSILON) - 1);
@@ -393,7 +417,7 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 
 	@Override
 	public CBehavior update(final CSimulation simulation, final boolean withinFacingWindow) {
-		final int cooldownEndTime = this.unit.getCooldownEndTime();
+		int cooldownEndTime = this.unit.getCooldownEndTime();
 		final int currentTurnTick = simulation.getGameTurnTick();
 		this.lastWithinFacingWindow = withinFacingWindow;
 		if (withinFacingWindow) {
@@ -412,6 +436,8 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 					this.firstSwingTime = Math.max(nextUnitTick(this.firstSwingTime),
 							nextUnitTick(CTimer.currentTime(simulation)));
 				}
+				rescaleCooldown(simulation);
+				cooldownEndTime = this.unit.getCooldownEndTime();
 				if ((currentTurnTick >= cooldownEndTime) && !this.unit.isWhirlingAttackSuppressed()
 						&& swingReadyNow(simulation)) {
 					startSwing(simulation);

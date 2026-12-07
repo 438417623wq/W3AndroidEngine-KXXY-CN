@@ -51,6 +51,11 @@ public final class BorrowedDataSource implements DataSource {
 	}
 
 	@Override
+	public String originOf(final String filepath) {
+		return this.data.originOf(filepath);
+	}
+
+	@Override
 	public boolean has(final String filepath) {
 		return this.data.has(filepath);
 	}

@@ -37,6 +37,10 @@ public class MultiSelectionIcon extends AbstractRenderableFrame implements Click
 		this.queueIconIndexId = queueIconIndexId;
 	}
 
+	public TextureFrame getIconFrame() {
+		return this.iconFrame;
+	}
+
 	public SimpleStatusBarFrame getHpBarFrame() {
 		return this.hpBarFrame;
 	}

@@ -239,7 +239,7 @@ public final class CAbilitySellUnits extends AbstractCAbility {
 		game.unitTrainedEvent(caster, soldUnit);
 		final CAbilityNeutralBuilding neutralBuildingData = caster.getNeutralBuildingData();
 		final CUnit buyingUnit = neutralBuildingData == null ? null
-				: neutralBuildingData.getSelectedPlayerUnit(playerIndex);
+				: neutralBuildingData.getPatron(playerIndex);
 		CShopEvents.fireSellEvents(game, caster, soldUnit, buyingUnit);
 		return null;
 	}

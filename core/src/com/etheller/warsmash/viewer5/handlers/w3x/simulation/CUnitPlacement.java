@@ -311,6 +311,12 @@ final class CUnitPlacement {
 					new PendingRegionEvent(region, true, new ArrayList<>(region.getEnterTriggers())));
 			return;
 		}
+		if (self.regionEventsSnapshot && enter) {
+			// a created unit's enter events go to the triggers the region had at creation, not to later ones
+			self.pendingRegionEvents
+					.add(new PendingRegionEvent(region, true, new ArrayList<>(region.getEnterTriggers())));
+			return;
+		}
 		self.pendingRegionEvents.add(new PendingRegionEvent(region, enter));
 	}
 
@@ -319,9 +325,7 @@ final class CUnitPlacement {
 		self.containingRegions = self.priorContainingRegions;
 		self.priorContainingRegions = temp;
 		self.containingRegions.clear();
-		regionManager.checkRegions(
-				self.placement.collisionRectangle == null ? CWidget.tempRect.set(self.getX(), self.getY(), 0, 0) : self.placement.collisionRectangle,
-				regionCheckerImpl.reset(self, regionManager));
+		regionManager.checkRegionsAt(self.getX(), self.getY(), regionCheckerImpl.reset(self, regionManager));
 		// A leave trigger may move the unit again, which swaps and clears both sets, so the leaving regions are
 		// collected before any of them is dispatched.
 		List<CRegion> left = null;
@@ -534,7 +538,7 @@ final class CUnitPlacement {
 	}
 
 	/**
-	 * The unit's footprint touches the region right now. A region made after the unit last moved (a trigger action
+	 * The unit's position is in a cell of the region right now. A region made after the unit last moved (a trigger action
 	 * making one for the unit that just entered a rect) is not in the unit's cached region set yet, so the cache alone
 	 * would answer false for it.
 	 */
@@ -543,10 +547,7 @@ final class CUnitPlacement {
 			return true;
 		}
 		final RegionMatchImpl match = new RegionMatchImpl(region);
-		regionManager.checkRegions(
-				self.placement.collisionRectangle == null ? new Rectangle(self.getX(), self.getY(), 0, 0)
-						: self.placement.collisionRectangle,
-				match);
+		regionManager.checkRegionsAt(self.getX(), self.getY(), match);
 		return match.found;
 	}
 

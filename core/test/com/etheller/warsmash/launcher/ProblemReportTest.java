@@ -164,6 +164,16 @@ class ProblemReportTest {
 	}
 
 	@Test
+	void theNewestScriptLogGoesIn() throws IOException {
+		final ProblemReport.Request request = request();
+		request.scriptLogs.add(file("200.jass.log", "newest\n".getBytes(StandardCharsets.UTF_8)));
+		request.scriptLogs.add(file("100.jass.log", "older\n".getBytes(StandardCharsets.UTF_8)));
+		final Map<String, byte[]> zip = written(request);
+		assertEquals("newest\n", text(zip.get("script/200.jass.log")));
+		assertFalse(zip.containsKey("script/100.jass.log"));
+	}
+
+	@Test
 	void theMapAndTheSaveGoInWhenTheyFit() throws IOException {
 		final ProblemReport.Request request = request();
 		request.map = file("My Map.w3x", new byte[] { 'H', 'M', '3', 'W' });

@@ -1,6 +1,5 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation;
 
-import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import com.etheller.warsmash.parsers.jass.scope.CommonTriggerExecutionScope;
@@ -187,19 +186,27 @@ final class CUnitProduction {
 		if (!self.isBuildQueueActive()) {
 			return 0;
 		}
-		switch (self.production.buildQueueTypes[0]) {
+		return buildQueueItemTime(self, simulation, 0);
+	}
+
+	/** The seconds the item at the queue place takes from start to end; 0 for an empty place. */
+	static float buildQueueItemTime(final CUnit self, final CSimulation simulation, final int index) {
+		if (self.production.buildQueueTypes[index] == null) {
+			return 0;
+		}
+		switch (self.production.buildQueueTypes[index]) {
 		case RESEARCH: {
-			final War3ID rawcode = self.production.buildQueue[0];
+			final War3ID rawcode = self.production.buildQueue[index];
 			final CUpgradeType trainedUnitType = simulation.getUpgradeData().getType(rawcode);
 			return trainedUnitType.getBuildTime(simulation.getPlayer(self.playerIndex).getTechtreeUnlocked(rawcode));
 		}
 		case SACRIFICE:
 		case UNIT: {
-			final CUnitType trainedUnitType = simulation.getUnitData().getUnitType(self.production.buildQueue[0]);
+			final CUnitType trainedUnitType = simulation.getUnitData().getUnitType(self.production.buildQueue[index]);
 			return trainedUnitType.getBuildTime();
 		}
 		case HERO_REVIVE: {
-			return heroReviveTime(simulation, simulation.getUnit(self.production.buildQueue[0].getValue()));
+			return heroReviveTime(simulation, simulation.getUnit(self.production.buildQueue[index].getValue()));
 		}
 		default:
 			return 0;
@@ -604,7 +611,7 @@ final class CUnitProduction {
 		final CPlayer player = game.getPlayer(self.playerIndex);
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_CONSTRUCT_CANCEL);
 		if (eventList != null) {
-			for (final CWidgetEvent event : new ArrayList<>(eventList)) {
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitConstructCancelScope(
 						JassGameEventsWar3.EVENT_UNIT_CONSTRUCT_CANCEL, event.getTrigger(), self, player));
 			}

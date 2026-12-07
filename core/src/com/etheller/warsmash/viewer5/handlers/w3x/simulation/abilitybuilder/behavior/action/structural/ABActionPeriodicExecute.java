@@ -45,6 +45,7 @@ public class ABActionPeriodicExecute implements ABAction {
 		int iter = 0;
 		boolean run = true;
 		while (run && currentTick >= (int)nextActiveTick && iter < HARD_LOOP_CAP) {
+			final boolean wasChanneling = Boolean.TRUE.equals(localStore.get(ABLocalStoreKeys.CHANNELING));
 			if (nextActiveTick <= 0) {
 				if ((this.initialTick != null) && this.initialTick.callback(game, caster, localStore, castId)) {
 					for (final ABAction periodicAction : this.periodicActions) {
@@ -69,6 +70,10 @@ public class ABActionPeriodicExecute implements ABAction {
 					}
 				}
 				nextActiveTick += periodSteps(this.delaySeconds.callback(game, caster, localStore, castId));
+			}
+			if (wasChanneling && !Boolean.TRUE.equals(localStore.get(ABLocalStoreKeys.CHANNELING))) {
+				// The channel ended in this period: the periods that were still owed belong to a channel that is over.
+				break;
 			}
 			iter++;
 		}

@@ -42,6 +42,16 @@ public class CBehaviorNoTargetSpellBase implements CBehavior {
 	}
 
 	@Override
+	public boolean isChanneling() {
+		return this.doneEffect && this.channeling;
+	}
+
+	@Override
+	public boolean isInBackswing() {
+		return this.doneEffect && !this.channeling;
+	}
+
+	@Override
 	public CBehavior update(final CSimulation simulation) {
 		if (this.doneEffect && this.channeling) {
 			// A one-shot cast animation plays once, a channel keeps its animation running until it ends.

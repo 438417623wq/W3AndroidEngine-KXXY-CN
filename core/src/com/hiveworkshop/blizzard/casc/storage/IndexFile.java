@@ -5,7 +5,7 @@ import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.List;
 
 import com.hiveworkshop.blizzard.casc.Key;
@@ -31,7 +31,17 @@ public class IndexFile {
 
 	private long dataSizeMaximum;
 
-	private final ArrayList<IndexEntry> entries = new ArrayList<>();
+	/**
+	 * The entries as flat arrays, sorted by key as in the file: an object for each of the hundred thousand entries
+	 * of a game's indexes cost several times what they hold.
+	 */
+	private byte[] keyBytes = new byte[0];
+
+	private long[] dataOffsets = new long[0];
+
+	private long[] fileSizes = new long[0];
+
+	private int entryTotal;
 
 	public IndexFile(final ByteBuffer fileBuffer) throws IOException {
 		decode(fileBuffer);
@@ -85,15 +95,17 @@ public class IndexFile {
 		final int entryLength = fileSizeLength + dataOffsetLength + encodingKeyLength;
 		final int entryCount = entryBuffer.remaining() / entryLength;
 
-		entries.ensureCapacity(entryCount);
+		this.keyBytes = new byte[entryCount * encodingKeyLength];
+		this.dataOffsets = new long[entryCount];
+		this.fileSizes = new long[entryCount];
+		this.entryTotal = entryCount;
 
 		final ByteBuffer decodeDataOffsetBuffer = ByteBuffer.allocate(Long.BYTES);
 		final int decodeDataOffsetOffset = Long.BYTES - dataOffsetLength;
 		final ByteBuffer decodeFileSizeBuffer = ByteBuffer.allocate(Long.BYTES);
 		decodeFileSizeBuffer.order(ByteOrder.LITTLE_ENDIAN);
 		for (int i = 0; i < entryCount; i += 1) {
-			final byte[] key = new byte[encodingKeyLength];
-			entryBuffer.get(key);
+			entryBuffer.get(this.keyBytes, i * encodingKeyLength, encodingKeyLength);
 
 			entryBuffer.get(decodeDataOffsetBuffer.array(), decodeDataOffsetOffset, dataOffsetLength);
 			final long dataOffset = decodeDataOffsetBuffer.getLong(0);
@@ -106,7 +118,8 @@ public class IndexFile {
 			// System.out.println("Bad key index: index=" + i + ", entry=" + entry + ",
 			// bucket=" + getIndexNumber(entry.key, entry.key.length));
 
-			entries.add(new IndexEntry(key, dataOffset, fileSize));
+			this.dataOffsets[i] = dataOffset;
+			this.fileSizes[i] = fileSize;
 		}
 
 		if (entryBuffer.hasRemaining()) {
@@ -133,35 +146,57 @@ public class IndexFile {
 	}
 
 	public IndexEntry getEntry(final Key encodingKey) {
-		final int index = Collections.binarySearch(entries, encodingKey, (left, right) -> {
-			if ((left instanceof IndexEntry) && (right instanceof Key)) {
-				final IndexEntry entry = (IndexEntry) left;
-				final Key ekey = (Key) right;
-				return entry.getKey().compareTo(ekey);
+		final byte[] probe = encodingKey.getKey();
+		int low = 0;
+		int high = this.entryTotal - 1;
+		while (low <= high) {
+			final int mid = (low + high) >>> 1;
+			final int cmp = compareEntryKey(mid, probe);
+			if (cmp < 0) {
+				low = mid + 1;
 			}
-			throw new IllegalArgumentException("binary search comparing in inverted order");
-		});
-
-		return index >= 0 ? entries.get(index) : null;
+			else if (cmp > 0) {
+				high = mid - 1;
+			}
+			else {
+				return getEntry(mid);
+			}
+		}
+		return null;
 	}
 
 	/** Every entry of this key; an index can list a key more than once. */
 	public List<IndexEntry> getEntries(final Key encodingKey) {
+		final byte[] probe = encodingKey.getKey();
 		final List<IndexEntry> matches = new ArrayList<>();
-		for (final IndexEntry entry : entries) {
-			if (entry.getKey().compareTo(encodingKey) == 0) {
-				matches.add(entry);
+		for (int i = 0; i < this.entryTotal; i++) {
+			if (compareEntryKey(i, probe) == 0) {
+				matches.add(getEntry(i));
 			}
 		}
 		return matches;
 	}
 
+	/** The entry key against a key by their common length, as {@link Key#compareTo} does. */
+	private int compareEntryKey(final int index, final byte[] probe) {
+		final int length = Math.min(this.encodingKeyLength, probe.length);
+		final int base = index * this.encodingKeyLength;
+		for (int i = 0; i < length; i++) {
+			final int cmp = Integer.compare(this.keyBytes[base + i] & 0xff, probe[i] & 0xff);
+			if (cmp != 0) {
+				return cmp;
+			}
+		}
+		return 0;
+	}
+
 	public IndexEntry getEntry(final int index) {
-		return entries.get(index);
+		return new IndexEntry(Arrays.copyOfRange(this.keyBytes, index * this.encodingKeyLength,
+				(index + 1) * this.encodingKeyLength), this.dataOffsets[index], this.fileSizes[index]);
 	}
 
 	public int getEntryCount() {
-		return entries.size();
+		return this.entryTotal;
 	}
 
 	public int getEncodingKeyLength() {

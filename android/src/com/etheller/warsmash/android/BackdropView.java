@@ -1,14 +1,12 @@
 package com.etheller.warsmash.android;
 
 import java.io.File;
-import java.io.IOException;
 
 import android.content.Context;
 import android.graphics.Matrix;
 import android.graphics.RectF;
 import android.graphics.SurfaceTexture;
 import android.graphics.drawable.Drawable;
-import android.media.MediaPlayer;
 import android.util.Log;
 import android.view.Surface;
 import android.view.TextureView;
@@ -20,7 +18,7 @@ import android.widget.FrameLayout;
  * An original menu or campaign scene: its first frame at once, and its recording over it while the screen shows it,
  * or, without a recording, the live 3D scene drawn behind the launcher once it is ready.
  * The recording is drawn where the first frame stands (its placement on the view), silent and
- * looped. Without a recording, or when the device cannot play it, the first frame (or its stand-in) simply stays.
+ * looped without a gap. Without a recording, or when the device cannot play it, the first frame (or its stand-in) simply stays.
  */
 final class BackdropView extends FrameLayout implements TextureView.SurfaceTextureListener {
 	private static final String TAG = "Warsmash";
@@ -30,7 +28,7 @@ final class BackdropView extends FrameLayout implements TextureView.SurfaceTextu
 	private final RectF place;
 	private final View still;
 	private TextureView video;
-	private MediaPlayer player;
+	private LoopingVideo player;
 	private Surface surface;
 	private int videoWidth;
 	private int videoHeight;
@@ -79,36 +77,28 @@ final class BackdropView extends FrameLayout implements TextureView.SurfaceTextu
 	@Override
 	public void onSurfaceTextureAvailable(final SurfaceTexture texture, final int width, final int height) {
 		this.surface = new Surface(texture);
-		final MediaPlayer player = new MediaPlayer();
+		final LoopingVideo player = new LoopingVideo(this.recording, this.surface, new LoopingVideo.Listener() {
+			@Override
+			public void started() {
+				post(() -> {
+					final LoopingVideo shown = BackdropView.this.player;
+					if ((shown != null) && (BackdropView.this.video != null)) {
+						BackdropView.this.videoWidth = shown.width();
+						BackdropView.this.videoHeight = shown.height();
+						fit();
+						BackdropView.this.video.animate().alpha(1).setDuration(FADE_MILLIS);
+					}
+				});
+			}
+
+			@Override
+			public void failed(final Exception e) {
+				Log.w(TAG, "Backdrop " + BackdropView.this.recording.getName() + " cannot play", e);
+				post(BackdropView.this::stop);
+			}
+		});
 		this.player = player;
-		try {
-			player.setSurface(this.surface);
-			player.setDataSource(this.recording.getAbsolutePath());
-			player.setLooping(true);
-			player.setVolume(0, 0);
-			player.setOnVideoSizeChangedListener((mp, w, h) -> {
-				this.videoWidth = w;
-				this.videoHeight = h;
-				fit();
-			});
-			player.setOnInfoListener((mp, what, extra) -> {
-				if ((what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) && (this.video != null)) {
-					this.video.animate().alpha(1).setDuration(FADE_MILLIS);
-				}
-				return false;
-			});
-			player.setOnErrorListener((mp, what, extra) -> {
-				Log.w(TAG, "Backdrop " + this.recording.getName() + " cannot play: " + what + "/" + extra);
-				stop();
-				return true;
-			});
-			player.setOnPreparedListener(MediaPlayer::start);
-			player.prepareAsync();
-		}
-		catch (final IOException | RuntimeException e) {
-			Log.w(TAG, "Backdrop " + this.recording.getName() + " cannot play", e);
-			post(this::stop);
-		}
+		player.start();
 	}
 
 	@Override
@@ -141,12 +131,7 @@ final class BackdropView extends FrameLayout implements TextureView.SurfaceTextu
 
 	private void release() {
 		if (this.player != null) {
-			try {
-				this.player.release();
-			}
-			catch (final RuntimeException e) {
-				Log.w(TAG, "Unable to release the backdrop player", e);
-			}
+			this.player.cancel();
 			this.player = null;
 		}
 		if (this.surface != null) {

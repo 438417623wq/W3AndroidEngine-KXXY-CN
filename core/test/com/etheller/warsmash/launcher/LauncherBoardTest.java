@@ -57,8 +57,8 @@ class LauncherBoardTest {
 	}
 
 	@Test
-	void penButtonChoicesStartInTheControlColumnWithAnEvenStep() {
-		// "Shift", "Ctrl", "Drag", "Right" in the 32 px and the 28 px body font.
+	void fourShortChoicesStartInTheControlColumnWithAnEvenStep() {
+		// Four short names in the 32 px and the 28 px body font.
 		final LauncherBoard tablet = new LauncherBoard(true);
 		final float[] tabletNames = { 70, 55, 62, 72 };
 		final LauncherBoard.RadioPlaces tabletPlaces = tablet.radioPlaces(tabletNames, rowWidth(tablet));

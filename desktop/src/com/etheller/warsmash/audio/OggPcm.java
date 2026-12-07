@@ -6,19 +6,26 @@ import java.nio.ByteOrder;
 /** A decoded ogg sound, ready to be given to OpenAL. */
 final class OggPcm {
 	private byte[] pcm;
+	private final int length;
 	private ByteBuffer direct;
 	final int channels;
 	final int sampleRate;
 
 	OggPcm(final byte[] pcm, final int channels, final int sampleRate) {
+		this(pcm, pcm.length, channels, sampleRate);
+	}
+
+	/** The first length bytes of pcm are the samples; the array is kept as it is, with no trimmed copy of it. */
+	OggPcm(final byte[] pcm, final int length, final int channels, final int sampleRate) {
 		this.pcm = pcm;
+		this.length = length;
 		this.channels = channels;
 		this.sampleRate = sampleRate;
 	}
 
 	/** The bytes the sound holds, as {@link #buffer()} gives them (whole sample frames only). */
 	int size() {
-		return this.direct != null ? this.direct.limit() : this.pcm.length - (this.pcm.length % frameBytes());
+		return this.direct != null ? this.direct.limit() : this.length - (this.length % frameBytes());
 	}
 
 	private int frameBytes() {
@@ -43,12 +50,23 @@ final class OggPcm {
 	/** @return how loud the sound is over its length, for a sound whose bytes are not made into a native buffer */
 	com.etheller.warsmash.parsers.facefx.SpeechEnvelope speechEnvelope() {
 		return (this.pcm == null) ? null
-				: com.etheller.warsmash.parsers.facefx.SpeechEnvelope.ofPcm16(this.pcm, this.pcm.length,
+				: com.etheller.warsmash.parsers.facefx.SpeechEnvelope.ofPcm16(this.pcm, this.length,
 						this.channels > 1 ? 2 : 1, this.sampleRate);
 	}
 
 	ByteBuffer buffer() {
 		prepare();
 		return this.direct;
+	}
+
+	/** Collects decoded samples and hands over its array whole, where toByteArray would copy it. */
+	static final class Collector extends java.io.ByteArrayOutputStream {
+		Collector(final int capacity) {
+			super(capacity);
+		}
+
+		OggPcm toPcm(final int channels, final int sampleRate) {
+			return new OggPcm(this.buf, this.count, channels, sampleRate);
+		}
 	}
 }

@@ -19,6 +19,7 @@ public abstract class CBasePlayer implements CPlayerJass, CHandle {
 	private String name;
 	private int team;
 	private int startLocationIndex;
+	private boolean startLocationAssigned;
 	private int forcedStartLocationIndex = -1;
 	private int color;
 	private final CRacePreferences racePrefs;
@@ -29,6 +30,7 @@ public abstract class CBasePlayer implements CPlayerJass, CHandle {
 	private boolean raceSelectable;
 	private CRacePreference raceSkin;
 	private CMapControl mapControl = CMapControl.NONE;
+	private boolean mapComputer;
 	private CPlayerSlotState slotState = CPlayerSlotState.EMPTY;
 	private AIDifficulty aiDifficulty = null;
 	private float handicap = 1.0f;
@@ -38,6 +40,7 @@ public abstract class CBasePlayer implements CPlayerJass, CHandle {
 		this.name = other.name;
 		this.team = other.team;
 		this.startLocationIndex = other.startLocationIndex;
+		this.startLocationAssigned = other.startLocationAssigned;
 		this.forcedStartLocationIndex = other.forcedStartLocationIndex;
 		this.color = other.color;
 		this.racePrefs = other.racePrefs;
@@ -48,6 +51,7 @@ public abstract class CBasePlayer implements CPlayerJass, CHandle {
 		this.raceSelectable = other.raceSelectable;
 		this.raceSkin = other.raceSkin;
 		this.mapControl = other.mapControl;
+		this.mapComputer = other.mapComputer;
 		this.slotState = other.slotState;
 		this.handicap = other.handicap;
 	}
@@ -138,6 +142,12 @@ public abstract class CBasePlayer implements CPlayerJass, CHandle {
 	@Override
 	public void setStartLocationIndex(final int startLocationIndex) {
 		this.startLocationIndex = startLocationIndex;
+		this.startLocationAssigned = true;
+	}
+
+	@Override
+	public boolean isStartLocationAssigned() {
+		return this.startLocationAssigned;
 	}
 
 	@Override
@@ -198,6 +208,16 @@ public abstract class CBasePlayer implements CPlayerJass, CHandle {
 	public void setController(final CMapControl mapControl) {
 		this.mapControl = mapControl;
 
+	}
+
+	@Override
+	public void setMapComputer(final boolean mapComputer) {
+		this.mapComputer = mapComputer;
+	}
+
+	@Override
+	public boolean isMapComputer() {
+		return this.mapComputer;
 	}
 
 	@Override

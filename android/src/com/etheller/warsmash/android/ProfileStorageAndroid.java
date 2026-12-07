@@ -15,9 +15,11 @@ import android.os.Build;
 import android.os.Environment;
 import android.util.Log;
 
+import com.etheller.warsmash.launcher.CustomKeys;
 import com.etheller.warsmash.launcher.ProfileMirror;
 import com.etheller.warsmash.launcher.ProfileStorage;
 import com.etheller.warsmash.launcher.StorageRoot;
+import com.etheller.warsmash.parsers.jass.PreloadFiles;
 
 /**
  * Where the profiles are on Android: in WC3-Android/Profiles of the shared storage, which an uninstall leaves, when
@@ -33,6 +35,10 @@ final class ProfileStorageAndroid {
 
 	/** Set when the background copy is done; the next start copies once more what was saved since, then sets MOVED_IN. */
 	private static final String KEY_MOVE_PENDING = "profilesMovePending";
+	/** Set when the private CustomMapData of an earlier version has been copied to the shared folder. */
+	private static final String KEY_PRELOAD_MOVED = "profilesPreloadMoved";
+	/** Set when the private CustomKeys.txt of an earlier version has been copied to the shared folder. */
+	private static final String KEY_KEYS_MOVED = "profilesKeysMoved";
 
 	private static File active;
 	private static boolean moving;
@@ -43,11 +49,29 @@ final class ProfileStorageAndroid {
 
 	/** Called by the application before anything reads or writes a profile. A failure leaves the private storage. */
 	static synchronized void init(final Context context) {
+		choose(context);
+		if (active == null) {
+			// Profiles whose folders are here but whose names a restored or cut-off preferences file lost come back.
+			try {
+				final SharedPreferences preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
+				final int added = ProfileMirror.restore(new Profiles(context, preferences), context.getFilesDir());
+				if (added > 0) {
+					Log.w(TAG, "Brought " + added + " profile(s) back into the list from their folders");
+				}
+			}
+			catch (final RuntimeException e) {
+				Log.e(TAG, "Unable to rebuild the profile list from the folders", e);
+			}
+		}
+	}
+
+	private static void choose(final Context context) {
 		final SharedPreferences preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
 		final boolean wanted = preferences.getBoolean(KEY_PROFILES_SHARED, true);
 		final File folder = ProfileStorage.sharedFolder(Environment.getExternalStorageDirectory());
 		active = null;
 		StorageRoot.set(null);
+		CustomKeys.setEarlierFile(null);
 		try {
 			final boolean access = allFilesAccess(context);
 			if (!wanted) {
@@ -85,6 +109,9 @@ final class ProfileStorageAndroid {
 					return;
 				}
 			}
+			movePreloadFiles(context, preferences, folder);
+			moveCustomKeys(context, preferences, folder);
+			ProfileStorage.pruneEmpty(new File(folder, ProfileStorage.CONFLICTS));
 			active = folder;
 			StorageRoot.set(folder);
 			state = "shared";
@@ -143,11 +170,58 @@ final class ProfileStorageAndroid {
 			preferences.edit().putBoolean(KEY_MOVED_OUT, true).commit();
 			return;
 		}
-		if (copyFolders(folder, context.getFilesDir())) {
+		if (copyFolders(folder, context.getFilesDir()) && copyKeys(new File(folder, CustomKeys.FILE),
+				new File(context.getFilesDir(), CustomKeys.FILE), new File(folder, ProfileStorage.CONFLICTS))) {
 			final Profiles profiles = new Profiles(context, preferences);
 			ProfileMirror.restore(profiles, folder);
 			preferences.edit().putBoolean(KEY_MOVED_OUT, true).commit();
 		}
+	}
+
+	/**
+	 * The save codes that maps wrote to the private storage before they went to the shared folder, copied once; the
+	 * profiles had been moved by then, so the move flags do not cover them.
+	 */
+	private static void movePreloadFiles(final Context context, final SharedPreferences preferences, final File folder) {
+		if (preferences.getBoolean(KEY_PRELOAD_MOVED, false)) {
+			return;
+		}
+		final File conflicts = new File(new File(folder, ProfileStorage.CONFLICTS),
+				new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date()));
+		final ProfileStorage.Result result = ProfileStorage.copyTree(new File(context.getFilesDir(), PreloadFiles.FOLDER),
+				new File(folder, PreloadFiles.FOLDER), new File(conflicts, PreloadFiles.FOLDER));
+		Log.i(TAG, PreloadFiles.FOLDER + " private -> " + folder + ": copied " + result.copied + ", same "
+				+ result.skipped + ", kept apart " + result.conflicts + ", failed " + result.failed.size());
+		if (result.ok()) {
+			preferences.edit().putBoolean(KEY_PRELOAD_MOVED, true).commit();
+		}
+	}
+
+	/**
+	 * The player's keys that the hotkey editor kept in the private storage, copied once to the shared folder, where the
+	 * player sees them and an uninstall leaves them. The private file stays. When the copy fails, the engine and the
+	 * editor read the private file until it works.
+	 */
+	private static void moveCustomKeys(final Context context, final SharedPreferences preferences, final File folder) {
+		if (preferences.getBoolean(KEY_KEYS_MOVED, false)) {
+			return;
+		}
+		final File own = new File(context.getFilesDir(), CustomKeys.FILE);
+		if (copyKeys(own, new File(folder, CustomKeys.FILE), new File(folder, ProfileStorage.CONFLICTS))) {
+			preferences.edit().putBoolean(KEY_KEYS_MOVED, true).commit();
+		}
+		else {
+			CustomKeys.setEarlierFile(own);
+		}
+	}
+
+	private static boolean copyKeys(final File from, final File to, final File conflicts) {
+		final ProfileStorage.Result result = ProfileStorage.copyOne(from, to, new File(
+				new File(conflicts, new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date())),
+				CustomKeys.FILE));
+		Log.i(TAG, CustomKeys.FILE + " " + from + " -> " + to + ": copied " + result.copied + ", same "
+				+ result.skipped + ", kept apart " + result.conflicts + ", failed " + result.failed.size());
+		return result.ok();
 	}
 
 	private static boolean copyFolders(final File from, final File to) {

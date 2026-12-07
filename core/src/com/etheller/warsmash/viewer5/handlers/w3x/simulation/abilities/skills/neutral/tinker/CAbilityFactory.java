@@ -27,7 +27,7 @@ public class CAbilityFactory extends CAbilityPassiveSpellBase {
 
 	@Override
 	public void populateData(final GameObject worldEditorAbility, final int level) {
-		this.spawnUnitId = War3ID.fromString(worldEditorAbility.getFieldAsString(AbilityFields.UNIT_ID + level, 0));
+		this.spawnUnitId = War3ID.fromFieldValue(worldEditorAbility.getFieldAsString(AbilityFields.UNIT_ID + level, 0));
 		this.leashRange = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_B + level, 0);
 		this.spawnInterval = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_A + level, 0);
 		this.buffId = AbstractCAbilityTypeDefinition.getBuffId(worldEditorAbility, level);
@@ -55,7 +55,7 @@ public class CAbilityFactory extends CAbilityPassiveSpellBase {
 			spawnedUnit.add(game,
 					new CBuffTimedLife(game.getHandleIdAllocator().createId(), this.buffId, getDuration(), false));
 			final AbilityTarget rallyPoint = factory.getRallyPoint();
-			if (rallyPoint != null) {
+			if ((rallyPoint != null) && (rallyPoint != factory)) {
 				spawnedUnit.order(game, OrderIds.smart, rallyPoint);
 			}
 			lastSpawnTick = gameTurnTick;

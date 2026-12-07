@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import com.etheller.interpreter.ast.util.EventLists;
 import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.interpreter.ast.scope.trigger.RemovableTriggerEvent;
 import com.etheller.interpreter.ast.scope.trigger.Trigger;
@@ -124,8 +125,8 @@ public final class CTrackable extends AllocatedHandle {
 		if (triggers == null) {
 			return;
 		}
-		final List<Trigger> copy = triggers instanceof Trigger ? Collections.singletonList((Trigger) triggers)
-				: new ArrayList<>((List<Trigger>) triggers);
+		final Iterable<Trigger> copy = triggers instanceof Trigger ? Collections.singletonList((Trigger) triggers)
+				: EventLists.firing((List<Trigger>) triggers);
 		for (final Trigger trigger : copy) {
 			final CommonTriggerExecutionScope scope = CommonTriggerExecutionScope.trackableScope(event, trigger, this);
 			globalScope.queueTrigger(null, null, trigger, scope, scope);

@@ -356,7 +356,7 @@ boolEqualityExpression:
 boolAndsExpression:
 	boolAndsExpression AND boolEqualityExpression // BooleanAndExpression
 	{
-		$$ = new ArithmeticJassExpression($1, $3, ArithmeticSigns.AND);
+		$$ = new AndOrRunJassExpression($1, $3, ArithmeticSigns.AND);
 	}
 	|
 	boolEqualityExpression // BaseBoolAndsExpression
@@ -365,7 +365,7 @@ boolAndsExpression:
 boolExpression:
 	boolExpression OR boolAndsExpression // BooleanOrExpression
 	{
-		$$ = new ArithmeticJassExpression($1, $3, ArithmeticSigns.OR);
+		$$ = new AndOrRunJassExpression($1, $3, ArithmeticSigns.OR);
 	}
 	|
 	boolAndsExpression // BaseBoolOrsExpression
@@ -485,7 +485,7 @@ negatableExpression:
 expression:
 	boolExpression
 	{
-		$$ = $1;
+		$$ = AndOrRunJassExpression.regroup($1);
 	};
 
 functionExpression:

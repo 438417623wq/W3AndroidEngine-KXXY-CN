@@ -17,7 +17,7 @@ public class QuaternionSd extends Sd<float[]> {
 
 	@Override
 	protected void copy(final float[] out, final float[] value) {
-		System.arraycopy(value, 0, out, 0, value.length);
+		RenderMathUtils.copy(value, 0, out, 0, value.length);
 	}
 
 	@Override

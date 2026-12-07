@@ -303,6 +303,7 @@ public final class CReleaseCheats {
 		if (result == Result.IGNORED) {
 			return result;
 		}
+		simulation.markCheatUsed();
 		final boolean on = result == Result.ENABLED;
 		final CPlayer issuer = simulation.getPlayer(playerIndex);
 		switch (parsed.getCode()) {

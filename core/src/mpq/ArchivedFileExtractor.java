@@ -63,6 +63,10 @@ public class ArchivedFileExtractor {
 		}
 				
 		// *** decompress if required
+		if( file.compression > 0 && bufferold.limit() >= currentSize ){
+			// stored in as many bytes as it holds, or more: not compressed data, and only the bytes of the file are its own
+			bufferold.limit(currentSize);
+		}
 		if( file.compression > 0 ){
 			// only decompress if block is compressed
 			if( bufferold.limit() < currentSize ){				

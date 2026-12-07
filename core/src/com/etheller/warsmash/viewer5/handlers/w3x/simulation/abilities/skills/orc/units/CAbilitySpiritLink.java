@@ -1,5 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.orc.units;
 
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedAddedFields;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedLightning;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -21,14 +23,24 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.C
  * Spirit Link: chains the target with the nearest other valid units around it; each linked unit passes a share of
  * the damage it takes evenly to the others.
  */
-public class CAbilitySpiritLink extends CAbilityTargetSpellBase {
+public class CAbilitySpiritLink extends CAbilityTargetSpellBase implements SavedAddedFields {
 	private static final float LIGHTNING_DURATION = 0.75f;
 
 	private float distributedDamageFactor;
 	private int maximumTargets;
 	private float areaOfEffect;
 	private War3ID buffId;
+	private String lightningName;
+	/** Held only by saves made when lightning types were ids; the name is made from it on load. */
 	private War3ID lightningId;
+
+	@Override
+	public void initAddedFields(final java.util.Set<String> fieldNames) {
+		if (lightningId != null) {
+			lightningName = SavedLightning.legacyName(lightningId);
+			lightningId = null;
+		}
+	}
 
 	public CAbilitySpiritLink(final int handleId, final War3ID alias) {
 		super(handleId, alias);
@@ -45,7 +57,7 @@ public class CAbilitySpiritLink extends CAbilityTargetSpellBase {
 		this.maximumTargets = worldEditorAbility.getFieldAsInteger(AbilityFields.DATA_B + level, 0);
 		this.areaOfEffect = worldEditorAbility.getFieldAsFloat(AbilityFields.AREA_OF_EFFECT + level, 0);
 		this.buffId = AbstractCAbilityTypeDefinition.getBuffId(worldEditorAbility, level);
-		this.lightningId = AbstractCAbilityTypeDefinition.getLightningId(worldEditorAbility, level);
+		this.lightningName = AbstractCAbilityTypeDefinition.getLightningName(worldEditorAbility, level);
 	}
 
 	@Override
@@ -79,8 +91,8 @@ public class CAbilitySpiritLink extends CAbilityTargetSpellBase {
 			unit.add(simulation, new CBuffSpiritLink(simulation.getHandleIdAllocator().createId(), this.buffId,
 					getDurationForTarget(unit), group));
 			simulation.createTemporarySpellEffectOnUnit(unit, getAlias(), CEffectType.TARGET);
-			if ((previous != null) && !War3ID.NONE.equals(this.lightningId)) {
-				simulation.createLightning(previous, this.lightningId, unit, LIGHTNING_DURATION);
+			if ((previous != null) && (this.lightningName != null) && !this.lightningName.isEmpty()) {
+				simulation.createLightning(previous, this.lightningName, unit, LIGHTNING_DURATION);
 			}
 			previous = unit;
 		}

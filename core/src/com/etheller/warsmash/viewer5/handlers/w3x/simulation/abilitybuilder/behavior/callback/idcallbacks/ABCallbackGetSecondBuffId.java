@@ -11,6 +11,8 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilitybuilder.type
 
 public class ABCallbackGetSecondBuffId extends ABIDCallback {
 
+	private ABIDCallback defaultId;
+
 	@SuppressWarnings("unchecked")
 	@Override
 	public War3ID callback(CSimulation game, CUnit caster, Map<String, Object> localStore, final int castId) {
@@ -19,6 +21,9 @@ public class ABCallbackGetSecondBuffId extends ABIDCallback {
 
 		if (buffs != null && buffs.size()>1) {
 			return buffs.get(1);
+		}
+		if (defaultId != null) {
+			return defaultId.callback(game, caster, localStore, castId);
 		}
 		return null;
 	}

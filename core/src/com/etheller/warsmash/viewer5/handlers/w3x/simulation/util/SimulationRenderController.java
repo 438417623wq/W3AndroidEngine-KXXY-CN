@@ -24,10 +24,10 @@ public interface SimulationRenderController {
 	/** Missile art of an ability (its Missileart) for a projectile the simulation launched. */
 	void spawnProjectileArt(CProjectile projectile, CUnit source, War3ID spellAlias);
 
-	SimulationRenderComponentLightning createLightning(CSimulation simulation, War3ID lightningId, CUnit source,
+	SimulationRenderComponentLightning createLightning(CSimulation simulation, String lightningId, CUnit source,
 			CUnit target);
 
-	SimulationRenderComponentLightning createLightning(CSimulation simulation, War3ID lightningId, CUnit source,
+	SimulationRenderComponentLightning createLightning(CSimulation simulation, String lightningId, CUnit source,
 			CUnit target, Float duration);
 
 	SimulationRenderComponentLightning createAbilityLightning(CSimulation simulation, War3ID lightningId, CUnit source,

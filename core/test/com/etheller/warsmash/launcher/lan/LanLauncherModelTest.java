@@ -269,15 +269,12 @@ class LanLauncherModelTest {
 		assertEquals("Thrall's Game", this.model.lobby().options.gameName);
 		assertEquals(4, this.model.lobby().rows.size());
 		until("the host's map", () -> this.model.mapReady());
-		assertEquals(0, this.model.lobby().readyHumans);
-		assertFalse(this.model.lobby().canStart());
-		assertEquals(LanLobbyView.HostAction.READY, this.model.lobby().hostAction());
-		this.model.startGame();
-		this.model.hostPrimary();
-		until("the host's own mark", () -> this.model.lobby().readyHumans == 1);
-		assertEquals(LanLauncherModel.Mode.LOBBY, this.model.mode());
+		// The host is ready by being the host: alone in the lobby it can start at once.
+		assertEquals(1, this.model.lobby().readyHumans);
+		assertTrue(this.model.lobby().mine.ready);
 		assertTrue(this.model.lobby().canStart());
 		assertEquals(LanLobbyView.HostAction.START, this.model.lobby().hostAction());
+		assertEquals(LanLauncherModel.Mode.LOBBY, this.model.mode());
 
 		// While the lobby stands no other game starts, and the lobby's own game does.
 		final LaunchRequest custom = new LaunchRequest();
@@ -293,19 +290,25 @@ class LanLauncherModelTest {
 		assertFalse(this.model.lobby().canStart());
 
 		until("the guest's map", () -> this.guestClient != null && this.guestClient.mapState() == LanClient.MAP_READY);
-		assertEquals(LanLobbyView.HostAction.NOT_READY, this.model.lobby().hostAction());
+		assertEquals(2, this.model.lobby().humans);
+		assertEquals(1, this.model.lobby().readyHumans);
+		assertEquals(LanLobbyView.HostAction.WAIT, this.model.lobby().hostAction());
+		this.model.hostPrimary();
+		assertEquals(LanLauncherModel.Mode.LOBBY, this.model.mode());
 		this.guestClient.setReady(true);
 		until("everybody ready", () -> this.model.lobby().canStart());
+		assertEquals(2, this.model.lobby().readyHumans);
 		assertEquals(LanLobbyView.HostAction.START, this.model.lobby().hostAction());
 		this.guestClient.setReady(false);
 		until("the guest not ready", () -> !this.model.lobby().canStart());
-		assertEquals(LanLobbyView.HostAction.NOT_READY, this.model.lobby().hostAction());
-		this.model.hostPrimary();
-		until("the host not ready", () -> this.model.lobby().readyHumans == 0);
-		assertEquals(LanLobbyView.HostAction.READY, this.model.lobby().hostAction());
-		this.model.hostPrimary();
+		assertEquals(LanLobbyView.HostAction.WAIT, this.model.lobby().hostAction());
+		// The host cannot take its own mark away.
+		this.model.setReady(false);
 		this.guestClient.setReady(true);
 		until("everybody ready again", () -> this.model.lobby().canStart());
+		assertTrue(this.model.lobby().mine.ready);
+		assertTrue(lastGuestLobby().slots.stream().filter(sl -> sl.participantId == lastGuestLobby().ownerId)
+				.allMatch(sl -> sl.ready));
 
 		this.guestClient.chat(LanProtocol.CHAT_ALL, "glhf");
 		until("the chat", () -> this.model.chat().stream().anyMatch(l -> !l.system && l.text.equals("glhf")));
@@ -390,7 +393,10 @@ class LanLauncherModelTest {
 		assertEquals(LanText.mapIssueTitle(), this.model.mapFailureTitle());
 		assertNull(this.model.takeMapFailure());
 		this.model.setReady(true);
-		assertEquals(0, this.model.lobby().readyHumans);
+		this.model.hostPrimary();
+		this.model.startGame();
+		assertFalse(this.model.hostCanStart());
+		assertEquals(LanLauncherModel.Mode.LOBBY, this.model.mode());
 		assertTrue(this.launched.isEmpty());
 	}
 
@@ -479,6 +485,55 @@ class LanLauncherModelTest {
 	}
 
 	@Test
+	void theJoinListRedrawsWhenTheSameGameIsFoundAgainAfterLeaving() throws Exception {
+		final LanSession other = new LanSession(new LanTimings(), this.network);
+		try {
+			final net.warsmash.lan.host.LanHost.Config hc = new net.warsmash.lan.host.LanHost.Config();
+			hc.engineVersion = "test";
+			hc.buildCommit = "abc";
+			hc.dataChecksum = 7;
+			hc.options.gameName = "Other Game";
+			hc.map = this.env.mapIndex().describe(map());
+			hc.mapFile = map();
+			hc.maxSlots = 4;
+			hc.port = 0;
+			hc.commandValidator = new com.etheller.warsmash.lan.LanCommandValidator();
+			other.openHost(hc);
+			other.announce();
+
+			this.model = new LanLauncherModel(this.env);
+			this.model.showJoin();
+			until("the game in the list", () -> {
+				this.model.update(0);
+				return !this.model.games().isEmpty();
+			});
+			// the list settles: the game's map is checked in the background and its row changes once
+			final long settled = System.currentTimeMillis() + 2500;
+			until("the list settled", () -> {
+				this.model.update(0);
+				return System.currentTimeMillis() > settled;
+			});
+			// What leaving a lobby does to the list: the search stops, and starts again with the page showing nothing.
+			this.model.pageHidden();
+			assertTrue(this.model.games().isEmpty());
+			final int shown = this.model.version();
+			this.model.pageShown();
+			// on a quick network the host has answered before the page's first look at the list
+			final java.lang.reflect.Field field = LanLauncherModel.class.getDeclaredField("browser");
+			field.setAccessible(true);
+			final LanBrowser browser = (LanBrowser) field.get(this.model);
+			until("the host's answer", () -> !browser.games().isEmpty());
+			Thread.sleep(600);
+			this.model.update(0);
+			assertFalse(this.model.games().isEmpty());
+			assertTrue(this.model.version() != shown, "the page is told that the list changed");
+		}
+		finally {
+			other.close();
+		}
+	}
+
+	@Test
 	void leavingEndsTheSessionAndFreesTheGuard() throws Exception {
 		this.model = new LanLauncherModel(this.env);
 		assertNull(this.model.create(settings()));
@@ -535,6 +590,9 @@ class LanLauncherModelTest {
 		final LanMessages.Reject version = new LanMessages.Reject(LanProtocol.REJECT_VERSION, "");
 		version.hostVersion = "v0.4.3";
 		assertEquals("Different version (host v0.4.3)", LanText.reject(version));
+		version.hostVersion = LanText.buildLabel("0.5.132", "b078ced+");
+		assertEquals("Different version (host 0.5.132 (b078ced+))", LanText.reject(version));
+		assertEquals("0.5.132", LanText.buildLabel("0.5.132", ""));
 		assertEquals("Game is full", LanText.reject(new LanMessages.Reject(LanProtocol.REJECT_FULL, "")));
 		assertEquals("Game has started", LanText.reject(new LanMessages.Reject(LanProtocol.REJECT_STARTED, "")));
 		assertEquals("Thrall has left. Jaina is now the host.", LanText.newHost("Thrall", "Jaina"));

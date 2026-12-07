@@ -22,21 +22,21 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWorldCollision;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorMove;
 
 /**
- * Runs the searches of the arrays version and of the object version it replaced side by side over random terrain: the
- * same search must end with the same path, point for point.
+ * Runs the searches of this build's processor and of the main build's, kept as a test copy, side by side over random
+ * terrain: the same search must end with the same path, point for point. The searches among units are the crowd test's.
  */
 class CPathfindingEquivalenceTest {
-	private static final float CELL = 32f;
-	private static final float[] COLLISIONS = { 0f, 8f, 16f, 24f, 32f, 48f, 64f };
-	private static final MovementType[] MOVEMENTS = { MovementType.FOOT, MovementType.FOOT, MovementType.FOOT,
+	static final float CELL = 32f;
+	static final float[] COLLISIONS = { 0f, 8f, 16f, 24f, 32f, 48f, 64f };
+	static final MovementType[] MOVEMENTS = { MovementType.FOOT, MovementType.FOOT, MovementType.FOOT,
 			MovementType.FLOAT, MovementType.FLY, MovementType.AMPHIBIOUS };
 
-	private static final class Result {
+	static final class Result {
 		List<CPathPoint> waypoints;
 		boolean reachesGoal;
 	}
 
-	private static final class RecordingMove extends CBehaviorMove {
+	static final class RecordingMove extends CBehaviorMove {
 		private final Result result;
 
 		RecordingMove(final Result result) {
@@ -52,7 +52,7 @@ class CPathfindingEquivalenceTest {
 		}
 	}
 
-	private static PathingGrid grid(final int width, final int height, final short[] pathing) throws IOException {
+	static PathingGrid grid(final int width, final int height, final short[] pathing) throws IOException {
 		final War3MapWpm wpm = new War3MapWpm(null);
 		wpm.getSize()[0] = width;
 		wpm.getSize()[1] = height;
@@ -60,7 +60,7 @@ class CPathfindingEquivalenceTest {
 		return new PathingGrid(wpm, new float[] { 0, 0 });
 	}
 
-	private static short[] terrain(final Random random, final int width, final int height) {
+	static short[] terrain(final Random random, final int width, final int height) {
 		final short[] pathing = new short[width * height];
 		final double density = random.nextDouble() * 0.4;
 		for (int i = 0; i < pathing.length; i++) {
@@ -91,7 +91,7 @@ class CPathfindingEquivalenceTest {
 	}
 
 	@Test
-	void arraysSearchLikeObjects() throws IOException {
+	void searchesLikeTheMainBuild() throws IOException {
 		final Random random = new Random(20261113L);
 		int paths = 0;
 		int reached = 0;
@@ -104,16 +104,15 @@ class CPathfindingEquivalenceTest {
 					64f);
 			final CSimulation simulation = TestObjects.allocate(CSimulation.class);
 			final CPathfindingProcessor.SharedGraph graph = new CPathfindingProcessor.SharedGraph();
-			final LegacyPathfindingProcessor.SharedGraph legacyGraph = new LegacyPathfindingProcessor.SharedGraph(
-					grid);
+			final MainPathfindingProcessor.SharedGraph referenceGraph = new MainPathfindingProcessor.SharedGraph();
 			final CPathfindingProcessor[] processors = { new CPathfindingProcessor(grid, collision, graph),
 					new CPathfindingProcessor(grid, collision, graph) };
-			final LegacyPathfindingProcessor[] legacy = { new LegacyPathfindingProcessor(grid, collision, legacyGraph),
-					new LegacyPathfindingProcessor(grid, collision, legacyGraph) };
+			final MainPathfindingProcessor[] reference = { new MainPathfindingProcessor(grid, collision, referenceGraph),
+					new MainPathfindingProcessor(grid, collision, referenceGraph) };
 			for (int round = 0; round < 3; round++) {
 				final int jobs = 1 + random.nextInt(6);
 				final List<Result> results = new ArrayList<>();
-				final List<Result> legacyResults = new ArrayList<>();
+				final List<Result> referenceResults = new ArrayList<>();
 				for (int job = 0; job < jobs; job++) {
 					final float startX = random.nextFloat() * width * CELL;
 					final float startY = random.nextFloat() * height * CELL;
@@ -124,31 +123,31 @@ class CPathfindingEquivalenceTest {
 					final boolean smoothing = random.nextBoolean();
 					final int processor = random.nextInt(2);
 					final Result result = new Result();
-					final Result legacyResult = new Result();
+					final Result referenceResult = new Result();
 					results.add(result);
-					legacyResults.add(legacyResult);
+					referenceResults.add(referenceResult);
 					processors[processor].findNaiveSlowPath(null, null, startX, startY,
 							new CPathPoint(goalX, goalY), movement, collisionSize, smoothing,
 							new RecordingMove(result));
-					legacy[processor].findNaiveSlowPath(null, null, startX, startY, new CPathPoint(goalX, goalY),
-							movement, collisionSize, smoothing, new RecordingMove(legacyResult));
+					reference[processor].findNaiveSlowPath(null, null, startX, startY, new CPathPoint(goalX, goalY),
+							movement, collisionSize, smoothing, new RecordingMove(referenceResult));
 				}
 				int tick = 0;
 				for (; tick < 4000; tick++) {
 					TestObjects.set(simulation, "gameTurnTick", tick);
 					boolean done = true;
 					for (int i = 0; i < jobs; i++) {
-						done &= (results.get(i).waypoints != null) && (legacyResults.get(i).waypoints != null);
+						done &= (results.get(i).waypoints != null) && (referenceResults.get(i).waypoints != null);
 					}
 					if (done) {
 						break;
 					}
 					processors[0].update(simulation);
-					legacy[0].update(simulation);
+					reference[0].update(simulation);
 					processors[1].update(simulation);
-					legacy[1].update(simulation);
+					reference[1].update(simulation);
 					for (int i = 0; i < jobs; i++) {
-						assertTrue((legacyResults.get(i).waypoints == null) || (results.get(i).waypoints != null),
+						assertTrue((referenceResults.get(i).waypoints == null) || (results.get(i).waypoints != null),
 								"map " + map + " round " + round + " job " + i + " finished later than the one-budget search");
 					}
 				}
@@ -156,7 +155,7 @@ class CPathfindingEquivalenceTest {
 					multiTick++;
 				}
 				for (int i = 0; i < jobs; i++) {
-					final Result expected = legacyResults.get(i);
+					final Result expected = referenceResults.get(i);
 					final Result actual = results.get(i);
 					assertNotNull(expected.waypoints, "search did not finish");
 					assertNotNull(actual.waypoints, "search did not finish");

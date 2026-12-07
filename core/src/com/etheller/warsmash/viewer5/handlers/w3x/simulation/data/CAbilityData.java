@@ -278,7 +278,8 @@ public class CAbilityData {
 		if (builtIn != 0) {
 			return builtIn;
 		}
-		final Integer custom = this.customOrderNameToId.get(orderString.toLowerCase(Locale.ROOT));
+		final Integer custom = orderString == null ? null
+				: this.customOrderNameToId.get(orderString.toLowerCase(Locale.ROOT));
 		return custom == null ? 0 : custom;
 	}
 

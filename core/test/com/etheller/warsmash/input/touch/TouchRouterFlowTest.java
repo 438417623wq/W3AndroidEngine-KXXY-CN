@@ -24,6 +24,15 @@ class TouchRouterFlowTest {
 		final List<String> calls = new ArrayList<>();
 		PointKind kind = PointKind.GROUND;
 		boolean orderable = true;
+		int roles;
+		boolean activeCommand;
+		boolean ringShown = true;
+		int centered;
+		final List<String> points = new ArrayList<>();
+		final List<float[]> sticks = new ArrayList<>();
+		boolean heroAlive = true;
+		/** Like the game: a left click on the world with a spell picked casts it and the spell is no longer picked. */
+		boolean castClearsCommand;
 
 		private static String name(final int button) {
 			return button == Input.Buttons.LEFT ? "L" : button == Input.Buttons.RIGHT ? "R"
@@ -31,12 +40,16 @@ class TouchRouterFlowTest {
 		}
 
 		private String keys() {
-			return (VirtualModifiers.isShiftDown() ? "+shift" : "") + (VirtualModifiers.isControlDown() ? "+ctrl" : "");
+			return VirtualModifiers.isShiftDown() ? "+shift" : "";
 		}
 
 		@Override
 		public boolean touchDown(final int screenX, final int screenY, final int pointer, final int button) {
 			this.calls.add("down" + name(button) + this.keys());
+			this.points.add(screenX + "," + screenY);
+			if (this.castClearsCommand && (button == Input.Buttons.LEFT) && (screenX < 1500)) {
+				this.activeCommand = false;
+			}
 			return false;
 		}
 
@@ -83,7 +96,12 @@ class TouchRouterFlowTest {
 
 		@Override
 		public PointKind pointKindAt(final int screenX, final int screenY) {
-			return this.kind;
+			return screenX >= 1500 ? PointKind.INTERFACE : this.kind;
+		}
+
+		@Override
+		public int selectionRoles() {
+			return this.roles;
 		}
 
 		@Override
@@ -93,7 +111,31 @@ class TouchRouterFlowTest {
 
 		@Override
 		public boolean hasActiveCommand() {
-			return false;
+			return this.activeCommand;
+		}
+
+		@Override
+		public boolean touchRing(final float[] out) {
+			out[0] = 200;
+			out[1] = 500;
+			out[2] = 100;
+			return this.ringShown;
+		}
+
+		@Override
+		public void touchCenterOnHero() {
+			this.centered++;
+		}
+
+		@Override
+		public void touchStick(final float right, final float up, final boolean held) {
+			this.sticks.add(new float[] { right, up, held ? 1 : 0 });
+		}
+
+		@Override
+		public boolean touchSelectArenaHero() {
+			this.calls.add("hero");
+			return this.heroAlive;
 		}
 
 		@Override
@@ -103,7 +145,8 @@ class TouchRouterFlowTest {
 
 		@Override
 		public boolean isOverClickableUi(final int screenX, final int screenY) {
-			return false;
+			// the command card of these tests is on the right
+			return screenX >= 1500;
 		}
 
 		@Override
@@ -185,15 +228,14 @@ class TouchRouterFlowTest {
 	void tearDown() {
 		Gdx.input = this.savedInput;
 		TouchInputRouter.install(null);
-		VirtualModifiers.setPenButtonHeld(false, PenButton.SHIFT);
 	}
 
-	private void start(final ControlScheme scheme, final TouchStyle style, final PenButton button) {
+	private void start(final ControlScheme scheme) {
 		final TouchSettings d = TouchSettings.defaults(1f, scheme);
 		this.router = new TouchInputRouter(new TouchSettings(d.tapSlopPx, d.penSlopPx, d.tapMaxMs, d.longPressMs,
 				d.twoFingerWindowMs, d.twoFingerTapMs, d.pinchStartRatio, d.pinchStepRatio, d.buildAimOffsetPx,
-				d.ghostTapRadiusPx, d.palmTouchMajorPx, d.penFingerPolicy, d.palmRejection, scheme, style, 250, 32,
-				button), this.clock::get, false);
+				d.ghostTapRadiusPx, d.palmTouchMajorPx, d.penFingerPolicy, d.palmRejection, scheme, 250, 32),
+				this.clock::get, false);
 		TouchInputRouter.install(this.router);
 	}
 
@@ -215,7 +257,7 @@ class TouchRouterFlowTest {
 
 	@Test
 	void doubleTapOnGroundGivesTheRightClick() {
-		start(ControlScheme.TOUCH, TouchStyle.DOUBLE_TAP, PenButton.SHIFT);
+		start(ControlScheme.TOUCH);
 		finger(PointerEvent.Action.DOWN, 1000);
 		finger(PointerEvent.Action.UP, 1060);
 		finger(PointerEvent.Action.DOWN, 1200);
@@ -226,7 +268,7 @@ class TouchRouterFlowTest {
 
 	@Test
 	void doubleTapWhoseSecondTapLastsPastTheWindowStillGivesTheRightClick() {
-		start(ControlScheme.TOUCH, TouchStyle.DOUBLE_TAP, PenButton.SHIFT);
+		start(ControlScheme.TOUCH);
 		finger(PointerEvent.Action.DOWN, 1000);
 		finger(PointerEvent.Action.UP, 1060);
 		idle(1130);
@@ -240,7 +282,7 @@ class TouchRouterFlowTest {
 
 	@Test
 	void doubleTapOnAnEnemyWhoseSecondTapLastsPastTheWindowGivesTheRightClick() {
-		start(ControlScheme.TOUCH, TouchStyle.DOUBLE_TAP, PenButton.SHIFT);
+		start(ControlScheme.TOUCH);
 		this.screen.kind = PointKind.ENEMY;
 		finger(PointerEvent.Action.DOWN, 1000);
 		finger(PointerEvent.Action.UP, 1060);
@@ -255,7 +297,7 @@ class TouchRouterFlowTest {
 
 	@Test
 	void doubleTapOnAnOwnUnitStaysTwoLeftClicksWithAnOrderableSelection() {
-		start(ControlScheme.TOUCH, TouchStyle.DOUBLE_TAP, PenButton.SHIFT);
+		start(ControlScheme.TOUCH);
 		this.screen.kind = PointKind.OWN_UNIT;
 		finger(PointerEvent.Action.DOWN, 1000);
 		finger(PointerEvent.Action.UP, 1060);
@@ -267,7 +309,7 @@ class TouchRouterFlowTest {
 
 	@Test
 	void doubleTapOnAnOwnUnitWhoseSecondTapLastsPastTheWindowStaysTwoLeftClicks() {
-		start(ControlScheme.TOUCH, TouchStyle.DOUBLE_TAP, PenButton.SHIFT);
+		start(ControlScheme.TOUCH);
 		this.screen.kind = PointKind.OWN_UNIT;
 		finger(PointerEvent.Action.DOWN, 1000);
 		finger(PointerEvent.Action.UP, 1060);
@@ -281,7 +323,7 @@ class TouchRouterFlowTest {
 
 	@Test
 	void doubleTapOnAnEnemyGivesOnlyTheRightClick() {
-		start(ControlScheme.TOUCH, TouchStyle.DOUBLE_TAP, PenButton.SHIFT);
+		start(ControlScheme.TOUCH);
 		this.screen.kind = PointKind.ENEMY;
 		finger(PointerEvent.Action.DOWN, 1000);
 		finger(PointerEvent.Action.UP, 1060);
@@ -289,28 +331,6 @@ class TouchRouterFlowTest {
 		finger(PointerEvent.Action.UP, 1250);
 		idle(2000);
 		assertEquals(List.of("downR", "upR"), this.screen.calls);
-	}
-
-	@Test
-	void doubleTapStyleChosenLaterReachesTheRunningRouter() {
-		start(ControlScheme.TOUCH, TouchStyle.TAP_HOLD, PenButton.SHIFT);
-		this.router.setStyle(TouchStyle.DOUBLE_TAP);
-		finger(PointerEvent.Action.DOWN, 1000);
-		finger(PointerEvent.Action.UP, 1060);
-		finger(PointerEvent.Action.DOWN, 1200);
-		finger(PointerEvent.Action.UP, 1250);
-		idle(2000);
-		assertEquals(List.of("downL", "upL", "downR", "upR"), this.screen.calls);
-	}
-
-	@Test
-	void tapHoldStyleKeepsTwoLeftClicks() {
-		start(ControlScheme.TOUCH, TouchStyle.TAP_HOLD, PenButton.SHIFT);
-		finger(PointerEvent.Action.DOWN, 1000);
-		finger(PointerEvent.Action.UP, 1060);
-		finger(PointerEvent.Action.DOWN, 1200);
-		finger(PointerEvent.Action.UP, 1250);
-		assertEquals(List.of("downL", "upL", "downL", "upL"), this.screen.calls);
 	}
 
 	private void pen(final PointerEvent.Action action, final int buttons, final long time) {
@@ -318,113 +338,89 @@ class TouchRouterFlowTest {
 	}
 
 	@Test
-	void penTapWithTheButtonHeldIsShiftClicked() {
-		start(ControlScheme.TOUCH, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+	void penTapWithTheButtonHeldIsTheRightClick() {
+		start(ControlScheme.TOUCH);
 		pen(PointerEvent.Action.HOVER_MOVE, 32, 1000);
 		pen(PointerEvent.Action.DOWN, 32, 1010);
 		pen(PointerEvent.Action.UP, 32, 1060);
-		assertEquals(List.of("downL+shift", "upL+shift"), this.screen.calls);
-		assertFalse(VirtualModifiers.isShiftDown());
+		assertEquals(List.of("downR", "upR"), this.screen.calls);
 	}
 
 	@Test
-	void heldPenTapOnAnEnemyKeepsItsShiftWhenTheWindowForTheSecondTapEnds() {
-		start(ControlScheme.TOUCH, TouchStyle.DOUBLE_TAP, PenButton.SHIFT);
+	void penTapWithTheButtonReleasedJustBeforeLiftingIsStillTheRightClick() {
+		start(ControlScheme.TOUCH);
+		pen(PointerEvent.Action.DOWN, 32, 1010);
+		pen(PointerEvent.Action.MOVE, 32, 1030);
+		pen(PointerEvent.Action.UP, 0, 1060);
+		assertEquals(List.of("downR", "upR"), this.screen.calls);
+	}
+
+	@Test
+	void penTapWithTheButtonOnAnEnemyOrdersAtOnce() {
+		start(ControlScheme.TOUCH);
 		this.screen.kind = PointKind.ENEMY;
 		pen(PointerEvent.Action.DOWN, 32, 1010);
 		pen(PointerEvent.Action.UP, 32, 1060);
-		pen(PointerEvent.Action.HOVER_MOVE, 0, 1100);
 		idle(2000);
-		assertEquals(List.of("downL+shift", "upL+shift"), this.screen.calls);
-		assertFalse(VirtualModifiers.isShiftDown());
+		assertEquals(List.of("downR", "upR"), this.screen.calls);
 	}
 
 	@Test
-	void penTapWithTheButtonReleasedJustBeforeLiftingIsStillShiftClicked() {
-		start(ControlScheme.TOUCH, TouchStyle.TAP_HOLD, PenButton.SHIFT);
-		pen(PointerEvent.Action.DOWN, 32, 1010);
+	void penTapWithoutTheButtonFollowsTheTouchLayoutLikeAFinger() {
+		start(ControlScheme.TOUCH);
+		this.screen.kind = PointKind.ENEMY;
+		pen(PointerEvent.Action.DOWN, 0, 1010);
 		pen(PointerEvent.Action.UP, 0, 1060);
-		assertEquals(List.of("downL+shift", "upL+shift"), this.screen.calls);
+		assertEquals(List.of(), this.screen.calls);
+		pen(PointerEvent.Action.DOWN, 0, 1200);
+		pen(PointerEvent.Action.UP, 0, 1250);
+		idle(2000);
+		assertEquals(List.of("downR", "upR"), this.screen.calls);
 	}
 
 	@Test
-	void penTapWithTheButtonAsCtrlIsCtrlClicked() {
-		start(ControlScheme.TOUCH, TouchStyle.TAP_HOLD, PenButton.CTRL);
-		pen(PointerEvent.Action.DOWN, 2, 1010);
-		pen(PointerEvent.Action.UP, 2, 1060);
-		assertEquals(List.of("downL+ctrl", "upL+ctrl"), this.screen.calls);
-	}
-
-	@Test
-	void penButtonPressedWhileHoveringStillAndNotMovingCountsAtOnce() {
-		start(ControlScheme.TOUCH, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+	void penButtonIsNoShiftOrCtrlKey() {
+		start(ControlScheme.TOUCH);
 		pen(PointerEvent.Action.HOVER_MOVE, 0, 1000);
 		pen(PointerEvent.Action.BUTTONS, 32, 1100);
-		assertTrue(VirtualModifiers.isShiftDown());
-		pen(PointerEvent.Action.BUTTONS, 0, 1200);
 		assertFalse(VirtualModifiers.isShiftDown());
 	}
 
 	@Test
-	void penButtonHeldBeforeTheStrokeIsShiftWithTheMouseSchemeToo() {
-		start(ControlScheme.MOUSE_KEYBOARD, TouchStyle.TAP_HOLD, PenButton.SHIFT);
-		pen(PointerEvent.Action.DOWN, 32, 1010);
-		pen(PointerEvent.Action.UP, 32, 1060);
-		assertEquals(List.of("downL+shift", "upL+shift"), this.screen.calls);
-	}
-
-	@Test
-	void penButtonAsRightClickTapsTheRightButton() {
-		start(ControlScheme.TOUCH, TouchStyle.TAP_HOLD, PenButton.RIGHT_CLICK);
-		pen(PointerEvent.Action.DOWN, 32, 1010);
-		pen(PointerEvent.Action.UP, 32, 1060);
-		assertEquals(List.of("downR", "upR"), this.screen.calls);
-		this.screen.calls.clear();
-		pen(PointerEvent.Action.DOWN, 0, 2010);
-		pen(PointerEvent.Action.UP, 0, 2060);
-		assertEquals(List.of("downL", "upL"), this.screen.calls);
-	}
-
-	@Test
-	void penButtonAsRightClickWithTheMouseSchemeIsTheRightButton() {
-		start(ControlScheme.MOUSE_KEYBOARD, TouchStyle.TAP_HOLD, PenButton.RIGHT_CLICK);
+	void penButtonWithTheMouseSchemeIsTheRightButton() {
+		start(ControlScheme.MOUSE_KEYBOARD);
 		pen(PointerEvent.Action.DOWN, 2, 1010);
 		pen(PointerEvent.Action.UP, 2, 1060);
 		assertEquals(List.of("downR", "upR"), this.screen.calls);
 	}
 
 	@Test
-	void penButtonAsDragWithTheMouseSchemeKeepsATapWithoutMovementALeftClick() {
-		start(ControlScheme.MOUSE_KEYBOARD, TouchStyle.TAP_HOLD, PenButton.DRAG);
-		pen(PointerEvent.Action.DOWN, 32, 1010);
-		pen(PointerEvent.Action.UP, 32, 1060);
+	void penTipWithTheMouseSchemeIsAnImmediateLeftClick() {
+		start(ControlScheme.MOUSE_KEYBOARD);
+		this.screen.kind = PointKind.ENEMY;
+		pen(PointerEvent.Action.DOWN, 0, 1010);
+		pen(PointerEvent.Action.UP, 0, 1060);
 		assertEquals(List.of("downL", "upL"), this.screen.calls);
 	}
 
 	@Test
-	void penButtonAsDragWithTheMouseSchemePressesMiddleOnlyOnceTheTipMoves() {
-		start(ControlScheme.MOUSE_KEYBOARD, TouchStyle.TAP_HOLD, PenButton.DRAG);
-		pen(PointerEvent.Action.DOWN, 32, 1010);
-		send(PointerEvent.Tool.STYLUS, PointerEvent.Action.MOVE, 101, 100, 32, 1020);
-		assertEquals(List.of(), this.screen.calls);
-		send(PointerEvent.Tool.STYLUS, PointerEvent.Action.MOVE, 160, 100, 32, 1030);
-		send(PointerEvent.Tool.STYLUS, PointerEvent.Action.UP, 160, 100, 32, 1060);
-		assertEquals(List.of("downM", "upM"), this.screen.calls);
+	void penHeldStillWithTheMouseSchemeGivesARightClickWithoutAButton() {
+		start(ControlScheme.MOUSE_KEYBOARD);
+		pen(PointerEvent.Action.DOWN, 0, 1010);
+		idle(1400);
+		pen(PointerEvent.Action.UP, 0, 1450);
+		assertEquals(List.of("downL", "downR", "upR"), this.screen.calls);
 	}
 
 	@Test
-	void rightClickIsOneOfTheNamedPenButtonActions() {
-		assertEquals(PenButton.RIGHT_CLICK, PenButton.parse("rightclick", PenButton.SHIFT));
-		assertEquals(3, PenButton.RIGHT_CLICK.ordinal());
-	}
-
-	@Test
-	void penButtonChosenLaterReachesTheRunningRouter() {
-		start(ControlScheme.TOUCH, TouchStyle.TAP_HOLD, PenButton.SHIFT);
-		this.router.setPenButton(PenButton.CTRL);
-		pen(PointerEvent.Action.DOWN, 32, 1010);
-		pen(PointerEvent.Action.UP, 32, 1060);
-		assertEquals(List.of("downL+ctrl", "upL+ctrl"), this.screen.calls);
+	void theLayoutChosenLaterReachesTheRunningRouter() {
+		start(ControlScheme.TOUCH);
+		this.router.setTouchLayout(TouchLayout.SMART);
+		this.screen.roles = TapOrders.MOVABLE | TapOrders.ARMY;
+		this.screen.kind = PointKind.ENEMY;
+		finger(PointerEvent.Action.DOWN, 1000);
+		finger(PointerEvent.Action.UP, 1060);
+		assertEquals(List.of("downR", "upR"), this.screen.calls);
 	}
 
 	@Test
@@ -436,8 +432,7 @@ class TouchRouterFlowTest {
 		final com.etheller.warsmash.launcher.EngineSettings engine = new com.etheller.warsmash.launcher.EngineSettings(
 				folder, "p", ini);
 		engine.setControlScheme(ControlScheme.TOUCH);
-		engine.setTouchStyle(TouchStyle.DOUBLE_TAP);
-		engine.setPenButton(PenButton.RIGHT_CLICK);
+		engine.setTouchLayout(TouchLayout.SMART);
 		final com.etheller.warsmash.units.DataTable table = new com.etheller.warsmash.units.DataTable(
 				com.etheller.warsmash.util.StringBundle.EMPTY);
 		try (java.io.InputStream stream = new java.io.FileInputStream(ini)) {
@@ -445,8 +440,342 @@ class TouchRouterFlowTest {
 		}
 		final TouchSettings settings = TouchSettings.fromIni(table.get("Touch"), 2f, ControlScheme.MOUSE_KEYBOARD);
 		assertEquals(ControlScheme.TOUCH, settings.controlScheme);
-		assertEquals(TouchStyle.DOUBLE_TAP, settings.touchStyle);
-		assertEquals(PenButton.RIGHT_CLICK, settings.penButton);
+		assertEquals(TouchLayout.SMART, settings.touchLayout);
+		assertEquals(TouchLayout.SMART, engine.touchLayout());
 		assertEquals(20f, settings.tapSlopPx);
+	}
+
+	@Test
+	void anOlderIniWithTheRemovedChoicesStillLoads(@org.junit.jupiter.api.io.TempDir final java.io.File folder)
+			throws java.io.IOException {
+		final java.io.File ini = new java.io.File(folder, "warsmash.ini");
+		java.nio.file.Files.write(ini.toPath(),
+				"[Touch]\nTouchScheme=TapHold\nPenButton=Drag\nTouchLayout=SingleFinger\n"
+						.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		final com.etheller.warsmash.launcher.EngineSettings engine = new com.etheller.warsmash.launcher.EngineSettings(
+				folder, "p", ini);
+		assertEquals(TouchLayout.DOUBLE_TAP, engine.touchLayout());
+		final com.etheller.warsmash.units.DataTable table = new com.etheller.warsmash.units.DataTable(
+				com.etheller.warsmash.util.StringBundle.EMPTY);
+		try (java.io.InputStream stream = new java.io.FileInputStream(ini)) {
+			table.readTXT(stream, true);
+		}
+		assertEquals(TouchLayout.DOUBLE_TAP,
+				TouchSettings.fromIni(table.get("Touch"), 1f, ControlScheme.TOUCH).touchLayout);
+		engine.setTouchLayout(TouchLayout.DOUBLE_TAP);
+		assertEquals("DoubleTap", engine.touch("TouchLayout", ""));
+	}
+
+	private void touch(final int id, final PointerEvent.Action action, final float x, final float y, final long time) {
+		this.clock.set(time);
+		this.router.post(new PointerEvent(id, PointerEvent.Tool.FINGER, action, x, y, 0, 1, 10, 0, time));
+		this.router.drain();
+	}
+
+	private void startArena() {
+		start(ControlScheme.TOUCH);
+		this.router.setTouchLayout(TouchLayout.HERO_ARENA);
+		this.screen.roles = TapOrders.MOVABLE | TapOrders.ARMY;
+		this.screen.kind = PointKind.ENEMY;
+	}
+
+	/** The same tap on the world while the thumb rests on the ring and without the ring: the right finger is unchanged. */
+	@Test
+	void arenaRingHeldRightTapGivesTheSameOrderAsSmart() {
+		start(ControlScheme.TOUCH);
+		this.router.setTouchLayout(TouchLayout.SMART);
+		this.screen.roles = TapOrders.MOVABLE | TapOrders.ARMY;
+		this.screen.kind = PointKind.ENEMY;
+		touch(1, PointerEvent.Action.DOWN, 900, 300, 1000);
+		touch(1, PointerEvent.Action.UP, 900, 300, 1060);
+		final List<String> smart = new ArrayList<>(this.screen.calls);
+		this.screen.calls.clear();
+		TouchInputRouter.install(null);
+		startArena();
+		touch(0, PointerEvent.Action.DOWN, 230, 500, 2000);
+		touch(0, PointerEvent.Action.MOVE, 300, 500, 2040);
+		touch(1, PointerEvent.Action.DOWN, 900, 300, 2100);
+		touch(1, PointerEvent.Action.UP, 900, 300, 2160);
+		assertEquals(smart, this.screen.calls);
+		assertEquals(List.of("downR", "upR"), this.screen.calls);
+		touch(0, PointerEvent.Action.UP, 300, 500, 2400);
+	}
+
+	@Test
+	void arenaRingHeldTapOnAnOwnUnitSelectsLikeSmart() {
+		startArena();
+		this.screen.kind = PointKind.OTHER;
+		this.screen.roles = 0;
+		touch(0, PointerEvent.Action.DOWN, 230, 500, 2000);
+		touch(1, PointerEvent.Action.DOWN, 900, 300, 2100);
+		touch(1, PointerEvent.Action.UP, 900, 300, 2160);
+		assertEquals(List.of("downL", "upL"), this.screen.calls);
+	}
+
+	@Test
+	void arenaGroundTapGivesNoOrderWithOrWithoutTheRing() {
+		startArena();
+		this.screen.kind = PointKind.GROUND;
+		touch(1, PointerEvent.Action.DOWN, 900, 300, 1000);
+		touch(1, PointerEvent.Action.UP, 900, 300, 1060);
+		touch(0, PointerEvent.Action.DOWN, 230, 500, 2000);
+		touch(1, PointerEvent.Action.DOWN, 900, 300, 2100);
+		touch(1, PointerEvent.Action.UP, 900, 300, 2160);
+		touch(0, PointerEvent.Action.UP, 230, 500, 2400);
+		assertEquals(List.of(), this.screen.calls);
+	}
+
+	@Test
+	void arenaRingHeldCommandCardTapAndTargetTapReachTheGame() {
+		startArena();
+		touch(0, PointerEvent.Action.DOWN, 230, 500, 2000);
+		touch(0, PointerEvent.Action.MOVE, 290, 500, 2050);
+		// a spell on the command card, then its target on the world
+		touch(1, PointerEvent.Action.DOWN, 1800, 1500, 2100);
+		touch(1, PointerEvent.Action.UP, 1800, 1500, 2160);
+		this.screen.activeCommand = true;
+		touch(2, PointerEvent.Action.DOWN, 900, 300, 2300);
+		touch(2, PointerEvent.Action.UP, 900, 300, 2360);
+		touch(0, PointerEvent.Action.UP, 290, 500, 2500);
+		assertEquals(List.of("downL", "upL", "downL", "upL"), this.screen.calls);
+		assertEquals(0, this.screen.centered);
+	}
+
+	@Test
+	void arenaRingReleasedInTheMiddleOfACastLeavesTheCastAlone() {
+		startArena();
+		this.screen.activeCommand = true;
+		touch(0, PointerEvent.Action.DOWN, 230, 500, 2000);
+		touch(0, PointerEvent.Action.MOVE, 290, 500, 2050);
+		touch(0, PointerEvent.Action.UP, 290, 500, 2100);
+		assertEquals(List.of(), this.screen.calls);
+		touch(1, PointerEvent.Action.DOWN, 900, 300, 2300);
+		touch(1, PointerEvent.Action.UP, 900, 300, 2360);
+		assertEquals(List.of("downL", "upL"), this.screen.calls);
+		assertEquals(0, this.screen.centered);
+	}
+
+	@Test
+	void arenaRingTapCentersAndDragDoesNot() {
+		startArena();
+		touch(0, PointerEvent.Action.DOWN, 210, 500, 2000);
+		touch(0, PointerEvent.Action.UP, 210, 500, 2100);
+		assertEquals(1, this.screen.centered);
+		touch(0, PointerEvent.Action.DOWN, 210, 500, 3000);
+		touch(0, PointerEvent.Action.MOVE, 290, 500, 3050);
+		touch(0, PointerEvent.Action.UP, 290, 500, 3100);
+		assertEquals(1, this.screen.centered);
+		assertEquals(List.of(), this.screen.calls);
+	}
+
+	/** A thumb resting anywhere on the ring leans nowhere: no stick, so no order breaks the hero's attack. */
+	@Test
+	void arenaThumbRestingOffTheMiddleOfTheRingGivesNoStick() {
+		startArena();
+		touch(0, PointerEvent.Action.DOWN, 290, 520, 2000);
+		touch(0, PointerEvent.Action.MOVE, 293, 518, 2300);
+		touch(0, PointerEvent.Action.MOVE, 288, 522, 2900);
+		assertEquals(0, this.screen.sticks.size());
+		touch(0, PointerEvent.Action.MOVE, 230, 520, 3000);
+		assertTrue(this.screen.sticks.size() > 0);
+		assertTrue(this.screen.sticks.get(0)[0] < 0f, "the thumb slid left from where it landed");
+		touch(0, PointerEvent.Action.UP, 230, 520, 3100);
+		assertEquals(0f, this.screen.sticks.get(this.screen.sticks.size() - 1)[2], 0f, "the stick let go");
+		assertEquals(0, this.screen.centered);
+		assertEquals(List.of(), this.screen.calls);
+	}
+
+	@Test
+	void arenaFingerThatStartsOutsideTheRingIsNeverTakenByItEvenWhenItSlidesOver() {
+		startArena();
+		touch(0, PointerEvent.Action.DOWN, 600, 500, 2000);
+		touch(0, PointerEvent.Action.MOVE, 300, 500, 2050);
+		touch(0, PointerEvent.Action.MOVE, 200, 500, 2100);
+		assertFalse(TouchInputRouter.ringHeld());
+		touch(0, PointerEvent.Action.UP, 200, 500, 2150);
+		assertEquals(0, this.screen.centered);
+	}
+
+	@Test
+	void arenaDoubleTapOnTheRightIsTheSameWithTheRingHeldAsInSmart() {
+		start(ControlScheme.TOUCH);
+		this.router.setTouchLayout(TouchLayout.SMART);
+		this.screen.roles = TapOrders.MOVABLE | TapOrders.ARMY;
+		this.screen.kind = PointKind.GROUND;
+		touch(1, PointerEvent.Action.DOWN, 900, 300, 2100);
+		touch(1, PointerEvent.Action.UP, 900, 300, 2150);
+		touch(1, PointerEvent.Action.DOWN, 900, 300, 2250);
+		touch(1, PointerEvent.Action.UP, 900, 300, 2300);
+		idle(3000);
+		final List<String> smart = new ArrayList<>(this.screen.calls);
+		this.screen.calls.clear();
+		TouchInputRouter.install(null);
+		startArena();
+		this.screen.kind = PointKind.GROUND;
+		touch(0, PointerEvent.Action.DOWN, 230, 500, 2000);
+		touch(1, PointerEvent.Action.DOWN, 900, 300, 2100);
+		touch(1, PointerEvent.Action.UP, 900, 300, 2150);
+		touch(1, PointerEvent.Action.DOWN, 900, 300, 2250);
+		touch(1, PointerEvent.Action.UP, 900, 300, 2300);
+		touch(0, PointerEvent.Action.MOVE, 300, 500, 2400);
+		idle(3000);
+		touch(0, PointerEvent.Action.UP, 300, 500, 3100);
+		assertEquals(smart, this.screen.calls);
+		assertEquals(0, this.screen.centered);
+	}
+
+	/** The stick has been given a push since the last look, and the finger still holds it. */
+	private void assertStickDriving(final int before) {
+		assertTrue(this.screen.sticks.size() > before, "the stick kept pushing");
+		final float[] last = this.screen.sticks.get(this.screen.sticks.size() - 1);
+		assertEquals(1f, last[2], 0f, "the stick is still held");
+		assertTrue(last[0] > 0, "the stick still leans to the right");
+		assertTrue(TouchInputRouter.ringHeld());
+	}
+
+	/**
+	 * Two fingers at once: the left thumb drives the hero with the stick the whole time while the other finger picks an
+	 * area spell on the command card and then its point on the ground; the game gets the button and the point as two
+	 * left clicks where the finger was, and the stick never stops.
+	 */
+	@Test
+	void arenaStickKeepsDrivingWhileTheOtherFingerCastsAnAreaSpellOnTheGround() {
+		startArena();
+		this.screen.kind = PointKind.GROUND;
+		touch(0, PointerEvent.Action.DOWN, 230, 500, 2000);
+		touch(0, PointerEvent.Action.MOVE, 290, 500, 2050);
+		idle(2066);
+		int sticks = this.screen.sticks.size();
+		assertStickDriving(0);
+		touch(1, PointerEvent.Action.DOWN, 1800, 1500, 2100);
+		touch(0, PointerEvent.Action.MOVE, 295, 505, 2116);
+		touch(1, PointerEvent.Action.UP, 1800, 1500, 2160);
+		assertStickDriving(sticks);
+		assertEquals(List.of("downL", "upL"), this.screen.calls, "the spell button was pressed");
+		this.screen.activeCommand = true;
+		sticks = this.screen.sticks.size();
+		touch(0, PointerEvent.Action.MOVE, 300, 500, 2200);
+		touch(1, PointerEvent.Action.DOWN, 900, 300, 2300);
+		touch(0, PointerEvent.Action.MOVE, 305, 495, 2316);
+		touch(1, PointerEvent.Action.UP, 900, 300, 2360);
+		assertStickDriving(sticks);
+		assertEquals(List.of("downL", "upL", "downL", "upL"), this.screen.calls);
+		assertEquals(List.of("1800,1500", "900,300"), this.screen.points, "the target is where the finger tapped");
+		this.screen.activeCommand = false;
+		sticks = this.screen.sticks.size();
+		touch(0, PointerEvent.Action.MOVE, 310, 500, 2400);
+		idle(2416);
+		assertStickDriving(sticks);
+		touch(0, PointerEvent.Action.UP, 310, 500, 2500);
+		assertEquals(0f, this.screen.sticks.get(this.screen.sticks.size() - 1)[2], 0f, "the stick let go");
+		assertEquals(0, this.screen.centered);
+	}
+
+	/** A spell picked and then cancelled on the command card: the ground tap after it gives nothing, the stick drives on. */
+	@Test
+	void arenaStickKeepsDrivingThroughACancelledSpellAndTheGroundTapAfterItGivesNothing() {
+		startArena();
+		this.screen.kind = PointKind.GROUND;
+		touch(0, PointerEvent.Action.DOWN, 230, 500, 2000);
+		touch(0, PointerEvent.Action.MOVE, 290, 500, 2050);
+		touch(1, PointerEvent.Action.DOWN, 1800, 1500, 2100);
+		touch(1, PointerEvent.Action.UP, 1800, 1500, 2160);
+		this.screen.activeCommand = true;
+		// the cancel button of the command card
+		touch(1, PointerEvent.Action.DOWN, 1900, 1600, 2300);
+		touch(1, PointerEvent.Action.UP, 1900, 1600, 2360);
+		this.screen.activeCommand = false;
+		final int sticks = this.screen.sticks.size();
+		touch(0, PointerEvent.Action.MOVE, 300, 500, 2400);
+		touch(1, PointerEvent.Action.DOWN, 900, 300, 2500);
+		touch(1, PointerEvent.Action.UP, 900, 300, 2560);
+		idle(2600);
+		assertStickDriving(sticks);
+		assertEquals(List.of("downL", "upL", "downL", "upL"), this.screen.calls);
+		assertEquals(List.of("1800,1500", "1900,1600"), this.screen.points);
+		touch(0, PointerEvent.Action.UP, 300, 500, 2700);
+	}
+
+	/** With a unit that is not the player's own selected, a tap on an enemy while the stick drives selects the hero, then orders it. */
+	@Test
+	void arenaEnemyTapWithAForeignSelectionWhileTheStickDrivesSelectsTheHeroAndOrdersIt() {
+		startArena();
+		this.screen.roles = 0;
+		this.screen.kind = PointKind.ENEMY;
+		touch(0, PointerEvent.Action.DOWN, 230, 500, 2000);
+		touch(0, PointerEvent.Action.MOVE, 290, 500, 2050);
+		final int sticks = this.screen.sticks.size();
+		touch(1, PointerEvent.Action.DOWN, 900, 300, 2100);
+		touch(1, PointerEvent.Action.UP, 900, 300, 2160);
+		touch(0, PointerEvent.Action.MOVE, 300, 500, 2200);
+		assertStickDriving(sticks);
+		assertEquals(List.of("hero", "downR", "upR"), this.screen.calls);
+		touch(0, PointerEvent.Action.UP, 300, 500, 2300);
+	}
+
+	/**
+	 * A finger that rests on the spell's target to see its area, past the long press, while the stick drives: the spell
+	 * is cast where it lifts, as after a short tap, and not dropped.
+	 */
+	@Test
+	void arenaSpellTargetHeldStillWhileTheStickDrivesIsCastWhereTheFingerLifts() {
+		startArena();
+		this.screen.kind = PointKind.GROUND;
+		touch(0, PointerEvent.Action.DOWN, 230, 500, 2000);
+		touch(0, PointerEvent.Action.MOVE, 290, 500, 2050);
+		this.screen.activeCommand = true;
+		touch(1, PointerEvent.Action.DOWN, 900, 300, 2100);
+		for (long t = 2150; t < 2900; t += 50) {
+			touch(0, PointerEvent.Action.MOVE, 290 + ((t / 50) % 2), 500, t);
+		}
+		final int sticks = this.screen.sticks.size();
+		touch(1, PointerEvent.Action.UP, 900, 300, 2900);
+		touch(0, PointerEvent.Action.MOVE, 295, 500, 2950);
+		assertStickDriving(sticks);
+		assertEquals(List.of("downL", "upL"), this.screen.calls);
+		assertEquals(List.of("900,300"), this.screen.points);
+		touch(0, PointerEvent.Action.UP, 295, 500, 3000);
+	}
+
+	/** Resting on the target and then sliding the finger aims on with it, and the spell goes where it lifts. */
+	@Test
+	void arenaSpellTargetHeldAndThenSlidAimsWithTheFinger() {
+		startArena();
+		this.screen.kind = PointKind.GROUND;
+		this.screen.activeCommand = true;
+		touch(1, PointerEvent.Action.DOWN, 900, 300, 2100);
+		idle(2900);
+		touch(1, PointerEvent.Action.MOVE, 1000, 350, 2950);
+		touch(1, PointerEvent.Action.MOVE, 1010, 355, 3000);
+		touch(1, PointerEvent.Action.UP, 1010, 355, 3050);
+		assertEquals(List.of("downL", "upL"), this.screen.calls);
+		assertEquals(List.of("1010,355"), this.screen.points);
+	}
+
+	/** The same rest on a spell's target with the Smart scheme casts once, with no select after it. */
+	@Test
+	void smartSpellTargetHeldStillIsCastOnceWhereTheFingerLifts() {
+		start(ControlScheme.TOUCH);
+		this.router.setTouchLayout(TouchLayout.SMART);
+		this.screen.roles = TapOrders.MOVABLE | TapOrders.ARMY;
+		this.screen.kind = PointKind.GROUND;
+		this.screen.activeCommand = true;
+		this.screen.castClearsCommand = true;
+		touch(0, PointerEvent.Action.DOWN, 900, 300, 2100);
+		idle(2900);
+		touch(0, PointerEvent.Action.UP, 900, 300, 2950);
+		idle(3500);
+		assertEquals(List.of("downL", "upL"), this.screen.calls);
+	}
+
+	/** A rest on the command card while a spell is picked only shows its tip: nothing is cast. */
+	@Test
+	void spellPickedAndAFingerRestingOnTheCommandCardCastsNothing() {
+		startArena();
+		this.screen.activeCommand = true;
+		touch(1, PointerEvent.Action.DOWN, 1800, 1500, 2100);
+		idle(2900);
+		touch(1, PointerEvent.Action.UP, 1800, 1500, 2950);
+		assertEquals(List.of(), this.screen.calls);
 	}
 }

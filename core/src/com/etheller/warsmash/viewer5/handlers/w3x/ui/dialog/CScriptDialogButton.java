@@ -3,6 +3,7 @@ package com.etheller.warsmash.viewer5.handlers.w3x.ui.dialog;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.etheller.interpreter.ast.util.EventLists;
 import com.etheller.interpreter.ast.scope.trigger.RemovableTriggerEvent;
 import com.etheller.interpreter.ast.scope.trigger.Trigger;
 import com.etheller.interpreter.ast.util.AllocatedHandle;
@@ -69,7 +70,7 @@ public class CScriptDialogButton extends AllocatedHandle {
 	}
 
 	public void click(final CScriptDialog dialog) {
-		for (final Trigger trigger : new ArrayList<>(this.eventTriggers)) {
+		for (final Trigger trigger : EventLists.firing(this.eventTriggers)) {
 			final CommonTriggerExecutionScope scope = CommonTriggerExecutionScope
 					.triggerDialogScope(JassGameEventsWar3.EVENT_DIALOG_BUTTON_CLICK, trigger, dialog, this);
 			dialog.getGlobalScope().queueTrigger(null, null, trigger, scope, scope);

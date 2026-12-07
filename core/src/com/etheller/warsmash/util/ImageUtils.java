@@ -503,6 +503,19 @@ public final class ImageUtils {
 				imageInfo.isNeedsSRGBFix());
 	}
 
+	/** The mean alpha, 0 to 1, of the first pixelCount RGBA pixels. */
+	public static float meanOpacity(final ByteBuffer rgba, final int pixelCount) {
+		final int count = Math.min(pixelCount, rgba.limit() / BYTES_PER_PIXEL);
+		if (count <= 0) {
+			return 1f;
+		}
+		long sum = 0;
+		for (int i = 0; i < count; i++) {
+			sum += rgba.get((i * BYTES_PER_PIXEL) + 3) & 0xFF;
+		}
+		return sum / (255f * count);
+	}
+
 	public static final class RgbaImage {
 		private final int width;
 		private final int height;

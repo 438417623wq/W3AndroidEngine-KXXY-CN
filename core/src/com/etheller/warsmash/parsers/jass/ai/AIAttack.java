@@ -37,6 +37,7 @@ final class AIAttack {
 	private static final float ENGAGE_RADIUS = 340f;
 	private static final float CREEP_ENGAGE_RADIUS = 550f;
 	private static final float ATTACKER_RADIUS = 1200f;
+	private static final int CAMPAIGN_NEXT_TARGET_READINESS = 50;
 	private static final int GIVE_UP_TICKS = CTimer.wholeSteps(60);
 	private static final int SUICIDE_DEPART_TICKS = CTimer.wholeSteps(7.5f);
 	private static final War3ID[] SIEGE_UNITS = { War3ID.fromString("ushd"), War3ID.fromString("umtw"),
@@ -158,7 +159,7 @@ final class AIAttack {
 		if (!ai.attackCaptain.isRequestsFull()) {
 			return false;
 		}
-		if (!ai.attackCaptain.hasGoal()) {
+		if (!ai.attackCaptain.hasGoal() && !(ai.isCampaign() && isCaptainInCombat(ai, true))) {
 			for (final CUnit unit : ai.attackCaptain.getMembers()) {
 				if (!isGathered(ai, unit)) {
 					return false;
@@ -496,7 +497,9 @@ final class AIAttack {
 			// building (or unit) of that player.
 			final CUnit next = ai.suicideTarget == null ? null
 					: nearestUnitOf(ai, ai.suicideTarget.getId(), ai.suicideBuildings);
-			if ((next != null) && !ai.unreachable.contains(next) && !isAcrossWater(ai, next.getX(), next.getY())) {
+			// Measured with a campaign AI: a wave worn down below half its life goes home once its target is down.
+			if ((next != null) && !ai.unreachable.contains(next) && !isAcrossWater(ai, next.getX(), next.getY())
+					&& (!ai.isCampaign() || (getCaptainReadinessHP(ai) >= CAMPAIGN_NEXT_TARGET_READINESS))) {
 				attack.setGoal(next, next.getX(), next.getY());
 			}
 			else {
@@ -528,11 +531,12 @@ final class AIAttack {
 			// Measured: a group that has reached a point goal walks home with the plain move.
 			goHome(ai, OrderIds.move);
 		}
-		// Measured: a group that took on enemies on its way and has finished them does not go on to its goal; it
-		// retreats home at once. Enemies it has not fought do not hold it back: a member that already walks up to
-		// one would keep the whole group out of the retreat.
-		if (attack.hasGoal() && !attack.getMembers().isEmpty() && (ai.fightGeneration == attack.getGeneration())
-				&& !isEngaged(ai)) {
+		// Measured with a melee AI: a group that took on enemies on its way and has finished them does not go on to its
+		// goal; it retreats home at once. Only the wave of a campaign AI sent with a suicide order goes on; one sent
+		// with AttackMoveXY retreats as well. Enemies it has not fought do not hold it
+		// back: a member that already walks up to one would keep the whole group out of the retreat.
+		if (!(ai.isCampaign() && (ai.suicideTarget != null)) && attack.hasGoal() && !attack.getMembers().isEmpty()
+				&& (ai.fightGeneration == attack.getGeneration()) && !isEngaged(ai)) {
 			retreat(ai);
 		}
 		final boolean departing = attack.hasGoal() && (ai.ticks < ai.departTick);
@@ -558,9 +562,10 @@ final class AIAttack {
 			}
 			ai.gatherOrdered.addAll(orderGroup(ai, gathering, OrderIds.AImove, home.x, home.y));
 		}
-		else if (!attack.isRetreating()) {
-			// Measured: a group on its way to gather that meets enemies turns on them with an attack-move and walks
-			// on to its place once they are gone; the AI move alone would walk it on through them.
+		else if (ai.isCampaign() && !attack.isRetreating()) {
+			// Measured with a campaign AI: a group on its way to gather that meets enemies turns on them with an
+			// attack-move and walks on to its place once they are gone; the AI move alone would walk it on through
+			// them. A melee AI keeps walking.
 			for (final CUnit unit : attack.getMembers()) {
 				if (!isAboard(ai, unit) && !unit.getUnitType().getAttacks().isEmpty()
 						&& ai.gatherOrdered.contains(unit) && AIUnits.isAIMoving(unit)

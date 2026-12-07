@@ -12,7 +12,8 @@ import com.etheller.interpreter.ast.definition.JassNativeDefinitionBlock;
 /**
  * Which natives a map's script may declare itself. The original game refuses the whole script when it declares a
  * native twice (one common.j already has) or one the game does not know; the natives common.ai declares are known to
- * every script, so a map may declare those.
+ * every script, so a map may declare those. The natives of the custom map platforms (Dz, EX and JN) are made by the
+ * engine for the maps written for them, so a map may declare those too.
  */
 final class MapScriptNatives {
 	private static final Pattern NATIVE_DECLARATION = Pattern.compile("(?m)^\\s*(?:constant\\s+)?native\\s+(\\w+)");
@@ -52,7 +53,7 @@ final class MapScriptNatives {
 			if (known.contains(name)) {
 				return "Native " + name + " is declared twice";
 			}
-			if (!sharedWithAI.contains(name)) {
+			if (!sharedWithAI.contains(name) && !PlatformNatives.provides(name)) {
 				return "Native " + name + " does not exist";
 			}
 		}

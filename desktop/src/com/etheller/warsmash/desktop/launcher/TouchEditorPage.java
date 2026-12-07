@@ -1,0 +1,130 @@
+package com.etheller.warsmash.desktop.launcher;
+
+import com.badlogic.gdx.utils.Align;
+import com.etheller.warsmash.input.touch.TouchHudEditor;
+import com.etheller.warsmash.input.touch.TouchHudGeometry;
+import com.etheller.warsmash.input.touch.TouchHudLayout;
+import com.etheller.warsmash.input.touch.TouchHudLayout.Element;
+import com.etheller.warsmash.launcher.EngineSettings;
+import com.etheller.warsmash.launcher.LauncherBoard;
+
+/**
+ * The editor of the touch buttons on a picture of the game screen, in the launcher's Options: the same editor model the
+ * game and the Android launcher use. Every change is kept at once.
+ */
+final class TouchEditorPage {
+	private final EngineSettings engine;
+	private final TouchHudEditor editor;
+	private final float[] screen = new float[5];
+	private final float[] handle = new float[2];
+	private boolean held;
+
+	TouchEditorPage(final EngineSettings engine, final float aspect) {
+		this.engine = engine;
+		TouchHudGeometry.visible(aspect, engine.hudScalePercent() / 100f, this.screen);
+		this.editor = new TouchHudEditor(engine.touchHudLayout(), this.screen[0], this.screen[1], this.screen[2],
+				this.screen[3], this.screen[4]);
+		this.editor.restrictTo(Element.GROUPS, Element.SHIFT, Element.IDLE, Element.HEROES);
+	}
+
+	/** @return whether the editor is done and the Options page comes back */
+	boolean draw(final Gui g, final LauncherBoard b, final String mirror, final String reset, final String done,
+			final Runnable click) {
+		final float pf = b.pageFrame;
+		g.panel(b.contentX, b.contentY, b.contentW, b.contentH, pf);
+		final float buttonH = b.tablet ? 96 : 64;
+		final float gap = b.tablet ? 28 : 16;
+		final float x0 = b.contentX + pf + gap;
+		final float y0 = b.contentY + pf + gap;
+		final float w = b.contentW - (2 * (pf + gap));
+		final float previewH = b.contentH - (2 * (pf + gap)) - buttonH - gap;
+		final float aspect = (this.screen[1] - this.screen[0]) / this.screen[2];
+		float pw = w;
+		float ph = pw / aspect;
+		if (ph > previewH) {
+			ph = previewH;
+			pw = ph * aspect;
+		}
+		final float ax = x0 + ((w - pw) / 2);
+		final float ay = y0 + ((previewH - ph) / 2);
+		final float unit = ph / this.screen[2];
+
+		g.fill(ax, ay, pw, ph, 0xFF263E22);
+		g.fill(ax, ay + ph - (this.screen[3] * unit), pw, this.screen[3] * unit, 0xFF2A211B);
+		g.fill(ax + ((0.01f - this.screen[0]) * unit), ay + ph - (0.12f * unit), 0.14f * unit, 0.11f * unit, 0xFF14281E);
+		g.fill(ax + ((0.60f - this.screen[0]) * unit), ay + ph - (0.12f * unit), 0.19f * unit, 0.11f * unit, 0xFF1A1A1A);
+
+		final int state = g.hit("touchPreview", ax, ay, pw, ph);
+		final boolean down = (state & Gui.HELD) != 0;
+		final float designX = this.screen[0] + ((g.mouseX - ax) / unit);
+		final float designY = ((ay + ph) - g.mouseY) / unit;
+		if (down && !this.held) {
+			this.editor.press(designX, designY);
+		}
+		else if (down) {
+			this.editor.drag(designX, designY);
+		}
+		else if (this.held) {
+			this.editor.release();
+			this.engine.setTouchHudLayout(this.editor.layout());
+		}
+		this.held = down;
+
+		final Element selected = this.editor.selected();
+		for (final Element element : Element.values()) {
+			if (!this.editor.isEditable(element)) {
+				continue;
+			}
+			final float[] at = this.editor.rect(element);
+			final float left = ax + ((at[0] - this.screen[0]) * unit);
+			final float top = (ay + ph) - ((at[1] + at[3]) * unit);
+			final int color = element == selected ? g.palette.gold : g.palette.text;
+			g.fill(left, top, at[2] * unit, at[3] * unit, (color & 0x00FFFFFF) | (element == selected ? 0x38000000 : 0x1E000000));
+			g.outline(left, top, at[2] * unit, at[3] * unit, Math.max(2, unit * 0.003f), color);
+			final String label = element == Element.SHIFT ? "Shift"
+					: element == Element.IDLE ? "Idle" : "";
+			if (!label.isEmpty()) {
+				g.text(label, left, top, at[2] * unit, at[3] * unit,
+						Math.max(14, unit * 0.026f), color, Align.center);
+			}
+			if (element == Element.HEROES) {
+				final float step = (at[3] * unit) * TouchHudGeometry.HERO_BUTTON_STEP
+						/ (((TouchHudGeometry.HERO_BAR_SIZE - 1) * TouchHudGeometry.HERO_BUTTON_STEP)
+								+ TouchHudGeometry.HERO_BUTTON_SIZE);
+				for (int i = 0; i < TouchHudGeometry.HERO_BAR_SIZE; i++) {
+					g.outline(left, top + (i * step), at[2] * unit, at[2] * unit, Math.max(1.5f, unit * 0.002f), color);
+				}
+			}
+			this.editor.handle(element, this.handle);
+			final float half = TouchHudEditor.HANDLE_REACH * unit / 2;
+			g.fill(ax + ((this.handle[0] - this.screen[0]) * unit) - half, ((ay + ph) - (this.handle[1] * unit)) - half,
+					2 * half, 2 * half, color);
+		}
+
+		final float buttonW = Math.min(b.tablet ? 460 : 300, (w - (2 * gap)) / 3);
+		final float rowW = (3 * buttonW) + (2 * gap);
+		final float by = y0 + previewH + gap;
+		final float bx = x0 + ((w - rowW) / 2);
+		final float size = b.tablet ? 34 : 24;
+		if (g.button("touchMirror", mirror, bx, by, buttonW, buttonH, size, Gui.TONE_NORMAL)) {
+			click.run();
+			this.editor.mirror();
+			this.engine.setTouchHudLayout(this.editor.layout());
+		}
+		if (g.button("touchReset", reset, bx + buttonW + gap, by, buttonW, buttonH, size, Gui.TONE_NORMAL)) {
+			click.run();
+			this.editor.reset();
+			this.engine.setTouchHudLayout(this.editor.layout());
+		}
+		if (g.button("touchDone", done, bx + (2 * (buttonW + gap)), by, buttonW, buttonH, size, Gui.TONE_CONFIRM)) {
+			click.run();
+			this.engine.setTouchHudLayout(this.editor.layout());
+			return true;
+		}
+		return false;
+	}
+
+	TouchHudLayout layout() {
+		return this.editor.layout();
+	}
+}

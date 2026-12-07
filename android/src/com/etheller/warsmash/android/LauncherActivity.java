@@ -50,7 +50,9 @@ import android.widget.TextView;
 import com.badlogic.gdx.backends.android.AndroidApplication;
 import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration;
 import com.badlogic.gdx.math.Rectangle;
+import com.etheller.warsmash.launcher.ProfileData;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CCampaignProgress;
+import com.etheller.warsmash.viewer5.handlers.w3x.ui.menu.CampaignCatalog;
 import com.etheller.warsmash.GlueBackdropRenderer;
 import com.etheller.warsmash.launcher.CampaignChoice;
 import com.etheller.warsmash.launcher.DataFolderCheck;
@@ -64,8 +66,11 @@ import net.warsmash.lan.maps.LanMapIndex;
 import com.etheller.warsmash.launcher.LauncherBoard;
 import com.etheller.warsmash.launcher.LauncherKeys;
 import com.etheller.warsmash.launcher.LauncherLanguage;
+import com.etheller.warsmash.launcher.ProfileProgress;
+import com.etheller.warsmash.launcher.ProgressDelta;
 import com.etheller.warsmash.launcher.ScenePlacement;
 import com.etheller.warsmash.launcher.SkinArt;
+import com.etheller.warsmash.launcher.SkinChoice;
 import com.etheller.warsmash.units.DataTable;
 import com.etheller.warsmash.viewer5.FogSettings;
 
@@ -104,6 +109,8 @@ public class LauncherActivity extends AndroidApplication {
 	static final int PAGE_PROFILE = 7;
 	static final int PAGE_REPLAY = 8;
 	static final int PAGE_LAN = 9;
+	/** Only a page to return to: the profile on its Matches tab, where a replay started from a game's card ends. */
+	static final int PAGE_PROFILE_MATCHES = 10;
 
 	/** The layer of the live scene: the page's backdrop. */
 	static final int LAYER_PAGE = 0;
@@ -157,6 +164,12 @@ public class LauncherActivity extends AndroidApplication {
 	final LoadPage loadPage = new LoadPage(this);
 	final ReplayPage replayPage = new ReplayPage(this);
 	final ProfilePage profilePage = new ProfilePage(this);
+	final ProfileToasts toasts = new ProfileToasts(this);
+	/** The profile whose newest game is not yet worked out for the notices of what it added; null when there is none. */
+	private String returnDeltaOf;
+	/** What the game that returned added to its profile, and the profile's data with it; null when nothing is known. */
+	private ProgressDelta returnDelta;
+	private ProfileData returnData;
 	final LanPage lanPage = new LanPage(this);
 	final LobbyPage lobbyPage = new LobbyPage(this);
 	final LauncherDialogs dialogs = new LauncherDialogs(this);
@@ -261,6 +274,7 @@ public class LauncherActivity extends AndroidApplication {
 		}
 		this.preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE);
 		this.profiles = new Profiles(this, this.preferences);
+		new Thread(() -> CrashLogs.clearLegacyCopies(getApplicationContext(), this.preferences), "crash-copies").start();
 		final File iniFile = SkinCache.iniFile(this);
 		try {
 			this.ini = iniFile.isFile() ? AndroidLauncher.loadWarsmashIni(iniFile) : null;
@@ -386,13 +400,30 @@ public class LauncherActivity extends AndroidApplication {
 		}
 		final GameResult result = this.returned;
 		final boolean lanSource = (result != null) && LaunchRequest.SOURCE_LAN.equals(result.source);
+		final CampaignCatalog catalog = this.campaigns == null ? null : this.campaigns.catalog;
 		if ((result != null) && (LaunchRequest.SOURCE_CUSTOM.equals(result.source) || lanSource) && !result.failed()
 				&& !"exit".equals(result.result) && !result.profile.isEmpty()) {
 			// A LAN game counts too; a random race is counted as the race it drew.
 			final int played = (result.race > 0) && (result.race < RACES.length) ? result.race
 					: lanSource ? 0 : this.preferences.getInt(KEY_LAUNCH_RACE, 0);
-			this.profiles.record(result.profile, result.result, played);
+			if (!lanSource) {
+				// The Random series of the achievements counts the lobby's choice, not the race the game drew.
+				result.chosenRace = this.preferences.getInt(KEY_LAUNCH_RACE, 0);
+			}
+			// The match log first: its first game takes over the older statistics, which must not hold this game yet.
+			this.profiles.recordMatch(result, played, catalog);
+			if (!result.cheat) {
+				// The older statistics, which an older launcher reads, count no game after a cheat.
+				this.profiles.record(result.profile, result.result, played);
+			}
 		}
+		else if (result != null) {
+			this.profiles.recordMatch(result, result.race, catalog);
+		}
+		this.returnDelta = null;
+		this.returnData = null;
+		this.returnDeltaOf = com.etheller.warsmash.launcher.Profiles.logs(result) ? result.profile : null;
+		this.toasts.markDirty();
 		final SharedPreferences.Editor editor = this.preferences.edit().remove(KEY_LAUNCHED);
 		if (CampaignResult.returnsToCampaign(this.returned) && (this.returned.campaign >= 0)
 				&& (this.preferences.getInt(KEY_CAMPAIGN, -1) != this.returned.campaign)) {
@@ -408,6 +439,87 @@ public class LauncherActivity extends AndroidApplication {
 			editor.remove(KEY_MISSION);
 		}
 		editor.apply();
+	}
+
+	/**
+	 * What the game that just returned added to its profile, worked out once, when the campaigns are known. Its notices
+	 * (a new tier, a new level, achievements) are put in the profile's file, where {@link ProfileToasts} takes them
+	 * from. Null when the game gave nothing to tell of or the campaigns are not known yet.
+	 */
+	ProgressDelta returnDelta() {
+		if ((this.returnDeltaOf != null) && (this.campaigns != null)) {
+			final String name = this.returnDeltaOf;
+			this.returnDeltaOf = null;
+			final ProfileData data = ProfileData.load(this.profiles, name, this.campaigns, this.catalog.achievementDefs());
+			final ProgressDelta delta = data.lastGameDelta();
+			this.returnData = data;
+			this.returnDelta = delta;
+			if (delta != null) {
+				for (final ProgressDelta.Toast toast : delta.toasts()) {
+					data.progress.pending.add(toast.encode());
+				}
+				data.progress.write(new File(this.profiles.folder(name), ProfileProgress.FILE));
+				this.toasts.markDirty();
+			}
+		}
+		return this.returnDelta;
+	}
+
+	private boolean deltaRunning;
+	private final java.util.List<Runnable> deltaWaiters = new java.util.ArrayList<>();
+
+	/** Whether a returned game's gains are still to be worked out (or are being) before {@link #returnDelta()} is known. */
+	boolean returnDeltaBusy() {
+		return this.deltaRunning || ((this.returnDeltaOf != null) && (this.campaigns != null));
+	}
+
+	/**
+	 * Works the returned game out on a background thread, as the profile's log may be long, then runs {@code then} on
+	 * the interface thread; at once when there is nothing to work out.
+	 */
+	void returnDeltaThen(final Runnable then) {
+		if (this.deltaRunning) {
+			this.deltaWaiters.add(then);
+			return;
+		}
+		if ((this.returnDeltaOf == null) || (this.campaigns == null)) {
+			then.run();
+			return;
+		}
+		final String name = this.returnDeltaOf;
+		this.returnDeltaOf = null;
+		this.deltaRunning = true;
+		this.deltaWaiters.add(then);
+		final GameCatalog.Campaigns known = this.campaigns;
+		final com.etheller.warsmash.launcher.AchievementDefs defs = this.catalog.achievementDefs();
+		new Thread(() -> {
+			final ProfileData data = ProfileData.load(this.profiles, name, known, defs);
+			final ProgressDelta delta = data.lastGameDelta();
+			if (delta != null) {
+				for (final ProgressDelta.Toast toast : delta.toasts()) {
+					data.progress.pending.add(toast.encode());
+				}
+				data.progress.write(new File(this.profiles.folder(name), ProfileProgress.FILE));
+			}
+			runOnUiThread(() -> {
+				this.returnData = data;
+				this.returnDelta = delta;
+				this.deltaRunning = false;
+				if (delta != null) {
+					this.toasts.markDirty();
+				}
+				final java.util.List<Runnable> waiting = new java.util.ArrayList<>(this.deltaWaiters);
+				this.deltaWaiters.clear();
+				for (final Runnable waiter : waiting) {
+					waiter.run();
+				}
+			});
+		}, "profile-delta").start();
+	}
+
+	/** The data of the profile whose game returned, as {@link #returnDelta()} read it. */
+	ProfileData returnData() {
+		return this.returnData;
 	}
 
 	/** The dialog a return brings, once the page it returns to is shown. */
@@ -431,13 +543,12 @@ public class LauncherActivity extends AndroidApplication {
 	}
 
 	/**
-	 * The skin the player chose; Reforged only while the game data has its interface. A classic cache that Android
-	 * cleared cannot tell, so the choice is kept and the classic skin used until the preparation finds out again.
+	 * The skin the player chose, else the one that goes with the game data; Reforged only while the game data has its
+	 * interface. A classic cache that Android cleared cannot tell, so the classic skin is used until the preparation
+	 * finds out again.
 	 */
-	private String chosenSkin() {
-		final String skin = this.preferences.getString(KEY_SKIN, SkinArt.CLASSIC_SKIN);
-		return SkinArt.REFORGED_SKIN.equals(skin) && SkinCache.hasReforged(this) ? SkinArt.REFORGED_SKIN
-				: SkinArt.CLASSIC_SKIN;
+	String chosenSkin() {
+		return SkinChoice.resolve(this.preferences.getString(KEY_SKIN, null), SkinCache.hasReforged(this));
 	}
 
 	@Override
@@ -644,6 +755,8 @@ public class LauncherActivity extends AndroidApplication {
 		return Math.round(design * this.scale);
 	}
 
+	static final String HINT_TAG = "launcher-hint";
+
 	void setPage(final FrameLayout view, final int kind) {
 		for (final BackdropView backdrop : this.backdrops) {
 			backdrop.stop();
@@ -661,6 +774,12 @@ public class LauncherActivity extends AndroidApplication {
 			this.campaignResult = null;
 		}
 		this.generation++;
+		// A tip belongs to the page it was shown on.
+		for (int i = this.root.getChildCount() - 1; i >= 0; i--) {
+			if (HINT_TAG.equals(this.root.getChildAt(i).getTag())) {
+				this.root.removeViewAt(i);
+			}
+		}
 		final int at = previous != null ? this.root.indexOfChild(previous) + 1 : this.sceneView != null ? 1 : 0;
 		this.root.addView(view, at, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 				ViewGroup.LayoutParams.MATCH_PARENT));
@@ -674,6 +793,7 @@ public class LauncherActivity extends AndroidApplication {
 			}
 		}
 		loadClicks();
+		this.toasts.poke();
 		if (this.resumed) {
 			for (final BackdropView backdrop : this.backdrops) {
 				backdrop.play();
@@ -746,7 +866,10 @@ public class LauncherActivity extends AndroidApplication {
 			this.replayPage.showReplays();
 			break;
 		case PAGE_PROFILE:
-			this.profilePage.showProfile(null);
+			this.profilePage.showProfile();
+			break;
+		case PAGE_PROFILE_MATCHES:
+			this.profilePage.showTab(ProfileSummaryPage.TAB_MATCHES);
 			break;
 		case PAGE_LAN:
 			this.lanPage.showLan();
@@ -835,7 +958,7 @@ public class LauncherActivity extends AndroidApplication {
 		// Only one game runs at a time: this is where every page's start action ends up.
 		final LaunchGuard.Blocked blocked = LaunchGuard.check(request);
 		if (blocked != null) {
-			this.lanPage.showBlocked(blocked);
+			this.lanPage.showBlocked(blocked, () -> launchGame(request, returnPage));
 			return;
 		}
 		if (this.launching || this.checkingMap || isFinishing()) {
@@ -873,7 +996,7 @@ public class LauncherActivity extends AndroidApplication {
 	private void beginLaunch(final LaunchRequest request, final int returnPage) {
 		final LaunchGuard.Blocked blocked = LaunchGuard.check(request);
 		if (blocked != null) {
-			this.lanPage.showBlocked(blocked);
+			this.lanPage.showBlocked(blocked, () -> launchGame(request, returnPage));
 			return;
 		}
 		// A second tap while the first one starts the game would start another game in the same process.
@@ -971,12 +1094,18 @@ public class LauncherActivity extends AndroidApplication {
 	}
 
 	void openGameData() {
+		openGameData(false);
+	}
+
+	/** @param importFile the data window asks for a package to import at once */
+	void openGameData(final boolean importFile) {
 		if (isFinishing()) {
 			// A second tap before this window is gone would open the data folder window twice.
 			return;
 		}
 		final Intent intent = new Intent(this, DataFolderActivity.class);
 		intent.putExtra(DataFolderActivity.EXTRA_OPEN, true);
+		intent.putExtra(DataFolderActivity.EXTRA_IMPORT_FILE, importFile);
 		startActivity(intent);
 		finish();
 	}

@@ -32,6 +32,11 @@ public interface CPlayerJass {
 
 	void setController(CMapControl mapControl);
 
+	/** Marks a computer the map itself set, as opposed to one a lobby chose. */
+	void setMapComputer(boolean mapComputer);
+
+	boolean isMapComputer();
+
 	void setSlotState(CPlayerSlotState slotState);
 
 	void setAIDifficulty(AIDifficulty aiDifficulty);
@@ -45,6 +50,9 @@ public interface CPlayerJass {
 	float getHandicap();
 
 	int getStartLocationIndex();
+
+	/** False for a slot no script or lobby gave a start location; the script then reads -1. */
+	boolean isStartLocationAssigned();
 
 	int getColor();
 

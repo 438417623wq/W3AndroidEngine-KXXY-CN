@@ -112,21 +112,28 @@ public class RenderProjectile implements RenderEffect {
 			final float halfStartingDistance = startingDistance / 2f;
 
 			final float dtsz = this.targetHeight - this.startingHeight;
-			final float d1z = dtsz / (halfStartingDistance * 2);
 			this.totalTravelDistance += speed;
-			final float dz = d1z * this.totalTravelDistance;
+			if (halfStartingDistance > 0) {
+				final float d1z = dtsz / (halfStartingDistance * 2);
+				final float dz = d1z * this.totalTravelDistance;
 
-			final float distanceToPeak = this.totalTravelDistance - halfStartingDistance;
-			final float normPeakDist = distanceToPeak / halfStartingDistance;
-			final float currentHeightPercentage = 1 - (normPeakDist * normPeakDist);
-			final float arcCurrentHeight = currentHeightPercentage * this.arcPeakHeight;
-			this.z = this.startingHeight + dz + arcCurrentHeight;
+				final float distanceToPeak = this.totalTravelDistance - halfStartingDistance;
+				final float normPeakDist = distanceToPeak / halfStartingDistance;
+				final float currentHeightPercentage = 1 - (normPeakDist * normPeakDist);
+				final float arcCurrentHeight = currentHeightPercentage * this.arcPeakHeight;
+				this.z = this.startingHeight + dz + arcCurrentHeight;
 
-			if (!this.done) {
-				this.yaw = (float) StrictMath.atan2(dyToTarget, dxToTarget);
+				if (!this.done) {
+					this.yaw = (float) StrictMath.atan2(dyToTarget, dxToTarget);
 
-				final float slope = (-2 * (normPeakDist) * this.arcPeakHeight) / halfStartingDistance;
-				this.pitch = (float) StrictMath.atan2(slope + d1z, 1);
+					final float slope = (-2 * (normPeakDist) * this.arcPeakHeight) / halfStartingDistance;
+					this.pitch = (float) StrictMath.atan2(slope + d1z, 1);
+				}
+			}
+			else {
+				// Launched onto its own position: there is no path to arc over, the projectile is already at the impact point.
+				this.z = this.targetHeight;
+				this.pitch = 0;
 			}
 		}
 		if (this.done) {

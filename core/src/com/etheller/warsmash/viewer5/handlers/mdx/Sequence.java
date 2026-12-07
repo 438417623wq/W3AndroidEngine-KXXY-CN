@@ -42,7 +42,8 @@ public class Sequence {
 		populateTags(this.primaryTags, this.secondaryTags, this.sequence.name);
 	}
 
-	public static void populateTags(final EnumSet<AnimationTokens.PrimaryTag> primaryTags,
+	/** @return whether every word of the name was a tag; a name with other words is a sequence's own name */
+	public static boolean populateTags(final EnumSet<AnimationTokens.PrimaryTag> primaryTags,
 			final EnumSet<AnimationTokens.SecondaryTag> secondaryTags, final String name) {
 		primaryTags.clear();
 		secondaryTags.clear();
@@ -58,8 +59,9 @@ public class Sequence {
 				secondaryTags.add(secondaryTag);
 				continue;
 			}
-			break;
+			return false;
 		}
+		return true;
 	}
 
 	public static AnimationTokens.PrimaryTag any(final EnumSet<AnimationTokens.PrimaryTag> primaryTags) {

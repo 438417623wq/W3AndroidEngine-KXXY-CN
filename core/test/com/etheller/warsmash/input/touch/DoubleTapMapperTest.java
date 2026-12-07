@@ -156,7 +156,7 @@ class DoubleTapMapperTest {
 		}
 
 		@Override
-		public void zoomStep(final int direction) {
+		public void zoom(final float steps) {
 		}
 
 		@Override
@@ -180,16 +180,16 @@ class DoubleTapMapperTest {
 	void setUp() {
 		this.target = new FakeTarget();
 		this.recorder = new Recorder();
-		final TouchSettings settings = doubleTapSettings(TouchStyle.DOUBLE_TAP);
+		final TouchSettings settings = doubleTapSettings();
 		this.mapper = new DoubleTapMapper(this.recorder, settings, () -> this.target, this.clock::get, false);
 		this.recognizer = new GestureRecognizer(settings, this.mapper);
 	}
 
-	private static TouchSettings doubleTapSettings(final TouchStyle style) {
+	private static TouchSettings doubleTapSettings() {
 		final TouchSettings d = TouchSettings.defaults(DENSITY, ControlScheme.TOUCH);
 		return new TouchSettings(d.tapSlopPx, d.penSlopPx, d.tapMaxMs, d.longPressMs, d.twoFingerWindowMs,
 				d.twoFingerTapMs, d.pinchStartRatio, d.pinchStepRatio, d.buildAimOffsetPx, d.ghostTapRadiusPx,
-				d.palmTouchMajorPx, d.penFingerPolicy, d.palmRejection, ControlScheme.TOUCH, style, 250, 32, d.penButton);
+				d.palmTouchMajorPx, d.penFingerPolicy, d.palmRejection, ControlScheme.TOUCH, 250, 32);
 	}
 
 	private void event(final PointerEvent.Action action, final float x, final float y, final long time) {
@@ -208,6 +208,32 @@ class DoubleTapMapperTest {
 		this.clock.set(untilTime);
 		this.recognizer.update(untilTime);
 		this.mapper.update(untilTime);
+	}
+
+	@Test
+	void doubleTapOnInterfaceNeverOrders() {
+		this.target.kindAt(100, PointKind.INTERFACE);
+		tap(100, 100, 0);
+		tap(100, 100, 150);
+		tap(100, 100, 300);
+		assertEquals(List.of("tap 100,100", "tap 100,100", "tap 100,100"), this.recorder.calls);
+	}
+
+	@Test
+	void secondTapOnInterfaceAfterHeldEnemyTapIsNoOrder() {
+		this.target.kindAt(300, PointKind.ENEMY);
+		this.target.kindAt(310, PointKind.INTERFACE);
+		tap(300, 200, 0);
+		tap(310, 200, 150);
+		assertEquals(List.of("tap 300,200", "tap 310,200"), this.recorder.calls);
+	}
+
+	@Test
+	void groundTapThenTapOnInterfaceIsNoOrder() {
+		this.target.kindAt(110, PointKind.INTERFACE);
+		tap(100, 100, 0);
+		tap(110, 100, 150);
+		assertEquals(List.of("tap 100,100", "tap 110,100"), this.recorder.calls);
 	}
 
 	@Test
@@ -334,24 +360,6 @@ class DoubleTapMapperTest {
 	}
 
 	@Test
-	void tapHoldStyleIsAPassThrough() {
-		this.mapper.setStyle(TouchStyle.TAP_HOLD);
-		this.target.kindAt(300, PointKind.ENEMY);
-		tap(300, 200, 0);
-		assertEquals(List.of("tap 300,200"), this.recorder.calls);
-		tap(300, 200, 150);
-		assertEquals(List.of("tap 300,200", "tap 300,200"), this.recorder.calls);
-	}
-
-	@Test
-	void switchingToTapHoldReleasesTheHeldClick() {
-		this.target.kindAt(300, PointKind.ENEMY);
-		tap(300, 200, 0);
-		this.mapper.setStyle(TouchStyle.TAP_HOLD);
-		assertEquals(List.of("tap 300,200"), this.recorder.calls);
-	}
-
-	@Test
 	void secondPressThatBecomesADragReleasesTheHeldClickFirst() {
 		this.target.kindAt(300, PointKind.ENEMY);
 		tap(300, 200, 0);
@@ -416,41 +424,25 @@ class DoubleTapMapperTest {
 	}
 
 	@Test
-	void penButtonDragPansTheCameraOnlyInDragMode() {
-		this.recognizer.setPenButton(PenButton.DRAG);
-		penAt(PointerEvent.Action.DOWN, 100, 100, 32, 0);
-		penAt(PointerEvent.Action.MOVE, 100, 130, 32, 20);
-		assertEquals(List.of("panStart"), this.recorder.calls);
-	}
-
-	@Test
-	void penButtonDragSetLaterInTheStrokeAlsoPans() {
-		this.recognizer.setPenButton(PenButton.DRAG);
-		penAt(PointerEvent.Action.DOWN, 100, 100, 0, 0);
-		penAt(PointerEvent.Action.MOVE, 100, 102, 32, 10);
-		penAt(PointerEvent.Action.MOVE, 100, 130, 32, 20);
-		assertEquals(List.of("panStart"), this.recorder.calls);
-	}
-
-	@Test
-	void penButtonDragStrokeWithoutButtonStillBoxSelects() {
-		this.recognizer.setPenButton(PenButton.DRAG);
-		penAt(PointerEvent.Action.DOWN, 100, 100, 0, 0);
-		penAt(PointerEvent.Action.MOVE, 100, 130, 0, 20);
-		assertEquals(List.of("dragStart 100,100"), this.recorder.calls);
-	}
-
-	@Test
-	void penButtonAsShiftOrCtrlDoesNotPan() {
+	void penButtonDragDoesNotPanTheCamera() {
 		penAt(PointerEvent.Action.DOWN, 100, 100, 32, 0);
 		penAt(PointerEvent.Action.MOVE, 100, 130, 32, 20);
 		assertEquals(List.of("dragStart 100,100"), this.recorder.calls);
-		this.recorder.calls.clear();
-		penAt(PointerEvent.Action.UP, 100, 130, 32, 30);
-		this.recognizer.setPenButton(PenButton.CTRL);
-		penAt(PointerEvent.Action.DOWN, 100, 100, 32, 100);
-		penAt(PointerEvent.Action.MOVE, 100, 130, 32, 120);
-		assertEquals(List.of("dragStart 100,100"), this.recorder.calls);
+	}
+
+	@Test
+	void penButtonTapIsTheRightClickOrder() {
+		penAt(PointerEvent.Action.DOWN, 100, 100, 32, 0);
+		penAt(PointerEvent.Action.UP, 100, 100, 32, 40);
+		assertEquals(List.of("order 100,100"), this.recorder.calls);
+	}
+
+	@Test
+	void penButtonPressedAfterTheTipTouchedStillGivesTheOrder() {
+		penAt(PointerEvent.Action.DOWN, 100, 100, 0, 0);
+		penAt(PointerEvent.Action.MOVE, 100, 101, 32, 10);
+		penAt(PointerEvent.Action.UP, 100, 101, 0, 40);
+		assertEquals(List.of("order 100,101"), this.recorder.calls);
 	}
 
 	@Test
