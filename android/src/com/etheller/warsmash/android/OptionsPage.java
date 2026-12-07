@@ -352,8 +352,8 @@ final class OptionsPage extends LauncherViews {
 					});
 			holdTip(rows, R.string.options_mouse_sensitivity, getString(R.string.options_mouse_sensitivity_tip));
 		}
-		// Fingers are a mouse under the mouse and keyboard scheme and the pen too, so no layout applies there.
-		if (!mouseScheme) {
+		// Upstream layouts configure native touch only; custom controllers keep their own settings.
+		if (engine.controlScheme(ControlScheme.TOUCH).usesNativeTouchLayout()) {
 			final TouchLayout[] layouts = TouchLayout.selectable(engine.experimentalControls());
 			radioRow(rows, R.string.options_touch_layout,
 					layoutTexts(layouts, ""),
@@ -398,7 +398,7 @@ final class OptionsPage extends LauncherViews {
 		holdTip(rows, R.string.options_palm, getString(R.string.options_palm_tip));
 		touchRow(rows, R.string.options_tap_reach, engine, "GhostTapRadiusDp", 48, 16, 96, R.string.options_dp);
 		holdTip(rows, R.string.options_tap_reach, getString(R.string.options_tap_reach_tip));
-		if (!mouseScheme) {
+		if (engine.controlScheme(ControlScheme.TOUCH).usesNativeTouchLayout()) {
 			touchRow(rows, R.string.options_magnet_tap, engine, "MagnetTapDp", 20, 0, 48, R.string.options_dp);
 			holdTip(rows, R.string.options_magnet_tap, getString(R.string.options_magnet_tap_tip));
 		}

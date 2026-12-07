@@ -11,6 +11,7 @@ import com.badlogic.gdx.utils.viewport.Viewport;
 import com.etheller.warsmash.datasources.GraphicsSettings;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.input.touch.TouchLayout;
+import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.launcher.TouchHudLayoutStore;
 import com.etheller.warsmash.launcher.CustomFolderChooser;
 import com.etheller.warsmash.launcher.LauncherOptions;
@@ -277,7 +278,8 @@ final class GameOptionsDialog {
 	 */
 	private void addTouchLayoutRow() {
 		final UIFrame above = frame("NewHeroBarsCheckBox");
-		if (!this.host.offersTouchLayoutEditor() || !TouchInputRouter.isActive() || (above == null)
+		// Create once even in a custom mode: the floating ball can change modes during this game.
+		if (!this.host.offersTouchLayoutEditor() || (TouchInputRouter.installedRouter() == null) || (above == null)
 				|| !(above.getParent() instanceof AbstractUIFrame)
 				|| (this.rootFrame.getTemplates().getFrame("EscMenuButtonTemplate") == null)) {
 			return;
@@ -290,6 +292,9 @@ final class GameOptionsDialog {
 		this.schemeButton = scheme;
 		showTouchScheme(scheme);
 		scheme.setOnClick(() -> {
+			if (!TouchInputRouter.isNativeTouch()) {
+				return;
+			}
 			final TouchHudLayoutStore store = TouchHudLayoutStore.Holder.get();
 			final TouchLayout[] all = TouchLayout.selectable((store != null) && store.experimentalControls());
 			final TouchLayout next = all[(TouchLayout.indexOf(all, TouchInputRouter.installedRouter().touchLayout()) + 1)
@@ -308,6 +313,9 @@ final class GameOptionsDialog {
 		this.editorButton = editor;
 		if (editor != null) {
 			editor.setOnClick(() -> {
+				if (!TouchInputRouter.isNativeTouch()) {
+					return;
+				}
 				close();
 				this.host.touchLayoutEditorRequested();
 			});
@@ -316,6 +324,9 @@ final class GameOptionsDialog {
 		this.multiboardButton = multiboard;
 		if (multiboard != null) {
 			multiboard.setOnClick(() -> {
+				if (!TouchInputRouter.isNativeTouch()) {
+					return;
+				}
 				final TouchHudLayoutStore store = TouchHudLayoutStore.Holder.get();
 				if (store != null) {
 					store.saveArenaMultiboard(!store.arenaMultiboard());
@@ -324,16 +335,17 @@ final class GameOptionsDialog {
 				this.host.applied();
 			});
 		}
+		showTouchScheme(scheme);
 	}
 
 	/** Whether the touch scheme in force has a layout the player can edit here: the Hero Arena stick. */
-	static boolean offersLayoutEditor(final TouchLayout layout) {
-		return layout == TouchLayout.HERO_ARENA;
+	static boolean offersLayoutEditor(final ControlScheme scheme, final TouchLayout layout) {
+		return scheme.usesNativeTouchLayout() && (layout == TouchLayout.HERO_ARENA);
 	}
 
 	/** Whether the touch scheme in force hides the multiboards until the player turns them on here: the Hero Arena. */
-	static boolean offersMultiboardChoice(final TouchLayout layout) {
-		return layout == TouchLayout.HERO_ARENA;
+	static boolean offersMultiboardChoice(final ControlScheme scheme, final TouchLayout layout) {
+		return offersLayoutEditor(scheme, layout);
 	}
 
 	private void showMultiboardChoice() {
@@ -342,7 +354,8 @@ final class GameOptionsDialog {
 		}
 		final TouchHudLayoutStore store = TouchHudLayoutStore.Holder.get();
 		final boolean shown = (store != null) && store.arenaMultiboard();
-		this.multiboardButton.setVisible(offersMultiboardChoice(TouchInputRouter.installedRouter().touchLayout()));
+		final TouchInputRouter router = TouchInputRouter.installedRouter();
+		this.multiboardButton.setVisible((router != null) && offersMultiboardChoice(router.scheme(), router.touchLayout()));
 		if (this.multiboardButton.getButtonText() instanceof StringFrame) {
 			this.rootFrame.setText((StringFrame) this.multiboardButton.getButtonText(),
 					this.rootFrame.smashString("SMASH_TOUCH_MULTIBOARD", "Multiboard:") + " "
@@ -352,9 +365,12 @@ final class GameOptionsDialog {
 	}
 
 	private void showTouchScheme(final GlueTextButtonFrame button) {
-		final TouchLayout layout = TouchInputRouter.installedRouter().touchLayout();
+		final TouchInputRouter router = TouchInputRouter.installedRouter();
+		final ControlScheme scheme = router == null ? ControlScheme.MOUSE_KEYBOARD : router.scheme();
+		final TouchLayout layout = router == null ? TouchLayout.CLASSIC : router.touchLayout();
+		button.setVisible(scheme.usesNativeTouchLayout());
 		if (this.editorButton != null) {
-			this.editorButton.setVisible(offersLayoutEditor(layout));
+			this.editorButton.setVisible(offersLayoutEditor(scheme, layout));
 		}
 		showMultiboardChoice();
 		if (this.activePanel == this.gameplayPanel) {
@@ -678,9 +694,10 @@ final class GameOptionsDialog {
 
 	private void fit() {
 		// The two touch buttons take two lines under the usual ones, so the gameplay panel is taller with them.
-		float extra = (this.touchRows && (this.activePanel == this.gameplayPanel)) ? TOUCH_ROWS_HEIGHT : 0;
+		float extra = (this.touchRows && TouchInputRouter.isNativeTouch() && (this.activePanel == this.gameplayPanel))
+				? TOUCH_ROWS_HEIGHT : 0;
 		if ((extra > 0) && (this.multiboardButton != null)
-				&& offersMultiboardChoice(TouchInputRouter.installedRouter().touchLayout())) {
+				&& this.multiboardButton.isVisible()) {
 			extra += ARENA_ROW_HEIGHT;
 		}
 		this.optionsPanel.setHeight(GameUI.convertY(this.uiViewport, PANEL_HEIGHT + extra));

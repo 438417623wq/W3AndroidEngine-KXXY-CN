@@ -24,6 +24,11 @@ public enum ControlScheme {
 		return (this == MOBA) || (this == RPG);
 	}
 
+	/** Upstream touch layouts are sublayouts of native touch, never of the custom controllers. */
+	public boolean usesNativeTouchLayout() {
+		return this == TOUCH;
+	}
+
 	/** @return the scheme the text names, or the fallback for a missing or unknown value */
 	public static ControlScheme parse(final String value, final ControlScheme fallback) {
 		if (value != null) {

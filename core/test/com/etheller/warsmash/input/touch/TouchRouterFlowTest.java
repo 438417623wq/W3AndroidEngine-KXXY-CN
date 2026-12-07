@@ -128,6 +128,11 @@ class TouchRouterFlowTest {
 		}
 
 		@Override
+		public int selectionRoles() {
+			return this.orderable ? TapOrders.MOVABLE | TapOrders.ARMY : 0;
+		}
+
+		@Override
 		public boolean hasActiveCommand() {
 			return false;
 		}
@@ -741,6 +746,105 @@ class TouchRouterFlowTest {
 		this.activeScreen = next;
 		idle(1200);
 		assertEquals(List.of("MOBA"), next.modes);
+	}
+
+	@Test
+	void changingTouchLayoutDropsPendingClicksCommandsAndCallbacks() {
+		start(ControlScheme.TOUCH, TouchStyle.DOUBLE_TAP, PenButton.SHIFT);
+		this.screen.kind = PointKind.ENEMY;
+		finger(PointerEvent.Action.DOWN, 1000);
+		finger(PointerEvent.Action.UP, 1060);
+		final Runnable delayed = this.router.bindToCurrentMode(() -> this.router.pressKey(Input.Keys.W));
+		this.router.pressKey(Input.Keys.Q);
+		this.router.setTouchLayout(TouchLayout.SMART);
+		this.router.setTouchLayout(TouchLayout.CLASSIC);
+		delayed.run();
+		idle(2000);
+		assertTrue(this.screen.calls.isEmpty(), this.screen.calls.toString());
+		assertTrue(this.screen.keyCalls.isEmpty());
+	}
+
+	@Test
+	void liveLayoutAndHoldTimeSurviveRecreatingTheTouchSession() {
+		start(ControlScheme.TOUCH, TouchStyle.DOUBLE_TAP, PenButton.SHIFT);
+		idle(500);
+		this.router.setTouchLayout(TouchLayout.SMART);
+		this.router.setBoxHoldMs(500);
+		this.router.setScheme(ControlScheme.RTS);
+		idle(600);
+		this.router.setScheme(ControlScheme.TOUCH);
+		idle(700);
+		this.screen.kind = PointKind.ENEMY;
+		finger(PointerEvent.Action.DOWN, 1000);
+		finger(PointerEvent.Action.UP, 1300);
+		assertEquals(List.of("downR", "upR"), this.screen.calls);
+	}
+
+	@Test
+	void nativeLayoutSettingsDoNotCancelHeldCustomControls() {
+		for (final ControlScheme scheme : List.of(ControlScheme.RTS, ControlScheme.MOBA, ControlScheme.RPG)) {
+			start(scheme, TouchStyle.DOUBLE_TAP, PenButton.SHIFT);
+			this.screen.mobileEnabled = true;
+			this.screen.modes.clear();
+			this.screen.keyCalls.clear();
+			this.router.pressKey(Input.Keys.Q);
+			mobileFinger(0, PointerEvent.Action.DOWN, 100);
+			this.router.setTouchLayout(TouchLayout.HERO_ARENA);
+			this.router.setBoxHoldMs(600);
+			idle(1500);
+			assertEquals(List.of(scheme.name()), this.screen.modes);
+			assertEquals(List.of("down:" + Input.Keys.Q), this.screen.keyCalls);
+			if (scheme.usesMobileControls()) {
+				assertTrue(this.screen.mobileHeld.contains(0));
+			}
+			this.router.setScheme(ControlScheme.MOUSE_KEYBOARD);
+			idle(1600);
+		}
+	}
+
+	@Test
+	void legacyTapHoldStillGivesWorldOrdersInTouchMobaAndRpg() {
+		for (final ControlScheme scheme : List.of(ControlScheme.TOUCH, ControlScheme.MOBA, ControlScheme.RPG)) {
+			start(scheme, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+			this.screen.calls.clear();
+			finger(PointerEvent.Action.DOWN, 1000);
+			idle(1400);
+			finger(PointerEvent.Action.UP, 1500);
+			assertEquals(List.of("downR", "upR"), this.screen.calls, scheme.name());
+		}
+	}
+
+	@Test
+	void nativeSmartLayoutWorksEvenWithALegacyTapHoldPreference() {
+		start(ControlScheme.TOUCH, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		this.router.setTouchLayout(TouchLayout.SMART);
+		this.screen.kind = PointKind.ENEMY;
+		finger(PointerEvent.Action.DOWN, 1000);
+		finger(PointerEvent.Action.UP, 1060);
+		assertEquals(List.of("downR", "upR"), this.screen.calls);
+		this.screen.calls.clear();
+		finger(PointerEvent.Action.DOWN, 2000);
+		idle(2400);
+		finger(PointerEvent.Action.UP, 2500);
+		assertFalse(this.screen.calls.contains("downR"), "Holding selects; it must not issue a legacy order");
+	}
+
+	@Test
+	void customWorldTapsIgnoreEverySavedNativeLayout() {
+		for (final ControlScheme scheme : List.of(ControlScheme.RTS, ControlScheme.MOBA, ControlScheme.RPG)) {
+			for (final TouchLayout layout : TouchLayout.values()) {
+				start(ControlScheme.TOUCH, TouchStyle.DOUBLE_TAP, PenButton.SHIFT);
+				this.router.setTouchLayout(layout);
+				this.router.setScheme(scheme);
+				this.screen.calls.clear();
+				this.screen.kind = PointKind.ENEMY;
+				finger(PointerEvent.Action.DOWN, 1000);
+				finger(PointerEvent.Action.UP, 1060);
+				idle(2000);
+				assertEquals(List.of("downL", "upL"), this.screen.calls, scheme + " / " + layout);
+				assertEquals(0f, TouchInputRouter.magnetTapPx(), "Native tap magnet must not change custom selection");
+			}
+		}
 	}
 
 }

@@ -176,6 +176,9 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 
 	@Override
 	public void controlSchemeChanged(final com.etheller.warsmash.input.touch.ControlScheme scheme) {
+		if (!TouchInputRouter.isHeroArenaActive()) {
+			closeArenaControls();
+		}
 		// Always tear down the departing mode before activating the incoming mode so hooks and layout stay isolated.
 		if (scheme != com.etheller.warsmash.input.touch.ControlScheme.MOBA) {
 			this.mobaAdapter.changeScheme(scheme);
@@ -2557,9 +2560,34 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 
 	/** Whether the Hero Arena scheme is in force, which brings the ring and the bar of the teams' heroes. */
 	boolean arenaSchemeOn() {
-		return TouchInputRouter.isActive()
-				&& (TouchInputRouter.installedRouter().touchLayout() == TouchLayout.HERO_ARENA)
+		return TouchInputRouter.isHeroArenaActive()
 				&& !this.war3MapViewer.isReplayPlayback();
+	}
+
+	/** Stop arena state before another controller owns the screen; shared art and fonts stay with GameUI. */
+	private void closeArenaControls() {
+		this.arenaFollow = false;
+		this.arenaHeldSlot = -1;
+		if (this.arenaLock != null) {
+			this.arenaLock.clear();
+		}
+		this.arenaLockedUnit = null;
+		this.stickDriving = false;
+		if (this.stick != null) {
+			this.stick.release();
+			this.stick = null;
+		}
+		this.stickHero = null;
+		if (this.arenaBar != null) {
+			this.arenaBar.dispose();
+			this.arenaBar = null;
+		}
+		if (this.ringView != null) {
+			this.ringView.dispose();
+			this.ringView = null;
+		}
+		this.arenaSkin = null;
+		this.arenaSource = null;
 	}
 
 	/** Whether the player has the control of the game and no menu or screen covers it. */
@@ -2714,6 +2742,13 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	 */
 	@Override
 	public void touchStick(final float right, final float up, final boolean held) {
+		if (!held || !arenaSchemeOn()) {
+			this.stickDriving = false;
+			if (this.stick != null) {
+				this.stick.release();
+			}
+			return;
+		}
 		if (this.stick == null) {
 			this.stick = new HeroStick(new HeroStick.Orders() {
 				@Override
@@ -3067,6 +3102,9 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	 * queued behind a spell the hero is casting.
 	 */
 	private boolean resumeArenaAttack(final CUnit hero, final boolean queue) {
+		if (!arenaSchemeOn()) {
+			return false;
+		}
 		final int[] target = { 0 };
 		this.war3MapViewer.whileSimulationHeld(() -> target[0] = this.arenaLock.released(this.arenaTargets));
 		if (target[0] == 0) {

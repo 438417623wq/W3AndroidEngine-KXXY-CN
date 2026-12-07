@@ -31,7 +31,7 @@ public final class RtsTouchAdapter implements GestureListener {
 	private static final float INVENTORY_DRAG_SLOPS = 2.5f;
 	/** How much one step of a pinch changes the eye distance. */
 	private static final float ZOOM_STEP = 1.08f;
-	private volatile boolean longPressOrders = true;
+	private volatile boolean longPressOrders;
 	private boolean aiming;
 	/** A drag that means nothing: from the control group bar, or from a slot without an item. */
 	private boolean inertDrag;
@@ -292,7 +292,13 @@ public final class RtsTouchAdapter implements GestureListener {
 			log("long press on interface: tooltip only");
 			return;
 		}
-		log("long press on the world: no order");
+		if (this.longPressOrders) {
+			click(processor, x, y, Input.Buttons.RIGHT);
+			log("long press on the world: right click");
+		}
+		else {
+			log("long press on the world: no order");
+		}
 	}
 
 	@Override

@@ -12,6 +12,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -206,6 +208,56 @@ class HeroArenaRouterTest {
 		start(TouchLayout.HERO_ARENA);
 		send(0, PointerEvent.Action.DOWN, 230, 500, 1000);
 		this.router.setTouchLayout(TouchLayout.SMART);
+		this.router.drain(); // Platform settings are applied on the input owner's render thread.
 		assertFalse(TouchInputRouter.ringHeld());
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = ControlScheme.class, names = { "MOUSE_KEYBOARD", "RTS", "MOBA", "RPG" })
+	void savedArenaLayoutCannotCaptureOtherModes(final ControlScheme scheme) {
+		start(TouchLayout.HERO_ARENA);
+		this.router.setScheme(scheme);
+		this.barSlot = 3;
+		send(0, PointerEvent.Action.DOWN, 230, 500, 1000);
+		assertFalse(TouchInputRouter.ringHeld(), scheme.name());
+		send(0, PointerEvent.Action.UP, 230, 500, 1060);
+		send(1, PointerEvent.Action.DOWN, 900, 40, 1200);
+		send(1, PointerEvent.Action.UP, 900, 40, 1260);
+		assertFalse(this.calls.contains("center"), scheme.name());
+		assertFalse(this.calls.contains("hold3"), scheme.name());
+		assertTrue(this.scrolls.isEmpty(), scheme.name());
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = ControlScheme.class, names = { "MOUSE_KEYBOARD", "RTS", "MOBA", "RPG" })
+	void modeSwitchReleasesBothArenaPointersBeforeAnyNewInput(final ControlScheme next) {
+		start(TouchLayout.HERO_ARENA);
+		send(0, PointerEvent.Action.DOWN, 230, 500, 1000);
+		send(0, PointerEvent.Action.MOVE, 330, 500, 1100);
+		this.barSlot = 3;
+		send(1, PointerEvent.Action.DOWN, 900, 40, 1110);
+		assertTrue(TouchInputRouter.ringHeld());
+		this.router.setScheme(next);
+		this.router.drain();
+		assertFalse(TouchInputRouter.ringHeld());
+		assertTrue(this.calls.contains("hold-1"));
+		assertEquals(0f, this.scrolls.get(this.scrolls.size() - 1)[2]);
+		this.router.setScheme(ControlScheme.TOUCH);
+		this.router.drain();
+		assertFalse(TouchInputRouter.ringHeld());
+	}
+
+	@Test
+	void changingScreensReleasesTheArenaOnItsOriginalOwner() {
+		start(TouchLayout.HERO_ARENA);
+		send(0, PointerEvent.Action.DOWN, 230, 500, 1000);
+		send(0, PointerEvent.Action.MOVE, 330, 500, 1100);
+		this.barSlot = 3;
+		send(1, PointerEvent.Action.DOWN, 900, 40, 1110);
+		this.screen = new com.badlogic.gdx.InputAdapter();
+		this.router.drain();
+		assertFalse(TouchInputRouter.ringHeld());
+		assertTrue(this.calls.contains("hold-1"), "Release belongs to the old screen");
+		assertEquals(0f, this.scrolls.get(this.scrolls.size() - 1)[2]);
 	}
 }

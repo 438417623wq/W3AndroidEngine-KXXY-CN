@@ -1,0 +1,417 @@
+{
+  "schemaVersion": 1,
+  "repository": "nikoltu/W3AndroidEngine",
+  "tag": "v0.5.321",
+  "upstreamCommit": "3fe17df78bcf597b1e8cf22b91a20ea77117ff8d",
+  "preSyncLocalCommit": "401d49e74d2127afefac92d92fa3eaadd559ea9b",
+  "integrationBase": "fdd93edeb319fb8ec18c0d1a03152f55d1381910",
+  "reviewDate": "2026-12-08",
+  "policy": "Keep compatible upstream engine, shared input and UI updates; preserve custom control ownership, settings, lifecycle and behavior.",
+  "report": "docs/releases/20261208-control-isolation-sync.md",
+  "validation": {
+    "core": {
+      "total": 2251,
+      "passed": 2210,
+      "failed": 34,
+      "skipped": 7,
+      "failureReason": "Windows Lua native library unavailable; 31 load errors and 3 Lua map-check failures"
+    },
+    "controls": {
+      "total": 310,
+      "passed": 308,
+      "failed": 0,
+      "skipped": 2
+    },
+    "androidUnitTests": {
+      "passed": 3,
+      "failed": 0
+    },
+    "androidDebugBuild": "passed",
+    "desktopCompile": "passed",
+    "deviceRegression": "pending"
+  },
+  "controlPathspecs": [
+    "android/src/com/etheller/warsmash/android/Rts*.java",
+    "android/src/com/etheller/warsmash/android/Rpg*.java",
+    "android/src/com/etheller/warsmash/android/AndroidLauncher.java",
+    "android/src/com/etheller/warsmash/android/OptionsPage.java",
+    "core/src/com/etheller/warsmash/input/touch/*.java",
+    "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUI*.java",
+    "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/*ControlAdapter.java",
+    "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/Mobile*.java",
+    "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/HeroArena*.java",
+    "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/Arena*.java",
+    "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/HeroStick.java",
+    "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/ThumbRingView.java",
+    "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/GameOptionsDialog.java",
+    "core/src/com/etheller/warsmash/WarsmashGdxMapScreen.java",
+    "core/src/com/etheller/warsmash/viewer5/handlers/w3x/camera/GameCameraManager.java",
+    "core/src/com/etheller/warsmash/viewer5/handlers/w3x/War3MapViewer.java",
+    "core/src/com/etheller/warsmash/parsers/fdf/GameUI.java",
+    "core/src/**/FontGeneratorHolder.java",
+    "core/src/com/etheller/warsmash/launcher/EngineSettings.java",
+    "core/src/com/etheller/warsmash/launcher/TouchHudLayoutStore.java"
+  ],
+  "controlBaseline": [
+    {
+      "path": "android/src/com/etheller/warsmash/android/AndroidLauncher.java",
+      "gitBlob": "fd7b2b620ea82197702f39468f49b7fd609a7a54"
+    },
+    {
+      "path": "android/src/com/etheller/warsmash/android/OptionsPage.java",
+      "gitBlob": "dc57a006ac09457912de4edc038915e719c5aa1b"
+    },
+    {
+      "path": "android/src/com/etheller/warsmash/android/RpgLayoutEditorView.java",
+      "gitBlob": "2ef382d59fcbe13b9455812823c7ad3971c23b88"
+    },
+    {
+      "path": "android/src/com/etheller/warsmash/android/RtsDialog.java",
+      "gitBlob": "c98e46b6f713d3315dc74d2d0ec5b8429925331c"
+    },
+    {
+      "path": "android/src/com/etheller/warsmash/android/RtsEditorWidgets.java",
+      "gitBlob": "ef6f60754dc5a49c1fb2a6b46c6cbd08dc8f0aa2"
+    },
+    {
+      "path": "android/src/com/etheller/warsmash/android/RtsEditToolbar.java",
+      "gitBlob": "046f1e824118bca8954d8c435415b9ae156e5cc6"
+    },
+    {
+      "path": "android/src/com/etheller/warsmash/android/RtsHaptics.java",
+      "gitBlob": "df06cb22cb2892a06669fd2a8ac261081dd4afe7"
+    },
+    {
+      "path": "android/src/com/etheller/warsmash/android/RtsIconPicker.java",
+      "gitBlob": "ecb1b87d8bda0730c8ddf057ca73b8e60e9a22da"
+    },
+    {
+      "path": "android/src/com/etheller/warsmash/android/RtsIcons.java",
+      "gitBlob": "d9afb18f77c332952046040783dba2f8ac2bf5b7"
+    },
+    {
+      "path": "android/src/com/etheller/warsmash/android/RtsKeyEditor.java",
+      "gitBlob": "6326bdf079ca820b37a2c773fca9a953c1e12dee"
+    },
+    {
+      "path": "android/src/com/etheller/warsmash/android/RtsKeyView.java",
+      "gitBlob": "a80716be01b15d9cfef337b1cb53c8ebf7fec061"
+    },
+    {
+      "path": "android/src/com/etheller/warsmash/android/RtsLayoutDialogs.java",
+      "gitBlob": "f41891e4e4a325b9d0989c6ed7295fa01aeff865"
+    },
+    {
+      "path": "android/src/com/etheller/warsmash/android/RtsLayoutTransfer.java",
+      "gitBlob": "f10469230e6a18a30eb4d5740a4b39938b7d54f7"
+    },
+    {
+      "path": "android/src/com/etheller/warsmash/android/RtsOverlay.java",
+      "gitBlob": "1146e49bf4badd7bfa29e2ba067aaf4914e66faa"
+    },
+    {
+      "path": "android/src/com/etheller/warsmash/android/RtsOverlaySettings.java",
+      "gitBlob": "2dfa43edce75cdb8325b1c360d63aade722a555b"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/CapturedMouse.java",
+      "gitBlob": "5668fae475118cc2d0e4a034a764e0bf4b1d4745"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/ControlScheme.java",
+      "gitBlob": "fb75b9626758d3e930d1c453ab118e96eb39361d"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/DoubleTapMapper.java",
+      "gitBlob": "bd097ac90e79194033b9477cd07030300cecd2c4"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/EdgeScroll.java",
+      "gitBlob": "33dbd991974db6c2d2e2eacd9da7073edea60623"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/GestureListener.java",
+      "gitBlob": "1dde06b4056ec6d5761cf1c7886f1bbcd1555624"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/GestureRecognizer.java",
+      "gitBlob": "270e0ccef4aebb6fc5806e7f696cd23c43cff7f6"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/HeldTouchTarget.java",
+      "gitBlob": "76d75e93a3b0f8decded4699d4b25f9707fb9a88"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/MouseTouchBridge.java",
+      "gitBlob": "1bb1c4c274e05a7356bdff856ac79d8ec8c76209"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/OnscreenKeyboard.java",
+      "gitBlob": "8c9609b76c8ac724fd481a8ab41fcc661c4b9fd1"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/PalmFilter.java",
+      "gitBlob": "85b38f38284568a85a9a87565c305f8d24555606"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/PenButton.java",
+      "gitBlob": "e07773d11dd44b4507590d32c471b168d3da62be"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/PenMouse.java",
+      "gitBlob": "543e9536d29ccb02be0ed351d9ce0e07de339399"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/PointerEvent.java",
+      "gitBlob": "4194f6a2f5a3d0625b6c11d3893464b65b08e0ab"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/PointKind.java",
+      "gitBlob": "a94f8e7021df1cd4ca11ca7ea13d0a3c602252c0"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/RpgHudLayout.java",
+      "gitBlob": "a83fe398a8b89872fcab445e30c7292a8261e5c4"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/RtsGestureListener.java",
+      "gitBlob": "406c93dd5149608acf62049ee1a70660038bfe59"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/RtsKeyBinding.java",
+      "gitBlob": "a67a2cfb9fda29cc2c46b30ab0748ed733fe0698"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/RtsKeyCatalog.java",
+      "gitBlob": "6dc7ecdb2c765e9e9ca416fa07eb035d242966a9"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/RtsKeyLayout.java",
+      "gitBlob": "83e80f0175af85d83470dc1ed70caf2be91d0aeb"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/RtsKeySkin.java",
+      "gitBlob": "a13b8e3cbf02cd5e6a2da40ab69874dca02f50ee"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/RtsLayoutBook.java",
+      "gitBlob": "82df22b0ee0aa4a867ebce4e2cabe7b096e3718a"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/RtsOverlayState.java",
+      "gitBlob": "572829eff978f51f0ed6c00bac3e4c98c099f909"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/RtsTouchAdapter.java",
+      "gitBlob": "5647c186aff9197f334c7b7b925d16c1dc7a1206"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/SliderHost.java",
+      "gitBlob": "3d268ef8a00f4fa8e47fad009769819f3d3280ae"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/TapOrders.java",
+      "gitBlob": "ee0ca2ed3e340253624223c2f65f0ab691b5d210"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/ThumbRing.java",
+      "gitBlob": "e68b31662a5fec5fb151be741dee78ede3836812"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/TouchHudEditor.java",
+      "gitBlob": "3916fb973554f50cb94f84a54dc296a80925e113"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/TouchHudGeometry.java",
+      "gitBlob": "b9cb91e3505bf1ff99608ba0452f9bf18d2eacd6"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/TouchHudLayout.java",
+      "gitBlob": "70e38d314d7469b95e58a8682d9607a7929362e4"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/TouchInputRouter.java",
+      "gitBlob": "5cc520943350a39b77bfe33aa40b03e8f5c67de9"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/TouchLayout.java",
+      "gitBlob": "732cc3d619298bbbfe4bdbd76700df9c6786bbd4"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/TouchSettings.java",
+      "gitBlob": "6ef373314065fbc634ab16ac49634f86ee2c5504"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/TouchStyle.java",
+      "gitBlob": "602481e706c1bcd965816e7f5d99aef95332cd77"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/TouchTarget.java",
+      "gitBlob": "68f5dbb1b9a036ddce78649263caa6954997e620"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/VirtualCursor.java",
+      "gitBlob": "780c7fba4cd860b754e614a67eb5a08ad81cce58"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/input/touch/VirtualModifiers.java",
+      "gitBlob": "442b3248d244e206139933da0cdb1a23ffb65351"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/launcher/EngineSettings.java",
+      "gitBlob": "af3ff6c3cb888aaf99655fb9433c9d658afef594"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/launcher/TouchHudLayoutStore.java",
+      "gitBlob": "6e55a6fd133e11f2c8b952d8cdbba99720e3ca9d"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/parsers/fdf/FontGeneratorHolder.java",
+      "gitBlob": "86dcec3959fd4f028d5a599e62c7437eaeb4a6c5"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/parsers/fdf/GameUI.java",
+      "gitBlob": "d53f2feb85a8ce2a39fcfba950e51dcaab5e436b"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/camera/GameCameraManager.java",
+      "gitBlob": "dbd3863db60e9fb2679779bb33b575d5cab392d2"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/ArenaLockMarker.java",
+      "gitBlob": "473efa0222d5dcc514af538672da1834514cdc19"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/ArenaOrderWatch.java",
+      "gitBlob": "3d63c15b512813deb9146b9bda20092bdc6fac97"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/ArenaSkin.java",
+      "gitBlob": "278272cf8f288e7089cfcebe4453b0881a10594c"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/ArenaTargetLock.java",
+      "gitBlob": "2ccadbde38cb7f53763be1066ee9ab35fe93ef5a"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/GameOptionsDialog.java",
+      "gitBlob": "51fde4fea769b50ff87de8bb872ef3c99628f44a"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/HeroArenaBar.java",
+      "gitBlob": "e4ab0bad4f8c54b8191964dced72405009eec44f"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/HeroArenaRoster.java",
+      "gitBlob": "ec363b71ba55b94a900d8521327f02c6e8ea48b5"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/HeroStick.java",
+      "gitBlob": "0bec35b56bf7e8c7f113b30497f0068e08b8eacd"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUI.java",
+      "gitBlob": "c306d3ca7f02ee77cbce46aee47ce2e53601aef3"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUICinematics.java",
+      "gitBlob": "4b11a02cf6a61750bc5a065eeac2e1b5df473963"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUICommands.java",
+      "gitBlob": "a002a1a5237218073b9bcb7fe64f301605744e78"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIControlGroups.java",
+      "gitBlob": "ecd9c33873b7ae850bfb836b86b94d74f96b0980"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIInfoPanel.java",
+      "gitBlob": "fd5c7a810d9fc0b5bd0930405db6b53c21c3171c"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIInput.java",
+      "gitBlob": "76953e766942c2a8fde4dce242dbba51a56d83c4"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIMenus.java",
+      "gitBlob": "3e0f0657860b8c1876b39f858d48ef134b09b6fc"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIMessages.java",
+      "gitBlob": "5982cf69c7c070f57d2473b38c59294925db7701"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIMinimap.java",
+      "gitBlob": "fcef742c9ac78bdedc087ae73c6042650f22f2f8"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIMinimapPanel.java",
+      "gitBlob": "bf4b9f462e7a81f2f42c361f89a9f6054ab16cd7"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIMoba.java",
+      "gitBlob": "773f5c1205da34bba0d835630f61112ca49a5c83"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIMobile.java",
+      "gitBlob": "a777bbefae10025a9803c963e8027ba2174754b0"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIMobileShop.java",
+      "gitBlob": "466999a7134691633033f98488cd65bdd50fa808"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIMultiboard.java",
+      "gitBlob": "160515970682fde15010eb7b22b9be71aaf73b14"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIOriginFrames.java",
+      "gitBlob": "56c02b5e5db64fc54bf53b4a8f870efae274799d"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIRpg.java",
+      "gitBlob": "83e38f1a4f86edd4960e32a4506ebe6b5ce1b301"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUITeamResources.java",
+      "gitBlob": "449749530b59535180b0f10fdc821b376d7dc575"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUITooltips.java",
+      "gitBlob": "51eaff2a73c5e3e1bde308770fb92520fde85503"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MobaControlAdapter.java",
+      "gitBlob": "76309678b8ccbf5e4f48d957b05a7c6f6456ff5b"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MobileAimShape.java",
+      "gitBlob": "f88ecac0269b8abfb2644384fdd8680b28298fce"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MobileButtonFeel.java",
+      "gitBlob": "9e8bcf891636c4255372dcb51b4efb1ffce8522b"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MobileHealthBars.java",
+      "gitBlob": "ac825d1a82b382f99c0586b29dad448574815171"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/RpgControlAdapter.java",
+      "gitBlob": "e09c9002db0f396a1d577a96040624059cf85b4c"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/ThumbRingView.java",
+      "gitBlob": "41d0ad079d5c70021aaa441d2f0687352dcc3094"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/War3MapViewer.java",
+      "gitBlob": "575d92f1ea04d065d5af74a5e80cabb265e527de"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/WarsmashGdxMapScreen.java",
+      "gitBlob": "8a9d31111d2933dd0d0fb918c1d654cc6f7c2ea3"
+    }
+  ]
+}
