@@ -598,7 +598,7 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 	}
 
 	public static DataSource parseDataSources(final DataTable warsmashIni) {
-		return parseDataSources(warsmashIni, GameLanguage.configured(warsmashIni), true);
+		return parseDataSources(warsmashIni, GameLanguage.effective(warsmashIni), true);
 	}
 
 	/**
@@ -627,7 +627,7 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 
 	public static void parseDataSourceDescriptors(final DataTable warsmashIni,
 			final List<DataSourceDescriptor> dataSourcesList, final List<String> allCascPrefixes) {
-		parseDataSourceDescriptors(warsmashIni, dataSourcesList, allCascPrefixes, GameLanguage.configured(warsmashIni),
+		parseDataSourceDescriptors(warsmashIni, dataSourcesList, allCascPrefixes, GameLanguage.effective(warsmashIni),
 				true);
 	}
 
@@ -643,6 +643,8 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		if (noteLanguage) {
 			GameLanguage.useForSkin(language);
 			GameLanguage.useInGame(warsmashIni);
+			Log.info("Game language: configured=" + GameLanguage.configured(warsmashIni)
+					+ ", effective=" + GameLanguage.inGame());
 		}
 		for (int i = 0; i < dataSourcesConfig.size(); i++) {
 			final String numberText = (i < 10 ? "0" : "") + i;

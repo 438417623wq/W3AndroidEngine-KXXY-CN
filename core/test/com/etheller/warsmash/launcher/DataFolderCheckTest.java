@@ -119,6 +119,13 @@ class DataFolderCheckTest {
 		assertEquals("esES", DataFolderCheck.locale(DataFolderCheck.Kind.LOCAL_FILES, this.folder));
 	}
 
+	@Test
+	void aLauncherFolderProbeDoesNotPoisonLocalFilesLanguageDetection() throws IOException {
+		pack("zhcn");
+		assertEquals("enUS", DataFolderCheck.locale(DataFolderCheck.Kind.FOLDER, this.folder));
+		assertEquals("zhCN", DataFolderCheck.locale(DataFolderCheck.Kind.LOCAL_FILES, this.folder));
+	}
+
 	private void buildInfoRows(final String... rows) throws IOException {
 		Files.write(new File(this.folder, ".build.info").toPath(),
 				("Branch!STRING:0|Active!DEC:1|Tags!STRING:0|Version!STRING:0\n" + String.join("\n", rows) + "\n")

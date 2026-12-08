@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.zip.Checksum;
 
 import com.etheller.warsmash.util.FileReadChannel;
+import com.etheller.warsmash.util.Log;
 import org.apache.commons.compress.utils.SeekableInMemoryByteChannel;
 
 import com.etheller.warsmash.datasources.CompoundDataSource;
@@ -80,6 +81,7 @@ public class War3Map implements DataSource {
 			final DataSource holder = (campaign != null) && campaign.has(mapFileName) ? campaign : dataSource;
 			if (!holder.has(mapFileName) && isUnpackedMap(holder, mapFileName)) {
 				open(dataSource, new UnpackedMapDataSource(holder, mapFileName));
+				logLanguage(mapFileName);
 				return;
 			}
 			final File onDisk = holder.fileOnDisk(mapFileName);
@@ -96,6 +98,7 @@ public class War3Map implements DataSource {
 			this.baseDataSource = layered(dataSource, campaign, this.mapContentsDataSource);
 			this.dataSource = this.baseDataSource;
 			this.graphics = LayeredDataSource.graphicsOf(dataSource);
+			logLanguage(mapFileName);
 		}
 		catch (final IOException e) {
 			throw new RuntimeException(e);
@@ -108,6 +111,7 @@ public class War3Map implements DataSource {
 	public War3Map(final DataSource dataSource, final File mapFileName) {
 		try {
 			open(dataSource, mapFileName);
+			logLanguage(mapFileName.getPath());
 		}
 		catch (final IOException e) {
 			throw new RuntimeException(e);
@@ -119,6 +123,13 @@ public class War3Map implements DataSource {
 
 	private void open(final DataSource dataSource, final File mapFileName) throws IOException, MPQException {
 		open(dataSource, mapFileName.isDirectory() ? new FolderDataSource(mapFileName.toPath()) : openFromFile(mapFileName));
+	}
+
+	private void logLanguage(final String mapName) {
+		final File strings = this.mapContentsDataSource.fileOnDisk("war3map.wts");
+		Log.info("Map text: map=" + mapName + ", locale=" + GameLanguage.inGame() + ", graphics=" + this.graphics
+				+ ", hasWts=" + this.mapContentsDataSource.has("war3map.wts") + ", source="
+				+ (strings == null ? this.mapContentsDataSource.originOf("war3map.wts") : strings.getPath()));
 	}
 
 	private void open(final DataSource dataSource, final DataSource mapFiles) {
@@ -196,7 +207,11 @@ public class War3Map implements DataSource {
 			return true;
 		}
 		final String prefix = folder.replace('/', '\\').toLowerCase(Locale.ROOT);
-		for (final String path : contents.getListfile()) {
+		final Collection<String> files = contents.getListfile();
+		if (files == null) {
+			return false;
+		}
+		for (final String path : files) {
 			if (path.replace('/', '\\').toLowerCase(Locale.ROOT).startsWith(prefix)) {
 				return true;
 			}

@@ -1,11 +1,14 @@
 package com.etheller.warsmash.datasources;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.IntSupplier;
 
+import com.etheller.warsmash.launcher.DataFolderCheck;
+import com.etheller.warsmash.launcher.GamePointer;
 import com.etheller.warsmash.units.DataTable;
 import com.etheller.warsmash.units.Element;
 
@@ -444,6 +447,40 @@ public final class GraphicsSettings {
 				prefixes.addAll(Arrays.asList(prefixField.split(",")));
 			}
 		}
-		return locale(prefixes);
+		if (!prefixes.isEmpty()) {
+			return locale(prefixes);
+		}
+		// A local-files install mounts its text folder separately. Read the mounted layers in precedence order.
+		for (int i = sources.size() - 1; i >= 0; i--) {
+			final String id = String.format(Locale.ROOT, "%02d", i);
+			final String path = unquote(sources.getField("Path" + id)).replace('/', '\\');
+			final int at = path.toLowerCase(Locale.ROOT).lastIndexOf(LOCALES);
+			if ((at >= 0) && path.toLowerCase(Locale.ROOT).endsWith(".w3mod")) {
+				final String code = GameLanguage.canonical(path.substring(at + LOCALES.length(), path.length() - 6));
+				if (!code.isEmpty()) {
+					return code.toLowerCase(Locale.ROOT);
+				}
+			}
+		}
+		// Flat data has no CASC prefixes. Its packer marker/config.txt still chooses the map strings, MPQ locale
+		// and HD speech; previously all three silently defaulted to English despite the pack's Chinese data.
+		if ("Folder".equalsIgnoreCase(sources.getField("Type00"))) {
+			final String path = unquote(sources.getField("Path00"));
+			if (!path.isEmpty()) {
+				final File folder = GamePointer.resolve(new File(path));
+				final DataFolderCheck.Kind kind = DataFolderCheck.detect(folder);
+				final String code = GameLanguage.canonical(DataFolderCheck.locale(kind, folder));
+				if (!code.isEmpty()) {
+					return code.toLowerCase(Locale.ROOT);
+				}
+			}
+		}
+		return "enus";
+	}
+
+	private static String unquote(final String path) {
+		final String trimmed = path.trim();
+		return trimmed.length() > 1 && trimmed.startsWith("\"") && trimmed.endsWith("\"")
+				? trimmed.substring(1, trimmed.length() - 1) : trimmed;
 	}
 }

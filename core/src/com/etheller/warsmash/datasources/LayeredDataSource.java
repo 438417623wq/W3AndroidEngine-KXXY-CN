@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Predicate;
 
+import com.etheller.warsmash.util.Log;
+
 /**
  * Game data with graphics packages laid over the Classic files: a path the package has is read from the package, every
  * other path from the Classic data. The in-game interface (the "ui" folder) and the command button icons come from
@@ -35,6 +37,7 @@ public final class LayeredDataSource implements DataSource {
 	private final DataSource data;
 	private final GraphicsSet graphics;
 	private final String[] layers;
+	private final int[] preferredMapStringLayers;
 	/** For each asked path the layer it reads from, twice over, plus one for the "_diffuse" name; or NOT_LAYERED. */
 	private final PathCache resolved = new PathCache();
 
@@ -43,9 +46,15 @@ public final class LayeredDataSource implements DataSource {
 	 * @param layers   the folders laid over the data, the one that wins first
 	 */
 	private LayeredDataSource(final DataSource data, final GraphicsSet graphics, final String[] layers) {
+		this(data, graphics, layers, new int[0]);
+	}
+
+	private LayeredDataSource(final DataSource data, final GraphicsSet graphics, final String[] layers,
+			final int[] preferredMapStringLayers) {
 		this.data = data;
 		this.graphics = graphics;
 		this.layers = layers;
+		this.preferredMapStringLayers = preferredMapStringLayers;
 	}
 
 	/** The data as a game reads it with these graphics: the data itself for Classic, or for data without them. */
@@ -68,13 +77,45 @@ public final class LayeredDataSource implements DataSource {
 			return mapContents;
 		}
 		final List<String> layers = new ArrayList<>();
+		final List<Integer> stringLayers = new ArrayList<>();
 		for (final String graphicsPackage : graphics.getPackages()) {
 			if ((locale != null) && !locale.isEmpty()) {
+				stringLayers.add(layers.size());
 				layers.add(graphicsPackage + "\\_locales\\" + locale.toLowerCase(Locale.US) + ".w3mod\\");
 			}
 			layers.add(graphicsPackage + "\\");
 		}
-		return new LayeredDataSource(mapContents, graphics, layers.toArray(new String[0]));
+		// A shared mission script uses the same string ids in its language tables. Graphics defaults must not
+		// replace those translations. If a package supplies another script, keep its normal precedence instead:
+		// a Classic WTS may use the same ids for entirely different lines in that mission version.
+		final boolean ownScript = hasPackageScript(mapContents, layers);
+		if (ownScript) {
+			stringLayers.clear();
+		}
+		else {
+			final String folder = GameLanguage.mapFolder(locale);
+			if (folder != null) {
+				stringLayers.add(layers.size());
+				layers.add(folder.replace('/', '\\'));
+			}
+		}
+		final LayeredDataSource result = new LayeredDataSource(mapContents, graphics, layers.toArray(new String[0]),
+				stringLayers.stream().mapToInt(Integer::intValue).toArray());
+		Log.info("Map language layers: locale=" + locale + ", graphics=" + graphics
+				+ ", packageScript=" + ownScript + ", strings=" + result.resolve("war3map.wts"));
+		return result;
+	}
+
+	private static boolean hasPackageScript(final DataSource contents, final List<String> layers) {
+		for (final String layer : layers) {
+			for (final String script : new String[] { "war3map.j", "Scripts\\war3map.j",
+					"war3map.lua", "Scripts\\war3map.lua" }) {
+				if (contents.has(layer + script)) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	@Override
@@ -134,6 +175,13 @@ public final class LayeredDataSource implements DataSource {
 		}
 		if (lower.startsWith(INTERFACE_FOLDER) && isOtherPicture(lower)) {
 			return NOT_LAYERED;
+		}
+		if (lower.equals("war3map.wts")) {
+			for (final int i : this.preferredMapStringLayers) {
+				if (this.data.has(this.layers[i] + path)) {
+					return i << 1;
+				}
+			}
 		}
 		final String diffuse = lower.endsWith(".dds") && !lower.endsWith(DIFFUSE_SUFFIX + ".dds") ? diffuseName(path)
 				: null;
