@@ -870,14 +870,14 @@ public class DataFolderActivity extends Activity {
 			return SetupWindows.searching(texts, installed, this.stageClock.fraction("search", -1, 0.9, 5));
 		case FOUND: {
 			if (this.importDone) {
-				return new SetupWindow(getString(R.string.setup_title), SetupWindow.Art.INSTALLED)
+				final SetupWindow done = new SetupWindow(getString(R.string.setup_title), SetupWindow.Art.INSTALLED)
 						.game(this.description == null ? "" : this.description)
 						.step(getString(R.string.setup_step_looking), 1, SetupWindows.percent(1, texts))
-						.line(SetupWindow.Row.STATUS, getString(R.string.import_done))
-						.right(SetupWindow.Act.PLAY, getString(R.string.import_play));
+						.line(SetupWindow.Row.STATUS, getString(R.string.import_done));
+				return withFile(done).right(SetupWindow.Act.PLAY, getString(R.string.import_play));
 			}
 			return foundWindow(getString(this.kind == DataFolderCheck.Kind.CASC ? R.string.data_folder_casc
-					: R.string.data_folder_extracted), this.description, false);
+					: R.string.data_folder_extracted), this.description, true);
 		}
 		case FOUND_UNREADABLE:
 			return foundWindow(getString(R.string.data_folder_found_unreadable, this.readability.unreadable),
@@ -977,10 +977,9 @@ public class DataFolderActivity extends Activity {
 				.game(title).step(getString(R.string.setup_step_looking), 1, SetupWindows.percent(1, setupTexts()))
 				.line(SetupWindow.Row.DETAIL, detail == null ? "" : detail)
 				.line(SetupWindow.Row.DETAIL, placeOf(this.dataFolder));
+		withAppFolder(window);
+		withFile(window);
 		window.link(SetupWindow.Act.ANOTHER_FOLDER, getString(R.string.setup_another));
-		if (importNext) {
-			withFile(window);
-		}
 		return window.right(SetupWindow.Act.CONTINUE, getString(R.string.setup_continue));
 	}
 
