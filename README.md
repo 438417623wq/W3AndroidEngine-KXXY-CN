@@ -21,6 +21,12 @@
 >
 > This project is not affiliated with or endorsed by Blizzard Entertainment.
 
+## 中文测试版（2026-12-08）
+
+[下载推荐的 Android 测试包](https://github.com/438417623wq/W3AndroidEngine-KXXY-CN/releases/download/v0.5.888-subtitle-test2-hall4-20261208/KXXY-v0.5.888-subtitle-test2-hall4-20261208.apk) · [逐项更新、历史包区别与校验](docs/release-0.5.888-20261208.md)
+
+`0.5.888-subtitle-test2-hall4` 修复局域网短暂卡顿后持续落后、战役字幕选错语言和中文长段不换行，联机大厅改用四位房间码。此版为预发布；[原操控修复稳定版](https://github.com/438417623wq/W3AndroidEngine-KXXY-CN/releases/tag/v0.5.888-controlfix-20261208)仍可下载。
+
 ## 中文发布说明（2026-12-07）
 
 已接入独立启用的 MOBA 操作模式，修复 MOBA → RTS → MOBA 切换后的文字乱码，并完成资源清理、音频、寻路缓存、旧 Android 联机兼容和发布校验等审查修复。
@@ -200,7 +206,7 @@ Legend: **Working** — used in the regular test runs or played on real devices 
 
 ### Android
 
-1. Build and install the app (see [Building](#building)), or install an APK from the [Releases](../../releases)
+1. Build and install the app (see [Building](#building)), or install an APK from the [Releases](https://github.com/438417623wq/W3AndroidEngine-KXXY-CN/releases)
    page when one is attached.
 2. Copy the game data to the device: an installed game folder (CASC) or extracted files. The
    [Reforged Extractor toolkit](https://github.com/nikoltu/W3-Android-prep-tool) prepares the data from your own
