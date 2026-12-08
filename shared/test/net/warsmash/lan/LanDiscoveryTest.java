@@ -274,14 +274,14 @@ class LanDiscoveryTest {
 		channel.setAccessible(true);
 		final DatagramChannel oldHost = this.env.hostLoop.call(() -> (DatagramChannel) channel.get(hostDisc));
 		final DatagramChannel oldSearch = searchLoop.call(() -> (DatagramChannel) channel.get(searchDisc));
-		final int before = listener.found.size();
 		hostNet.revision++;
 		searchNet.revision++;
 		searchDisc.searchAt(InetAddress.getByName("127.0.0.1"));
-		waitFor("discovery after switching networks", () -> !oldHost.isOpen() && !oldSearch.isOpen()
-				&& listener.found.size() > before);
-		assertEquals(hostUdp, hostDisc.boundPort());
-		assertEquals(searchUdp, searchDisc.boundPort());
+		waitFor("both discovery sockets rebound", () -> !oldHost.isOpen() && !oldSearch.isOpen()
+				&& hostDisc.boundPort() == hostUdp && searchDisc.boundPort() == searchUdp);
+		final int before = listener.found.size();
+		searchDisc.searchAt(InetAddress.getByName("127.0.0.1"));
+		waitFor("discovery on the rebound sockets", () -> listener.found.size() > before);
 		assertEquals(1, hostNet.acquired);
 		assertEquals(1, searchNet.acquired);
 		assertEquals(0, hostNet.released);
