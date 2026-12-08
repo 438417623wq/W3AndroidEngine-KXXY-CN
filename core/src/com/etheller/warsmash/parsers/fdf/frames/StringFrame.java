@@ -225,7 +225,8 @@ public class StringFrame extends AbstractRenderableFrame {
 
 	/**
 	 * Splits the text into one frame per run of one color on one line. "|cAARRGGBB" starts a color, "|r" ends it and
-	 * "|n" breaks the line; spaces next to them are kept. Text wraps at spaces when the frame has a width.
+	 * "|n" breaks the line; spaces next to them are kept. Text wraps at spaces and CJK boundaries using the font's
+	 * measured width. Color changes do not create word boundaries.
 	 */
 	private void createInternalFrames(final GlyphLayout glyphLayout, final float wrapWidth) {
 		final float fontScale = this.frameFont.getScaleX();
@@ -361,6 +362,7 @@ public class StringFrame extends AbstractRenderableFrame {
 		private final GlyphLayout glyphLayout;
 		private final float wrapWidth;
 		private final StringBuilder word = new StringBuilder();
+		private final List<Color> wordColors = new ArrayList<>();
 		private final StringBuilder run = new StringBuilder();
 		private final TextPen pen = new TextPen(StringFrame.this.frameFont);
 		private Color runColor = StringFrame.this.color;
@@ -376,15 +378,17 @@ public class StringFrame extends AbstractRenderableFrame {
 		}
 
 		void appendChar(final char c) {
+			if (CjkLineBreaks.before(this.word, c)) {
+				endWord();
+			}
 			this.word.append(c);
+			this.wordColors.add(this.color);
 			if (c == ' ') {
 				endWord();
 			}
 		}
 
 		void setColor(final Color color) {
-			endWord();
-			endRun();
 			this.color = color;
 		}
 
@@ -412,16 +416,30 @@ public class StringFrame extends AbstractRenderableFrame {
 			final String wordString = this.word.toString();
 			this.word.setLength(0);
 			if ((this.wrapWidth > 0) && this.pen.isLineStarted()
-					&& ((this.pen.nextX(wordString.charAt(0)) + measure(wordString)) >= this.wrapWidth)) {
+					&& ((this.pen.nextX(wordString.charAt(0)) + measure(wordString)) > this.wrapWidth)) {
 				endRun();
 				newLine();
 			}
-			final float wordX = this.pen.place(wordString);
-			if (this.run.length() == 0) {
-				this.runX = wordX;
-				this.runColor = this.color;
+			int start = 0;
+			for (int end = 1; end <= wordString.length(); end++) {
+				if (end == wordString.length() || this.wordColors.get(end) != this.wordColors.get(start)) {
+					appendRun(wordString.substring(start, end), this.wordColors.get(start));
+					start = end;
+				}
 			}
-			this.run.append(wordString);
+			this.wordColors.clear();
+		}
+
+		private void appendRun(final String text, final Color color) {
+			if (this.runColor != color) {
+				endRun();
+			}
+			final float x = this.pen.place(text);
+			if (this.run.length() == 0) {
+				this.runX = x;
+				this.runColor = color;
+			}
+			this.run.append(text);
 		}
 
 		private void endRun() {
