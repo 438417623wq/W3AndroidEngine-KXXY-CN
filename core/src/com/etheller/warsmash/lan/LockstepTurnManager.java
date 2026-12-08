@@ -70,6 +70,17 @@ public final class LockstepTurnManager implements GameTurnManager {
 			return -1;
 		}
 
+		default long receivedSteps() {
+			return 0;
+		}
+
+		default int rttMs() {
+			return -1;
+		}
+
+		default void commandApplied(final int slot, final int seq) {
+		}
+
 		/** The archive is played through and the game is within a few turns of the host's. */
 		default void caughtUp() {
 		}
@@ -135,6 +146,39 @@ public final class LockstepTurnManager implements GameTurnManager {
 	private IntConsumer tickListener;
 	private CSimulation simulation;
 	private War3MapViewer viewer;
+	private boolean liveCatchingUp;
+	private long lastPacingLog;
+	private long lastStepCompletedAt;
+	private long maxStepGapNanos;
+
+	/**
+	 * Normal play also has to drain accumulated history. Start at 300 ms, settle at 100 ms, and request at most
+	 * two extra steps per rendered frame. The viewer additionally enforces a time budget and normal turn gating.
+	 */
+	@Override
+	public int liveCatchUpSteps() {
+		if (this.leaving || this.game.ended() || this.game.simPaused() || this.turns.catchingUp()) {
+			this.liveCatchingUp = false;
+			return 0;
+		}
+		final long backlog = Math.max(0, this.turns.receivedSteps() - this.game.tick());
+		if (backlog >= 6) {
+			this.liveCatchingUp = true;
+		}
+		else if (backlog <= 2) {
+			this.liveCatchingUp = false;
+		}
+		final long now = System.nanoTime();
+		if (this.lastPacingLog == 0 || now - this.lastPacingLog >= 5000000000L) {
+			this.lastPacingLog = now;
+			Log.info("LAN pacing: tick=" + this.game.tick() + " receivedTurn=" + this.turns.received()
+					+ " appliedTurn=" + this.lastTurnNumber + " backlogMs=" + (backlog * 50)
+					+ " rttMs=" + this.turns.rttMs() + " catchUp=" + this.liveCatchingUp
+					+ " maxStepGapMs=" + (this.maxStepGapNanos / 1000000L));
+			this.maxStepGapNanos = 0;
+		}
+		return this.liveCatchingUp ? (int) Math.min(2, backlog - 2) : 0;
+	}
 
 	public LockstepTurnManager(final Turns turns, final Game game, final int checksumInterval) {
 		this.turns = turns;
@@ -402,6 +446,11 @@ public final class LockstepTurnManager implements GameTurnManager {
 
 	@Override
 	public void turnCompleted(final int gameTurnTick) {
+		final long now = System.nanoTime();
+		if (this.lastStepCompletedAt != 0) {
+			this.maxStepGapNanos = Math.max(this.maxStepGapNanos, now - this.lastStepCompletedAt);
+		}
+		this.lastStepCompletedAt = now;
 		checkCaughtUp();
 		if (this.recording != null) {
 			this.recording.afterStep();
@@ -434,6 +483,7 @@ public final class LockstepTurnManager implements GameTurnManager {
 			}
 			try {
 				CPlayerCommandCodec.decode(command.bytes, applier);
+				this.turns.commandApplied(command.slot, command.seq);
 			}
 			catch (final IllegalArgumentException e) {
 				Log.error("LAN: broken command of slot " + command.slot + " in turn " + turn.n + ": " + e.getMessage());
@@ -491,6 +541,21 @@ public final class LockstepTurnManager implements GameTurnManager {
 		@Override
 		public int received() {
 			return this.client.lastTurn();
+		}
+
+		@Override
+		public long receivedSteps() {
+			return this.client.receivedSteps();
+		}
+
+		@Override
+		public int rttMs() {
+			return this.client.rttMs();
+		}
+
+		@Override
+		public void commandApplied(final int slot, final int seq) {
+			this.client.commandApplied(slot, seq);
 		}
 
 		@Override

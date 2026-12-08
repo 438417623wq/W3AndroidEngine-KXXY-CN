@@ -196,16 +196,22 @@ public final class LanClient {
 	private final ConcurrentLinkedQueue<TurnData> turns = new ConcurrentLinkedQueue<TurnData>();
 	private final Map<Integer, byte[]> pending = new LinkedHashMap<Integer, byte[]>();
 	private final Object cmdLock = new Object();
+	/** Bounded local diagnostics only; these timestamps never travel over the network. */
+	private final Map<Integer, Long> commandIssuedAt = new LinkedHashMap<Integer, Long>();
+	private long lastCommandTimingLog;
 	private int nextSeq;
 	private volatile LanConnection conn;
 	private InetSocketAddress lastAddress;
 	private boolean welcomed;
 	private int participantId = LanProtocol.NO_PARTICIPANT;
-	private int mySlot = LanProtocol.NO_SLOT;
+	private volatile int mySlot = LanProtocol.NO_SLOT;
 	private byte[] token;
 	private long gameId;
 	private volatile LanGameSetup setup;
 	private volatile int lastTurn = -1;
+	private volatile long receivedSteps;
+	/** Actual executed progress, retained even while disconnected; separate from received history. */
+	private int processedTurn = -1;
 	private boolean inGame;
 	private boolean leaving;
 	private volatile boolean catchingUp;
@@ -772,6 +778,9 @@ public final class LanClient {
 			this.catchUpSteps = 0;
 			this.catchUpTarget = r.totalSteps;
 			this.catchingUp = true;
+			// A new connection must hear actual progress even if this turn was acknowledged on the old one.
+			this.ackedSentTo = -1;
+			sendAck(this.processedTurn);
 			this.runningJoin = r.turnsFrom == 0 && !keepHeld;
 			// The host remembers the commands of the seat; a client that started over numbers its own after them.
 			synchronized (this.cmdLock) {
@@ -930,6 +939,11 @@ public final class LanClient {
 
 	private void resetHistory() {
 		this.history = new TurnArchive();
+		this.receivedSteps = 0;
+		this.processedTurn = -1;
+		synchronized (this.cmdLock) {
+			this.commandIssuedAt.clear();
+		}
 		this.reportedSums.clear();
 		this.presence.clear();
 	}
@@ -976,6 +990,8 @@ public final class LanClient {
 			}
 		}
 		this.turns.add(t);
+		// Publish after enqueueing: a pacing reader can only request steps already available to poll.
+		this.receivedSteps += t.steps;
 		if (this.config.autoAck) {
 			sendAck(t.n);
 		}
@@ -989,6 +1005,7 @@ public final class LanClient {
 	}
 
 	private void sendAck(final int n) {
+		this.processedTurn = Math.max(this.processedTurn, n);
 		if (this.conn != null && n > this.ackedSentTo) {
 			this.ackedSentTo = n;
 			this.conn.send(new LanMessages.TurnDone(n));
@@ -1723,6 +1740,10 @@ public final class LanClient {
 		final int seq;
 		synchronized (this.cmdLock) {
 			seq = ++this.nextSeq;
+			this.commandIssuedAt.put(seq, System.nanoTime());
+			if (this.commandIssuedAt.size() > 256) {
+				this.commandIssuedAt.remove(this.commandIssuedAt.keySet().iterator().next());
+			}
 			this.loop.execute(new Runnable() {
 				@Override
 				public void run() {
@@ -1780,6 +1801,28 @@ public final class LanClient {
 
 	public int lastTurn() {
 		return this.lastTurn;
+	}
+
+	/** Total simulation steps received in this history, excluding zero-step pause turns. */
+	public long receivedSteps() {
+		return this.receivedSteps;
+	}
+
+	/** Game-thread diagnostic: measure local input through ordered execution, not merely network receipt. */
+	public void commandApplied(final int slot, final int seq) {
+		if (slot != this.mySlot) {
+			return;
+		}
+		final Long issued;
+		synchronized (this.cmdLock) {
+			issued = this.commandIssuedAt.remove(seq);
+		}
+		final long now = System.nanoTime();
+		if (issued != null && (this.lastCommandTimingLog == 0 || now - this.lastCommandTimingLog >= 5000000000L)) {
+			this.lastCommandTimingLog = now;
+			LanLog.info("input timing: seq=" + seq + " appliedMs=" + ((now - issued) / 1000000L)
+					+ " rttMs=" + rttMs());
+		}
 	}
 
 	public int participantId() {

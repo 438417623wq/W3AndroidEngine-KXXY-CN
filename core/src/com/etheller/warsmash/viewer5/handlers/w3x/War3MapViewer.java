@@ -413,6 +413,7 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 	static final int REPLAY_VISION_NONE = -2;
 
 	GameTurnManager gameTurnManager;
+	final SimulationCatchUpBudget liveCatchUpBudget = new SimulationCatchUpBudget();
 
 	War3MapW3i lastLoadedMapInformation;
 	private String mapFileName;
@@ -1518,9 +1519,12 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 				this.updateTime = 0;
 			}
 			int stepsThisFrame = 0;
+			this.liveCatchUpBudget.begin(this.worldHidden || this.gameEnded || isGamePaused() ? 0
+					: this.gameTurnManager.liveCatchUpSteps());
 			// Advance simulation steps BEFORE widget visual interpolation so RenderUnits see current-tick positions immediately.
-			while ((this.updateTime >= WarsmashConstants.SIMULATION_STEP_TIME) && !this.gameEnded
+			while ((this.updateTime >= WarsmashConstants.SIMULATION_STEP_TIME || this.liveCatchUpBudget.available()) && !this.gameEnded
 					&& !isGamePaused()) {
+				final boolean extraStep = this.updateTime < WarsmashConstants.SIMULATION_STEP_TIME;
 				if (stepsThisFrame >= (MAX_STEPS_PER_FRAME * this.timeScale * this.replaySpeed)) {
 					// A slow device would otherwise spend the next frame catching up and fall further behind each
 					// time; like the original, the game runs slower instead.
@@ -1534,7 +1538,12 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 					break;
 				}
 				if (latestTurn >= this.simulation.getGameTurnTick()) {
-					this.updateTime -= WarsmashConstants.SIMULATION_STEP_TIME;
+					if (extraStep) {
+						this.liveCatchUpBudget.completed();
+					}
+					else {
+						this.updateTime -= WarsmashConstants.SIMULATION_STEP_TIME;
+					}
 					PerfStats.stepEnd(PerfStats.Step.TURN);
 					this.simulation.update();
 					PerfStats.simulationStep();

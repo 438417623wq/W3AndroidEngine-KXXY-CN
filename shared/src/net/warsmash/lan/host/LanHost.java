@@ -1381,8 +1381,8 @@ public final class LanHost {
 			p.rejoinStarted = true;
 		}
 		p.rejoinChecks.clear();
-		// what it holds beyond this host's turns it has already acknowledged to the host it came from
-		p.ackTurn = Math.max(have, haveTurns) - 1;
+		// Holding a turn does not mean its simulation ran. The client resends its executed progress after REJOIN.
+		p.ackTurn = -1;
 		sendCatchUp(p, have);
 		if (haveTurns > size && this.state == LanProtocol.STATE_IN_GAME) {
 			askFill(p);
@@ -2145,7 +2145,9 @@ public final class LanHost {
 			final int n = ((LanMessages.TurnDone) m).turn;
 			if (n >= this.nextTurn) {
 				if (n <= p.holdsThrough) {
-					// turns a taking-over host is still being handed
+					// Actual executed progress for turns a taking-over host is still being handed.
+					// Keep the report: the client may have no newer turn to acknowledge after the fill.
+					p.ackTurn = Math.max(p.ackTurn, n);
 					return;
 				}
 				throw new LanProtocolException("ack for a turn that was never sent");
