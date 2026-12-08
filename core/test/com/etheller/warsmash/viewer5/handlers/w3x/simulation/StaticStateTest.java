@@ -386,6 +386,8 @@ class StaticStateTest {
 			"core.util.DisplayRateHint$Holder#installed", "core.input.touch.TouchInputRouter#interceptor",
 			"core.input.touch.TouchHudLayout#installed",
 			"core.launcher.MatchLog#COLUMNS", "core.launcher.ProfileLogic#RACE_SERIES",
+			// Fixed wire slots: the private relay table is only read and its array never leaves HallRoomCode.
+			"core.lan.hall.HallRoomCode#BUILT_IN",
 			"core.launcher.lan.LanPortraitTable#REFORGED_TO_CLASSIC",
 			"core.launcher.lan.LanPortraitTable#CLASSIC_TO_REFORGED", "core.launcher.GameImport#PHONE_RATE",
 			"core.launcher.GameImport#DESKTOP_RATE", "core.launcher.TouchHudLayoutStore$Holder#installed",
