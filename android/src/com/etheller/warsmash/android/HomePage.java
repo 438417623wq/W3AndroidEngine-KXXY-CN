@@ -5,14 +5,12 @@ import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MUSIC;
 
 import java.io.File;
 
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -125,17 +123,14 @@ final class HomePage extends LauncherViews {
 		}
 		if (b.quitY >= 0) {
 			addHolder(view, glue("KEY_QUIT"), b.quitY, false, v -> this.activity.dialogs.showExit());
-			addFooter(view);
+			addFooter(view, !home);
 		}
 		// On the phone a section takes the profile's room; the tablet keeps the profile on every page.
 		if (home || !b.compactTop) {
 			addProfile(view);
 		}
-		if (home) {
-			addBuildBadge(view);
-			if (!b.tablet) {
-				addEditionIcons(view, roc);
-			}
+		if (home && !b.tablet) {
+			addEditionIcons(view, roc);
 		}
 		return view;
 	}
@@ -176,14 +171,6 @@ final class HomePage extends LauncherViews {
 			showHome();
 		});
 		place(parent, icon, b.width - 16 - size, b.height - 44 - size, size, size);
-		// The same version line the tablet footer shows, right-aligned under the icon.
-		final TextView version = text(buildLine() + dataVersion(), 20, LauncherKit.CAPTION);
-		version.setSingleLine(true);
-		version.setEllipsize(android.text.TextUtils.TruncateAt.START);
-		version.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-		// No panel behind the line: it is black on the bright Frozen Throne backdrop and white on the dark Reign of Chaos one.
-		version.setTextColor(roc ? Color.WHITE : Color.BLACK);
-		place(parent, version, b.width - 16 - 560, b.height - 40, 560, 34);
 	}
 
 	/** Without a recorded first frame: dark until the live scene shows, the generic screen when none will. */
@@ -449,8 +436,8 @@ final class HomePage extends LauncherViews {
 		}
 	}
 
-	/** The tablet footer: which game art the data holds, the music box and the versions. */
-	private void addFooter(final FrameLayout parent) {
+	/** The tablet keeps the art and music controls on Home, and shows the versions only on other pages. */
+	private void addFooter(final FrameLayout parent, final boolean showVersion) {
 		final LinearLayout row = new LinearLayout(this.activity);
 		row.setOrientation(LinearLayout.HORIZONTAL);
 		row.setGravity(Gravity.CENTER_VERTICAL);
@@ -482,10 +469,13 @@ final class HomePage extends LauncherViews {
 		row.addView(music);
 		place(parent, row, 24, 1600, 592, 88);
 
-		final TextView version = text(buildLine() + dataVersion(), 24, LauncherKit.CAPTION);
-		version.setPadding(px(20), 0, 0, 0);
-		version.setShadowLayer(0, 0, 0, 0);
-		place(parent, version, 24, showsBuildBadge() ? 1766 : 1730, 592, 48);
+		if (showVersion) {
+			final TextView version = text(buildLine() + dataVersion(), 24, LauncherKit.CAPTION);
+			version.setPadding(px(20), 0, 0, 0);
+			version.setShadowLayer(0, 0, 0, 0);
+			final String origin = WarsmashApplication.originLabel(this.activity);
+			place(parent, version, 24, !origin.isEmpty() && !BuildOrigin.DEBUG.equals(origin) ? 1766 : 1730, 592, 48);
+		}
 	}
 
 	private View indicator(final String label, final boolean present) {
@@ -514,46 +504,6 @@ final class HomePage extends LauncherViews {
 		}
 		return BuildInfo.current().displayVersion()
 				+ (BuildInfo.current().isOfficial() ? "" : " - " + getString(R.string.build_unofficial));
-	}
-
-	private boolean showsBuildBadge() {
-		final String origin = WarsmashApplication.originLabel(this.activity);
-		return !origin.isEmpty() && !BuildOrigin.DEBUG.equals(origin);
-	}
-
-	/**
-	 * A small label on Home for a build that is not signed with the project's key; the About page says it too. A debug
-	 * build is named in the version line already, so the label would only say it twice.
-	 */
-	private static final float BADGE_W = 380;
-
-	private void addBuildBadge(final FrameLayout parent) {
-		if (!showsBuildBadge()) {
-			return;
-		}
-		final String origin = WarsmashApplication.originLabel(this.activity);
-		final LauncherBoard b = this.activity.board;
-		final String notice = BuildOrigin.notice(origin);
-		final TextView badge = text(notice, b.tablet ? 24 : 18, LauncherKit.GOLD);
-		badge.setSingleLine(false);
-		badge.setMaxLines(2);
-		onTap(badge, false, v -> {
-			try {
-				this.activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ProjectLink.url())));
-			}
-			catch (final RuntimeException e) {
-				// No browser on the device; the address stays readable on Home.
-			}
-		});
-		if (b.tablet) {
-			place(parent, badge, 48, 1694, 560, 68);
-		}
-		else {
-			// Under the profile, which stands at the right edge; the address needs a width of its own.
-			badge.setGravity(Gravity.END);
-			final float left = b.chipRight() - BADGE_W;
-			place(parent, badge, left, b.chipY + b.chipH + 6, b.chipRight() - left, 52);
-		}
 	}
 
 	String versionName() {
