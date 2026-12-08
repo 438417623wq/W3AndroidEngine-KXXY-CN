@@ -294,7 +294,7 @@ final class OptionsPage extends LauncherViews {
 		radioRow(rows, R.string.options_control_scheme,
 				new String[] { getString(R.string.options_scheme_mouse), getString(R.string.options_scheme_touch),
 						getString(R.string.options_scheme_rts), getString(R.string.options_scheme_moba),
-						getString(R.string.options_scheme_rpg) },
+						getString(R.string.options_scheme_rpg), getString(R.string.options_scheme_auto_lr) },
 				null, engine.controlScheme(ControlScheme.TOUCH).ordinal(),
 				choice -> {
 					engine.setControlScheme(ControlScheme.values()[choice]);
@@ -900,7 +900,7 @@ final class OptionsPage extends LauncherViews {
 		final FrameLayout row = new FrameLayout(this.activity);
 		if (rows.getChildCount() > 0) {
 			final View line = new View(this.activity);
-			line.setBackgroundColor(Color.argb(0x14, 0xFF, 0xFF, 0xFF));
+			line.setBackgroundColor(ModernUiKit.DIVIDER);
 			row.addView(line, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, px(2))));
 		}
 		rows.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(b.rowH)));

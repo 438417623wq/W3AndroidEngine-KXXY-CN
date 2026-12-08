@@ -958,14 +958,14 @@ public class LauncherActivity extends AndroidApplication {
 		final Bitmap still = this.art.poster(scene);
 		final float aspect = still != null ? still.getWidth() / (float) still.getHeight()
 				: CampaignChoice.RECORDING_ASPECT;
-		final ScenePlacement placed = ScenePlacement.onBoard(recorded, b, aspect);
+		final ScenePlacement placed = ScenePlacement.fullBoard(recorded, b, aspect);
 		final RectF place = new RectF(px(placed.x), px(placed.y), px(placed.x + placed.w), px(placed.y + placed.h));
 		final Drawable shown = still != null ? new LauncherKit.PlacedDrawable(still, place) : stand;
 		final BackdropView view = new BackdropView(this, shown, animated() ? this.art.recording(scene) : null, place);
 		this.building.add(view);
 		if (!view.hasRecording() && animated() && (this.renderer != null)) {
-			// The live scene is placed as its recording would be.
-			final ScenePlacement live = ScenePlacement.onBoard(recorded, b, CampaignChoice.RECORDING_ASPECT);
+			// The live scene is placed as its recording would be, spanning the full screen edge-to-edge.
+			final ScenePlacement live = ScenePlacement.fullBoard(recorded, b, CampaignChoice.RECORDING_ASPECT);
 			final Rectangle clip = glRect(0, 0, b.width, b.height);
 			this.buildingScenes[layer] = new GlueBackdropRenderer.Request(++this.sceneRequests, skinField,
 					fallbackField, fog, fogVersion, glRect(live.x, live.y, live.w, live.h), clip);

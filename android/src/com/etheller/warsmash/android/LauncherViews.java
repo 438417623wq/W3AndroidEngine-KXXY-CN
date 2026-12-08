@@ -226,11 +226,16 @@ abstract class LauncherViews {
 		final LauncherBoard b = this.activity.board;
 		final int slots = Math.max(6, labels.length);
 		final float tabW = (b.contentW - ((slots - 1) * b.tabGap)) / slots;
+		final float radius = px(b.tablet ? 14 : 9);
+		final int stroke = Math.max(2, px(b.tablet ? 3 : 2));
+		final int padH = px(b.tablet ? 14 : 8);
 		for (int i = 0; i < labels.length; i++) {
 			final int tab = i;
-			final LauncherKit.GlueButton button = button(getString(labels[i]), b.tabH, b.tabText,
-					v -> open.accept(tab));
+			final TextView button = ModernUiKit.menuButton(this.activity, getString(labels[i]),
+					b.tabText * this.activity.scale, i == selected ? this.activity.art.fontBold() : this.activity.art.font(),
+					radius, stroke, false, padH, null);
 			button.setSelected(i == selected);
+			onTap(button, false, v -> open.accept(tab));
 			place(content, button, i * (tabW + b.tabGap), 0, tabW, b.tabH);
 		}
 		return b.tabH + (b.tablet ? 40 : 14);
@@ -261,11 +266,11 @@ abstract class LauncherViews {
 		}
 	}
 
-	/** A panel in the skin's frame at a place of the content. */
+	/** A panel in the unified dark-gold glass frame at a place of the content. */
 	FrameLayout framed(final FrameLayout parent, final float x, final float y, final float w, final float h) {
+		final LauncherBoard b = this.activity.board;
 		final FrameLayout panel = new FrameLayout(this.activity);
-		panel.setBackground(panelFrame(this.activity.board.pageFrame,
-				this.activity.art.reforged() ? Color.argb(0xDB, 0x0E, 0x0C, 0x0A) : Color.argb(0xC7, 0, 0, 0)));
+		panel.setBackground(ModernUiKit.panelDrawable(px(b.tablet ? 18 : 12), Math.max(2, px(b.tablet ? 3 : 2))));
 		place(parent, panel, x, y, w, h);
 		return panel;
 	}

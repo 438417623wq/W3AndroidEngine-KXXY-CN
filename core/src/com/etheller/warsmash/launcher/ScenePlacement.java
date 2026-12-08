@@ -33,6 +33,13 @@ public final class ScenePlacement {
 				campaign ? board.contentX + board.campaignListX() : board.width);
 	}
 
+	/** Places a scene's picture across the full board width (0 .. width) with no opaque left rail cutoff. */
+	public static ScenePlacement fullBoard(final String recorded, final LauncherBoard board, final float pictureAspect) {
+		final boolean campaign = subject(recorded)[2] == CAMPAIGN_TARGET;
+		return place(recorded, 0, board.width, board.height, pictureAspect,
+				campaign ? board.contentX + board.campaignListX() : board.width);
+	}
+
 	/**
 	 * The subject of a scene's picture: {x of its middle, y of its top (parts of the picture), where it is wanted across
 	 * the free area, the largest enlargement, x of its left end or 0}.
