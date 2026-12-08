@@ -112,11 +112,17 @@ final class MapViewerUpdate {
 			return;
 		}
 		viewer.updateTime += Gdx.graphics.getRawDeltaTime() * viewer.timeScale;
-		while ((viewer.updateTime >= WarsmashConstants.SIMULATION_STEP_TIME) && !viewer.gameEnded
+		viewer.liveCatchUpBudget.begin(viewer.gameTurnManager.liveCatchUpSteps());
+		while ((viewer.updateTime >= WarsmashConstants.SIMULATION_STEP_TIME || viewer.liveCatchUpBudget.available()) && !viewer.gameEnded
 				&& !viewer.isGamePaused()
 				&& (viewer.gameTurnManager.getLatestCompletedTurn() >= viewer.simulation.getGameTurnTick())
 				&& !viewer.isGamePaused()) {
-			viewer.updateTime -= WarsmashConstants.SIMULATION_STEP_TIME;
+			if (viewer.updateTime >= WarsmashConstants.SIMULATION_STEP_TIME) {
+				viewer.updateTime -= WarsmashConstants.SIMULATION_STEP_TIME;
+			}
+			else {
+				viewer.liveCatchUpBudget.completed();
+			}
 			viewer.simulation.update();
 			viewer.gameTurnManager.turnCompleted(viewer.simulation.getGameTurnTick());
 			MapViewerSaves.runPendingSaveRequests(viewer);

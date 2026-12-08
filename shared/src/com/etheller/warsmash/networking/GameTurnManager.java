@@ -9,6 +9,11 @@ public interface GameTurnManager {
 
 	void framesSkipped(float skippedCount);
 
+	/** Extra simulation steps requested this frame to drain live network backlog; never authorizes a turn. */
+	default int liveCatchUpSteps() {
+		return 0;
+	}
+
 	/**
 	 * Called each frame while the game is paused. A game that takes its turns from a host has to go on taking them,
 	 * because the command that ends the pause comes in one.
