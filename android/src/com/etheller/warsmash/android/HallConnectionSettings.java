@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import android.view.View;
 import android.widget.FrameLayout;
@@ -18,7 +19,6 @@ import com.etheller.warsmash.launcher.LauncherText;
 
 /** Connection choices are applied to the next hall; an existing tunnel and game never change under the player. */
 final class HallConnectionSettings extends LauncherViews {
-	private static final String NODE_KEY = "hall_node";
 	private final HallManager manager;
 	private final ExecutorService probes = Executors.newFixedThreadPool(3, task -> {
 		final Thread thread = new Thread(task, "hall-node-test");
@@ -37,7 +37,19 @@ final class HallConnectionSettings extends LauncherViews {
 		this.probes.shutdownNow();
 	}
 
-	void show() {
+	/** Both node pickers must allow returning to the default as well as choosing a named preset. */
+	static List<String> builtInNodes() {
+		final List<String> nodes = new ArrayList<>();
+		nodes.add(HallManager.DEFAULT_NODE);
+		for (final HallManager.NodePreset preset : HallManager.presetNodes()) {
+			if (!nodes.contains(preset.address)) {
+				nodes.add(preset.address);
+			}
+		}
+		return nodes;
+	}
+
+	void show(final String currentNode, final Consumer<String> selectNode) {
 		if (this.closed) {
 			return;
 		}
@@ -74,16 +86,9 @@ final class HallConnectionSettings extends LauncherViews {
 				this.activity.art.text2(), 4);
 		addText(rows, "hall_mode_host_rule", tablet ? 24 : 16, this.activity.art.text2(), 3);
 		addText(rows, "hall_node_test_help", tablet ? 24 : 16, this.activity.art.text2(), 4);
-		final List<String> nodes = new ArrayList<>();
-		for (final HallManager.NodePreset preset : HallManager.presetNodes()) {
-			nodes.add(preset.address);
-		}
-		if (!nodes.contains(HallManager.DEFAULT_NODE)) {
-			nodes.add(HallManager.DEFAULT_NODE);
-		}
-		final String custom = this.activity.preferences.getString(NODE_KEY, HallManager.DEFAULT_NODE);
-		if (!nodes.contains(custom)) {
-			nodes.add(custom);
+		final List<String> nodes = builtInNodes();
+		if (!nodes.contains(currentNode)) {
+			nodes.add(currentNode);
 		}
 		final List<TextView> results = new ArrayList<>();
 		for (final String node : nodes) {
@@ -95,13 +100,13 @@ final class HallConnectionSettings extends LauncherViews {
 					selection.setText(LauncherText.get("hall_mode_locked"));
 					return;
 				}
-				this.activity.preferences.edit().putString(NODE_KEY, node).apply();
+				selectNode.accept(node);
 				selection.setText(LauncherText.get("hall_node_selected"));
 				for (final TextView other : results) {
 					markRow(other, other == result);
 				}
 			});
-			markRow(result, node.equals(custom));
+			markRow(result, node.equals(currentNode));
 			rows.addView(result, new LinearLayout.LayoutParams(MATCH, -2));
 			results.add(result);
 		}

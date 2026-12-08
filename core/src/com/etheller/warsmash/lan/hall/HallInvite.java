@@ -2,22 +2,21 @@ package com.etheller.warsmash.lan.hall;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Locale;
+import java.util.Objects;
 
 /**
- * A lobby of players who join one EasyTier virtual network: the node that carries it, the hall's own identity and the
- * key or password that keeps other people out. There is no lobby server; EasyTier's network name and secret are the
- * lobby, so the hall goes on while the creator is away and any member can invite the next player.
- * <p>
- * An invitation is one line: {@code W3HALL1:} and the fields below in Base64, so a chat app can carry it. A hall with a
- * password carries no key at all: the secret is derived from the hall's id and the password, which is why a wrong
- * password simply makes a different network.
+ * A v1 invitation carries a hall identity and either an open key or a password requirement. A v2 room code only
+ * locates an EasyTier network: a member on that network must confirm the actual hall identity. Only a created or
+ * confirmed hall can be saved, and neither version saves the password in its record.
  */
 public final class HallInvite {
 	public static final String PREFIX = "W3HALL1:";
-	/** The magic of the readable form, which an invitation may also be pasted as. */
+	private static final String RECORD_PREFIX = "W3HALL2:";
+	/** The magic of the readable v1 form, which an invitation may also be pasted as. */
 	private static final String VERSION_LINE = "v=1";
 	private static final String CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 	private static final int ID_LENGTH = 10;
@@ -50,53 +49,139 @@ public final class HallInvite {
 	private final String node;
 	private final String key;
 	private final boolean passwordRequired;
+	private final String roomCode; // null for v1; hallId and lobbyName are null only for a pending v2 join
 
 	private HallInvite(final String hallId, final String lobbyName, final String node, final String key,
-			final boolean passwordRequired) {
+			final boolean passwordRequired, final String roomCode) {
 		this.hallId = hallId;
 		this.lobbyName = lobbyName;
 		this.node = node;
 		this.key = key;
 		this.passwordRequired = passwordRequired;
+		this.roomCode = roomCode;
 	}
 
-	/** A new hall on this node, with no password and a key of its own. */
+	/** A new v1 hall, with a key of its own when no password is set. */
 	public static HallInvite create(final String node, final String lobbyName, final String password)
 			throws InvalidInviteException {
-		final String normalizedNode;
-		try {
-			normalizedNode = HallNode.normalize(node);
-		}
-		catch (final IllegalArgumentException e) {
-			throw new InvalidInviteException(Problem.NODE);
-		}
+		final String normalizedNode = legacyNode(node);
 		final String name = cleanName(lobbyName);
 		if (name == null) {
 			throw new InvalidInviteException(Problem.NAME);
 		}
-		final boolean required = (password != null) && !password.isEmpty();
-		if (required && (password.length() > MAX_PASSWORD)) {
-			throw new InvalidInviteException(Problem.PASSWORD);
-		}
-		final byte[] raw = new byte[6];
-		RANDOM.nextBytes(raw);
-		final String id = crockford(raw);
+		final boolean required = usesPassword(password);
+		final String id = randomId();
 		final byte[] secretBytes = new byte[16];
 		RANDOM.nextBytes(secretBytes);
-		return new HallInvite(id, name, normalizedNode, hex(secretBytes), required);
+		return new HallInvite(id, name, normalizedNode, hex(secretBytes), required, null);
 	}
 
-	/** The invitation code to send to a friend, as one line. */
+	/** A new v2 hall. The internal room id is independent of its public rendezvous code. */
+	public static HallInvite createShort(final String node, final String lobbyName, final String password)
+			throws InvalidInviteException {
+		final String normalizedNode = HallRoomCode.normalizeNode(node);
+		final String name = roomName(lobbyName, true);
+		final boolean required = usesPassword(password);
+		if (required && !StandardCharsets.UTF_8.newEncoder().canEncode(password)) {
+			throw new InvalidInviteException(Problem.PASSWORD);
+		}
+		final String code = HallRoomCode.generate(normalizedNode, required, RANDOM);
+		return new HallInvite(randomId(), name, normalizedNode, null, required, code);
+	}
+
+	/** Resolve only the advertised network. A short code never supplies a trusted id or lobby name. */
+	public static HallInvite fromRoomCode(final String text, final String customNode) throws InvalidInviteException {
+		if (!HallRoomCode.isCode(text)) {
+			throw new InvalidInviteException(text == null || text.trim().isEmpty() ? Problem.EMPTY : Problem.FORMAT);
+		}
+		return new HallInvite(null, null, HallRoomCode.resolveNode(text, customNode), null,
+				HallRoomCode.passwordRequired(text), text);
+	}
+
+	/** Bind the identity reported by a live member, without changing the rendezvous or retargeting a known hall. */
+	public HallInvite confirmRoom(final String hallId, final String name) throws InvalidInviteException {
+		if (!isStrictId(hallId) || (hasRoomIdentity() && !this.hallId.equals(hallId))) {
+			throw new InvalidInviteException(Problem.HALL_ID);
+		}
+		final String checkedName = roomName(name, false);
+		if (hasRoomIdentity()) {
+			if (!this.lobbyName.equals(checkedName)) {
+				throw new InvalidInviteException(Problem.NAME);
+			}
+			return this;
+		}
+		return new HallInvite(hallId, checkedName, this.node, null, this.passwordRequired, this.roomCode);
+	}
+
+	/** A creator may type padding; an identity sent or saved by a member must already be canonical. */
+	private static String roomName(final String text, final boolean allowPadding) throws InvalidInviteException {
+		String name = text;
+		if (allowPadding && text != null) {
+			int start = 0;
+			int end = text.length();
+			while (start < end && text.charAt(start) == ' ') {
+				start++;
+			}
+			while (start < end && text.charAt(end - 1) == ' ') {
+				end--;
+			}
+			name = text.substring(start, end);
+		}
+		if (!isRoomName(name)) {
+			throw new InvalidInviteException(Problem.NAME);
+		}
+		return name;
+	}
+
+	/** Canonical wire/storage name. Presence packets can use the same check without allocations or exceptions. */
+	static boolean isRoomName(final String name) {
+		if (name == null || name.isEmpty() || name.length() > MAX_NAME || name.charAt(0) <= ' '
+				|| name.charAt(name.length() - 1) <= ' ') {
+			return false;
+		}
+		boolean visible = false;
+		for (int i = 0; i < name.length();) {
+			final int c = name.codePointAt(i);
+			// codePointAt returns a surrogate code unit only if it is unpaired (not encodable as UTF-8).
+			if ((c >= Character.MIN_SURROGATE && c <= Character.MAX_SURROGATE) || Character.isISOControl(c)
+					|| c == '\u2028' || c == '\u2029') {
+				return false;
+			}
+			visible |= !Character.isWhitespace(c) && !Character.isSpaceChar(c);
+			i += Character.charCount(c);
+		}
+		return visible;
+	}
+
+	/** A complete local record, also shareable for v1 only. A pending join must not be persisted as a known hall. */
 	public String encode() {
+		if (!hasRoomIdentity()) {
+			throw new IllegalStateException("cannot save an unconfirmed room code");
+		}
+		if (this.roomCode != null) {
+			return encodeRecord(RECORD_PREFIX, "v=2\ncode=" + this.roomCode + "\nnode=" + this.node + "\npw="
+					+ (this.passwordRequired ? "1" : "0") + "\nid=" + this.hallId + "\nname=" + this.lobbyName + "\n");
+		}
 		final String payload = VERSION_LINE + "\n" + "id=" + this.hallId + "\n" + "node=" + this.node + "\n" + "name="
 				+ this.lobbyName + "\n" + "pw=" + (this.passwordRequired ? "1" : "0") + "\n"
 				+ (this.passwordRequired ? "" : "key=" + this.key + "\n");
-		return PREFIX + Base64.getUrlEncoder().withoutPadding()
-				.encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+		return encodeRecord(PREFIX, payload);
 	}
 
-	/** The invitation a friend pasted, in either the one-line or the readable form. */
+	private static String encodeRecord(final String prefix, final String payload) {
+		return prefix + Base64.getUrlEncoder().withoutPadding().encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+	}
+
+	/** Restore trusted local storage (both versions); do not pass arbitrary pasted text as a saved record. */
 	public static HallInvite decode(final String text) throws InvalidInviteException {
+		if (text != null && text.startsWith(RECORD_PREFIX)) {
+			return decodeRoomRecord(text);
+		}
+		return decodeLegacy(text);
+	}
+
+	/** Paste-facing long invitation parser. Neither a four-digit code nor a v2 local record is a v1 invitation. */
+	public static HallInvite decodeLegacy(final String text) throws InvalidInviteException {
 		if (text == null) {
 			throw new InvalidInviteException(Problem.EMPTY);
 		}
@@ -118,16 +203,62 @@ public final class HallInvite {
 				throw new InvalidInviteException(Problem.FORMAT);
 			}
 		}
-		else if (trimmed.contains("id=") && trimmed.contains("node=")) {
+		else if (!trimmed.regionMatches(true, 0, RECORD_PREFIX, 0, RECORD_PREFIX.length())
+				&& trimmed.contains("id=") && trimmed.contains("node=")) {
 			payload = trimmed;
 		}
 		else {
 			throw new InvalidInviteException(Problem.FORMAT);
 		}
-		return parse(payload);
+		return parseLegacy(payload);
 	}
 
-	private static HallInvite parse(final String payload) throws InvalidInviteException {
+	private static HallInvite decodeRoomRecord(final String record) throws InvalidInviteException {
+		// A bounded local format, not the whitespace-tolerant, extensible v1 chat format.
+		if (record.length() > 2048) {
+			throw new InvalidInviteException(Problem.FORMAT);
+		}
+		final String payload;
+		try {
+			payload = new String(Base64.getUrlDecoder().decode(record.substring(RECORD_PREFIX.length())),
+					StandardCharsets.UTF_8);
+		}
+		catch (final IllegalArgumentException e) {
+			throw new InvalidInviteException(Problem.FORMAT);
+		}
+		final String[] lines = payload.split("\n", -1);
+		if (lines.length != 7 || !lines[6].isEmpty()) {
+			throw new InvalidInviteException(Problem.FORMAT);
+		}
+		if (!"v=2".equals(lines[0])) {
+			throw new InvalidInviteException(Problem.VERSION);
+		}
+		final String code = recordField(lines[1], "code=");
+		final String node = recordField(lines[2], "node=");
+		final String pw = recordField(lines[3], "pw=");
+		final HallInvite pending = fromRoomCode(code, node);
+		if (!pending.node.equals(node)) {
+			throw new InvalidInviteException(Problem.NODE);
+		}
+		if (!(pending.passwordRequired ? "1" : "0").equals(pw)) {
+			throw new InvalidInviteException(Problem.FORMAT);
+		}
+		final HallInvite restored = pending.confirmRoom(recordField(lines[4], "id="), recordField(lines[5], "name="));
+		// Reject noncanonical Base64 and lossy UTF-8 decoding rather than silently changing a saved identity.
+		if (!restored.encode().equals(record)) {
+			throw new InvalidInviteException(Problem.FORMAT);
+		}
+		return restored;
+	}
+
+	private static String recordField(final String line, final String prefix) throws InvalidInviteException {
+		if (!line.startsWith(prefix)) {
+			throw new InvalidInviteException(Problem.FORMAT);
+		}
+		return line.substring(prefix.length());
+	}
+
+	private static HallInvite parseLegacy(final String payload) throws InvalidInviteException {
 		String version = null;
 		String id = null;
 		String node = null;
@@ -147,6 +278,10 @@ public final class HallInvite {
 			final String value = line.substring(equals + 1).trim();
 			switch (field) {
 				case "v":
+					if ("2".equals(value)) {
+						// A local v2 identity cannot become a pasted invitation by adding a later v=1 line.
+						throw new InvalidInviteException(Problem.VERSION);
+					}
 					version = value;
 					break;
 				case "id":
@@ -176,13 +311,7 @@ public final class HallInvite {
 		if (hallId == null) {
 			throw new InvalidInviteException(Problem.HALL_ID);
 		}
-		final String normalizedNode;
-		try {
-			normalizedNode = HallNode.normalize(node);
-		}
-		catch (final IllegalArgumentException e) {
-			throw new InvalidInviteException(Problem.NODE);
-		}
+		final String normalizedNode = legacyNode(node);
 		final String cleanName = cleanName(name);
 		if (cleanName == null) {
 			throw new InvalidInviteException(Problem.NAME);
@@ -192,50 +321,78 @@ public final class HallInvite {
 			if ((key != null) && !key.isEmpty()) {
 				throw new InvalidInviteException(Problem.FORMAT);
 			}
-			return new HallInvite(hallId, cleanName, normalizedNode, null, true);
+			return new HallInvite(hallId, cleanName, normalizedNode, null, true, null);
 		}
 		if (!isHexKey(key)) {
 			throw new InvalidInviteException(Problem.KEY);
 		}
-		return new HallInvite(hallId, cleanName, normalizedNode, key.toLowerCase(Locale.ROOT), false);
+		return new HallInvite(hallId, cleanName, normalizedNode, key.toLowerCase(Locale.ROOT), false, null);
 	}
 
-	/** The name EasyTier knows this network by; every member of one hall has the same. */
+	/** The public EasyTier name; password isolation is provided by the network secret, not this name. */
 	public String networkName() {
-		return "W3HALL-" + this.hallId;
+		return this.roomCode == null ? "W3HALL-" + this.hallId : "W3HALL2-" + shortDigest("name", null).substring(0, 24);
 	}
 
-	/**
-	 * The network secret every member of this hall uses. With a password the secret is derived, so the password never
-	 * travels in the invitation and a wrong password forms a different network.
-	 */
+	/** The secret for an open four-digit code is public and reproducible; an odd code always needs the password. */
 	public String networkSecret(final String password) {
 		if (!this.passwordRequired) {
-			return this.key;
+			return this.roomCode == null ? this.key : shortDigest("secret", null);
 		}
 		if ((password == null) || password.isEmpty() || (password.length() > MAX_PASSWORD)) {
 			throw new IllegalArgumentException("password required");
 		}
-		try {
-			final MessageDigest digest = MessageDigest.getInstance("SHA-256");
-			digest.update("w3hall-secret-v1\n".getBytes(StandardCharsets.UTF_8));
-			digest.update(this.hallId.getBytes(StandardCharsets.UTF_8));
+		if (this.roomCode != null) {
+			if (!StandardCharsets.UTF_8.newEncoder().canEncode(password)) {
+				throw new IllegalArgumentException("invalid password");
+			}
+			return shortDigest("secret", password);
+		}
+		final MessageDigest digest = sha256();
+		digest.update("w3hall-secret-v1\n".getBytes(StandardCharsets.UTF_8));
+		digest.update(this.hallId.getBytes(StandardCharsets.UTF_8));
+		digest.update((byte) '\n');
+		return hex(digest.digest(password.getBytes(StandardCharsets.UTF_8)));
+	}
+
+	/** Separate name/secret and v1/v2 domains. The real hall id and display name never enter the rendezvous. */
+	private String shortDigest(final String purpose, final String password) {
+		final MessageDigest digest = sha256();
+		digest.update(("w3hall-" + purpose + "-v2\n").getBytes(StandardCharsets.UTF_8));
+		digest.update(this.node.getBytes(StandardCharsets.UTF_8));
+		digest.update((byte) '\n');
+		digest.update(this.roomCode.getBytes(StandardCharsets.US_ASCII));
+		if (password != null) {
 			digest.update((byte) '\n');
 			digest.update(password.getBytes(StandardCharsets.UTF_8));
-			return hex(digest.digest());
 		}
-		catch (final Exception e) {
+		return hex(digest.digest());
+	}
+
+	private static MessageDigest sha256() {
+		try {
+			return MessageDigest.getInstance("SHA-256");
+		}
+		catch (final NoSuchAlgorithmException e) {
 			throw new IllegalStateException(e);
 		}
 	}
 
-	public String hallId() {
-		return this.hallId;
+	public String roomCode() {
+		return this.roomCode;
 	}
 
-	/** The lobby's name as people read it; two halls may share one. */
+	public boolean hasRoomIdentity() {
+		return this.hallId != null;
+	}
+
+	/** A pending join still needs a stable local tunnel instance name; it must never advertise that as a hall id. */
+	public String hallId() {
+		return hasRoomIdentity() ? this.hallId : "code-" + this.roomCode;
+	}
+
 	public String lobbyName() {
-		return this.lobbyName;
+		return hasRoomIdentity() ? this.lobbyName : this.roomCode;
 	}
 
 	public String node() {
@@ -246,9 +403,12 @@ public final class HallInvite {
 		return this.passwordRequired;
 	}
 
-	/** How the hall's id is written for people, in two groups. */
+	public String shareText() {
+		return this.roomCode == null ? encode() : this.roomCode;
+	}
+
 	public String displayId() {
-		return this.hallId.substring(0, 5) + "-" + this.hallId.substring(5);
+		return this.roomCode == null ? this.hallId.substring(0, 5) + "-" + this.hallId.substring(5) : this.roomCode;
 	}
 
 	@Override
@@ -257,13 +417,49 @@ public final class HallInvite {
 			return false;
 		}
 		final HallInvite that = (HallInvite) other;
-		return this.hallId.equals(that.hallId) && this.node.equals(that.node)
-				&& this.passwordRequired == that.passwordRequired && this.lobbyName.equals(that.lobbyName);
+		return Objects.equals(this.roomCode, that.roomCode) && Objects.equals(this.hallId, that.hallId)
+				&& this.node.equals(that.node) && this.passwordRequired == that.passwordRequired
+				&& Objects.equals(this.lobbyName, that.lobbyName);
 	}
 
 	@Override
 	public int hashCode() {
-		return this.hallId.hashCode();
+		return hasRoomIdentity() ? this.hallId.hashCode() : this.roomCode.hashCode();
+	}
+
+	private static String legacyNode(final String node) throws InvalidInviteException {
+		try {
+			return HallNode.normalize(node);
+		}
+		catch (final IllegalArgumentException e) {
+			throw new InvalidInviteException(Problem.NODE);
+		}
+	}
+
+	private static boolean usesPassword(final String password) throws InvalidInviteException {
+		if (password != null && password.length() > MAX_PASSWORD) {
+			throw new InvalidInviteException(Problem.PASSWORD);
+		}
+		return password != null && !password.isEmpty();
+	}
+
+	private static String randomId() {
+		final byte[] raw = new byte[6];
+		RANDOM.nextBytes(raw);
+		return crockford(raw);
+	}
+
+	/** On the wire an id is canonical; only hand-copied v1 invitations accept Crockford aliases or grouping. */
+	static boolean isStrictId(final String id) {
+		if (id == null || id.length() != ID_LENGTH) {
+			return false;
+		}
+		for (int i = 0; i < id.length(); i++) {
+			if (CROCKFORD.indexOf(id.charAt(i)) < 0) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private static String cleanName(final String name) {

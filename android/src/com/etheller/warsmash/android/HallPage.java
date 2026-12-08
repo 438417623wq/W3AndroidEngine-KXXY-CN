@@ -1,10 +1,13 @@
 package com.etheller.warsmash.android;
 
 import java.util.List;
+import java.util.function.Consumer;
 
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.view.Gravity;
 import android.view.View;
@@ -19,6 +22,7 @@ import com.etheller.warsmash.android.hall.HallQualityText;
 import com.etheller.warsmash.lan.hall.HallInvite;
 import com.etheller.warsmash.lan.hall.HallMember;
 import com.etheller.warsmash.lan.hall.HallNode;
+import com.etheller.warsmash.lan.hall.HallRoomCode;
 import com.etheller.warsmash.lan.hall.HallState;
 import com.etheller.warsmash.lan.hall.HallStatus;
 import com.etheller.warsmash.launcher.CustomGame;
@@ -45,13 +49,23 @@ final class HallPage extends LauncherViews {
 	private final HallManager manager;
 	private final HallManager.Listener hallListener = state -> {
 		if (this.activity.shown == LauncherActivity.PAGE_LAN) {
-			render(state);
+			render();
 		}
 	};
 	/** What to do once the system grants the VPN permission. */
 	private Runnable afterVpn;
 	/** The entry form shown while there is no hall: creating one, or joining one. */
 	private boolean joining;
+	// The two drafts belong to this launcher only. In particular, never store a typed password in preferences.
+	private final FormDraft createDraft = new FormDraft();
+	private final FormDraft joinDraft = new FormDraft();
+	/** A valid form was submitted; forget it on admission or upon returning to idle, even if the page was hidden. */
+	private boolean submittedDraft;
+	private String customJoinNode;
+	private LauncherKit.GlueButton createNodeButton;
+	private LauncherKit.GlueButton copyButton;
+	private LauncherKit.GlueButton shareButton;
+	private LauncherKit.GlueButton enterButton;
 	private TextView noteLine;
 	private TextView statusLine;
 	private TextView modeLine;
@@ -72,7 +86,22 @@ final class HallPage extends LauncherViews {
 		if (this.connectionSettings == null) {
 			this.connectionSettings = new HallConnectionSettings(this.activity);
 		}
-		this.connectionSettings.show();
+		this.connectionSettings.show(selectedNode(), this::selectNode);
+	}
+
+	private String selectedNode() {
+		return this.activity.preferences.getString(KEY_HALL_NODE, HallManager.DEFAULT_NODE);
+	}
+
+	private void selectNode(final String node) {
+		this.activity.preferences.edit().putString(KEY_HALL_NODE, node).apply();
+		if (this.joining) {
+			// An explicit settings choice on Join replaces its suggestion, not an edit made on Create.
+			this.customJoinNode = node;
+		}
+		if (this.createNodeButton != null) {
+			this.createNodeButton.setText(HallManager.nodeLabel(node));
+		}
 	}
 
 	void retryConnection() {
@@ -125,20 +154,39 @@ final class HallPage extends LauncherViews {
 		// The page was rebuilt when it was left; the next state always draws it again.
 		this.shownSignature = "";
 		this.manager.addListener(this.hallListener);
-		render(this.manager.state());
+		render();
 	}
 
 	/** The page is left: it stops hearing the manager, which goes on with its hall. */
 	void hide() {
 		this.shown = false;
 		this.manager.removeListener(this.hallListener);
+		clearViews();
 	}
 
-	private void render(final HallState state) {
+	private void clearViews() {
+		this.createNodeButton = null;
+		this.copyButton = null;
+		this.shareButton = null;
+		this.enterButton = null;
+		this.statusLine = null;
+		this.noteLine = null;
+		this.modeLine = null;
+		this.gameLine = null;
+		this.memberRows = null;
+	}
+
+	private void render() {
 		if (!this.shown || this.activity.isDestroyed()) {
 			return;
 		}
-		// Keep the page in place as live measurements arrive; only rows and status text change.
+		// A later poll can already have superseded the snapshot that queued this listener on the UI thread.
+		final HallState state = this.manager.state();
+		if (this.submittedDraft && (!state.active()
+				|| (state.status() == HallStatus.ONLINE && state.invite().hasRoomIdentity()))) {
+			clearDrafts();
+		}
+		// Keep the page in place as live measurements arrive; only rows, status text and action availability change.
 		final String signature = signature(state);
 		if (signature.equals(this.shownSignature)) {
 			if (state.active()) {
@@ -147,9 +195,7 @@ final class HallPage extends LauncherViews {
 			return;
 		}
 		this.shownSignature = signature;
-		this.noteLine = null;
-		this.modeLine = null;
-		this.gameLine = null;
+		clearViews();
 		this.activity.lobbyPage.hide();
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_LAN);
 		final FrameLayout content = content(view, 0);
@@ -164,17 +210,28 @@ final class HallPage extends LauncherViews {
 	}
 
 	private String signature(final HallState state) {
-		return state.active() + "|" + this.joining + "|" + (state.invite() == null ? "" : state.invite().hallId());
+		final HallInvite invite = state.invite();
+		return state.active() + "|" + this.joining + "|" + (invite == null ? ""
+				: invite.hallId() + "|" + invite.displayId() + "|" + invite.node() + "|" + invite.lobbyName());
 	}
 
 	private void refreshActive(final HallState state) {
-		this.statusLine.setText(statusText(state.status()));
-		this.statusLine.setTextColor(statusColor(state.status()));
-		this.noteLine.setText(noteText(state));
-		this.noteLine.setVisibility(noteText(state).isEmpty() ? View.GONE : View.VISIBLE);
+		final boolean canEnter = RoomActions.canEnterLan(state);
+		final boolean canForward = invitationToForward(state) != null;
+		this.enterButton.setEnabled(canEnter);
+		this.copyButton.setEnabled(canForward);
+		this.shareButton.setEnabled(canForward);
+		final HallStatus status = state.status() == HallStatus.ONLINE && !canEnter ? HallStatus.CONNECTING : state.status();
+		this.statusLine.setText(statusText(status));
+		this.statusLine.setTextColor(statusColor(status));
+		final String note = noteText(state);
+		this.noteLine.setText(note);
+		this.noteLine.setTextColor(YELLOW);
+		this.noteLine.setVisibility(note.isEmpty() ? View.GONE : View.VISIBLE);
 		this.modeLine.setText(HallQualityText.mode(this.manager));
-		this.gameLine.setText(HallQualityText.game());
-		this.gameLine.setVisibility(HallQualityText.game().isEmpty() ? View.GONE : View.VISIBLE);
+		final String game = HallQualityText.game();
+		this.gameLine.setText(game);
+		this.gameLine.setVisibility(game.isEmpty() ? View.GONE : View.VISIBLE);
 		fillMembers(state, this.activity.board.tablet);
 	}
 
@@ -188,6 +245,32 @@ final class HallPage extends LauncherViews {
 	}
 
 	// ------------------------------------------------------------------- entry
+
+	private void clearDrafts() {
+		this.submittedDraft = false;
+		this.customJoinNode = null;
+		this.createDraft.clear();
+		this.joinDraft.clear();
+	}
+
+	private static final class FormDraft {
+		private String text = "";
+		private String password = "";
+
+		void clear() {
+			this.text = "";
+			this.password = "";
+		}
+
+		void bind(final EditText field, final EditText passwordField) {
+			field.setText(this.text);
+			passwordField.setText(this.password);
+			field.setSelection(field.length());
+			passwordField.setSelection(passwordField.length());
+			afterTextChanged(field, () -> this.text = field.getText().toString());
+			afterTextChanged(passwordField, () -> this.password = passwordField.getText().toString());
+		}
+	}
 
 	private void showEntry(final FrameLayout view, final FrameLayout content, final float top) {
 		final LauncherBoard b = this.activity.board;
@@ -217,13 +300,14 @@ final class HallPage extends LauncherViews {
 			tab.setSelected(create != this.joining);
 			place(panel, tab, frame + (i * (switchW + (t ? 16 : 8))), switchY, switchW, switchH);
 		}
-		final float formY = switchY + switchH + (t ? 40 : 14);
+		float formY = switchY + switchH + (t ? 40 : 14);
 		final LauncherKit.GlueButton connection = button(LauncherText.get("hall_connection_settings"), switchH,
 				t ? 28 : 18, v -> showConnectionSettings());
 		place(panel, connection, panelW - frame - (t ? 420 : 290), switchY, t ? 420 : 290, switchH);
 		if (!HallManager.supported()) {
 			final TextView problem = lines(LauncherText.get("hall_engine_missing"), t ? 26 : 15, RED, 2);
 			place(panel, problem, frame, formY, panelW - (2 * frame), -1);
+			formY += t ? 88 : 48;
 		}
 
 		if (this.joining) {
@@ -249,10 +333,8 @@ final class HallPage extends LauncherViews {
 					panelW - (2 * frame), -1);
 			row += labelH;
 		}
-		final String node = this.activity.preferences.getString(KEY_HALL_NODE, HallManager.DEFAULT_NODE);
-		final LauncherKit.GlueButton nodeButton = button(HallManager.nodeLabel(node), fieldH, t ? 30 : 18, null);
-		nodeButton.setOnClickListener(v -> chooseNode(nodeButton));
-		place(panel, nodeButton, frame, row, t ? 700 : panelW - (2 * frame), fieldH);
+		this.createNodeButton = button(HallManager.nodeLabel(selectedNode()), fieldH, t ? 30 : 18, this::chooseNode);
+		place(panel, this.createNodeButton, frame, row, t ? 700 : panelW - (2 * frame), fieldH);
 		row += fieldH + gap;
 		if (t) {
 			place(panel, text(LauncherText.get("hall_name"), 26, this.activity.art.text2()), frame, row,
@@ -276,18 +358,21 @@ final class HallPage extends LauncherViews {
 		password.setFilters(new android.text.InputFilter[] {
 				new android.text.InputFilter.LengthFilter(HallInvite.MAX_PASSWORD) });
 		place(panel, password, frame, row, t ? 900 : panelW - (2 * frame), fieldH);
+		this.createDraft.bind(name, password);
 
 		final LauncherKit.GlueButton create = action(view, 2, LauncherText.get("hall_create"), v -> {
 			if (!HallManager.supported()) {
 				return;
 			}
+			final String chosenNode = selectedNode();
+			final String hallName = name.getText().toString();
+			final String hallPassword = password.getText().toString();
 			withVpn(() -> {
-				// Read at the tap: the node chooser may have changed it since the page was drawn.
-				final String chosenNode = this.activity.preferences.getString(KEY_HALL_NODE,
-						HallManager.DEFAULT_NODE);
-				final String error = this.manager.create(chosenNode, name.getText().toString(),
-						password.getText().toString());
-				if (error != null) {
+				final String error = this.manager.create(chosenNode, hallName, hallPassword);
+				if (error == null) {
+					this.submittedDraft = true;
+				}
+				else {
 					this.activity.dialogs.showMessage(LauncherText.get("hall_create"), inviteProblem(error));
 				}
 			});
@@ -308,6 +393,7 @@ final class HallPage extends LauncherViews {
 		}
 		final EditText invite = multiLineField(t ? 26 : 16);
 		invite.setHint(LauncherText.get("hall_invite_hint"));
+		// Keep the legacy paste limit, not a four-character input filter: old invitations may contain line breaks.
 		invite.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(4096) });
 		place(panel, invite, frame, row, panelW - (2 * frame), t ? 220 : 92);
 		row += (t ? 220 : 92) + gap;
@@ -322,25 +408,46 @@ final class HallPage extends LauncherViews {
 		final TextView problem = lines("", t ? 26 : 15, RED, 2);
 		place(panel, problem, frame, row, panelW - (2 * frame), -1);
 
+		this.joinDraft.bind(invite, password);
 		final LauncherKit.GlueButton join = action(view, 2, LauncherText.get("hall_join"), v -> {
 			if (!HallManager.supported()) {
 				return;
 			}
-			final HallInvite decoded;
-			try {
-				decoded = HallInvite.decode(invite.getText().toString());
+			final String text = invite.getText().toString().trim();
+			final String hallPassword = password.getText().toString();
+			if (HallRoomCode.needsCustomNode(text)) {
+				// Ask explicitly, without adding a permanent row to the phone form or guessing a public node.
+				final String last = this.customJoinNode == null ? selectedNode() : this.customJoinNode;
+				showCustomNodeDialog(HallConnectionSettings.builtInNodes().contains(last) ? "" : last, true, node -> {
+					this.customJoinNode = node;
+					join(text, node, hallPassword, problem);
+				});
 			}
-			catch (final HallInvite.InvalidInviteException e) {
-				problem.setText(inviteProblem(e.problem().name()));
-				return;
+			else {
+				join(text, null, hallPassword, problem);
 			}
-			withVpn(() -> {
-				final String error = this.manager.join(decoded, password.getText().toString());
-				problem.setText(error == null ? "" : LauncherText.get("hall_bad_password"));
-			});
 		});
 		join.setEnabled(HallManager.supported());
 		action(view, 0, glueLabel("BACK"), v -> this.activity.homePage.showHome());
+	}
+
+	private void join(final String text, final String chosenNode, final String password, final TextView problem) {
+		final HallInvite decoded;
+		try {
+			decoded = RoomActions.decode(text, chosenNode);
+		}
+		catch (final HallInvite.InvalidInviteException e) {
+			problem.setText(e.problem() == HallInvite.Problem.NODE && HallRoomCode.needsCustomNode(text)
+					? LauncherText.get("hall_room_custom_node") : inviteProblem(e.problem().name()));
+			return;
+		}
+		withVpn(() -> {
+			final String error = this.manager.join(decoded, password);
+			if (error == null) {
+				this.submittedDraft = true;
+			}
+			problem.setText(error == null ? "" : inviteProblem(error));
+		});
 	}
 
 	// ------------------------------------------------------------------ active
@@ -356,15 +463,16 @@ final class HallPage extends LauncherViews {
 		final float leftW = b.contentW - rightW - gap;
 		final FrameLayout left = framed(content, 0, top, leftW, h);
 		final HallInvite invite = state.invite();
+		final boolean roomCode = invite.roomCode() != null;
 		final float headerY = t ? 34 : 8;
-		place(left, text(invite.lobbyName(), t ? 44 : 24, this.activity.art.gold()), frame + 8, headerY,
+		final String title = invite.hasRoomIdentity() ? invite.lobbyName() : LauncherText.get("hall_title");
+		place(left, text(title, t ? 44 : 24, this.activity.art.gold()), frame + 8, headerY,
 				leftW - (2 * frame) - 16, -1);
-		place(left, text(LauncherText.get("hall_hall_id") + " " + invite.displayId(), t ? 26 : 15,
-				this.activity.art.text2()), frame + 8, headerY + (t ? 62 : 34), leftW - (2 * frame) - 16, -1);
-		this.statusLine = text(statusText(state.status()), t ? 30 : 18, statusColor(state.status()));
+		place(left, text(LauncherText.get(roomCode ? "hall_room_code" : "hall_hall_id") + " " + invite.displayId(),
+				t ? 26 : 15, this.activity.art.text2()), frame + 8, headerY + (t ? 62 : 34), leftW - (2 * frame) - 16, -1);
+		this.statusLine = text("", t ? 30 : 18, YELLOW);
 		place(left, this.statusLine, frame + 8, headerY + (t ? 112 : 62), leftW - (2 * frame) - 16, -1);
-		this.noteLine = lines(noteText(state), t ? 24 : 14, YELLOW, 2);
-		this.noteLine.setVisibility(noteText(state).isEmpty() ? View.GONE : View.VISIBLE);
+		this.noteLine = lines("", t ? 24 : 14, YELLOW, 2);
 		place(left, this.noteLine, frame + 8, headerY + (t ? 158 : 92), leftW - (2 * frame) - 16, -1);
 		place(left, text(LauncherText.get("hall_members"), t ? 28 : 17, this.activity.art.gold()), frame + 8,
 				headerY + (t ? 236 : 126), leftW - (2 * frame) - 16, -1);
@@ -385,10 +493,16 @@ final class HallPage extends LauncherViews {
 		final float buttonGap = t ? 24 : 10;
 		final float bw = rightW - (2 * frame);
 		float by = frame + (t ? 200 : 100);
-		final LauncherKit.GlueButton enter = button(LauncherText.get("hall_enter_lan"), buttonH, t ? 34 : 22,
-				v -> this.activity.lanPage.showLan());
-		enter.setTone(LauncherKit.GlueButton.TONE_CONFIRM);
-		place(info, enter, frame, by, bw, buttonH);
+		this.enterButton = button(LauncherText.get("hall_enter_lan"), buttonH, t ? 34 : 22, v -> {
+			if (RoomActions.canEnterLan(this.manager.state())) {
+				this.activity.lanPage.showLan();
+			}
+			else {
+				render();
+			}
+		});
+		this.enterButton.setTone(LauncherKit.GlueButton.TONE_CONFIRM);
+		place(info, this.enterButton, frame, by, bw, buttonH);
 		by += buttonH + buttonGap;
 		final LauncherKit.GlueButton settings = button(LauncherText.get("hall_connection_settings"), buttonH,
 				t ? 34 : 22, v -> showConnectionSettings());
@@ -399,7 +513,10 @@ final class HallPage extends LauncherViews {
 		place(info, leave, frame, h - frame - buttonH, bw, buttonH);
 
 		action(view, 0, glueLabel("BACK"), v -> this.activity.homePage.showHome());
-		action(view, 1, LauncherText.get("hall_copy"), v -> copyInvitation());
+		this.copyButton = action(view, 1, LauncherText.get(roomCode ? "hall_room_copy" : "hall_copy"),
+				v -> forwardInvitation(false));
+		this.shareButton = action(view, 2, LauncherText.get(roomCode ? "hall_room_share" : "hall_share"),
+				v -> forwardInvitation(true));
 		refreshActive(state);
 	}
 
@@ -439,29 +556,78 @@ final class HallPage extends LauncherViews {
 			}
 			this.memberRows.addView(row, new LinearLayout.LayoutParams(MATCH, px(rowH)));
 		}
-		if (members.size() <= 1) {
-			final TextView waiting = lines(LauncherText.get("hall_waiting"), t ? 24 : 15,
-					this.activity.art.text2(), 2);
+		if (members.size() <= 1 && RoomActions.canEnterLan(state)) {
+			final String key = state.invite().roomCode() == null ? "hall_waiting" : "hall_room_ready";
+			final TextView waiting = lines(LauncherText.get(key), t ? 24 : 15, this.activity.art.text2(), 2);
 			waiting.setPadding(px(10), px(8), px(10), 0);
 			this.memberRows.addView(waiting, new LinearLayout.LayoutParams(MATCH,
 					ViewGroup.LayoutParams.WRAP_CONTENT));
 		}
 	}
 
-	private void copyInvitation() {
-		final String code = this.manager.invitationCode();
+	private String invitationToForward(final HallState state) {
+		return RoomActions.forwardable(state, this.manager.invitationCode());
+	}
+
+	private void forwardInvitation(final boolean share) {
+		// A poll may have revoked the code since the buttons lit up. Never copy from the displayed ID or a saved record.
+		final HallState state = this.manager.state();
+		final String code = invitationToForward(state);
 		if (code == null) {
+			render();
 			return;
 		}
-		final ClipboardManager clipboard = (ClipboardManager) this.activity.getSystemService(Context.CLIPBOARD_SERVICE);
-		clipboard.setPrimaryClip(ClipData.newPlainText(LauncherText.get("hall_title"), code));
-		showNotice(LauncherText.get("hall_copied"));
+		final boolean room = state.invite().roomCode() != null;
+		if (share) {
+			final Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, code);
+			try {
+				this.activity.startActivity(Intent.createChooser(send, null));
+			}
+			catch (final ActivityNotFoundException | SecurityException e) {
+				this.activity.dialogs.showMessage(LauncherText.get(room ? "hall_room_share" : "hall_share"),
+						LauncherText.get("hall_share_unavailable"));
+			}
+		}
+		else {
+			final ClipboardManager clipboard = (ClipboardManager) this.activity.getSystemService(Context.CLIPBOARD_SERVICE);
+			if (clipboard != null) {
+				clipboard.setPrimaryClip(ClipData.newPlainText(LauncherText.get(room ? "hall_room_code" : "hall_title"), code));
+				showNotice(LauncherText.get(room ? "hall_room_copied" : "hall_copied"));
+			}
+		}
+	}
+
+	/** The public join/forward boundary; a v2 persistence record is never an invitation from or to another app. */
+	static final class RoomActions {
+		static HallInvite decode(final String text, final String chosenNode) throws HallInvite.InvalidInviteException {
+			if (HallRoomCode.isCode(text)) {
+				return HallInvite.fromRoomCode(text, chosenNode);
+			}
+			// The general decoder can restore trusted v2 records; only the legacy decoder accepts public long invites.
+			return HallInvite.decodeLegacy(text);
+		}
+
+		static boolean canEnterLan(final HallState state) {
+			return state.active() && (state.invite().roomCode() == null
+					|| (state.status() == HallStatus.ONLINE && state.invite().hasRoomIdentity()));
+		}
+
+		static String forwardable(final HallState state, final String code) {
+			if (code == null || !canEnterLan(state)) {
+				return null;
+			}
+			if (state.invite().roomCode() == null) {
+				return code.startsWith(HallInvite.PREFIX) ? code : null;
+			}
+			return HallRoomCode.isCode(code) && code.equals(state.invite().displayId()) ? code : null;
+		}
 	}
 
 	private void confirmLeave() {
 		this.activity.dialogs.showQuestion(LauncherText.get("hall_leave_title"), LauncherText.get("hall_leave_text"),
 				new CharSequence[] { glueLabel("CANCEL"), LauncherText.get("hall_leave") },
 				new Runnable[] { null, () -> {
+					clearDrafts();
 					this.manager.leave();
 					showHall();
 				} });
@@ -469,36 +635,28 @@ final class HallPage extends LauncherViews {
 
 	// --------------------------------------------------------------- helpers
 
-	/**
-	 * The node chooser: the three nodes MCTier's halls use, by name, and a way to type any other address. A name avoids
-	 * the port being mistyped, which leaves a hall that never reaches its node.
-	 */
-	private void chooseNode(final LauncherKit.GlueButton nodeButton) {
-		final List<HallManager.NodePreset> presets = HallManager.presetNodes();
-		final String current = this.activity.preferences.getString(KEY_HALL_NODE, HallManager.DEFAULT_NODE);
-		final String[] items = new String[presets.size() + 1];
-		int selected = presets.size();
-		for (int i = 0; i < presets.size(); i++) {
-			items[i] = LauncherText.get(presets.get(i).labelKey);
-			if (presets.get(i).address.equals(current)) {
-				selected = i;
-			}
+	/** The default, the named public nodes, and a way to type a custom relay. */
+	private void chooseNode(final View anchor) {
+		final List<String> nodes = HallConnectionSettings.builtInNodes();
+		final String current = selectedNode();
+		final String[] items = new String[nodes.size() + 1];
+		for (int i = 0; i < nodes.size(); i++) {
+			items[i] = HallManager.nodeLabel(nodes.get(i));
 		}
-		items[presets.size()] = LauncherText.get("hall_node_custom");
-		this.activity.dialogs.showChoices(nodeButton, items, selected, this.activity.board.tablet ? 30 : 18, null,
-				null, choice -> {
-					if (choice < presets.size()) {
-						final String address = presets.get(choice).address;
-						this.activity.preferences.edit().putString(KEY_HALL_NODE, address).apply();
-						nodeButton.setText(HallManager.nodeLabel(address));
+		items[nodes.size()] = LauncherText.get("hall_node_custom");
+		final int index = nodes.indexOf(current);
+		this.activity.dialogs.showChoices(anchor, items, index < 0 ? nodes.size() : index,
+				this.activity.board.tablet ? 30 : 18, null, null, choice -> {
+					if (choice < nodes.size()) {
+						selectNode(nodes.get(choice));
 					}
 					else {
-						showCustomNodeDialog(nodeButton);
+						showCustomNodeDialog(current, false, this::selectNode);
 					}
 				});
 	}
 
-	private void showCustomNodeDialog(final LauncherKit.GlueButton nodeButton) {
+	private void showCustomNodeDialog(final String initialNode, final boolean forRoomCode, final Consumer<String> chosen) {
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final float w = t ? 1300 : 1000;
@@ -510,13 +668,14 @@ final class HallPage extends LauncherViews {
 		}
 		place(box, text(LauncherText.get("hall_node_dialog"), t ? 46 : 28, this.activity.art.gold()), inset,
 				t ? 34 : 18, w - (2 * inset), -1);
-		place(box, lines(LauncherText.get("hall_node_help"), t ? 26 : 16, this.activity.art.text2(), 2), inset,
-				t ? 100 : 62, w - (2 * inset), -1);
+		final String help = LauncherText.get(forRoomCode ? "hall_room_custom_node" : "hall_node_help");
+		place(box, lines(help, t ? 26 : 16, this.activity.art.text2(), 2), inset, t ? 100 : 62, w - (2 * inset), -1);
 		final EditText field = nameField(t ? 32 : 21);
 		field.setHint(LauncherText.get("hall_node_hint"));
-		field.setText(this.activity.preferences.getString(KEY_HALL_NODE, HallManager.DEFAULT_NODE));
 		field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
 		field.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(HallNode.MAX_LENGTH) });
+		field.setText(initialNode);
+		field.setSelection(field.length());
 		place(box, field, inset, t ? 210 : 122, w - (2 * inset), t ? 96 : 64);
 		final TextView problem = lines("", t ? 24 : 15, RED, 2);
 		place(box, problem, inset, t ? 330 : 204, w - (2 * inset), -1);
@@ -526,18 +685,24 @@ final class HallPage extends LauncherViews {
 				inset, buttonY, t ? 400 : 280, buttonH);
 		final LauncherKit.GlueButton ok = button(glueLabel("OK", getString(R.string.game_ok)), buttonH,
 				t ? 34 : 22, v -> {
+					final String normalized;
 					try {
-						final String normalized = HallNode.normalize(field.getText().toString());
-						this.activity.preferences.edit().putString(KEY_HALL_NODE, normalized).apply();
-						nodeButton.setText(HallManager.nodeLabel(normalized));
-						this.activity.dialogs.closeDialog();
+						normalized = HallNode.normalize(field.getText().toString());
 					}
 					catch (final IllegalArgumentException e) {
-						problem.setText(LauncherText.get("hall_bad_node"));
+						problem.setText(forRoomCode ? help : LauncherText.get("hall_bad_node"));
+						return;
 					}
+					if (forRoomCode && HallConnectionSettings.builtInNodes().contains(normalized)) {
+						problem.setText(help);
+						return;
+					}
+					this.activity.dialogs.closeDialog();
+					chosen.accept(normalized);
 				});
 		ok.setTone(LauncherKit.GlueButton.TONE_CONFIRM);
 		place(box, ok, w - inset - (t ? 400 : 280), buttonY, t ? 400 : 280, buttonH);
+		doneTaps(field, ok);
 		this.activity.dialogs.typeInDialog(field);
 	}
 
@@ -573,6 +738,9 @@ final class HallPage extends LauncherViews {
 	private String noteText(final HallState state) {
 		if ((state.note() != null) && !state.note().isEmpty()) {
 			return state.note();
+		}
+		if (state.invite().roomCode() != null && !state.invite().hasRoomIdentity() && state.status() != HallStatus.FAILED) {
+			return LauncherText.get("hall_room_waiting");
 		}
 		if ((state.status() == HallStatus.CONNECTING) && state.selfAddress().isEmpty()) {
 			return LauncherText.get("hall_note_no_address");

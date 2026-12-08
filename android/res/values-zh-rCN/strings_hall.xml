@@ -3,7 +3,7 @@
 <!-- 联机大厅：多台手机通过 EasyTier 虚拟网络组成同一局域网 -->
     <string name="hall_tab">联机大厅</string>
     <string name="hall_title">联机大厅</string>
-    <string name="hall_intro">创建大厅，或粘贴邀请加入。大厅里的手机会组成同一个虚拟局域网，游戏自带的局域网搜索就能找到彼此。</string>
+    <string name="hall_intro">房间码是公开的，不是密码。使用自建节点时，请填写与房主相同的节点地址。</string>
     <string name="hall_engine_missing">此安装包不含组网库，无法使用大厅；游戏原有的 Wi-Fi 局域网联机不受影响。</string>
     <string name="hall_node">节点</string>
     <string name="hall_node_default">EasyTier 公共节点</string>
@@ -17,9 +17,9 @@
     <string name="hall_password_hint">留空表示公开大厅</string>
     <string name="hall_create">创建大厅</string>
     <string name="hall_join_title">加入大厅</string>
-    <string name="hall_invite">邀请信息</string>
-    <string name="hall_invite_hint">粘贴好友发来的邀请</string>
-    <string name="hall_invite_password">大厅密码</string>
+    <string name="hall_invite">房间码或旧版邀请</string>
+    <string name="hall_invite_hint">输入四位数字房间码，或粘贴完整的旧版邀请</string>
+    <string name="hall_invite_password">大厅密码（无密码请留空）</string>
     <string name="hall_join">加入大厅</string>
     <string name="hall_status">状态</string>
     <string name="hall_status_connecting">连接中…</string>
@@ -39,7 +39,7 @@
     <string name="hall_leave_title">退出大厅？</string>
     <string name="hall_leave_text">本机将断开虚拟局域网，其他成员仍留在大厅。</string>
     <string name="hall_retry">重试</string>
-    <string name="hall_bad_invite">这不是有效的大厅邀请。</string>
+    <string name="hall_bad_invite">请输入四位数字房间码，或粘贴有效的旧版邀请。</string>
     <string name="hall_bad_version">邀请来自更新版本的应用。</string>
     <string name="hall_bad_id">邀请中的大厅号已损坏。</string>
     <string name="hall_bad_node">邀请中的节点地址已损坏。</string>
@@ -57,4 +57,17 @@
     <string name="hall_node_weiai">唯爱厦门节点</string>
     <string name="hall_node_haibo_cn">海波中国大陆节点</string>
     <string name="hall_node_haibo_us">海波美国节点</string>
+    <string name="hall_room_code">房间码</string>
+    <string name="hall_room_copy">复制房间码</string>
+    <string name="hall_room_share">分享房间码</string>
+    <string name="hall_room_copied">房间码已复制。</string>
+    <string name="hall_share">分享邀请</string>
+    <string name="hall_share_unavailable">没有可分享文本的应用，可以改用复制。</string>
+    <string name="hall_room_ready">可将公开房间码发给好友。若有密码或自建节点地址，请另行告知。</string>
+    <string name="hall_room_custom_node">请填写房主的自建节点地址，包含协议和端口。</string>
+    <string name="hall_room_searching">正在确认大厅…</string>
+    <string name="hall_room_not_found">未找到大厅。请核对房间码、密码和节点地址，并确认有成员在线。</string>
+    <string name="hall_room_conflict">房间码已被另一大厅使用。请退出并重新创建大厅，获取新码。</string>
+    <string name="hall_room_checking">正在检查房间码是否已被占用…</string>
+    <string name="hall_room_waiting">正在等待在线成员确认大厅…</string>
 </resources>

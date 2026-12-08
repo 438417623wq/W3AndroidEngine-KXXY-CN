@@ -3,7 +3,7 @@
 <!-- Online hall: a group of phones on one EasyTier virtual network -->
     <string name="hall_tab">Hall</string>
     <string name="hall_title">Online Hall</string>
-    <string name="hall_intro">Create a hall or join one with an invitation. Everyone in a hall shares one virtual network, so the game\'s LAN search finds the others.</string>
+    <string name="hall_intro">Room codes are public, not passwords. For a custom node, use the same address as the host.</string>
     <string name="hall_engine_missing">This build has no networking library, so halls cannot be used here. The game\'s own Wi-Fi LAN play still works.</string>
     <string name="hall_node">Node</string>
     <string name="hall_node_default">EasyTier public node</string>
@@ -17,9 +17,9 @@
     <string name="hall_password_hint">Leave empty for an open hall</string>
     <string name="hall_create">Create Hall</string>
     <string name="hall_join_title">Join a Hall</string>
-    <string name="hall_invite">Invitation</string>
-    <string name="hall_invite_hint">Paste the invitation a friend sent</string>
-    <string name="hall_invite_password">Hall Password</string>
+    <string name="hall_invite">Room code or legacy invitation</string>
+    <string name="hall_invite_hint">Enter a 4-digit room code or paste the full legacy invitation</string>
+    <string name="hall_invite_password">Hall password (leave blank if none)</string>
     <string name="hall_join">Join Hall</string>
     <string name="hall_status">Status</string>
     <string name="hall_status_connecting">Connecting…</string>
@@ -39,7 +39,7 @@
     <string name="hall_leave_title">Leave Hall?</string>
     <string name="hall_leave_text">The virtual network will be closed on this phone. The hall stays for the others.</string>
     <string name="hall_retry">Retry</string>
-    <string name="hall_bad_invite">This is not a hall invitation.</string>
+    <string name="hall_bad_invite">Enter a 4-digit room code or a valid legacy invitation.</string>
     <string name="hall_bad_version">The invitation is from a newer version of the app.</string>
     <string name="hall_bad_id">The invitation hall ID is damaged.</string>
     <string name="hall_bad_node">The node address in the invitation is damaged.</string>
@@ -57,4 +57,17 @@
     <string name="hall_node_weiai">Weiai Xiamen node</string>
     <string name="hall_node_haibo_cn">Haibo China node</string>
     <string name="hall_node_haibo_us">Haibo US node</string>
+    <string name="hall_room_code">Room code</string>
+    <string name="hall_room_copy">Copy Room Code</string>
+    <string name="hall_room_share">Share Room Code</string>
+    <string name="hall_room_copied">Room code copied.</string>
+    <string name="hall_share">Share Invitation</string>
+    <string name="hall_share_unavailable">No app is available to share this text. You can copy it instead.</string>
+    <string name="hall_room_ready">Share the public room code with friends. Send any password or custom node address separately.</string>
+    <string name="hall_room_custom_node">Enter the host\'s custom node address, including the protocol and port.</string>
+    <string name="hall_room_searching">Confirming the hall…</string>
+    <string name="hall_room_not_found">Hall not found. Check the room code, password and node address, and make sure a member is online.</string>
+    <string name="hall_room_conflict">Another hall is using this room code. Leave and create a new hall for a different code.</string>
+    <string name="hall_room_checking">Checking whether the room code is already in use…</string>
+    <string name="hall_room_waiting">Waiting for an online member to confirm the hall…</string>
 </resources>

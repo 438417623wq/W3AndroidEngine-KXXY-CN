@@ -12,16 +12,21 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import com.etheller.warsmash.android.tunnel.HallTunnel;
 import com.etheller.warsmash.android.tunnel.HallTunnelLink;
+import com.etheller.warsmash.lan.hall.HallAdmission;
 import com.etheller.warsmash.lan.hall.HallInvite;
 import com.etheller.warsmash.lan.hall.HallMember;
 import com.etheller.warsmash.lan.hall.HallNetworkInfo;
 import com.etheller.warsmash.lan.hall.HallPeerProbe;
+import com.etheller.warsmash.lan.hall.HallRoomCode;
+import com.etheller.warsmash.lan.hall.HallRoomPresence;
 import com.etheller.warsmash.lan.hall.HallState;
 import com.etheller.warsmash.lan.hall.HallStatus;
+import com.etheller.warsmash.launcher.LauncherText;
 
 /**
  * The hall this phone is in: it creates or joins one, keeps the tunnel up, reads who else is on it and survives the
@@ -44,7 +49,7 @@ public final class HallManager implements HallTunnelLink.Listener {
 	private static final int MAX_FAST_P95_MS = 150;
 	private static final long POLL_MS = 1000;
 	/** The shared node every hall uses unless the player names another. */
-	public static final String DEFAULT_NODE = "tcp://public.easytier.top:11010";
+	public static final String DEFAULT_NODE = HallRoomCode.builtInNode(0);
 
 	/** A relay node offered by name, so a player need not type its address (or its port) into the hall page. */
 	public static final class NodePreset {
@@ -63,9 +68,9 @@ public final class HallManager implements HallTunnelLink.Listener {
 	 * stays the default; these are offered by name beside it and a custom address can still be typed.
 	 */
 	private static final NodePreset[] PRESETS = {
-			new NodePreset("hall_node_weiai", "tcp://easytier.weiai.org.cn:11010"),
-			new NodePreset("hall_node_haibo_cn", "tcp://225284.xyz:11010"),
-			new NodePreset("hall_node_haibo_us", "udp://us01.225284.xyz:11010") };
+			new NodePreset("hall_node_weiai", HallRoomCode.builtInNode(1)),
+			new NodePreset("hall_node_haibo_cn", HallRoomCode.builtInNode(2)),
+			new NodePreset("hall_node_haibo_us", HallRoomCode.builtInNode(3)) };
 
 	public static java.util.List<NodePreset> presetNodes() {
 		return java.util.Arrays.asList(PRESETS);
@@ -89,6 +94,7 @@ public final class HallManager implements HallTunnelLink.Listener {
 	private volatile HallState state = HallState.IDLE;
 	private HallTunnel tunnel;
 	private HallPeerProbe peerProbe;
+	private HallAdmission admission;
 	private volatile boolean lowLatency;
 	/** Captured on begin/restore so a running hall never changes its tunnel policy. */
 	private boolean activeLowLatency;
@@ -202,7 +208,7 @@ public final class HallManager implements HallTunnelLink.Listener {
 	 */
 	public String create(final String node, final String lobbyName, final String password) {
 		try {
-			final HallInvite invite = HallInvite.create(node, lobbyName, password);
+			final HallInvite invite = HallInvite.createShort(node, lobbyName, password);
 			begin(invite, invite.networkSecret(password));
 			return null;
 		}
@@ -239,7 +245,14 @@ public final class HallManager implements HallTunnelLink.Listener {
 		this.failedPermanently = false;
 		this.absentPolls = 0;
 		this.keepAlive = false;
-		save(invite, networkSecret);
+		this.admission = invite.roomCode() == null ? null : new HallAdmission(invite);
+		if (this.admission == null) {
+			save(invite, networkSecret);
+		}
+		else {
+			// A guessed code or a creator who finds an occupied number must not survive as a saved hall.
+			clearSaved();
+		}
 		publishState(new HallState(HallStatus.CONNECTING, invite, selfName(), "", new ArrayList<>(), null));
 		HallTunnelLink.listen(this);
 		startTunnel(invite);
@@ -288,6 +301,7 @@ public final class HallManager implements HallTunnelLink.Listener {
 		this.starting = false;
 		this.failedPermanently = false;
 		this.secret = null;
+		this.admission = null;
 		this.keepAlive = false;
 		this.main.removeCallbacks(this.poll);
 		clearSaved();
@@ -321,6 +335,9 @@ public final class HallManager implements HallTunnelLink.Listener {
 			return;
 		}
 		if (this.state.active()) {
+			if (this.admission != null && this.failedPermanently) {
+				return;
+			}
 			// The process may have come back after the system stopped the tunnel's service: a hall whose
 			// tunnel no longer runs is started again from the invitation it saved.
 			this.worker.execute(() -> {
@@ -342,6 +359,11 @@ public final class HallManager implements HallTunnelLink.Listener {
 		}
 		try {
 			final HallInvite invite = HallInvite.decode(encoded);
+			if (!invite.hasRoomIdentity()) {
+				clearSaved();
+				return;
+			}
+			this.admission = invite.roomCode() == null ? null : new HallAdmission(invite);
 			this.generation++;
 			this.activeLowLatency = this.lowLatency;
 			this.playerName = preferences.getString(KEY_NAME, this.playerName);
@@ -369,16 +391,24 @@ public final class HallManager implements HallTunnelLink.Listener {
 
 	// -------------------------------------------------------------------- reads
 
-	/** The invitation to send a friend, or null while there is no hall. */
+	/** New rooms can be shared only after their identity has been confirmed on the tunnel. */
 	public String invitationCode() {
-		final HallInvite invite = this.state.invite();
-		return invite == null ? null : invite.encode();
+		final HallState current = this.state;
+		final HallInvite invite = current.invite();
+		if (invite == null || (invite.roomCode() != null && current.status() != HallStatus.ONLINE)) {
+			return null;
+		}
+		return invite.shareText();
 	}
 
 	/** The addresses of the other members, for the LAN search to ask directly. */
 	public List<String> memberAddresses() {
 		final List<String> addresses = new ArrayList<>();
-		for (final HallMember member : this.state.members()) {
+		final HallState current = this.state;
+		if (current.invite() != null && current.invite().roomCode() != null && current.status() != HallStatus.ONLINE) {
+			return addresses;
+		}
+		for (final HallMember member : current.members()) {
 			if (!member.self() && !member.address().isEmpty()) {
 				addresses.add(member.address());
 			}
@@ -403,19 +433,19 @@ public final class HallManager implements HallTunnelLink.Listener {
 				return;
 			}
 			final long expectedGeneration = HallManager.this.generation;
-			HallManager.this.worker.execute(() -> pollOnce(current.invite(), expectedGeneration));
+			HallManager.this.worker.execute(() -> pollOnce(expectedGeneration));
 		}
 	};
 
 	/** One read of the network, on the worker thread. */
-	private void pollOnce(final HallInvite invite, final long expectedGeneration) {
+	private void pollOnce(final long expectedGeneration) {
 		if (expectedGeneration != this.generation || this.failedPermanently || this.starting || (this.tunnel == null) || (this.secret == null)) {
 			return;
 		}
 		final HallNetworkInfo.Report report = this.tunnel.read(selfName());
 		synchronized (this) {
 			if (expectedGeneration != this.generation || this.secret == null || this.failedPermanently) { return; }
-			applyReport(invite, report);
+			applyReport(this.state.invite(), report);
 		}
 	}
 
@@ -440,7 +470,7 @@ public final class HallManager implements HallTunnelLink.Listener {
 			if (!this.tunnel.tunAttached()) {
 				closePeerProbe();
 				publishState(new HallState(HallStatus.CONNECTING, invite, selfName(), report.virtualIp,
-						report.members, null));
+						this.admission == null ? report.members : new ArrayList<>(), null));
 				return;
 			}
 			if (this.peerProbe == null || !this.peerProbe.selfAddress().equals(report.virtualIp)) {
@@ -448,8 +478,13 @@ public final class HallManager implements HallTunnelLink.Listener {
 				this.peerProbe = new HallPeerProbe(report.virtualIp);
 			}
 			this.peerProbe.updateMembers(report.members);
-			publishState(new HallState(HallStatus.ONLINE, invite, selfName(), report.virtualIp,
-					this.peerProbe.measuredMembers(report.members), null));
+			if (this.admission != null) {
+				confirmShortRoom(report);
+			}
+			else {
+				publishState(new HallState(HallStatus.ONLINE, invite, selfName(), report.virtualIp,
+						this.peerProbe.measuredMembers(report.members), null));
+			}
 			return;
 		}
 		closePeerProbe();
@@ -469,7 +504,47 @@ public final class HallManager implements HallTunnelLink.Listener {
 		publishState(new HallState(HallStatus.CONNECTING, invite, selfName(), "", report.members, report.error));
 	}
 
+	/** A VPN address alone is not evidence that a four-digit invitation found its room. */
+	private void confirmShortRoom(final HallNetworkInfo.Report report) {
+		final List<HallRoomPresence.Claim> claims = this.peerProbe.roomClaims();
+		final boolean wasReady = this.admission.ready();
+		final HallAdmission.Result result = this.admission.observe(claims, SystemClock.elapsedRealtime());
+		final HallInvite room = this.admission.invite();
+		if (result == HallAdmission.Result.CONFLICT || result == HallAdmission.Result.NOT_FOUND) {
+			this.failedPermanently = true;
+			closePeerProbe();
+			clearSaved();
+			final String note = LauncherText.get(result == HallAdmission.Result.CONFLICT
+					? "hall_room_conflict" : "hall_room_not_found");
+			publishState(new HallState(HallStatus.FAILED, room, selfName(), "", new ArrayList<>(), note));
+			final long failedGeneration = this.generation;
+			this.worker.execute(() -> {
+				if (failedGeneration == this.generation && this.tunnel != null) {
+					this.tunnel.stop();
+				}
+			});
+			return;
+		}
+		final List<HallMember> members = this.admission.members(report.members, claims);
+		if (result == HallAdmission.Result.READY) {
+			if (!wasReady) {
+				save(room, this.secret);
+				this.peerProbe.advertiseRoom(room.hallId(), room.lobbyName());
+			}
+			publishState(new HallState(HallStatus.ONLINE, room, selfName(), report.virtualIp,
+					this.peerProbe.measuredMembers(members), null));
+		}
+		else {
+			final String note = LauncherText.get(result == HallAdmission.Result.CHECKING
+					? "hall_room_checking" : "hall_room_searching");
+			publishState(new HallState(HallStatus.CONNECTING, room, selfName(), report.virtualIp, members, note));
+		}
+	}
+
 	private synchronized void closePeerProbe() {
+		if (this.admission != null) {
+			this.admission.disconnected();
+		}
 		if (this.peerProbe != null) {
 			this.peerProbe.close();
 			this.peerProbe = null;
