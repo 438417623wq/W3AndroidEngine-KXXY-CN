@@ -1,0 +1,77 @@
+KXXY v0.5.888 控制层源码导出 — 2026-12-08
+源仓库: F:/War3 cn  |  HEAD: 07a8f7c9
+
+== floating-ball (13 个文件) ==
+   3126 行    109893 B  d62604ab4db7  android/src/com/etheller/warsmash/android/RtsOverlay.java
+    140 行      6928 B  88fcc5e74996  android/src/com/etheller/warsmash/android/RtsOverlaySettings.java
+     79 行      2442 B  ac2059a883f0  android/src/com/etheller/warsmash/android/RtsHaptics.java
+    905 行     27144 B  920a401b6bd0  android/src/com/etheller/warsmash/android/RtsIcons.java
+    443 行     15438 B  66f4b67017fe  android/src/com/etheller/warsmash/android/RtsKeyView.java
+   1141 行     39829 B  3cacc8f234f1  android/src/com/etheller/warsmash/android/RtsKeyEditor.java
+    229 行      7494 B  98377c9a0c1e  android/src/com/etheller/warsmash/android/RtsEditToolbar.java
+    693 行     23371 B  25ffd6e1da3d  android/src/com/etheller/warsmash/android/RtsEditorWidgets.java
+    357 行     12235 B  7aa408c79ac3  android/src/com/etheller/warsmash/android/RtsIconPicker.java
+    291 行     10344 B  f3f1787a75e6  android/src/com/etheller/warsmash/android/RtsDialog.java
+    118 行      4518 B  fbd338eafd40  android/src/com/etheller/warsmash/android/RtsLayoutDialogs.java
+    181 行      7137 B  504af85fd1c9  android/src/com/etheller/warsmash/android/RtsLayoutTransfer.java
+    292 行      9386 B  3fdf08e4bc3e  core/src/com/etheller/warsmash/input/touch/RtsOverlayState.java
+
+== rts (8 个文件) ==
+    625 行     22443 B  37896b2116f9  core/src/com/etheller/warsmash/input/touch/RtsTouchAdapter.java
+    242 行      6452 B  ac648f33c78d  core/src/com/etheller/warsmash/input/touch/RtsGestureListener.java
+    311 行     10127 B  2e92b9014107  core/src/com/etheller/warsmash/input/touch/RtsKeyBinding.java
+    261 行      9112 B  e7a4cf69d6a9  core/src/com/etheller/warsmash/input/touch/RtsKeyCatalog.java
+    244 行      9534 B  1da93ea5f833  core/src/com/etheller/warsmash/input/touch/RtsKeyLayout.java
+    226 行      8022 B  74b851c4e373  core/src/com/etheller/warsmash/input/touch/RtsKeySkin.java
+    304 行      8616 B  69ff27c311d0  core/src/com/etheller/warsmash/input/touch/RtsLayoutBook.java
+    292 行      9386 B  3fdf08e4bc3e  core/src/com/etheller/warsmash/input/touch/RtsOverlayState.java
+
+== moba (7 个文件) ==
+    560 行     20846 B  861b3f7c2eab  core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIMoba.java
+     83 行      2536 B  0e934760f9af  core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MobaControlAdapter.java
+   4437 行    173654 B  0671e1ad0fe8  core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIMobile.java
+   2305 行     84429 B  379c5cb09d38  core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIMobileShop.java
+    151 行      6603 B  bb6d7e39b6d9  core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MobileAimShape.java
+    133 行      4328 B  c58b2d02d73f  core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MobileButtonFeel.java
+    170 行      6745 B  7044f67c970a  core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MobileHealthBars.java
+
+== rpg (4 个文件) ==
+   3866 行    157577 B  856df84bc7dd  core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIRpg.java
+     83 行      2462 B  236e4545df23  core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/RpgControlAdapter.java
+    341 行     11586 B  a8eb98aedfec  core/src/com/etheller/warsmash/input/touch/RpgHudLayout.java
+    678 行     26489 B  4188f1a64b49  android/src/com/etheller/warsmash/android/RpgLayoutEditorView.java
+
+== shared (14 个文件) ==
+     43 行      1487 B  7e7591361b26  core/src/com/etheller/warsmash/input/touch/ControlScheme.java
+    209 行     11224 B  b8e8a5d18493  core/src/com/etheller/warsmash/input/touch/TouchSettings.java
+    812 行     28788 B  0b424551056e  core/src/com/etheller/warsmash/input/touch/TouchInputRouter.java
+    110 行      3278 B  70ef37141cf8  core/src/com/etheller/warsmash/input/touch/VirtualModifiers.java
+    448 行     14408 B  9abbdde7fd0d  core/src/com/etheller/warsmash/input/touch/GestureRecognizer.java
+     83 行      2814 B  ecfa2af3174c  core/src/com/etheller/warsmash/input/touch/GestureListener.java
+     52 行      1658 B  24c6d9d1e57a  core/src/com/etheller/warsmash/input/touch/PointerEvent.java
+     95 行      3748 B  b6d2f4caddb4  core/src/com/etheller/warsmash/input/touch/TouchLayout.java
+     73 行      2762 B  d25351595bb6  core/src/com/etheller/warsmash/input/touch/TapOrders.java
+    208 行      5733 B  2feeb7872ba8  core/src/com/etheller/warsmash/input/touch/HeldTouchTarget.java
+   2505 行     99386 B  00f20bf9edfe  core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIInput.java
+    386 行     15927 B  ecf7bcdf00e7  core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/ControlGroupBar.java
+   1384 行     53793 B  d96684b16f8c  android/src/com/etheller/warsmash/android/AndroidLauncher.java
+   1241 行     59037 B  89aec029c159  android/src/com/etheller/warsmash/android/OptionsPage.java
+
+== docs (5 个文件) ==
+    161 行     11769 B  7261e67ff64e  docs/rts-touch.md
+    111 行      9894 B  8a7063ae5404  docs/moba-controls.md
+     47 行      4965 B  99fab0aae251  docs/releases/20261208-control-isolation-sync.md
+     60 行      5762 B  eb3270379ac9  docs/releases/20261207-moba-audit-fix.md
+    147 行     14241 B  8e7a6dbb5764  docs/code-audit-20261207.md
+
+== tests (8 个文件) ==
+     91 行      4160 B  667a4eb6441b  core/test/com/etheller/warsmash/input/touch/ControlSchemeTest.java
+    233 行      9131 B  c0045334aae2  core/test/com/etheller/warsmash/input/touch/RtsKeyComboTest.java
+     64 行      2768 B  2da4e2bbffb4  core/test/com/etheller/warsmash/input/touch/RtsKeyLayoutTest.java
+    149 行      7800 B  fa05488125ed  core/test/com/etheller/warsmash/input/touch/RpgHudLayoutTest.java
+     60 行      2537 B  6c9dbedf5ee2  core/test/com/etheller/warsmash/viewer5/handlers/w3x/ui/MobaControlAdapterTest.java
+    168 行      7108 B  4f1e5ae85000  core/test/com/etheller/warsmash/viewer5/handlers/w3x/ui/MobaFontOwnershipTest.java
+    324 行     13946 B  5aaf5b4a71c0  core/test/com/etheller/warsmash/viewer5/handlers/w3x/ui/RpgControlAdapterTest.java
+     85 行      3602 B  e2c1815c9e5b  core/test/com/etheller/warsmash/viewer5/handlers/w3x/ui/ArenaModeIsolationTest.java
+
+合计: 59 个文件, 1258832 字节

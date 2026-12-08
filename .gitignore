@@ -156,8 +156,18 @@ Thumbs.db
 ## Texture list the game screen records for the next start
 /core/assets/ui-textures.lst
 
-## WorkBuddy session scratch (screenshots, local memory)
+## Local assistant sessions
 /.workbuddy/
+/.zcode/
+
+## Signed downloads and source bundles live on GitHub Releases
+/KXXY-*.apk
+/KXXY-*.apk.sha256
+/export/*.zip
+## The dated control-source ZIP already contains these copies of tracked project files
+/export/KXXY-controls-src-20261208/android/
+/export/KXXY-controls-src-20261208/core/
+/export/KXXY-controls-src-20261208/docs/
 
 ## Local runtime data and verification artifacts (not release source)
 /.cache/
