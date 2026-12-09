@@ -3,6 +3,7 @@ package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 import java.util.Locale;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.utils.TimeUtils;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -47,6 +48,13 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 	private int tipManaCost;
 	private char hotkey;
 	private boolean leftClickPlacesItem;
+	private Texture texture;
+	private boolean active;
+	private boolean notEnoughMana;
+	private float cooldownRemaining;
+	private float cooldownMax;
+	private long cooldownSetMillis;
+	private int numberOverlay = -1;
 
 	public CommandCardIcon(final String name, final UIFrame parent,
 			final CommandCardCommandListener commandCardCommandListener) {
@@ -121,6 +129,9 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 		this.abilityHandleId = 0;
 		this.orderId = 0;
 		this.autoCastOrderId = 0;
+		this.texture = null;
+		this.cooldownRemaining = 0;
+		this.numberOverlay = -1;
 	}
 
 	public void setCommandButtonData(final Texture texture, final int abilityHandleId, final int orderId,
@@ -167,6 +178,13 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 			this.cooldownActive = false;
 		}
 		this.iconFrame.setTexture(texture);
+		this.texture = texture;
+		this.active = active;
+		this.notEnoughMana = notEnoughMana;
+		this.cooldownRemaining = cooldownRemaining;
+		this.cooldownMax = cooldownMax;
+		this.cooldownSetMillis = TimeUtils.millis();
+		this.numberOverlay = numberOverlay;
 		this.abilityHandleId = abilityHandleId;
 		this.orderId = orderId;
 		this.autoCastOrderId = autoCastOrderId;
@@ -181,6 +199,20 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 		}
 		else {
 			this.iconFrame.setColor(1f, 1f, 1f, 1f);
+		}
+	}
+
+	/** Hides or shows the button's models with the button: they hang from the root frame, not from the button. */
+	public void setModelsReplaced(final boolean replaced) {
+		replaceModel(this.cooldownFrame, replaced);
+		replaceModel(this.autocastFrame, replaced);
+		replaceModel(this.effectFrame, replaced);
+	}
+
+	private static void replaceModel(final SpriteFrame frame, final boolean replaced) {
+		if ((frame != null) && (frame.isReplaced() != replaced)) {
+			frame.setReplaced(replaced);
+			frame.refreshInstance();
 		}
 	}
 
@@ -424,6 +456,50 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 	@Override
 	public int getToolTipManaCost() {
 		return this.tipManaCost;
+	}
+
+	/** The picture the button shows, for an interface that draws the button in a look of its own. */
+	public Texture getTexture() {
+		return this.texture;
+	}
+
+	public int getAbilityHandleId() {
+		return this.abilityHandleId;
+	}
+
+	public int getOrderId() {
+		return this.orderId;
+	}
+
+	/** Whether the unit is doing what the button orders, which the button shows lit. */
+	public boolean isActive() {
+		return this.active;
+	}
+
+	public boolean isAutoCastActive() {
+		return this.autoCastActive;
+	}
+
+	public boolean isNotEnoughMana() {
+		return this.notEnoughMana;
+	}
+
+	public float getCooldownMax() {
+		return this.cooldownMax;
+	}
+
+	/** The number in the button's corner (charges, stock, level), -1 for none. */
+	public int getNumberOverlay() {
+		return this.numberOverlay;
+	}
+
+	/** How much of the cooldown is still to run at this time, 0 to 1; 0 when the button is ready. */
+	public float cooldownLeft(final long nowMillis) {
+		if ((this.cooldownRemaining <= 0) || (this.cooldownMax <= 0)) {
+			return 0;
+		}
+		final float left = this.cooldownRemaining - ((nowMillis - this.cooldownSetMillis) / 1000f);
+		return left <= 0 ? 0 : Math.min(1, left / this.cooldownMax);
 	}
 
 	@Override

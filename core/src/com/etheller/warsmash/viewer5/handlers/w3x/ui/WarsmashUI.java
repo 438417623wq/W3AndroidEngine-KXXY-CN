@@ -4,6 +4,7 @@ package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 import com.badlogic.gdx.audio.Music;
 import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.warsmash.input.touch.PointKind;
+import com.etheller.warsmash.input.touch.PointerEvent;
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
 import com.etheller.warsmash.viewer5.Scene;
 import com.etheller.warsmash.viewer5.handlers.w3x.camera.GameCameraManager;
@@ -156,10 +157,6 @@ public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 		return false;
 	}
 
-	/** The attack-move order of an attack command and a left click, for the army of the selection. */
-	default void attackMoveAt(final int screenX, final int screenY) {
-	}
-
 	/** Where a drag scrolls the camera at the edges: left, top, right, console top; false if it does not now. */
 	default boolean touchScrollBounds(final float[] out) {
 		return false;
@@ -192,7 +189,16 @@ public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 	default void touchArenaTap(final int slot) {
 	}
 
+	default boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
+			final float screenY, final long timeMillis) {
+		return false;
+	}
+
 	default boolean touchSelectArenaHero() {
+		return false;
+	}
+
+	default boolean touchClearSelection() {
 		return false;
 	}
 

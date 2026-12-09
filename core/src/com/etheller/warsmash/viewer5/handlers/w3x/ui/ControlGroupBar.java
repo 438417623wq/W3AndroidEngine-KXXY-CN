@@ -118,16 +118,14 @@ final class ControlGroupBar {
 		}
 		float bottom = this.screen[3] + TouchHudGeometry.GROUP_GAP;
 		TouchHudGeometry.groupsFromBottom(this.screen[1], bottom, top, usualTop, this.column);
-		if (this.screen[1] > TouchHudGeometry.DESIGN_WIDTH) {
-			// On the strip of console art beside the 4:3 console the column stands above the art's own top, vines included.
-			final float art = this.consoleTop.over(Math.max(this.column[0], TouchHudGeometry.DESIGN_WIDTH),
-					this.screen[1]);
-			if (!Float.isNaN(art) && ((art + TouchHudGeometry.GROUP_GAP) > bottom)) {
-				bottom = art + TouchHudGeometry.GROUP_GAP;
-				// The buttons keep their size; only the column starts higher.
-				this.column[1] = bottom;
-				this.column[3] = Math.max(this.column[2], top - bottom);
-			}
+		// The column stands above what the console has under it at the right edge: the strip of console art beside the
+		// 4:3 console (vines included), or the round buttons of the Hero Arena console.
+		final float art = this.consoleTop.over(this.column[0], this.screen[1]);
+		if (!Float.isNaN(art) && ((art + TouchHudGeometry.GROUP_GAP) > bottom)) {
+			bottom = art + TouchHudGeometry.GROUP_GAP;
+			// The buttons keep their size; only the column starts higher.
+			this.column[1] = bottom;
+			this.column[3] = Math.max(this.column[2], top - bottom);
 		}
 		this.column[0] = GameUI.convertX(this.uiViewport, this.column[0]);
 		this.column[1] = GameUI.convertY(this.uiViewport, this.column[1]);

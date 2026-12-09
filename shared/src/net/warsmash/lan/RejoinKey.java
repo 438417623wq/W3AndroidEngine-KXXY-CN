@@ -80,10 +80,15 @@ public final class RejoinKey {
 	}
 
 	public LanMessages.RejoinData toRejoinData(final int haveTurns) {
+		return toRejoinData(haveTurns, haveTurns - 1);
+	}
+
+	public LanMessages.RejoinData toRejoinData(final int haveTurns, final int doneTurn) {
 		final LanMessages.RejoinData d = new LanMessages.RejoinData();
 		d.gameId = this.gameId;
 		d.token = this.token.clone();
 		d.haveTurns = haveTurns;
+		d.doneTurn = doneTurn;
 		return d;
 	}
 

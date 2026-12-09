@@ -98,6 +98,9 @@ final class CUnitOrders {
 		if (self.isDead() || CAbilityMirrorImage.isHidingCaster(self)) {
 			return;
 		}
+		if (!queue) {
+			self.adoptOrderAlias();
+		}
 		if (!autoOrder && (order != null)) {
 			traceAiOrder(self, game, order, queue);
 		}
@@ -332,7 +335,7 @@ final class CUnitOrders {
 			if (activationReceiver.isOk()) {
 				if (target == null) {
 					final BooleanAbilityTargetCheckReceiver<Void> booleanTargetReceiver = new BooleanAbilityTargetCheckReceiver<Void>();
-					ability.checkCanTargetNoTarget(simulation, self, self.playerIndex, orderId, false, booleanTargetReceiver);
+					ability.checkCanTargetNoTarget(simulation, self, self.playerIndex, orderId, autoOrder, booleanTargetReceiver);
 					if (booleanTargetReceiver.isTargetable()) {
 						order(self, simulation, new COrderNoTarget(self.playerIndex, ability.getHandleId(), orderId, false, autoOrder), false,
 								autoOrder);
@@ -343,7 +346,7 @@ final class CUnitOrders {
 						@Override
 						public Boolean accept(final AbilityPointTarget target) {
 							final BooleanAbilityTargetCheckReceiver<AbilityPointTarget> booleanTargetReceiver = new BooleanAbilityTargetCheckReceiver<AbilityPointTarget>();
-							ability.checkCanTarget(simulation, self, self.playerIndex, orderId, false, target,
+							ability.checkCanTarget(simulation, self, self.playerIndex, orderId, autoOrder, target,
 									booleanTargetReceiver);
 							final boolean pointTargetable = booleanTargetReceiver.isTargetable();
 							if (pointTargetable) {

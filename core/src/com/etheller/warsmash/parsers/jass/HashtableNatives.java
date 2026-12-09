@@ -3,6 +3,7 @@ package com.etheller.warsmash.parsers.jass;
 import com.etheller.interpreter.ast.function.JassFunction;
 import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.interpreter.ast.scope.TriggerExecutionScope;
+import com.etheller.interpreter.ast.util.GoneFromGame;
 import com.etheller.interpreter.ast.util.JassProgram;
 import com.etheller.interpreter.ast.value.BooleanJassValue;
 import com.etheller.interpreter.ast.value.HandleJassType;
@@ -352,6 +353,12 @@ final class HashtableNatives extends CommonNatives {
 			}
 			if ((this.slot == CHashtable.HANDLE) && !this.type
 					.isAssignableFrom(loadedJassValue.visit(JassTypeGettingValueVisitor.getInstance()))) {
+				return this.nullValue;
+			}
+			// Measured on 1.29: a unit that left the game loads as a null handle.
+			if ((loadedJassValue instanceof HandleJassValue)
+					&& (((HandleJassValue) loadedJassValue).getJavaValue() instanceof GoneFromGame)
+					&& ((GoneFromGame) ((HandleJassValue) loadedJassValue).getJavaValue()).isGoneFromGame()) {
 				return this.nullValue;
 			}
 			return loadedJassValue;

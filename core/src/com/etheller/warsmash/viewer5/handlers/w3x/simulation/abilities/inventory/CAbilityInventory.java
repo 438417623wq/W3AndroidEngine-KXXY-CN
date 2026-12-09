@@ -16,6 +16,8 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.generic.AbstractGenericNoIconAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.generic.SingleOrderAbility;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.CAbilityItemHeal;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.CAbilityItemManaRegain;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.CAbilityItemSpellBook;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityPointTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
@@ -268,11 +270,11 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 	 * Whether picking this item up would succeed: a free slot, room in a stack of the same type, or a powerup that is used on
 	 * pickup and never takes a slot.
 	 */
-	public boolean hasRoomFor(final CItem item) {
+	public boolean hasRoomFor(final CSimulation game, final CItem item) {
 		if (item.isUseAutomaticallyWhenAcquired()) {
 			return true;
 		}
-		final int stackMax = item.getStackMax();
+		final int stackMax = game.getGameplayConstants().isItemStackingEnabled() ? item.getStackMax() : 0;
 		for (final CItem held : this.itemsHeld) {
 			if (held == null) {
 				return true;
@@ -427,7 +429,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 					if (targetItem.isHidden()) {
 						receiver.orderIdNotAccepted();
 					}
-					else if (!hasRoomFor(targetItem)) {
+					else if (!hasRoomFor(game, targetItem)) {
 						// Measured on 1.29: with no room the order is refused at once, the unit does not walk there.
 						receiver.targetCheckFailed(CommandStringErrorKeys.INVENTORY_IS_FULL);
 					}
@@ -779,7 +781,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 	 * then removed. Returns that slot, or -1 when the item still has charges and goes to a free slot as usual.
 	 */
 	private int stackCharges(final CSimulation simulation, final CUnit hero, final CItem item) {
-		final int stackMax = item.getStackMax();
+		final int stackMax = simulation.getGameplayConstants().isItemStackingEnabled() ? item.getStackMax() : 0;
 		if ((stackMax <= 0) || (item.getCharges() <= 0)) {
 			return -1;
 		}
@@ -882,6 +884,12 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		if (ability instanceof CAbilitySpellBase) {
 			final War3ID group = item.getItemType().isIgnoreCooldown() ? null : item.getItemType().getCooldownGroup();
 			return (group != null) ? group : ability.getCode();
+		}
+		if (ability instanceof CAbilityItemHeal) {
+			return ((CAbilityItemHeal) ability).cooldownKey();
+		}
+		if (ability instanceof CAbilityItemManaRegain) {
+			return ((CAbilityItemManaRegain) ability).cooldownKey();
 		}
 		return null;
 	}

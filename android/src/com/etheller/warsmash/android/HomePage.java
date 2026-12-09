@@ -157,7 +157,9 @@ final class HomePage extends LauncherViews {
 		final float size = 96;
 		final int shown = roc ? 1 : 0;
 		final Bitmap up = this.activity.art.bitmap(SkinArt.editionIcon(shown, 0));
+		addVersionLine(parent, roc);
 		if (up == null) {
+			addEditionButton(parent, roc);
 			return;
 		}
 		final ImageView icon = new ImageView(this.activity);
@@ -176,7 +178,28 @@ final class HomePage extends LauncherViews {
 			showHome();
 		});
 		place(parent, icon, b.width - 16 - size, b.height - 44 - size, size, size);
-		// The same version line the tablet footer shows, right-aligned under the icon.
+	}
+
+	/** The edition switch of game data without the edition pictures (before 1.28): the launcher's own button. */
+	private void addEditionButton(final FrameLayout parent, final boolean roc) {
+		final LauncherBoard b = this.activity.board;
+		final String target = getString(roc ? R.string.profile_frozen : R.string.profile_reign);
+		final float w = 300;
+		final float h = 64;
+		final LauncherKit.GlueButton button = new LauncherKit.GlueButton(this.activity, this.activity.art, px(h),
+				h * 0.4f * this.activity.scale);
+		button.setText(LauncherKit.glueText(target));
+		button.setContentDescription(target);
+		onTap(button, true, v -> {
+			chooseEdition(roc ? LauncherKeys.EDITION_TFT : LauncherKeys.EDITION_ROC);
+			showHome();
+		});
+		place(parent, button, b.width - 16 - w, b.height - 44 - h - 8, w, h);
+	}
+
+	/** The same version line the tablet footer shows, right-aligned in the bottom-right corner. */
+	private void addVersionLine(final FrameLayout parent, final boolean roc) {
+		final LauncherBoard b = this.activity.board;
 		final TextView version = text(buildLine() + dataVersion(), 20, LauncherKit.CAPTION);
 		version.setSingleLine(true);
 		version.setEllipsize(android.text.TextUtils.TruncateAt.START);

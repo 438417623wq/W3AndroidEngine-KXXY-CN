@@ -204,6 +204,9 @@ public class MeleeScoreScreen {
 			return;
 		}
 		final GameUI root = this.rootFrame;
+		if (this.uiViewport instanceof HudViewport) {
+			((HudViewport) this.uiViewport).setUnscaled(true);
+		}
 		for (final UIFrame child : new ArrayList<>(root.getChildFrames())) {
 			child.setVisible(false);
 		}
@@ -261,9 +264,13 @@ public class MeleeScoreScreen {
 		}
 		final UIFrame saveReplayButton = root.getFrameByName("ScoreScreenSaveReplayButton", 0);
 		final UIFrame replaySavedButton = root.getFrameByName("ScoreScreenReplaySavedButton", 0);
-		saveReplayButton.setVisible(this.replaySaver != null);
-		replaySavedButton.setVisible(false);
-		if ((this.replaySaver != null) && (saveReplayButton instanceof GlueTextButtonFrame)) {
+		if (saveReplayButton != null) {
+			saveReplayButton.setVisible(this.replaySaver != null);
+		}
+		if (replaySavedButton != null) {
+			replaySavedButton.setVisible(false);
+		}
+		if ((this.replaySaver != null) && (saveReplayButton instanceof GlueTextButtonFrame) && (replaySavedButton != null)) {
 			((GlueTextButtonFrame) saveReplayButton).setOnClick(() -> {
 				if (this.replaySaver.getAsBoolean()) {
 					saveReplayButton.setVisible(false);
@@ -272,9 +279,12 @@ public class MeleeScoreScreen {
 			});
 		}
 		// The original shows the scroll bar only when the rows do not fit.
+		// The older frame definitions have no scroll bar; their screens show the twelve rows only.
 		final ScrollBarFrame scrollBar = (ScrollBarFrame) root.getFrameByName("ScoreScreenScrollBar", 0);
-		scrollBar.setVisible(players.size() > VISIBLE_ROWS);
-		if (players.size() > VISIBLE_ROWS) {
+		if (scrollBar != null) {
+			scrollBar.setVisible(players.size() > VISIBLE_ROWS);
+		}
+		if ((scrollBar != null) && (players.size() > VISIBLE_ROWS)) {
 			// The scroll bar's value is a percentage, 100 at the top.
 			scrollBar.setChangeListener((gameUI, viewport, value) -> {
 				final int first = Math.round(((100 - value) / 100f) * (this.players.size() - VISIBLE_ROWS));

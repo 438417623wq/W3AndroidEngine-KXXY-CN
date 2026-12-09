@@ -17,6 +17,8 @@ public class SellStockState {
 	private boolean started;
 	private int nextStockReplenishGameTurnTick = -1;
 	private int currentIntervalTicks;
+	/** Counts every change of the stock or of its replenish timer, so a screen showing it knows to show it again. */
+	private int version;
 
 	public SellStockState(final int maxStock, final int stockReplenishIntervalTicks, final int initialStock) {
 		this.maxStock = maxStock;
@@ -47,14 +49,17 @@ public class SellStockState {
 			this.started = true;
 			this.stock = Math.max(this.stock, Math.min(this.initialStock, this.maxStock));
 			this.nextStockReplenishGameTurnTick = -1;
+			this.version++;
 		}
 		if (this.stock < this.maxStock) {
 			if (this.nextStockReplenishGameTurnTick == -1) {
 				this.nextStockReplenishGameTurnTick = gameTurnTick + this.replenishIntervalTicks;
 				this.currentIntervalTicks = this.replenishIntervalTicks;
+				this.version++;
 			}
 			if (gameTurnTick >= this.nextStockReplenishGameTurnTick) {
 				this.stock++;
+				this.version++;
 				if (this.stock < this.maxStock) {
 					this.nextStockReplenishGameTurnTick = gameTurnTick + this.replenishIntervalTicks;
 					this.currentIntervalTicks = this.replenishIntervalTicks;
@@ -74,6 +79,11 @@ public class SellStockState {
 		this.maxStock = maxStock;
 		this.stock = Math.min(stock, maxStock);
 		this.nextStockReplenishGameTurnTick = -1;
+		this.version++;
+	}
+
+	public int getVersion() {
+		return this.version;
 	}
 
 	public int getStock() {
@@ -106,6 +116,7 @@ public class SellStockState {
 	public boolean chargeStock(final int count) {
 		if (this.stock >= count) {
 			this.stock -= count;
+			this.version++;
 			return true;
 		}
 		return false;

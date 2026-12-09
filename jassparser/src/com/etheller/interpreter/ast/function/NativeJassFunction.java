@@ -6,6 +6,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import com.etheller.interpreter.ast.debug.JassException;
 import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.interpreter.ast.scope.TriggerExecutionScope;
+import com.etheller.interpreter.ast.util.GoneFromGame;
 import com.etheller.interpreter.ast.util.JassSettings;
 import com.etheller.interpreter.ast.value.HandleJassType;
 import com.etheller.interpreter.ast.value.HandleJassValue;
@@ -21,6 +22,8 @@ public class NativeJassFunction {
 	private final String name;
 	private final JassFunction implementation;
 	private final AtomicBoolean reportedNullFailure = new AtomicBoolean();
+	/** The indexes of the arguments typed unit or widget, which read as null once their unit left the game. */
+	private final int[] unitParameters;
 
 	public NativeJassFunction(final List<JassParameter> parameters, final JassType returnType, final String name,
 			final JassFunction impl) {
@@ -28,6 +31,23 @@ public class NativeJassFunction {
 		this.returnType = returnType;
 		this.name = name;
 		this.implementation = impl;
+		int count = 0;
+		for (final JassParameter parameter : parameters) {
+			if (isUnitType(parameter.getType())) {
+				count++;
+			}
+		}
+		this.unitParameters = new int[count];
+		count = 0;
+		for (int i = 0; i < parameters.size(); i++) {
+			if (isUnitType(parameters.get(i).getType())) {
+				this.unitParameters[count++] = i;
+			}
+		}
+	}
+
+	private static boolean isUnitType(final JassType type) {
+		return (type instanceof HandleJassType) && ("unit".equals(type.getName()) || "widget".equals(type.getName()));
 	}
 
 	public List<JassParameter> getParameters() {
@@ -86,7 +106,7 @@ public class NativeJassFunction {
 			return this.returnType.getNullValue();
 		}
 		try {
-			return this.implementation.call(arguments, globalScope, triggerScope);
+			return this.implementation.call(withoutGoneUnits(arguments), globalScope, triggerScope);
 		}
 		catch (final NullPointerException | IndexOutOfBoundsException e) {
 			if (!JassSettings.CONTINUE_EXECUTING_ON_ERROR) {
@@ -117,6 +137,27 @@ public class NativeJassFunction {
 			}
 			return this.returnType.getNullValue();
 		}
+	}
+
+	/**
+	 * Measured on 1.29: a unit the game removed no longer is anything to the natives; every native that takes the handle
+	 * as a unit or a widget reads it as null (no position, no owner, no abilities, no order, no damage dealt, nothing
+	 * saved in a hashtable).
+	 */
+	private List<JassValue> withoutGoneUnits(final List<JassValue> arguments) {
+		List<JassValue> result = arguments;
+		for (final int index : this.unitParameters) {
+			final JassValue argument = arguments.get(index);
+			if ((argument instanceof HandleJassValue) && (((HandleJassValue) argument)
+					.getJavaValue() instanceof GoneFromGame)
+					&& ((GoneFromGame) ((HandleJassValue) argument).getJavaValue()).isGoneFromGame()) {
+				if (result == arguments) {
+					result = new java.util.ArrayList<>(arguments);
+				}
+				result.set(index, this.parameters.get(index).getType().getNullValue());
+			}
+		}
+		return result;
 	}
 
 	private static boolean hasNullValueType(final JassType type) {

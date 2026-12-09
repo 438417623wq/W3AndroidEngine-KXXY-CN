@@ -9,6 +9,7 @@ import static com.etheller.warsmash.parsers.jass.ai.AIUnits.isWorkerType;
 import static com.etheller.warsmash.parsers.jass.ai.AIUnits.minesFromOverlay;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -147,8 +148,21 @@ final class AIHarvest {
 	}
 
 	private static void dealJobs(final AIController ai, final List<CUnit> workers) {
+		// The calls share out the workers in the order they were made, so a later call for a job already asked for (the
+		// "rest to wood" that ends a melee script) cannot hold the workers an earlier call, like an expansion's gold,
+		// asked for.
+		final List<CUnit> unallotted = new ArrayList<>(workers);
 		final List<int[]> requests = new ArrayList<>();
-		for (final int[] request : ai.harvestRequests) {
+		final List<int[]> steps = new ArrayList<>();
+		for (final int[] call : ai.harvestRequests) {
+			final int[] request = { call[0], call[1], 0 };
+			for (final Iterator<CUnit> iterator = unallotted.iterator(); iterator.hasNext()
+					&& (request[2] < call[2]);) {
+				if (canDo(ai, iterator.next(), call[0], call[1])) {
+					iterator.remove();
+					request[2]++;
+				}
+			}
 			int[] merged = null;
 			for (final int[] existing : requests) {
 				if ((existing[0] == request[0]) && (existing[1] == request[1])) {
@@ -161,10 +175,24 @@ final class AIHarvest {
 			else {
 				merged[2] += request[2];
 			}
+			// Where a call stands in the order: its job's share up to and including this call.
+			steps.add(new int[] { request[0], request[1], merged == null ? request[2] : merged[2] });
 		}
+		// A lowered request takes the job first from holders that are not at it yet (idle, or on the way with nothing
+		// gathered), then from the last who got it.
 		final List<CUnit> holders = new ArrayList<>(ai.harvestJobs.keySet());
+		final List<CUnit> takeOrder = new ArrayList<>(holders.size());
 		for (int i = holders.size() - 1; i >= 0; i--) {
-			final CUnit worker = holders.get(i);
+			if (isFree(holders.get(i))) {
+				takeOrder.add(holders.get(i));
+			}
+		}
+		for (int i = holders.size() - 1; i >= 0; i--) {
+			if (!isFree(holders.get(i))) {
+				takeOrder.add(holders.get(i));
+			}
+		}
+		for (final CUnit worker : takeOrder) {
 			final int[] job = ai.harvestJobs.get(worker);
 			int wanted = 0;
 			for (final int[] request : requests) {
@@ -183,12 +211,33 @@ final class AIHarvest {
 				orderHarvest(ai, worker, entry.getValue()[0], entry.getValue()[1]);
 			}
 		}
-		for (final int[] request : requests) {
+		// Workers go to the calls in the order they were made, one call's share at a time: with a job asked for again
+		// after another (gold 4, wood 1, gold 1), the wood in between is filled before the second gold.
+		// Workers that cannot be reordered but are gathering (inside the mine, or the one that was already mining when
+		// the script started) fill the calls for the resource they are on, as the first in line.
+		final List<CUnit> passive = new ArrayList<>();
+		for (final CUnit worker : workers) {
+			if (!ai.harvestJobs.containsKey(worker) && !isBuilding(worker)
+					&& ((worker == ai.harvestStarter) || worker.isHidden())) {
+				passive.add(worker);
+			}
+		}
+		final Map<Integer, Integer> passiveUsed = new HashMap<>();
+		for (final int[] request : steps) {
 			final int resource = request[0];
 			final int town = request[1];
+			final int passiveKey = (resource * 64) + town;
+			for (final Iterator<CUnit> iterator = passive.iterator(); iterator.hasNext()
+					&& ((countJobs(ai, resource, town) + passiveUsed.getOrDefault(passiveKey, 0)) < request[2]);) {
+				final CUnit worker = iterator.next();
+				if ((currentResource(worker) == resource) && canDo(ai, worker, resource, town)) {
+					iterator.remove();
+					passiveUsed.merge(passiveKey, 1, Integer::sum);
+				}
+			}
 			for (int stage = 0; stage < 3; stage++) {
 				for (final CUnit worker : workers) {
-					if (countJobs(ai, resource, town) >= request[2]) {
+					if ((countJobs(ai, resource, town) + passiveUsed.getOrDefault(passiveKey, 0)) >= request[2]) {
 						break;
 					}
 					if (ai.harvestJobs.containsKey(worker) || (worker == ai.harvestStarter) || worker.isHidden()

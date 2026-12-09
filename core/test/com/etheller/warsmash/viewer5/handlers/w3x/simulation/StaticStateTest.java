@@ -179,6 +179,11 @@ class StaticStateTest {
 			"w3x.ui.PerfIndicator#probe",
 			// The courses found for a console picture, kept by the picture's content (its bytes, size and side), bounded at 16.
 			"w3x.ui.ConsoleSideFill#ANALYSED",
+			// Tables of the Hero Arena console, never written: the angles of its button arcs, the verbs its shop strips
+			// from names and the attribute pictures and colours of its tavern.
+			"w3x.ui.ArenaFrameRace#FOLDER", "w3x.ui.ArenaFrameRace#PREFIX", "w3x.ui.ArenaFrameRace#BORDERS",
+			"w3x.ui.ArenaHudLayout#INNER_ANGLES", "w3x.ui.ArenaHudLayout#OUTER_ANGLES", "w3x.ui.ArenaRecipes#VERBS",
+			"w3x.ui.ArenaShopWindow#ATTRIBUTE_ICONS", "w3x.ui.ArenaShopWindow#ATTRIBUTE_COLORS",
 			"w3x.SplatModel#scratchFloatBuffer", "w3x.SplatModel#scratchShortBuffer", "w3x.TerrainDoodad#locationHeap",
 			"w3x.War3MapViewer#rayHeap", "mdx.AttachmentInstance#visbilityHeap", "mdx.BatchGroup#tempFloat3Array",
 			"mdx.EventObjectEmitter#valueHeap", "mdx.GeometryEmitterFuncs#vectorTemp", "mdx.GeometryEmitterFuncs#vector3Heap", "mdx.GeometryEmitterFuncs#drawCounts",
@@ -274,7 +279,8 @@ class StaticStateTest {
 			"core.viewer5.handlers.blp.Bc7Decoder#ALPHA_BITS", "core.viewer5.handlers.blp.Bc7Decoder#ENDPOINT_PBITS", "core.viewer5.handlers.blp.Bc7Decoder#SHARED_PBITS", "core.viewer5.handlers.blp.Bc7Decoder#INDEX_BITS",
 			"core.viewer5.handlers.blp.Bc7Decoder#ALPHA_INDEX_BITS",
 			// Touch input of the one screen and the player's finger; owned by the input code, not by a game.
-			"core.input.touch.OnscreenKeyboard#coveredHeightPixels", "core.input.touch.TouchInputRouter#installed",
+			"core.input.touch.OnscreenKeyboard#coveredHeightPixels",
+			"core.input.touch.OnscreenKeyboard#physicalKeyboard", "core.input.touch.TouchInputRouter#installed",
 			"core.input.touch.TouchInputRouter#interceptor", "core.input.touch.TouchHudLayout#installed",
 			"core.input.touch.VirtualCursor#active", "core.input.touch.VirtualCursor#x", "core.input.touch.VirtualCursor#y",
 			"core.input.touch.VirtualCursor#fingerInput", "core.input.touch.VirtualCursor#mouseOver",
@@ -307,7 +313,7 @@ class StaticStateTest {
 			// The write rates the import's time estimate is made from, fixed tables.
 			"core.launcher.GameImport#PHONE_RATE", "core.launcher.GameImport#DESKTOP_RATE",
 			// The launcher's log sink, and what its data folder check remembers of the folder.
-			"core.launcher.LauncherLog#sink", "core.launcher.DataFolderCheck#DESCRIPTIONS",
+			"core.launcher.LauncherLog#sink", "core.launcher.MapScriptCalls#LIBRARIES", "core.launcher.MapScriptCalls#MAP_SCRIPTS", "core.launcher.MapScriptCalls#KEYWORDS", "core.launcher.MapScriptCalls#cachedFor", "core.launcher.MapScriptCalls#cached", "core.launcher.DataFolderCheck#DESCRIPTIONS",
 			// Whether the player closed the prompt of an unknown update version in this session.
 			"core.launcher.UpdateCheck#unknownDismissed",
 			// The platform's folder chooser, installed once at start.

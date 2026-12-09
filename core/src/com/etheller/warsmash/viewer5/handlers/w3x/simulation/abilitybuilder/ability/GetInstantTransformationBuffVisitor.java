@@ -37,12 +37,6 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilitybuilder.buff
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilitybuilder.handler.TransformationHandler.OnTransformationActions;
 
 public class GetInstantTransformationBuffVisitor implements CAbilityVisitor<ABBuff> {
-	private static final GetInstantTransformationBuffVisitor INSTANCE = new GetInstantTransformationBuffVisitor();
-
-	public static GetInstantTransformationBuffVisitor getInstance() {
-		return INSTANCE;
-	}
-
 	private CSimulation game;
 	private CUnit caster;
 	private Map<String, Object> localStore;
@@ -54,14 +48,6 @@ public class GetInstantTransformationBuffVisitor implements CAbilityVisitor<ABBu
 	private float transformationTime;
 	private float duration;
 	private boolean permanent;
-
-	public void release() {
-		this.game = null;
-		this.caster = null;
-		this.localStore = null;
-		this.newType = null;
-		this.actions = null;
-	}
 
 	public GetInstantTransformationBuffVisitor reset(CSimulation game, CUnit caster, Map<String, Object> localStore,
 			CUnitType newType, final boolean keepRatios, OnTransformationActions actions, War3ID buffId,

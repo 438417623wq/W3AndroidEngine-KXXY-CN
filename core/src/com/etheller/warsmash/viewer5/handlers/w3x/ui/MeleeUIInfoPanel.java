@@ -58,6 +58,8 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit.QueueItemType
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitClassification;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.shop.CAbilitySellItems;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.shop.CAbilitySellUnits;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.cargohold.CAbilityCargoHold;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.hero.CAbilityHero;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.hero.CPrimaryAttribute;
@@ -896,6 +898,45 @@ final class MeleeUIInfoPanel {
 		}
 	}
 
+	/**
+	 * Builds the command card again when the stock of the shown shop, tavern or camp (or its restock timer) has changed
+	 * since the card was last built: stock is restored by the simulation's clock and sends no event of its own.
+	 */
+	void refreshStockIfChanged() {
+		final RenderUnit selected = this.ui.selectedUnit;
+		if (selected == null) {
+			this.shownStockUnit = null;
+			return;
+		}
+		int version = 0;
+		boolean sells = false;
+		for (final CAbility ability : selected.getSimulationUnit().getAbilities()) {
+			if (ability instanceof CAbilitySellUnits) {
+				version = (version * 31) + ((CAbilitySellUnits) ability).getStockVersion();
+				sells = true;
+			}
+			else if (ability instanceof CAbilitySellItems) {
+				version = (version * 31) + ((CAbilitySellItems) ability).getStockVersion();
+				sells = true;
+			}
+		}
+		if (!sells) {
+			this.shownStockUnit = null;
+			return;
+		}
+		if ((this.shownStockUnit != selected) || (this.shownStockVersion != version)) {
+			final boolean first = this.shownStockUnit != selected;
+			this.shownStockUnit = selected;
+			this.shownStockVersion = version;
+			if (!first) {
+				reloadSelectedUnitUI(selected);
+			}
+		}
+	}
+
+	private RenderUnit shownStockUnit;
+	private int shownStockVersion;
+
 	/** Rebuilds the info panel when the shown transport's cargo list has changed since the last build. */
 	void refreshCargoIfChanged() {
 		final CAbilityCargoHold cargo = this.shownCargo;
@@ -941,7 +982,9 @@ final class MeleeUIInfoPanel {
 		this.ui.rankIcon.setVisible(false);
 		this.ui.foodIcon.setVisible(false);
 		if ((simulationUnit.getBuildQueue()[0] != null)
-				&& (simulationUnit.getPlayerIndex() == this.ui.war3MapViewer.getLocalPlayerIndex()) && !multiSelect) {
+				&& ((simulationUnit.getPlayerIndex() == this.ui.war3MapViewer.getLocalPlayerIndex())
+						|| this.ui.war3MapViewer.simulation.getGameplayConstants().isDisplayBuildingStatus())
+				&& !multiSelect) {
 			for (int i = 0; i < this.ui.queueIconFrames.length; i++) {
 				final QueueItemType queueItemType = simulationUnit.getBuildQueueTypes()[i];
 				if ((queueItemType == null)
@@ -1322,7 +1365,10 @@ final class MeleeUIInfoPanel {
 						this.ui.war3MapViewer.simulation.getPlayer(this.ui.war3MapViewer.getLocalPlayerIndex()))) {
 			inventory = null;
 		}
-		boolean inventoryEnabled = simulationUnit.getPlayerIndex() == this.ui.war3MapViewer.getLocalPlayerIndex();
+		final int localPlayerIndex = this.ui.war3MapViewer.getLocalPlayerIndex();
+		boolean inventoryEnabled = (simulationUnit.getPlayerIndex() == localPlayerIndex)
+				|| this.ui.war3MapViewer.simulation.getPlayer(simulationUnit.getPlayerIndex()).hasAlliance(localPlayerIndex,
+						CAllianceType.SHARED_CONTROL);
 		if (inventory == null) {
 			final CAbilityNeutralBuilding neutralBuildingData = simulationUnit.getNeutralBuildingData();
 			if (neutralBuildingData != null) {
@@ -1425,13 +1471,17 @@ final class MeleeUIInfoPanel {
 		this.ui.simpleProgressIndicatorDurationRemaining = durationRemaining;
 		this.ui.simpleProgressIndicatorDurationMax = durationMax;
 		this.ui.simpleProgressIndicator.setVisible(true);
-		this.ui.simpleProgressIndicator.setValue(durationRemaining / durationMax);
+		this.ui.simpleProgressIndicator.setValue(TimedLifeBar.fraction(durationRemaining, durationMax));
 		this.ui.simpleClassValue.setVisible(true);
 		this.ui.rootFrame.setText(this.ui.simpleClassValue, toolTip);
 	}
 
 	/** The unit portrait's place in the console, in interface coordinates. */
 	Rectangle portraitBounds(final Rectangle out) {
+		final Rectangle arena = this.ui.arenaHudPortraitBounds(out);
+		if (arena != null) {
+			return arena;
+		}
 		final Rectangle moved = this.ui.originFrames.scriptPortraitBounds();
 		return moved != null ? out.set(moved) : defaultPortraitBounds(out);
 	}

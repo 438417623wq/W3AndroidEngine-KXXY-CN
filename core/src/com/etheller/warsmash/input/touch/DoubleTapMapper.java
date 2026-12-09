@@ -17,7 +17,8 @@ import com.badlogic.gdx.Gdx;
  * two quick clicks on an own unit select all of its type); a second tap on open ground is the order.
  * <p>
  * With the Smart layout no second tap is waited for: a tap that is released before the selection box hold time
- * gives the order at once (see {@link TapOrders}) and a press held longer only selects, so nothing is held back.
+ * gives the order at once (see {@link TapOrders}) and a press held longer only selects, so nothing is held back. With
+ * the Classic layout the order comes from a held finger, so every tap is a plain left click at once.
  */
 public final class DoubleTapMapper implements GestureListener {
 	private static final String LOG_TAG = "WarsmashTouch";
@@ -28,6 +29,7 @@ public final class DoubleTapMapper implements GestureListener {
 	private final LongSupplier clock;
 	private final boolean debugLog;
 	private volatile boolean tapOrders;
+	private volatile boolean doubleTapOrders;
 	private volatile boolean arena;
 	private volatile long boxHoldMs;
 
@@ -57,13 +59,15 @@ public final class DoubleTapMapper implements GestureListener {
 		this.clock = clock;
 		this.debugLog = debugLog;
 		this.tapOrders = settings.touchLayout.tapOrders();
+		this.doubleTapOrders = settings.touchLayout.doubleTapOrders();
 		this.arena = settings.touchLayout == TouchLayout.HERO_ARENA;
 		this.boxHoldMs = settings.boxHoldMs;
 	}
 
-	/** @param layout with Smart a tap gives the order itself */
+	/** @param layout with Smart a tap gives the order itself, with Classic a tap never waits for a second one */
 	public void setTouchLayout(final TouchLayout layout) {
 		this.tapOrders = layout.tapOrders();
+		this.doubleTapOrders = layout.doubleTapOrders();
 		this.arena = layout == TouchLayout.HERO_ARENA;
 	}
 
@@ -142,6 +146,12 @@ public final class DoubleTapMapper implements GestureListener {
 			tapOrder(target, x, y, pen);
 			return;
 		}
+		if (!this.doubleTapOrders) {
+			this.secondPress = false;
+			this.groundTapRecent = false;
+			this.delegate.tap(x, y, pen);
+			return;
+		}
 		final long now = this.clock.getAsLong();
 		if (this.secondPress && this.pendingTap
 				&& (target.pointKindAt(Math.round(x), Math.round(y)) != PointKind.INTERFACE)) {
@@ -210,11 +220,30 @@ public final class DoubleTapMapper implements GestureListener {
 	}
 
 	/** A tap with Smart or Hero Arena: the order the finger's target and the selection ask for, or a plain select. */
+	/**
+	 * With Smart every tap on the ground is an order and a plain left click there keeps the selection, as in the
+	 * original, so a full hold released on open ground is how to drop it; a tap only a little slow still just selects,
+	 * and Hero Arena keeps its hero selected.
+	 */
+	private boolean isOpenGround(final TouchTarget target, final float x, final float y) {
+		return !this.arena && !target.hasActiveCommand() && !target.isPlacingBuilding()
+				&& (target.pointKindAt(Math.round(x), Math.round(y)) == PointKind.GROUND);
+	}
+
+	private void clearSelection(final TouchTarget target) {
+		if (target.touchClearSelection()) {
+			log("hold released on open ground -> selection cleared");
+		}
+	}
+
 	private void tapOrder(final TouchTarget target, final float x, final float y, final boolean pen) {
 		this.groundTapRecent = false;
 		this.groundSecondPress = false;
-		if (target.hasActiveCommand() || target.isPlacingBuilding() || target.isCarryingItem()
-				|| ((this.clock.getAsLong() - this.pressTime) >= this.boxHoldMs)) {
+		if (target.hasActiveCommand() || target.isPlacingBuilding() || target.isCarryingItem()) {
+			this.delegate.tap(x, y, pen);
+			return;
+		}
+		if ((this.clock.getAsLong() - this.pressTime) >= this.boxHoldMs) {
 			this.delegate.tap(x, y, pen);
 			return;
 		}
@@ -229,9 +258,6 @@ public final class DoubleTapMapper implements GestureListener {
 		switch (action) {
 		case SMART:
 			this.delegate.secondaryTap(x, y);
-			break;
-		case ATTACK_MOVE:
-			this.delegate.attackMoveTap(x, y);
 			break;
 		case HERO_SMART:
 			if (target.touchSelectArenaHero()) {
@@ -268,7 +294,11 @@ public final class DoubleTapMapper implements GestureListener {
 		final TouchTarget target = this.targets.get();
 		final boolean select = this.tapOrders && (target != null) && !target.isCarryingItem()
 				&& this.delegate.panOnDrag(x, y);
+		final boolean clear = select && isOpenGround(target, x, y);
 		this.delegate.longPressEnd(x, y);
+		if (clear) {
+			clearSelection(target);
+		}
 		if (select) {
 			log("hold released on the world -> select");
 			this.delegate.tap(x, y, false);

@@ -16,10 +16,8 @@
 						"type": "wasAutoCast"
 					},
 					"pass": {
-						"type": "getUnitAcquisitionRange",
-						"unit": {
-							"type": "getCastingUnit"
-						}
+						"type": "rawFloat",
+						"value": 635
 					},
 					"fail": {
 						"type": "getAbilityArea"
@@ -58,10 +56,8 @@
 							"type": "wasAutoCast"
 						},
 						"pass": {
-							"type": "getUnitAcquisitionRange",
-							"unit": {
-								"type": "getCastingUnit"
-							}
+							"type": "rawFloat",
+							"value": 635
 						},
 						"fail": {
 							"type": "getAbilityArea"
@@ -204,10 +200,8 @@
 						"type": "wasAutoCast"
 					},
 					"pass": {
-						"type": "getUnitAcquisitionRange",
-						"unit": {
-							"type": "getCastingUnit"
-						}
+						"type": "rawFloat",
+						"value": 635
 					},
 					"fail": {
 						"type": "getAbilityArea"
@@ -259,10 +253,8 @@
 							"type": "wasAutoCast"
 						},
 						"pass": {
-							"type": "getUnitAcquisitionRange",
-							"unit": {
-								"type": "getCastingUnit"
-							}
+							"type": "rawFloat",
+							"value": 635
 						},
 						"fail": {
 							"type": "getAbilityArea"

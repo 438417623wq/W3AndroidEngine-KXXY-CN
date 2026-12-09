@@ -5,7 +5,7 @@ public final class LanProtocol {
 	}
 
 	public static final int MAGIC = 0x5733414C; // ASCII W3AL
-	public static final int PROTOCOL_VERSION = 3;
+	public static final int PROTOCOL_VERSION = 4;
 	public static final int DEFAULT_PORT = 6112;
 	public static final int PORT_TRIES = 8;
 

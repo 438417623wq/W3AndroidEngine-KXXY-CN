@@ -265,13 +265,16 @@ final class AIMapKnowledge {
 		return best;
 	}
 
+	/**
+	 * Measured: the unit levels added up, a hero counting 4 + half its level, on either side.
+	 */
 	private static int armyPower(final AIController ai, final int ownerIndex) {
 		int power = 0;
 		for (final CUnit unit : ai.simulation.getUnits()) {
 			if ((unit.getPlayerIndex() == ownerIndex) && !unit.isDead() && !unit.isBuilding()
 					&& !AIUnits.isWorkerType(unit)) {
 				final CAbilityHero heroData = unit.getHeroData();
-				power += heroData != null ? heroData.getHeroLevel() * 2 : unit.getUnitType().getLevel();
+				power += heroData != null ? 4 + (heroData.getHeroLevel() / 2) : unit.getUnitType().getLevel();
 			}
 		}
 		return power;
@@ -295,7 +298,7 @@ final class AIMapKnowledge {
 			return null;
 		}
 		for (int i = 0; i < ai.simulation.getGameData().getMaxPlayers(); i++) {
-			if (ai.isOpponent(i) && ((armyPower(ai, i) * 3) <= ours)) {
+			if (ai.isOpponent(i) && ((armyPower(ai, i) * 2) < ours)) {
 				final CUnit base = findEnemyBase(ai, i, false);
 				if (base != null) {
 					return base;

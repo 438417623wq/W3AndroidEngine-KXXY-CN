@@ -26,6 +26,7 @@ public final class CustomKeys {
 	/** In the engine's preferences: "grid" for the grid layout, else the keys of the game data. */
 	public static final String KEY_LAYOUT = "hotkeyLayout";
 	public static final String LAYOUT_GRID = "grid";
+	public static final String LAYOUT_FILE = "CustomKeys.layout";
 	public static final String HOTKEY = "Hotkey";
 	public static final String RESEARCH = "Researchhotkey";
 	public static final String OFF = "Unhotkey";
@@ -59,6 +60,46 @@ public final class CustomKeys {
 		}
 		final File root = StorageRoot.root();
 		return root == null ? ownFolderFile : new File(root, FILE);
+	}
+
+	/** The file that keeps the layout beside the keys, so that both stay where the player's files are. */
+	public static File layoutFile(final File keysFile) {
+		return new File(keysFile.getAbsoluteFile().getParentFile(), LAYOUT_FILE);
+	}
+
+	/**
+	 * Whether the grid layout is chosen: the layout file beside the keys, else the engine's preference of an earlier
+	 * version, which is then copied to the file.
+	 *
+	 * @param preference the value of {@link #KEY_LAYOUT} in the engine's preferences, empty when it was never set
+	 */
+	public static boolean gridLayout(final File keysFile, final String preference) {
+		final File file = layoutFile(keysFile);
+		if (file.isFile()) {
+			try {
+				return LAYOUT_GRID.equals(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim());
+			}
+			catch (final IOException e) {
+				LauncherLog.w("Unable to read " + file, e);
+			}
+		}
+		else if ((preference != null) && !preference.isEmpty()) {
+			writeLayout(keysFile, LAYOUT_GRID.equals(preference));
+		}
+		return LAYOUT_GRID.equals(preference);
+	}
+
+	/** Keeps the layout beside the keys; false when the file cannot be written. */
+	public static boolean writeLayout(final File keysFile, final boolean grid) {
+		final File file = layoutFile(keysFile);
+		try {
+			Files.write(file.toPath(), (grid ? LAYOUT_GRID : "classic").getBytes(StandardCharsets.UTF_8));
+			return true;
+		}
+		catch (final IOException e) {
+			LauncherLog.w("Unable to write " + file, e);
+			return false;
+		}
 	}
 
 	/**

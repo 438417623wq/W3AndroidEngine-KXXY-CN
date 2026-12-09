@@ -4,6 +4,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CheckpointSaves;
@@ -26,12 +27,24 @@ public final class ScriptUiState {
 	private int commandButtonEffectsVersion;
 	private final CheckpointSaves checkpointSaves = new CheckpointSaves();
 	private Runnable frameFlush;
+	private Consumer<List<Object>> frameRegistrationRestore;
 	private UIFrame worldFrame;
 
 	/** Called by the interface every frame, for the Frame API to lay out the frames a script changed. */
 	public void setFrameFlush(final Runnable frameFlush) {
 		SimThreadGuard.assertGl();
 		this.frameFlush = frameFlush;
+	}
+
+	/** Where a loaded game hands the frame event registrations of its script back to the Frame API. */
+	public void setFrameRegistrationRestore(final Consumer<List<Object>> frameRegistrationRestore) {
+		this.frameRegistrationRestore = frameRegistrationRestore;
+	}
+
+	public void restoreFrameRegistrations(final List<Object> registrations) {
+		if (this.frameRegistrationRestore != null) {
+			this.frameRegistrationRestore.accept(registrations);
+		}
 	}
 
 	public void flushFrames() {

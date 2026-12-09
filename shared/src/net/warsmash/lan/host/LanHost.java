@@ -1246,7 +1246,8 @@ public final class LanHost {
 			reject(c, new LanMessages.Reject(LanProtocol.REJECT_BAD_HELLO, "Unknown rejoin key"));
 			return;
 		}
-		resumeInGame(c, h, found, address, hello.listenPort, hello.controlScheme, hello.rejoin.haveTurns);
+		resumeInGame(c, h, found, address, hello.listenPort, hello.controlScheme, hello.rejoin.haveTurns,
+				hello.rejoin.doneTurn);
 	}
 
 	/**
@@ -1275,7 +1276,7 @@ public final class LanHost {
 			reject(c, new LanMessages.Reject(LanProtocol.REJECT_BAD_HELLO, "Unknown participant"));
 			return;
 		}
-		resumeInGame(c, h, p, address, m.listenPort, p.controlScheme, m.lastTurn + 1);
+		resumeInGame(c, h, p, address, m.listenPort, p.controlScheme, m.lastTurn + 1, m.doneTurn);
 	}
 
 	/** Gives the participant this connection, closing the one it had. */
@@ -1330,7 +1331,7 @@ public final class LanHost {
 	}
 
 	private void resumeInGame(final LanConnection c, final Handler h, final Participant p, final String address,
-			final int listenPort, final int controlScheme, final int requestedHave) {
+			final int listenPort, final int controlScheme, final int requestedHave, final int done) {
 		final boolean loading = this.state == LanProtocol.STATE_LOADING;
 		// Turns beyond this host's own that a participant holds are the old host's, unless they were handed over
 		// while this host was gathering them: a player that never came meanwhile starts over.
@@ -1373,8 +1374,10 @@ public final class LanHost {
 			p.rejoinStarted = true;
 		}
 		p.rejoinChecks.clear();
-		// what it holds beyond this host's turns it has already acknowledged to the host it came from
-		p.ackTurn = Math.max(have, haveTurns) - 1;
+		// Only the turns its game has played count: turns it merely holds would let this host run up to the whole
+		// sync window ahead of it, and its commands would come that much later for the rest of the game. What it has
+		// played beyond this host's turns it already acknowledged to the host it came from.
+		p.ackTurn = Math.min(Math.max(have, haveTurns) - 1, done);
 		sendCatchUp(p, have);
 		if (haveTurns > size && this.state == LanProtocol.STATE_IN_GAME) {
 			askFill(p);

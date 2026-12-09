@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import net.warsmash.lan.LanGameSetup;
 import net.warsmash.lan.RejoinKey;
@@ -50,6 +51,9 @@ public final class LanClient {
 
 	/** What the player sees when a download fails; the cause is in the failure code. */
 	public static final String MAP_FAILED_TEXT = "Map download failed";
+
+	/** A timed command that never comes back in a turn (the host refused it) is given up after this. */
+	private static final long COMMAND_TIMING_EXPIRY_NANOS = 10_000_000_000L;
 
 	/** Event sink; override what you need. Delivered through the configured executor. */
 	public abstract static class Listener {
@@ -194,6 +198,8 @@ public final class LanClient {
 	private final Config config;
 	private final Listener listener;
 	private final ConcurrentLinkedQueue<TurnData> turns = new ConcurrentLinkedQueue<TurnData>();
+	/** The steps of the turns in {@link #turns}: released by the host and not yet taken by the game. */
+	private final AtomicInteger queuedSteps = new AtomicInteger();
 	private final Map<Integer, byte[]> pending = new LinkedHashMap<Integer, byte[]>();
 	private final Object cmdLock = new Object();
 	private int nextSeq;
@@ -201,7 +207,7 @@ public final class LanClient {
 	private InetSocketAddress lastAddress;
 	private boolean welcomed;
 	private int participantId = LanProtocol.NO_PARTICIPANT;
-	private int mySlot = LanProtocol.NO_SLOT;
+	private volatile int mySlot = LanProtocol.NO_SLOT;
 	private byte[] token;
 	private long gameId;
 	private LanGameSetup setup;
@@ -226,6 +232,14 @@ public final class LanClient {
 	private boolean rejectedWhileReconnecting;
 	private boolean userClosed;
 	private int ackedSentTo = -1;
+	/**
+	 * The last turn the game has played every step of, whether or not the host heard of it: a reconnecting client
+	 * tells the host this, not the turns it holds.
+	 */
+	private int doneTurn = -1;
+	/** A command of this player being timed from its sending to the turn that applies it; 0 for none. */
+	private volatile int timedSeq;
+	private volatile long timedSince;
 	private TurnArchive history = new TurnArchive();
 	/**
 	 * The sums this client reported, by step: a host that takes the game over compares what comes after it with them,
@@ -333,8 +347,10 @@ public final class LanClient {
 			@Override
 			public void run() {
 				LanClient.this.turns.clear();
+				LanClient.this.queuedSteps.set(0);
 				LanClient.this.lastTurn = -1;
 				LanClient.this.ackedSentTo = -1;
+				LanClient.this.doneTurn = -1;
 				LanClient.this.pending.clear();
 				LanClient.this.runningJoin = false;
 				LanClient.this.held = false;
@@ -464,11 +480,12 @@ public final class LanClient {
 		h.wantedRole = this.config.wantedRole;
 		if ((migrate || lobbyBack) && rejoin && this.token != null && this.participantId != LanProtocol.NO_PARTICIPANT) {
 			c.send(new LanMessages.MigrateHello(this.participantId, this.token, this.inGame ? this.lastTurn : -1,
-					new ArrayList<CmdEntry>(), h.listenPort));
+					this.inGame ? Math.min(this.doneTurn, this.lastTurn) : -1, new ArrayList<CmdEntry>(), h.listenPort));
 			return;
 		}
 		if (rejoin && this.token != null) {
-			h.rejoin = new RejoinKey(this.gameId, this.token).toRejoinData(this.lastTurn + 1);
+			h.rejoin = new RejoinKey(this.gameId, this.token).toRejoinData(this.lastTurn + 1,
+					Math.min(this.doneTurn, this.lastTurn));
 		}
 		c.send(h);
 	}
@@ -891,8 +908,10 @@ public final class LanClient {
 	 */
 	private void startOver(final int kind, final int tick) {
 		this.turns.clear();
+		this.queuedSteps.set(0);
 		this.lastTurn = -1;
 		this.ackedSentTo = -1;
+		this.doneTurn = -1;
 		this.pending.clear();
 		this.held = true;
 		this.polled = false;
@@ -975,6 +994,7 @@ public final class LanClient {
 				this.pending.remove(c.seq);
 			}
 		}
+		this.queuedSteps.addAndGet(t.steps);
 		this.turns.add(t);
 		if (this.config.autoAck) {
 			sendAck(t.n);
@@ -989,6 +1009,9 @@ public final class LanClient {
 	}
 
 	private void sendAck(final int n) {
+		if (n > this.doneTurn) {
+			this.doneTurn = n;
+		}
 		if (this.conn != null && n > this.ackedSentTo) {
 			this.ackedSentTo = n;
 			this.conn.send(new LanMessages.TurnDone(n));
@@ -1711,6 +1734,21 @@ public final class LanClient {
 	}
 
 	/**
+	 * Turn {@code n} was applied, but the host need not hear of it now (a game being played through tells it every
+	 * few turns); a reconnect still reports it.
+	 */
+	public void turnExecuted(final int n) {
+		this.loop.run(new Runnable() {
+			@Override
+			public void run() {
+				if (!LanClient.this.held && n > LanClient.this.doneTurn) {
+					LanClient.this.doneTurn = n;
+				}
+			}
+		});
+	}
+
+	/**
 	 * Queues a command for the next turn and returns its sequence number, or -1 for a command too long to travel.
 	 * Safe from any thread.
 	 */
@@ -1723,6 +1761,11 @@ public final class LanClient {
 		final int seq;
 		synchronized (this.cmdLock) {
 			seq = ++this.nextSeq;
+			final long now = System.nanoTime();
+			if (this.timedSeq == 0 || now - this.timedSince > COMMAND_TIMING_EXPIRY_NANOS) {
+				this.timedSince = now;
+				this.timedSeq = seq;
+			}
 			this.loop.execute(new Runnable() {
 				@Override
 				public void run() {
@@ -1774,8 +1817,42 @@ public final class LanClient {
 		final TurnData t = this.turns.poll();
 		if (t != null) {
 			this.polled = true;
+			this.queuedSteps.addAndGet(-t.steps);
 		}
 		return t;
+	}
+
+	/** The steps of the turns received and not yet taken by {@link #pollTurn()}. */
+	public int queuedSteps() {
+		return this.held ? 0 : Math.max(0, this.queuedSteps.get());
+	}
+
+	/** The round trip to the host of the last answered keepalive in milliseconds, -1 when unknown. */
+	public int rttMs() {
+		final LanConnection c = this.conn;
+		return c == null ? -1 : c.rttMs();
+	}
+
+	/**
+	 * How long ago this player sent the command being timed, when the turn about to be applied holds it (and the
+	 * timing ends); -1 otherwise. Game thread.
+	 */
+	public long commandDelayNanos(final TurnData turn) {
+		final int seq = this.timedSeq;
+		if (seq == 0) {
+			return -1;
+		}
+		final int slot = this.mySlot;
+		final List<CmdEntry> cmds = turn.cmds;
+		for (int i = 0, n = cmds.size(); i < n; i++) {
+			final CmdEntry c = cmds.get(i);
+			if (c.slot == slot && c.seq == seq) {
+				final long delay = System.nanoTime() - this.timedSince;
+				this.timedSeq = 0;
+				return delay;
+			}
+		}
+		return -1;
 	}
 
 	public int lastTurn() {

@@ -368,8 +368,11 @@ public abstract class SkeletalNode extends GenericNode {
 	}
 
 	public void beginBlending() {
+		// update() creates each of the two on its own when a blend reaches a node first, so either may exist alone.
 		if (this.localBlendRotation == null) {
 			this.localBlendRotation = new Quaternion(0, 0, 0, 1);
+		}
+		if (this.localBlendScale == null) {
 			this.localBlendScale = new Vector3(1, 1, 1);
 		}
 		if (this.preOverrideLocalRotation != null) {

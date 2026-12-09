@@ -31,9 +31,13 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 	protected boolean visible = true;
 	/** A map script hid the frame: the game keeps showing and hiding it as it likes, and it stays out of sight. */
 	private boolean scriptHidden;
+	private boolean replaced;
 	private float renderScale = 1f;
 	protected int level;
 	private float renderAlpha = 1f;
+	/** The owner and the holder of a frame kept beside its owner (a button keeps no children), whose opacity still reaches it. */
+	private UIFrame heldOwner;
+	private UIFrame heldHolder;
 	protected final Rectangle renderBounds = new Rectangle(0, 0, 0, 0); // in libgdx rendering space
 	private final EnumMap<FramePoint, FramePointAssignment> framePointToAssignment = new EnumMap<>(FramePoint.class);
 	protected float assignedHeight;
@@ -371,7 +375,19 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 
 	@Override
 	public boolean isVisible() {
-		return this.visible && !this.scriptHidden;
+		return this.visible && !this.scriptHidden && !this.replaced;
+	}
+
+	/**
+	 * Hides a frame that another way of showing the same things takes the place of, apart from what the game and the
+	 * scripts say of the frame's visibility, which stays as it is for when the frame comes back.
+	 */
+	public void setReplaced(final boolean replaced) {
+		this.replaced = replaced;
+	}
+
+	public boolean isReplaced() {
+		return this.replaced;
 	}
 
 	public void setScriptHidden(final boolean scriptHidden) {
@@ -579,7 +595,7 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 
 	@Override
 	public final void render(final SpriteBatch batch, final BitmapFont font20, final GlyphLayout glyphLayout) {
-		if (this.visible && !this.scriptHidden && !isHiddenByAncestor()) {
+		if (this.visible && !this.scriptHidden && !this.replaced && !isHiddenByAncestor()) {
 			final boolean detached = ignoresAncestorScale() && hasScaledAncestor();
 			final Matrix4 attached = detached ? new Matrix4(batch.getTransformMatrix()) : null;
 			if (detached) {
@@ -611,19 +627,44 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 	}
 
 	private void renderFaded(final SpriteBatch batch, final BitmapFont font20, final GlyphLayout glyphLayout) {
-		if ((this.renderAlpha < 1f) && (batch instanceof FadingSpriteBatch)) {
-			if (this.renderAlpha <= 0f) {
+		final float alpha = this.renderAlpha * heldOwnerAlpha();
+		if ((alpha < 1f) && (batch instanceof FadingSpriteBatch)) {
+			if (alpha <= 0f) {
 				return;
 			}
 			final FadingSpriteBatch fadingBatch = (FadingSpriteBatch) batch;
 			final float outerAlpha = fadingBatch.getAlphaScale();
-			fadingBatch.setAlphaScale(outerAlpha * this.renderAlpha);
+			fadingBatch.setAlphaScale(outerAlpha * alpha);
 			internalRender(batch, font20, glyphLayout);
 			fadingBatch.setAlphaScale(outerAlpha);
 		}
 		else {
 			internalRender(batch, font20, glyphLayout);
 		}
+	}
+
+	/**
+	 * Records that the frame is held beside its owner by a holder further up, not inside the owner, so the owner's
+	 * opacity reaches it by this way instead of by the owner drawing its children.
+	 */
+	public void setHeldBy(final UIFrame owner, final UIFrame holder) {
+		this.heldOwner = owner;
+		this.heldHolder = holder;
+	}
+
+	private float heldOwnerAlpha() {
+		float alpha = 1f;
+		for (UIFrame frame = this.heldOwner; (frame != null) && (frame != this.heldHolder); frame = frame.getParent()) {
+			if (frame instanceof AbstractRenderableFrame) {
+				alpha *= ((AbstractRenderableFrame) frame).renderAlpha;
+			}
+		}
+		return alpha;
+	}
+
+	/** Whether the frame is fully see-through, by its own opacity or its owner's: it is neither drawn nor hit. */
+	public boolean isTransparent() {
+		return (this.renderAlpha <= 0f) || ((this.heldOwner != null) && (heldOwnerAlpha() <= 0f));
 	}
 
 	/**

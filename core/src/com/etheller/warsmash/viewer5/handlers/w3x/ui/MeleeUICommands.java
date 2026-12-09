@@ -1320,6 +1320,9 @@ final class MeleeUICommands {
 
 	void clearAndRepopulateCommandCard() {
 		clearCommandCard();
+		if (this.ui.arenaHud != null) {
+			this.ui.arenaHud.commandCardChanged();
+		}
 		final AbilityDataUI abilityDataUI = this.ui.war3MapViewer.getAbilityDataUI();
 		final int menuOrderId = getSubMenuOrderId();
 		if ((this.ui.activeCommand != null) && (this.ui.draggingItem == null)) {

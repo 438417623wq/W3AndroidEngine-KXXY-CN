@@ -331,8 +331,10 @@ public interface RenderWidget {
 					this.currentAnimationSecondaryTags = secondaryAnimationTags;
 					this.currentlyAllowingRarityVariations = allowRarityVariations;
 					this.currentSequenceIndex = -1;
-					this.currentSpeedRatio = ((sequence.getInterval()[1] - sequence.getInterval()[0]) / 1000.0f)
-							/ duration;
+					// A script's zero or negative duration has no speed to fit: the sequence plays at its own pace.
+					this.currentSpeedRatio = duration > 0
+							? ((sequence.getInterval()[1] - sequence.getInterval()[0]) / 1000.0f) / duration
+							: 1.0f;
 					this.instance.setAnimationSpeed(this.currentSpeedRatio);
 				}
 			}

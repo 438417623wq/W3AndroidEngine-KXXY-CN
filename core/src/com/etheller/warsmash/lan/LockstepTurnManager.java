@@ -73,6 +73,21 @@ public final class LockstepTurnManager implements GameTurnManager {
 		/** The archive is played through and the game is within a few turns of the host's. */
 		default void caughtUp() {
 		}
+
+		/** The steps of the turns received and not yet polled. */
+		default int queuedSteps() {
+			return 0;
+		}
+
+		/** The round trip to the host in milliseconds, -1 when unknown. */
+		default int rttMs() {
+			return -1;
+		}
+
+		/** How long ago this player sent a command the turn holds, if it is the one being timed; -1 otherwise. */
+		default long commandDelayNanos(final TurnData turn) {
+			return -1;
+		}
 	}
 
 	/** The game being stepped. */
@@ -113,6 +128,14 @@ public final class LockstepTurnManager implements GameTurnManager {
 	private static final int MAX_TURNS_PER_CATCH_UP_FRAME = 4096;
 	/** Steps a game plays on its own after it lost its host: two seconds of game time. */
 	private static final int OFFLINE_GRACE_STEPS = 40;
+	/**
+	 * Released steps not yet played above which the game makes extra steps each frame (300 ms of game time), and at
+	 * or below which it stops again. Below the first the turns' own arrival jitter is all it is.
+	 */
+	static final int CATCH_UP_ABOVE_STEPS = 6;
+	static final int CATCH_UP_UNTIL_STEPS = 2;
+	static final int MAX_EXTRA_STEPS_PER_FRAME = 2;
+	private static final long PACE_LOG_NANOS = 10_000_000_000L;
 
 	private final Turns turns;
 	private final Game game;
@@ -135,6 +158,11 @@ public final class LockstepTurnManager implements GameTurnManager {
 	private IntConsumer tickListener;
 	private CSimulation simulation;
 	private War3MapViewer viewer;
+	private boolean behind;
+	private long stepsWhileBehind;
+	private int mostBacklog;
+	private long commandDelayNanos = -1;
+	private long paceLoggedAt;
 
 	public LockstepTurnManager(final Turns turns, final Game game, final int checksumInterval) {
 		this.turns = turns;
@@ -253,6 +281,73 @@ public final class LockstepTurnManager implements GameTurnManager {
 		return this.turnsApplied;
 	}
 
+	/**
+	 * The steps the host has released that the game has not played yet; pause turns hold none. A game that fell behind
+	 * (a slow frame, a busy moment) keeps this many steps between its commands and their turn for good unless it plays
+	 * them faster than the host makes new ones, since the frame pace alone only keeps up with the host.
+	 */
+	public int backlogSteps() {
+		if (this.restarting || this.leaving || this.turns.catchingUp()) {
+			return 0;
+		}
+		return Math.max(0, this.allowedUntil - this.game.tick() + 1) + this.turns.queuedSteps();
+	}
+
+	/** The steps played while the game was getting back to the host's game (its own and the extra ones). */
+	public long stepsWhileBehind() {
+		return this.stepsWhileBehind;
+	}
+
+	@Override
+	public int extraSteps() {
+		final int backlog = backlogSteps();
+		if (backlog > this.mostBacklog) {
+			this.mostBacklog = backlog;
+		}
+		if (this.behind) {
+			this.behind = backlog > CATCH_UP_UNTIL_STEPS;
+		}
+		else {
+			this.behind = backlog > CATCH_UP_ABOVE_STEPS;
+		}
+		if (this.play != null) {
+			logPace(backlog);
+		}
+		if (!this.behind || this.game.simPaused()) {
+			return 0;
+		}
+		return Math.min(MAX_EXTRA_STEPS_PER_FRAME, backlog - CATCH_UP_UNTIL_STEPS);
+	}
+
+	/** Drops the frame time the game has not played yet (see {@link War3MapViewer#dropTimeDebt()}). */
+	public void dropTimeDebt() {
+		if (this.viewer != null) {
+			this.viewer.dropTimeDebt();
+		}
+	}
+
+	/** Whether the game is making extra steps to get back to the host's game. */
+	public boolean isBehind() {
+		return this.behind;
+	}
+
+	private void logPace(final int backlog) {
+		final long now = System.nanoTime();
+		if (this.paceLoggedAt == 0) {
+			this.paceLoggedAt = now;
+			return;
+		}
+		if (now - this.paceLoggedAt < PACE_LOG_NANOS) {
+			return;
+		}
+		this.paceLoggedAt = now;
+		Log.info("LAN pace: step " + this.game.tick() + ", backlog " + backlog + " steps (most "
+				+ this.mostBacklog + "), steps played behind " + this.stepsWhileBehind + ", rtt " + this.turns.rttMs()
+				+ " ms, command delay "
+				+ (this.commandDelayNanos < 0 ? "-" : (this.commandDelayNanos / 1_000_000L) + " ms"));
+		this.mostBacklog = backlog;
+	}
+
 	@Override
 	public int getLatestCompletedTurn() {
 		final int tick = this.game.tick();
@@ -349,6 +444,10 @@ public final class LockstepTurnManager implements GameTurnManager {
 	}
 
 	private void applyTurn(final TurnData turn) {
+		final long delay = this.turns.commandDelayNanos(turn);
+		if (delay >= 0) {
+			this.commandDelayNanos = delay;
+		}
 		apply(turn);
 		// A turn behind unfinished steps adds its own to them.
 		this.allowedUntil = Math.max(this.allowedUntil, this.game.tick() - 1) + turn.steps;
@@ -412,6 +511,9 @@ public final class LockstepTurnManager implements GameTurnManager {
 		if (gameTurnTick == (this.allowedUntil + 1)) {
 			this.turns.processed(this.lastTurnNumber);
 		}
+		if (this.behind) {
+			this.stepsWhileBehind++;
+		}
 		reportPause();
 		if (this.tickListener != null) {
 			this.tickListener.accept(gameTurnTick);
@@ -468,9 +570,25 @@ public final class LockstepTurnManager implements GameTurnManager {
 		public void processed(final int turn) {
 			// While the game is played through, every few turns tell the host enough; it does not wait for this player.
 			if (this.client.isCatchingUp() && (turn & 15) != 0 && turn < this.client.lastTurn()) {
+				this.client.turnExecuted(turn);
 				return;
 			}
 			this.client.turnProcessed(turn);
+		}
+
+		@Override
+		public int queuedSteps() {
+			return this.client.queuedSteps();
+		}
+
+		@Override
+		public int rttMs() {
+			return this.client.rttMs();
+		}
+
+		@Override
+		public long commandDelayNanos(final TurnData turn) {
+			return this.client.commandDelayNanos(turn);
 		}
 
 		@Override

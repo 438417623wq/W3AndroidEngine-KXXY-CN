@@ -38,8 +38,8 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.JassGameEve
 
 /**
  * The Blz natives that read and change the texts, icons and button places of abilities and items, the mana cost
- * and cooldown of one unit's ability, plus the few small ones around them. Level numbers are 1-based; what each
- * native does with a level it does not have, an empty text or a place off the card is measured against 1.29.
+ * and cooldown of one unit's ability, plus the few small ones around them. Level numbers are 1-based, except in
+ * the ability tooltip natives, which count from 0; what each native does with a level it does not have, an empty text or a place off the card is measured against 1.29.
  */
 final class BlzNatives {
 	private static final String MISSING_TIP = "Tool tip missing!";
@@ -107,6 +107,17 @@ final class BlzNatives {
 		return value == null ? null : this.viewer.getGameUI().getTrigStr(value);
 	}
 
+	/**
+	 * The tooltip natives count levels from 0 (0 is the first level), as the Reforged game does; a read with a level the
+	 * ability does not have gives the last level's value.
+	 */
+	private static IconUI tooltipIcon(final List<IconUI> icons, final int level) {
+		if (icons.isEmpty()) {
+			return null;
+		}
+		return icons.get((level >= 0) && (level < icons.size()) ? level : icons.size() - 1);
+	}
+
 	/** A read with a level the ability does not have gives the last level's value. */
 	private static IconUI levelIcon(final List<IconUI> icons, final int level) {
 		if (icons.isEmpty()) {
@@ -122,12 +133,12 @@ final class BlzNatives {
 	private void registerAbilityTexts() {
 		add("BlzGetAbilityTooltip", (arguments, globalScope, triggerScope) -> {
 			final AbilityUI ui = abilityUI(integer(arguments, 0));
-			final IconUI icon = ui == null ? null : levelIcon(ui.getOnIconUIs(), integer(arguments, 1));
+			final IconUI icon = ui == null ? null : tooltipIcon(ui.getOnIconUIs(), integer(arguments, 1));
 			return text(icon == null ? MISSING_TIP : orMissing(icon.getToolTip()));
 		});
 		add("BlzGetAbilityExtendedTooltip", (arguments, globalScope, triggerScope) -> {
 			final AbilityUI ui = abilityUI(integer(arguments, 0));
-			final IconUI icon = ui == null ? null : levelIcon(ui.getOnIconUIs(), integer(arguments, 1));
+			final IconUI icon = ui == null ? null : tooltipIcon(ui.getOnIconUIs(), integer(arguments, 1));
 			return text(icon == null ? "" : icon.getUberTip());
 		});
 		// The learn and the off texts exist once per ability, so any level reads them.
@@ -169,7 +180,7 @@ final class BlzNatives {
 		add("BlzSetAbilityResearchTooltip", (arguments, globalScope, triggerScope) -> {
 			final AbilityUI ui = abilityUI(integer(arguments, 0));
 			final String tip = mapString(string(arguments, 1));
-			if ((ui != null) && (integer(arguments, 2) == 1) && (tip != null) && !tip.isEmpty()) {
+			if ((ui != null) && (integer(arguments, 2) == 0) && (tip != null) && !tip.isEmpty()) {
 				ui.getLearnIconUI().setToolTip(tip);
 			}
 			return null;
@@ -177,7 +188,7 @@ final class BlzNatives {
 		add("BlzSetAbilityResearchExtendedTooltip", (arguments, globalScope, triggerScope) -> {
 			final AbilityUI ui = abilityUI(integer(arguments, 0));
 			final String tip = mapString(string(arguments, 1));
-			if ((ui != null) && (integer(arguments, 2) == 1) && (tip != null) && !tip.isEmpty()) {
+			if ((ui != null) && (integer(arguments, 2) == 0) && (tip != null) && !tip.isEmpty()) {
 				ui.getLearnIconUI().setUberTip(tip);
 			}
 			return null;
@@ -186,7 +197,7 @@ final class BlzNatives {
 		add("BlzSetAbilityActivatedTooltip", (arguments, globalScope, triggerScope) -> {
 			final AbilityUI ui = abilityUI(integer(arguments, 0));
 			final String tip = mapString(string(arguments, 1));
-			if ((ui != null) && (integer(arguments, 2) == 1) && (tip != null) && !tip.isEmpty()
+			if ((ui != null) && (integer(arguments, 2) == 0) && (tip != null) && !tip.isEmpty()
 					&& !ui.getOffIconUIs().isEmpty() && !orMissing(ui.getOffIconUIs().get(0).getToolTip())
 							.equals(MISSING_TIP)) {
 				for (final IconUI icon : ui.getOffIconUIs()) {
@@ -198,7 +209,7 @@ final class BlzNatives {
 		add("BlzSetAbilityActivatedExtendedTooltip", (arguments, globalScope, triggerScope) -> {
 			final AbilityUI ui = abilityUI(integer(arguments, 0));
 			final String tip = mapString(string(arguments, 1));
-			if ((ui != null) && (integer(arguments, 2) == 1) && (tip != null) && !tip.isEmpty()
+			if ((ui != null) && (integer(arguments, 2) == 0) && (tip != null) && !tip.isEmpty()
 					&& !ui.getOffIconUIs().isEmpty() && !ui.getOffIconUIs().get(0).getUberTip().isEmpty()) {
 				for (final IconUI icon : ui.getOffIconUIs()) {
 					icon.setUberTip(tip);
@@ -212,10 +223,10 @@ final class BlzNatives {
 	private IconUI leveledIcon(final List<JassValue> arguments) {
 		final AbilityUI ui = abilityUI(integer(arguments, 0));
 		final int level = integer(arguments, 2);
-		if ((ui == null) || (level < 1) || (level > ui.getLevelCount())) {
+		if ((ui == null) || (level < 0) || (level >= ui.getLevelCount())) {
 			return null;
 		}
-		return ui.getOnIconUIs().get(level - 1);
+		return ui.getOnIconUIs().get(level);
 	}
 
 	private void registerAbilityIconsAndPlaces() {

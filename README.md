@@ -6,7 +6,7 @@
 
 <p align="center">
   <img alt="Platform: Windows and Android" src="https://img.shields.io/badge/platform-Windows%20%7C%20Android%208.0%2B-3DDC84?logo=android&logoColor=white">
-  <img alt="Version 0.5.321" src="https://img.shields.io/badge/version-0.5.321-blue">
+  <img alt="Version 0.5.359" src="https://img.shields.io/badge/version-0.5.359-blue">
   <img alt="Licence: AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-orange">
   <img alt="Engine: Warsmash" src="https://img.shields.io/badge/engine-Warsmash-8a2be2">
   <img alt="Languages: Java 17, JASS2, GLSL" src="https://img.shields.io/badge/code-Java%2017%20%7C%20JASS2%20%7C%20GLSL-lightgrey">
@@ -123,9 +123,11 @@ The aim is to play W3 on phones and tablets with classic graphics at a steady 30
 
 Hero Arena is a touch layout for hero-vs-hero maps. The left thumb stick moves the hero, a tap on an enemy attacks it and locks the target, and the top row shows the allied and enemy heroes of the match.
 
+**How to turn it on:** open Options › Debugging and tick **Experimental controls**, then open Options › Touch and pick **Hero Arena** as the touch layout. The next game shows the Hero Arena HUD: hero portrait, health, mana and experience bars, inventory and minion buttons. Pick another touch layout the same way to switch back.
+
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/screenshots/phone-arena-dota.jpg" alt="Hero Arena touch controls in a team hero map"><br><sub>Team hero map: thumb stick, allied and enemy heroes in the top row</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/phone-arena-dota.jpg" alt="Hero Arena touch controls in a team hero map"><br><sub>Team hero map, mid-fight: thumb stick, hero HUD, allied and enemy heroes in the top row</sub></td>
     <td width="50%"><img src="docs/images/screenshots/phone-arena-bvo.jpg" alt="Hero Arena touch controls in a six against six hero map"><br><sub>Six against six hero map, mid-fight</sub></td>
   </tr>
 </table>
@@ -311,7 +313,7 @@ docs/images/            images used in this file
 
 ## Status and roadmap
 
-Current version: **v0.5.321**
+Current version: **v0.5.359**
 
 - **Custom games:** work end-to-end.
 - **Campaigns:** Reign of Chaos and The Frozen Throne can be completed to the end. Tweaking required.

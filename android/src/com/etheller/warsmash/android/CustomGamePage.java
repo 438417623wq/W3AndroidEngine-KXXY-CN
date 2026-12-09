@@ -207,14 +207,17 @@ final class CustomGamePage extends LauncherViews {
 		final TextView title = fitWidth(
 				text(name, line * 0.56f, playable ? this.activity.art.text() : this.activity.art.text2()), 0.7f);
 		final LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0,
-				ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+				ViewGroup.LayoutParams.WRAP_CONTENT, playable ? 1 : 3);
 		titleParams.leftMargin = px(18);
 		row.addView(title, titleParams);
 		if (!playable) {
-			final TextView reason = text("\u00b7 " + issueText(entry.issue, true), line * 0.44f,
+			final TextView reason = text("\u00b7 " + issueText(entry.issue, true), line * 0.36f,
 					this.activity.art.text2());
-			final LinearLayout.LayoutParams reasonParams = new LinearLayout.LayoutParams(
-					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			// The reason shares the row with the name, a little less of it.
+			reason.setSingleLine(true);
+			reason.setEllipsize(android.text.TextUtils.TruncateAt.END);
+			final LinearLayout.LayoutParams reasonParams = new LinearLayout.LayoutParams(0,
+					ViewGroup.LayoutParams.WRAP_CONTENT, 2);
 			reasonParams.leftMargin = px(10);
 			row.addView(reason, reasonParams);
 		}

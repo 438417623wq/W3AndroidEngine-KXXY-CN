@@ -15,6 +15,13 @@ public class CAbilityChannel extends CAbilityNoTargetSpellBase {
 		super(handleId, alias);
 	}
 
+	// Measured on 1.29: a Channel ability's cast ends at its effect (or when its follow through ends), without the
+	// backswing of the caster.
+	@Override
+	public boolean hasCastBackswing() {
+		return false;
+	}
+
 	@Override
 	public int getBaseOrderId() {
 		return this.spell.getBaseOrderId();

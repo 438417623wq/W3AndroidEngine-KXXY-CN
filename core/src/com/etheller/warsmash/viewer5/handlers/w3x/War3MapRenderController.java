@@ -362,6 +362,9 @@ public class War3MapRenderController implements SimulationRenderController {
 	public void removeDestructable(final CDestructable dest) {
 		final RenderDestructable renderPeer = this.viewer.destructableToRenderPeer
 				.remove(dest);
+		if (renderPeer == null) {
+			return;
+		}
 		this.viewer.worldScene.removeInstance(renderPeer.instance);
 		if (renderPeer.walkableBounds != null) {
 			this.viewer.walkableObjectsTree.remove(

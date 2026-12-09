@@ -2,6 +2,7 @@ package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -81,15 +82,25 @@ final class MeleeUITooltips {
 	private static final float HERO_FRAME_PAD = 3;
 	private static final float HERO_FRAME_HEIGHT_RATIO = 0.156f;
 	private static final float BAR_GAP = 4;
+	/** Levels from this one on share the font of a three digit number. */
+	private static final int LEVEL_CACHED = 100;
+	/** The size of the font the digits of the face are measured on; a large one, for the glyphs' whole pixels. */
+	private static final int LEVEL_PROBE_PIXELS = 64;
+	private static final int LEVEL_FIT_PASSES = 4;
+	/** The share of its box a hero's level number fills, in height, and the most of its width a wider number may fill. */
+	private static final float LEVEL_HEIGHT_FILL = 0.92f;
+	private static final float LEVEL_WIDTH_FILL = 0.98f;
 	private final java.util.Map<MdxModel, Float> modelTops = new java.util.WeakHashMap<>();
 	private final Vector3 topPoint = new Vector3();
 	private final Vector2 topScreen = new Vector2();
 	private Boolean heroBarTextures;
 	private final java.util.List<HeroBar> heroBars = new java.util.ArrayList<>();
-	private BitmapFont levelFont;
+	private final BitmapFont[][] levelFonts = new BitmapFont[2][LEVEL_CACHED + 1];
 	private WorldBarLayer worldBarLayer;
 	private final Rectangle barsTemp = new Rectangle();
 	private ArenaLockMarker lockMarker;
+	private com.badlogic.gdx.graphics.Texture lockCursor;
+	private final Vector2 lockCenter = new Vector2();
 	private boolean lockMarked;
 	private final java.util.Map<UIFrame, String[]> frameTooltips = new java.util.HashMap<>();
 
@@ -211,7 +222,8 @@ final class MeleeUITooltips {
 			final boolean neutralPassive = simulationUnitPlayerIndex == (this.ui.war3MapViewer.getGameData().getMaxPlayers() - 1);
 			String returnValue = "";
 			if ((simulationUnitPlayerIndex != this.ui.localPlayer.getId())
-					&& (!this.ui.localPlayer.hasAlliance(simulationUnitPlayerIndex, CAllianceType.SHARED_CONTROL))
+					&& (!game.getPlayer(simulationUnitPlayerIndex).hasAlliance(this.ui.localPlayer.getId(),
+							CAllianceType.SHARED_CONTROL))
 					&& (simulationUnitPlayerIndex < (this.ui.war3MapViewer.getGameData().getMaxPlayers() - 4))) {
 				final CPlayer unitPlayer = game.getPlayer(simulationUnitPlayerIndex);
 				final String name = unitPlayer.getName();
@@ -232,6 +244,10 @@ final class MeleeUITooltips {
 			if (heroData != null) {
 				if (!returnValue.isEmpty()) {
 					returnValue += "|r|n";
+				}
+				// The new hero bar already carries the level in its box: the tip then names the hero only.
+				if (newHeroBars()) {
+					return returnValue + heroData.getProperName();
 				}
 				final String level = this.ui.rootFrame.getTemplates().getDecoratedString("LEVEL");
 				return returnValue + heroData.getProperName() + "|n" + level + " " + heroData.getHeroLevel();
@@ -288,22 +304,26 @@ final class MeleeUITooltips {
 		final UnitFrameView view = this.ui.unitView;
 		final int width = Gdx.graphics.getWidth();
 		final int height = Gdx.graphics.getHeight();
+		final boolean newHeroBars = newHeroBars();
+		final RenderUnit arenaLocked = this.ui.arenaLockedUnit();
+		// Every unit of the map passes here each frame, most of them off the screen, so the cheap tests come first and
+		// the one that reads the fog (selectable by the local player) last.
 		for (final RenderUnit unit : this.ui.war3MapViewer.units) {
-			if (!view.unit(unit)) {
+			if (!view.unit(unit) || view.isDead() || view.isInvulnerable()) {
 				continue;
 			}
-			final boolean hero = composedHero(view);
-			if ((!all && !hero && (unit != this.ui.arenaLockedUnit()))
+			final boolean hero = newHeroBars && view.isHeroForBar();
+			if ((!all && !hero && (unit != arenaLocked))
 					|| ((unit == this.ui.mouseOverUnit) && (this.ui.mouseOverBarsShown || !hero))
-					|| this.ui.dragSelectPreviewUnits.contains(unit) || view.isDead() || view.isInvulnerable()
-					|| !view.isSelectableByLocal()) {
+					|| this.ui.dragSelectPreviewUnits.contains(unit)) {
 				continue;
 			}
 			MeleeUI.clickLocationTemp.set(unit.getX(), unit.getY(), unit.getZ());
 			this.ui.war3MapViewer.worldScene.camera.worldToScreen(MeleeUI.screenCoordsVector,
 					MeleeUI.clickLocationTemp);
 			if ((MeleeUI.screenCoordsVector.x < 0) || (MeleeUI.screenCoordsVector.x > width)
-					|| (MeleeUI.screenCoordsVector.y < 0) || (MeleeUI.screenCoordsVector.y > height)) {
+					|| (MeleeUI.screenCoordsVector.y < 0) || (MeleeUI.screenCoordsVector.y > height)
+					|| !view.isSelectableByLocal()) {
 				continue;
 			}
 			positionUnitBars(unit);
@@ -386,7 +406,32 @@ final class MeleeUITooltips {
 			this.lockMarker = new ArenaLockMarker(worldBarLayer());
 			worldBarLayer().add(this.lockMarker);
 		}
-		this.lockMarker.mark((AbstractRenderableFrame) top, (AbstractRenderableFrame) bottom, shown);
+		if (this.lockCursor == null) {
+			this.lockCursor = this.ui.rootFrame.loadTexture(ArenaLockMarker.CURSOR_PATH, false);
+		}
+		if (this.lockCursor != null) {
+			// Over the middle of the unit's model, a little under 8 % of the screen's height across.
+			MeleeUI.clickLocationTemp.set(unit.getX(), unit.getY(), unit.getZ());
+			this.ui.war3MapViewer.worldScene.camera.worldToScreen(this.topScreen, MeleeUI.clickLocationTemp);
+			final float x = this.topScreen.x;
+			final float y = (this.topScreen.y + screenTop(unit)) / 2;
+			final float halfPixels = Gdx.graphics.getHeight() * 0.055f;
+			final Vector2 center = this.ui.uiViewport.unproject(this.lockCenter.set(x, y));
+			final float centerX = center.x;
+			final float centerY = center.y;
+			final float half = this.ui.uiViewport.unproject(this.lockCenter.set(x + halfPixels, y)).x - centerX;
+			this.lockMarker.markCursor((AbstractRenderableFrame) top, (AbstractRenderableFrame) bottom, shown,
+					this.lockCursor, centerX, centerY, half);
+		}
+		else {
+			this.lockMarker.mark((AbstractRenderableFrame) top, (AbstractRenderableFrame) bottom, shown);
+		}
+		// The outline is drawn in the place of its own bar in the layer, so the bars drawn after it cover it as they
+		// cover that bar, instead of it showing through them from the top.
+		final List<UIFrame> children = worldBarLayer().getChildFrames();
+		children.remove(this.lockMarker);
+		final int at = Math.max(children.indexOf(shown), children.indexOf(bottom));
+		children.add(at >= 0 ? at + 1 : children.size(), this.lockMarker);
 		this.lockMarked = true;
 	}
 
@@ -432,6 +477,7 @@ final class MeleeUITooltips {
 				HERO_FRAME_PAD));
 		bar.gold.addSetPoint(new SetPoint(FramePoint.BOTTOMRIGHT, bar.health, FramePoint.BOTTOMRIGHT, HERO_FRAME_PAD,
 				-(mana ? BAR_HEIGHT : 0) - HERO_FRAME_PAD));
+		bar.text.setFont(levelFont(mana, heroLevel));
 		bar.text.setText(Integer.toString(heroLevel));
 		bar.frame.positionBounds(root, this.ui.uiViewport);
 		if (this.ui.worldBarUnderTopHud(bar.gold.getRenderBounds())) {
@@ -440,6 +486,66 @@ final class MeleeUITooltips {
 		}
 		markArenaLock(unit, bar.gold, bar.gold, bar.frame);
 		return bar.health;
+	}
+
+	/**
+	 * The font of a hero's level number: the digits as tall as their box, or, for a number too wide for it, as wide as
+	 * the box. A font is made once for each box size and level; later frames only look it up.
+	 */
+	private BitmapFont levelFont(final boolean mana, final int level) {
+		final int key = Math.max(0, Math.min(LEVEL_CACHED, level));
+		final BitmapFont[] fonts = this.levelFonts[mana ? 1 : 0];
+		BitmapFont font = fonts[key];
+		if (font == null) {
+			final GameUI root = this.ui.rootFrame;
+			final float side = BAR_HEIGHT * (mana ? 2 : 1);
+			final BitmapGlyphs glyphs = new BitmapGlyphs();
+			// The first guess comes from a large font; small sizes are hinted to whole pixels and are not in scale
+			// with it, so the guess is corrected on the sizes themselves.
+			int pixels = LEVEL_PROBE_PIXELS;
+			font = root.generateFontPixels(pixels);
+			for (int pass = 0; pass < LEVEL_FIT_PASSES; pass++) {
+				final int fitted = levelFontPixels(pixels, font.getCapHeight(), glyphs.widthOf(font, key), side);
+				if (fitted == pixels) {
+					break;
+				}
+				pixels = fitted;
+				font = root.generateFontPixels(pixels);
+			}
+			while ((pixels > 1) && (glyphs.widthOf(font, key) > (side * LEVEL_WIDTH_FILL))) {
+				font = root.generateFontPixels(--pixels);
+			}
+			fonts[key] = font;
+		}
+		return font;
+	}
+
+	/**
+	 * The pixel size at which a number stands as tall as {@link #LEVEL_HEIGHT_FILL} of a square box, and no wider than
+	 * {@link #LEVEL_WIDTH_FILL} of it, from the digit height and the width of the number on a font of probePixels.
+	 */
+	static int levelFontPixels(final int probePixels, final float probeDigitHeight, final float probeNumberWidth,
+			final float side) {
+		if ((probeDigitHeight <= 0) || (probeNumberWidth <= 0)) {
+			return Math.max(1, Math.round(side * 0.7f));
+		}
+		final float byHeight = (side * LEVEL_HEIGHT_FILL) / probeDigitHeight;
+		final float byWidth = (side * LEVEL_WIDTH_FILL) / probeNumberWidth;
+		return Math.max(1, Math.round(probePixels * Math.min(byHeight, byWidth)));
+	}
+
+	/** Measures the numbers of a font. */
+	private static final class BitmapGlyphs {
+		private final GlyphLayout layout = new GlyphLayout();
+		private final StringBuilder number = new StringBuilder();
+
+		/** The width of the number as the text is drawn: from the left of its first digit to the right of its last. */
+		float widthOf(final BitmapFont font, final int level) {
+			this.number.setLength(0);
+			this.number.append(level);
+			this.layout.setText(font, this.number);
+			return this.layout.width;
+		}
 	}
 
 	/** Hides the hero bars no hero took this frame. */
@@ -466,11 +572,8 @@ final class MeleeUITooltips {
 			this.back.setTexture("HeroFrameLevelBackground", root);
 			this.health = new SimpleStatusBarFrame("SmashHeroHp" + n, this.frame, true, true, 3.0f);
 			this.mana = new SimpleStatusBarFrame("SmashHeroMana" + n, this.frame, true, true, 3.0f);
-			if (MeleeUITooltips.this.levelFont == null) {
-				MeleeUITooltips.this.levelFont = root.generateFont(0.011f);
-			}
 			this.text = new SingleStringFrame("SmashHeroLevelText" + n, this.frame, Color.WHITE, TextJustify.CENTER,
-					TextJustify.MIDDLE, MeleeUITooltips.this.levelFont);
+					TextJustify.MIDDLE, levelFont(false, 1));
 			this.text.addSetPoint(new SetPoint(FramePoint.TOPLEFT, this.back, FramePoint.TOPLEFT, 0, 0));
 			this.text.addSetPoint(new SetPoint(FramePoint.BOTTOMRIGHT, this.back, FramePoint.BOTTOMRIGHT, 0, 0));
 			this.frame.add(this.gold);

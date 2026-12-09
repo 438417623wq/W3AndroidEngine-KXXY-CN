@@ -42,11 +42,6 @@ public final class HeldTouchTarget implements TouchTarget {
 	}
 
 	@Override
-	public void attackMoveAt(final int screenX, final int screenY) {
-		this.hold.accept(() -> this.game.attackMoveAt(screenX, screenY));
-	}
-
-	@Override
 	public void selectControlGroupSlot(final int slot) {
 		this.hold.accept(() -> this.game.selectControlGroupSlot(slot));
 	}
@@ -182,6 +177,13 @@ public final class HeldTouchTarget implements TouchTarget {
 	}
 
 	@Override
+	public boolean touchClearSelection() {
+		final boolean[] cleared = new boolean[1];
+		this.hold.accept(() -> cleared[0] = this.game.touchClearSelection());
+		return cleared[0];
+	}
+
+	@Override
 	public boolean touchSelectArenaHero() {
 		final boolean[] selected = new boolean[1];
 		this.hold.accept(() -> selected[0] = this.game.touchSelectArenaHero());
@@ -191,5 +193,13 @@ public final class HeldTouchTarget implements TouchTarget {
 	@Override
 	public void touchArenaTap(final int slot) {
 		this.hold.accept(() -> this.game.touchArenaTap(slot));
+	}
+
+	@Override
+	public boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
+			final float screenY, final long timeMillis) {
+		final boolean[] taken = new boolean[1];
+		this.hold.accept(() -> taken[0] = this.game.touchArenaHud(action, pointerId, screenX, screenY, timeMillis));
+		return taken[0];
 	}
 }

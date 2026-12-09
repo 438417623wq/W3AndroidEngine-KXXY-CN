@@ -22,6 +22,8 @@ public final class TouchInputRouter {
 	private int shiftPointerId = -1;
 	private static final long ARENA_TAP_MILLIS = 350;
 	private int arenaBarPointerId = -1;
+	/** The finger the console of the Hero Arena scheme took, -1 for none. */
+	private int arenaHudPointerId = -1;
 	private int arenaBarSlot = -1;
 	private long arenaBarDownMillis;
 	private boolean stickGiven;
@@ -141,6 +143,7 @@ public final class TouchInputRouter {
 		}
 		this.recognizer.setTouchLayout(layout);
 		this.doubleTap.setTouchLayout(layout);
+		this.adapter.setTouchLayout(layout);
 	}
 
 	/** Whether a finger rests on the Hero Arena ring now, which the ring's picture shows. */
@@ -185,6 +188,14 @@ public final class TouchInputRouter {
 			final TouchTarget target = currentTarget();
 			if (target != null) {
 				target.touchArenaHold(-1);
+			}
+		}
+		if (this.arenaHudPointerId != -1) {
+			final int pointer = this.arenaHudPointerId;
+			this.arenaHudPointerId = -1;
+			final TouchTarget target = currentTarget();
+			if (target != null) {
+				target.touchArenaHud(PointerEvent.Action.CANCEL, pointer, 0, 0, 0);
 			}
 		}
 	}
@@ -318,6 +329,16 @@ public final class TouchInputRouter {
 			}
 			return true;
 		}
+		if (event.pointerId == this.arenaHudPointerId) {
+			final TouchTarget target = TouchTarget.of(processor);
+			if (ended) {
+				this.arenaHudPointerId = -1;
+			}
+			if (target != null) {
+				target.touchArenaHud(event.action, event.pointerId, event.x, event.y, event.timeMillis);
+			}
+			return true;
+		}
 		if (event.pointerId == this.arenaBarPointerId) {
 			if (ended) {
 				this.arenaBarPointerId = -1;
@@ -350,6 +371,11 @@ public final class TouchInputRouter {
 				}
 				return true;
 			}
+		}
+		if ((this.arenaHudPointerId == -1)
+				&& target.touchArenaHud(PointerEvent.Action.DOWN, event.pointerId, event.x, event.y, event.timeMillis)) {
+			this.arenaHudPointerId = event.pointerId;
+			return true;
 		}
 		final int slot = target.touchArenaSlotAt(Math.round(event.x), Math.round(event.y));
 		if ((slot >= 0) && (this.arenaBarPointerId == -1)) {

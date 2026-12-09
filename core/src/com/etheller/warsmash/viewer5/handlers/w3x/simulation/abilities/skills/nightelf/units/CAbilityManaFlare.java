@@ -18,6 +18,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.def
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CAttackType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimer;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.JassGameEventsWar3;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CDamageType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CEffectType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CWeaponSoundTypeJass;
@@ -82,6 +83,8 @@ public class CAbilityManaFlare extends CAbilityNoTargetSpellBase implements CUni
 			final int orderId, final boolean autoOrder, final AbilityTarget target) {
 		if (this.channeling && (orderId == OrderIds.manaflareoff)) {
 			caster.order(game, OrderIds.stop, null);
+			// Measured on 1.29: turning the flare off ends the cast (endcast) and then finishes it.
+			caster.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_FINISH, this, null);
 			return false;
 		}
 		return super.checkBeforeQueue(game, caster, playerIndex, orderId, autoOrder, target);

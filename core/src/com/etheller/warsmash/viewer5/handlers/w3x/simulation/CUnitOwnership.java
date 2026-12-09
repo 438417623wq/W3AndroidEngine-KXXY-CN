@@ -161,8 +161,7 @@ final class CUnitOwnership {
 		final CPlayer owner = simulation.getPlayer(self.playerIndex);
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_RESCUED);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				final CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitRescuedScope(JassGameEventsWar3.EVENT_UNIT_RESCUED,
 						event.getTrigger(), self, rescuer[0], owner));
 			}

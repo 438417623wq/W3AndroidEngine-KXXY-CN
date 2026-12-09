@@ -361,7 +361,7 @@
     <string name="options_layout_classic">Classic</string>
     <string name="options_layout_double_tap">Double tap</string>
     <string name="options_touch_layout_tip">How fingers and the pen give orders and move the camera; the pen button is a right click</string>
-    <string name="options_layout_classic_tip">Double tap gives the order, drag draws a selection box, two fingers move the camera</string>
+    <string name="options_layout_classic_tip">Mantener presionado da la orden, arrastrar dibuja un cuadro de selección, dos dedos mueven la cámara</string>
     <string name="options_layout_double_tap_tip">Double tap gives the order, drag moves the camera, hold then drag draws a selection box</string>
     <string name="options_box_hold">Selection box hold</string>
     <string name="options_box_hold_tip">How long to hold before a drag draws a selection box (Double tap, Smart)</string>
@@ -394,6 +394,7 @@
     <string name="options_source">Fuente</string>
     <string name="options_source_casc">Juego instalado</string>
     <string name="options_source_folder">Carpeta extraída</string>
+    <string name="options_source_mpq">Warcraft III %1$s (MPQ)</string>
     <string name="options_folder">Carpeta</string>
     <string name="options_version">Versión</string>
     <string name="options_version_unknown">No indicado en los datos extraídos</string>
@@ -456,6 +457,7 @@
     <string name="game_unreadable">No se pudieron leer los datos del juego.</string>
     <string name="game_closed_title">El juego se cerró inesperadamente</string>
     <string name="game_closed_line">Vuelve a iniciarlo; el último guardado automático está en Cargar partida.</string>
+    <string name="game_closed_plain">Vuelve a iniciarlo.</string>
     <string name="game_not_started">No se pudo iniciar el juego.</string>
     <string name="game_map_unreadable">No se pudo leer el mapa.</string>
     <string name="map_issue_lua">Este mapa usa un script de Lua y la biblioteca de Lua no está disponible en este sistema.</string>
@@ -465,6 +467,7 @@
     <string name="map_issue_replay_version">La repetición se grabó con otra versión y no es compatible con esta versión.</string>
     <string name="map_issue_no_single_player">Este mapa no admite el modo de un jugador.</string>
     <string name="map_issue_old_script">Este mapa usa trucos de script de versiones antiguas de Warcraft III (1.26-1.28) y no se puede ejecutar.</string>
+    <string name="map_issue_newer_data">Este mapa necesita datos de juego más recientes: su script llama a funciones que estos archivos no tienen.</string>
     <string name="map_tag_lua">Script de Lua</string>
     <string name="map_tag_no_script">Sin script</string>
     <string name="map_tag_protected">Protegido</string>
@@ -472,6 +475,7 @@
     <string name="map_tag_replay_version">No compatible</string>
     <string name="map_tag_no_single_player">Solo multijugador</string>
     <string name="map_tag_old_script">Script antiguo</string>
+    <string name="map_tag_newer_data">Datos nuevos</string>
     <string name="game_cannot_load">No se puede cargar esta partida</string>
     <string name="game_delete_save">¿Eliminar la partida guardada \'%1$s\'?</string>
     <string name="game_import_map">Importar mapa…</string>
@@ -763,6 +767,8 @@
     <string name="profile_mode_campaign">Campaña</string>
     <string name="profile_win_percent" formatted="false">% de victorias</string>
     <string name="profile_xp_gain">+%1$d XP</string>
+    <string name="profile_recent_matches">Partidas recientes</string>
+    <string name="profile_no_matches">Aún no has jugado partidas.</string>
     <string name="profile_level_n">Nivel %1$d</string>
     <string name="profile_level_up">¡Subes de nivel!</string>
     <string name="profile_achievement_unlocked">Logro desbloqueado</string>

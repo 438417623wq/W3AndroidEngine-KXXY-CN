@@ -309,6 +309,11 @@ public abstract class CAbilitySpellBase extends AbstractGenericSingleIconNoSmart
 		return false;
 	}
 
+	/** Whether the caster's cast backswing follows the effect; when not, the cast ends at the effect. */
+	public boolean hasCastBackswing() {
+		return true;
+	}
+
 	/**
 	 * Whether the "Cast" field holds the caster between the channel and cast events (generic spells ignore it).
 	 */

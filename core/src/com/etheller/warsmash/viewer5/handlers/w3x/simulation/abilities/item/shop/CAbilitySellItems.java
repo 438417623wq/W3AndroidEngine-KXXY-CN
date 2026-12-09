@@ -32,6 +32,15 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.CommandStringE
 public final class CAbilitySellItems extends AbstractCAbility {
 	private final Set<War3ID> itemsSold;
 	private final Map<War3ID, SellStockState> itemToSellState;
+
+	/** Changes whenever the stock of any item type, or the timer that restocks it, changes. */
+	public int getStockVersion() {
+		int version = this.itemToSellState.size();
+		for (final SellStockState state : this.itemToSellState.values()) {
+			version = (version * 31) + state.getVersion();
+		}
+		return version;
+	}
 	private final List<War3ID> scriptStockedItems = new ArrayList<>();
 	private final boolean makeItems;
 	private int itemTypeSlots = -1;
@@ -135,7 +144,7 @@ public final class CAbilitySellItems extends AbstractCAbility {
 		if ((inventory == null) || !inventory.isRequirementsMet(game, buyer)) {
 			return true;
 		}
-		final int stackMax = itemType.getStackMax();
+		final int stackMax = game.getGameplayConstants().isItemStackingEnabled() ? itemType.getStackMax() : 0;
 		for (int i = 0; i < inventory.getItemCapacity(); i++) {
 			final CItem held = inventory.getItemInSlot(i);
 			if (held == null) {

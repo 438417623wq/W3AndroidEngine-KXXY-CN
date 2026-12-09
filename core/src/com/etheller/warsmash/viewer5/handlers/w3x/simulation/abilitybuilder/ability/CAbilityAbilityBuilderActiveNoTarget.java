@@ -48,6 +48,11 @@ public class CAbilityAbilityBuilderActiveNoTarget extends CAbilityAbilityBuilder
 				&& this.config.getDisplayFields().getNoSpellEvents().callback(null, unit, localStore, castId);
 	}
 
+	private boolean firesNoFinishEvent(CUnit unit) {
+		return this.config.getDisplayFields() != null && this.config.getDisplayFields().getNoFinishEvent() != null
+				&& this.config.getDisplayFields().getNoFinishEvent().callback(null, unit, localStore, castId);
+	}
+
 	protected void determineCastless(CUnit unit) {
 		if (this.item != null || this.config.getDisplayFields() != null
 				&& this.config.getDisplayFields().getCastlessNoTarget() != null
@@ -88,7 +93,9 @@ public class CAbilityAbilityBuilderActiveNoTarget extends CAbilityAbilityBuilder
 				caster.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_CHANNEL, this, null);
 				caster.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_CAST, this, null);
 				caster.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_EFFECT, this, null);
-				caster.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_FINISH, this, null);
+				if (!firesNoFinishEvent(caster)) {
+					caster.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_FINISH, this, null);
+				}
 				caster.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_ENDCAST, this, null);
 			}
 			return false;

@@ -296,7 +296,8 @@ public class AIController {
 			}
 		}
 		for (final CUnit unit : this.ignoredHeroes) {
-			if (isOurs(unit) && unit.getTypeId().equals(typeId)) {
+			if (isOurs(unit) && unit.getTypeId().equals(typeId) && !this.attackCaptain.isMember(unit)
+					&& !this.defenseCaptain.isMember(unit)) {
 				count++;
 			}
 		}

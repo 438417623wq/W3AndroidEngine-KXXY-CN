@@ -6,6 +6,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.util.CBuffTimed;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilitybuilder.buff.CPausedTickingBuff;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CAttackType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CSpellDamageFlags;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CDamageType;
@@ -17,7 +18,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.unit.NonStackingSta
  * Acid Bomb on a unit: less armor, optionally slower movement and attacks, and damage once per interval while it
  * lasts.
  */
-public class CBuffAcidBomb extends CBuffTimed {
+public class CBuffAcidBomb extends CBuffTimed implements CPausedTickingBuff {
 	private static final CSpellDamageFlags DAMAGE_FLAGS = new CSpellDamageFlags();
 	private static final String STACKING_KEY = "acidBomb";
 
@@ -63,6 +64,8 @@ public class CBuffAcidBomb extends CBuffTimed {
 
 	@Override
 	public void onTick(final CSimulation game, final CUnit unit) {
+		// Measured on 1.29: a paused unit keeps taking the damage, and the time it spends paused is not counted.
+		setTimerPaused(unit.isPaused());
 		if ((this.damagePerInterval > 0) && (this.damagesLeft > 0) && (game.getGameTurnTick() >= this.nextDamageTick)) {
 			this.nextDamageTick += ticks(this.interval);
 			this.damagesLeft--;

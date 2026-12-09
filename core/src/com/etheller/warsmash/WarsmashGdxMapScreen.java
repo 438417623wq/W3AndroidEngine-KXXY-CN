@@ -33,6 +33,7 @@ import com.etheller.warsmash.util.SessionResources;
 import com.etheller.warsmash.input.touch.SliderHost;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.input.touch.PointKind;
+import com.etheller.warsmash.input.touch.PointerEvent;
 import com.etheller.warsmash.input.touch.HeldTouchTarget;
 import com.etheller.warsmash.input.touch.TouchTarget;
 import com.etheller.warsmash.movie.Movie;
@@ -426,6 +427,7 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		}
 		this.uiViewport = new HudViewport(aspect3By4Width, aspect3By4Height, this.uiCamera);
 		this.uiViewport.setRequestedScale(TouchInputRouter.hudScale());
+		this.uiViewport.setScaleListener(this::refitInterface);
 		this.uiViewport.update(width, height);
 
 		this.uiViewport.centerOnDesign(this.uiCamera);
@@ -699,6 +701,14 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		if ((layer != null) && new File(layer).isDirectory()) {
 			sources.add(new FolderDataSourceDescriptor(layer));
 		}
+	}
+
+	/** The interface's scale changed with a dialog opening or closing: everything laid out by it is fitted again. */
+	private void refitInterface() {
+		if (this.meleeUI != null) {
+			this.meleeUI.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+		}
+		updateUIScene();
 	}
 
 	private void updateUIScene() {
@@ -1183,12 +1193,6 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		}
 
 		@Override
-		public void attackMoveAt(final int screenX, final int screenY) {
-			runDeferredMove();
-			WarsmashGdxMapScreen.this.meleeUI.attackMoveAt(screenX, screenY);
-		}
-
-		@Override
 		public boolean touchScrollBounds(final float[] out) {
 			return WarsmashGdxMapScreen.this.meleeUI.touchScrollBounds(out);
 		}
@@ -1231,6 +1235,17 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		@Override
 		public void touchArenaTap(final int slot) {
 			WarsmashGdxMapScreen.this.meleeUI.touchArenaTap(slot);
+		}
+
+		@Override
+		public boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
+				final float screenY, final long timeMillis) {
+			return WarsmashGdxMapScreen.this.meleeUI.touchArenaHud(action, pointerId, screenX, screenY, timeMillis);
+		}
+
+		@Override
+		public boolean touchClearSelection() {
+			return WarsmashGdxMapScreen.this.meleeUI.touchClearSelection();
 		}
 
 		@Override

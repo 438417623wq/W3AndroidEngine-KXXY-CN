@@ -110,6 +110,10 @@ public class CollapsedObjectData {
 			final String appendIndexMode = metaDataField.getField("appendIndex");
 			final int data = metaDataField.getFieldValue("data");
 			if (data > 0) {
+				// Measured on 1.29: a change of a Data A-F field only applies when its data pointer names that field.
+				if (change.getDataptr() != data) {
+					continue;
+				}
 				metaDataName += (char) ('A' + (data - 1));
 			}
 			if (repeatCount > 0) {

@@ -29,6 +29,7 @@ import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.interpreter.ast.scope.GlobalScopeAssignable;
 import com.etheller.interpreter.ast.value.CodeJassValue;
 import com.etheller.warsmash.launcher.ProjectInfo;
+import com.etheller.warsmash.parsers.jass.FrameNatives;
 import com.etheller.warsmash.parsers.jass.Jass2;
 import com.etheller.warsmash.parsers.jass.JassAIEnvironment;
 import com.etheller.warsmash.parsers.lua.LuaContinuation;
@@ -833,6 +834,7 @@ public final class SavedGame {
 		private DataInputStream bodies;
 		private SavedObjectGraph.Reader reader;
 		private List<LuaContinuation> luaContinuations = Collections.emptyList();
+		private List<Object> frameRegistrations = Collections.emptyList();
 		private List<CSound> sounds = Collections.emptyList();
 		private List<SimSound> restoredSounds = Collections.emptyList();
 
@@ -989,6 +991,7 @@ public final class SavedGame {
 				this.sounds = this.reader.objectsOf(CSound.class);
 				this.restoredSounds = this.reader.objectsOf(SimSound.class);
 				this.luaContinuations = this.reader.objectsOf(LuaContinuation.class);
+				this.frameRegistrations = new ArrayList<Object>(this.reader.objectsOf(FrameNatives.Registration.class));
 				if (this.mapping != null) {
 					this.mapping.apply(this.reader.objectsOf(JassThread.class),
 							this.reader.objectsOf(CodeJassValue.class), this.programs, this.header.scopeSizes);
@@ -1021,6 +1024,8 @@ public final class SavedGame {
 			try (DataInputStream caches = new DataInputStream(new ByteArrayInputStream(this.root.gameCaches))) {
 				CGameCache.restoreAll(caches);
 			}
+			this.viewer.scriptUiState.restoreFrameRegistrations(this.frameRegistrations);
+			this.frameRegistrations = Collections.emptyList();
 			this.viewer.finishLoadingSavedGame(this.placedDestructables.values());
 			this.viewer.restoreSoundVoices(this.restoredSounds);
 			this.restoredSounds = Collections.emptyList();

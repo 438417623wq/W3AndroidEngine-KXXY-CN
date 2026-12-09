@@ -15,7 +15,7 @@ public class SingleStringFrame extends AbstractRenderableFrame {
 	private String text = "Default string";
 	private final TextJustify justifyH;
 	private final TextJustify justifyV;
-	private final BitmapFont frameFont;
+	private BitmapFont frameFont;
 	private Color fontShadowColor;
 	private float fontShadowOffsetX;
 	private float fontShadowOffsetY;
@@ -52,6 +52,10 @@ public class SingleStringFrame extends AbstractRenderableFrame {
 
 	float getLineY() {
 		return this.lineY;
+	}
+
+	public void setFont(final BitmapFont frameFont) {
+		this.frameFont = frameFont;
 	}
 
 	public void setText(final String text) {

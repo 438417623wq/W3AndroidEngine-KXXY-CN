@@ -90,12 +90,14 @@ public final class LanMessages {
 		public byte[] token = new byte[LanProtocol.TOKEN_BYTES];
 		/** Number of turns the client already holds (a pure reconnect passes its last turn + 1). */
 		public int haveTurns;
+		/** The last turn the client's game has played every step of, -1 for none; it is all the host may count on. */
+		public int doneTurn = -1;
 
 		void write(final ByteWriter w) throws LanProtocolException {
 			if (this.token.length != LanProtocol.TOKEN_BYTES) {
 				throw new LanProtocolException("bad token length");
 			}
-			w.i64(this.gameId).bytes(this.token).i32(this.haveTurns);
+			w.i64(this.gameId).bytes(this.token).i32(this.haveTurns).i32(this.doneTurn);
 		}
 
 		static RejoinData read(final ByteReader r) throws LanProtocolException {
@@ -103,6 +105,7 @@ public final class LanMessages {
 			d.gameId = r.i64();
 			d.token = r.fixed(LanProtocol.TOKEN_BYTES);
 			d.haveTurns = r.i32(0, Integer.MAX_VALUE);
+			d.doneTurn = r.i32(-1, Integer.MAX_VALUE);
 			return d;
 		}
 	}
@@ -1045,6 +1048,8 @@ public final class LanMessages {
 		public final int participantId;
 		public final byte[] token;
 		public final int lastTurn;
+		/** The last turn the participant's game has played every step of; at most {@link #lastTurn}. */
+		public final int doneTurn;
 		public final List<CmdEntry> pending;
 		/** The port this participant listens on, for the case it is the next one to take the game over. */
 		public final int listenPort;
@@ -1056,9 +1061,15 @@ public final class LanMessages {
 
 		public MigrateHello(final int participantId, final byte[] token, final int lastTurn,
 				final List<CmdEntry> pending, final int listenPort) {
+			this(participantId, token, lastTurn, lastTurn, pending, listenPort);
+		}
+
+		public MigrateHello(final int participantId, final byte[] token, final int lastTurn, final int doneTurn,
+				final List<CmdEntry> pending, final int listenPort) {
 			this.participantId = participantId;
 			this.token = token;
 			this.lastTurn = lastTurn;
+			this.doneTurn = doneTurn;
 			this.pending = pending;
 			this.listenPort = listenPort;
 		}
@@ -1073,7 +1084,7 @@ public final class LanMessages {
 			if (this.token.length != LanProtocol.TOKEN_BYTES) {
 				throw new LanProtocolException("bad token length");
 			}
-			w.u8(this.participantId).bytes(this.token).i32(this.lastTurn).u16(this.listenPort)
+			w.u8(this.participantId).bytes(this.token).i32(this.lastTurn).i32(this.doneTurn).u16(this.listenPort)
 					.u16(this.pending.size());
 			for (final CmdEntry c : this.pending) {
 				c.write(w);
@@ -1284,13 +1295,14 @@ public final class LanMessages {
 			final int id = r.u8();
 			final byte[] token = r.fixed(LanProtocol.TOKEN_BYTES);
 			final int lastTurn = r.i32(-1, Integer.MAX_VALUE);
+			final int doneTurn = r.i32(-1, Integer.MAX_VALUE);
 			final int listenPort = r.u16();
 			final int n = r.count(LanProtocol.MAX_COMMANDS_PER_TURN * 64, 7);
 			final List<CmdEntry> pending = new ArrayList<CmdEntry>(Math.min(n, 64));
 			for (int i = 0; i < n; i++) {
 				pending.add(CmdEntry.read(r));
 			}
-			return end(new MigrateHello(id, token, lastTurn, pending, listenPort), r);
+			return end(new MigrateHello(id, token, lastTurn, doneTurn, pending, listenPort), r);
 		}
 		case LanProtocol.MIGRATE_WELCOME:
 			return end(new MigrateWelcome(r.i32(0, Integer.MAX_VALUE)), r);

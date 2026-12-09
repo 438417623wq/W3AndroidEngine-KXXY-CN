@@ -45,9 +45,9 @@ public final class CampaignChoice {
 		}
 	}
 
-	/** The section of a campaign: the expansion's campaigns are named with "Ex". */
+	/** The section of a campaign: the expansion's own list, or the combined list's "Ex" names, are its campaigns. */
 	public static int section(final CampaignCatalog.Entry entry) {
-		return entry.getSection().toLowerCase(Locale.ROOT).endsWith("ex") ? SECTION_FROZEN : SECTION_REIGN;
+		return entry.isExpansion() ? SECTION_FROZEN : SECTION_REIGN;
 	}
 
 	/** The custom campaigns' list: their header, then each campaign; empty without any. */

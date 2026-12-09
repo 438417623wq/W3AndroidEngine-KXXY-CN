@@ -1387,6 +1387,12 @@ final class CampaignNatives {
 			final CUnit unit = object(arguments, 0);
 			return new HandleJassValue(raceType, unit == null ? null : jassRace(unit.getUnitType().getRace()));
 		});
+		add("IsUnitRace", (arguments, globalScope, triggerScope) -> {
+			final CUnit unit = object(arguments, 0);
+			final CRace race = object(arguments, 1);
+			return BooleanJassValue.of((unit != null) && (race != null)
+					&& jassRace(unit.getUnitType().getRace()).equals(race));
+		});
 		add("IsUnitIdType", (arguments, globalScope, triggerScope) -> {
 			final CUnitType unitType = this.simulation.getUnitData().getUnitType(new War3ID(integer(arguments, 0)));
 			final CUnitTypeJass whichType = object(arguments, 1);

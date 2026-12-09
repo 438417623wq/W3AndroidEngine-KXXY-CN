@@ -17,14 +17,6 @@ public interface GestureListener {
 	/** An order at the point, as a right mouse click gives it: what a double tap or a pen hold turns into. */
 	void secondaryTap(float x, float y);
 
-	/**
-	 * A tap that attacks on open ground with the Tap orders layout: the attack-move order an A key and a click give.
-	 * Screens that cannot tell give the smart order instead.
-	 */
-	default void attackMoveTap(final float x, final float y) {
-		secondaryTap(x, y);
-	}
-
 	/** Fires as soon as the press has been held long enough, not on release. */
 	void longPress(float x, float y);
 

@@ -25,6 +25,9 @@ public final class TouchHudGeometry {
 	public static final float STICK_LEFT = 0.05f;
 	public static final float STICK_BOTTOM = 0.215f;
 	public static final float SHIFT_WIDTH = 0.085f;
+	/** How far the Hero Arena block of round buttons usually stands from the right edge and from the bottom. */
+	public static final float ABILITIES_RIGHT = 0.03f;
+	public static final float ABILITIES_BOTTOM = 0.02f;
 	public static final float SHIFT_HEIGHT = 0.022f;
 
 	private TouchHudGeometry() {
@@ -124,6 +127,15 @@ public final class TouchHudGeometry {
 			final float size = 0.12f;
 			out[0] = screenLeft + STICK_LEFT;
 			out[1] = STICK_BOTTOM;
+			out[2] = size;
+			out[3] = size;
+			break;
+		}
+		case ABILITIES: {
+			// The platform knows the block's size, which follows the screen's pixels; the editor replaces this one.
+			final float size = 0.2f;
+			out[0] = screenRight - ABILITIES_RIGHT - size;
+			out[1] = ABILITIES_BOTTOM;
 			out[2] = size;
 			out[3] = size;
 			break;

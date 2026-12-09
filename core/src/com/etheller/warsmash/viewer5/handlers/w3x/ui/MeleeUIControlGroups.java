@@ -13,6 +13,7 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.TimeUtils;
+import com.badlogic.gdx.utils.viewport.ExtendViewport;
 import com.etheller.warsmash.input.touch.TouchHudGeometry;
 import com.etheller.warsmash.input.touch.TouchHudLayout;
 import com.etheller.warsmash.input.touch.TouchHudLayout.Element;
@@ -52,7 +53,7 @@ final class MeleeUIControlGroups {
 	// Measured on 1.29: the skill point badge shows 0.32 of the button wide (its art has a clear margin), in the
 	// button's bottom right corner.
 	private static final float HERO_POINTS_OVERLAY_RATIO = 0.44f;
-	private static final float HERO_POINTS_FONT_RATIO = 0.25f;
+	private static final float HERO_POINTS_FONT_RATIO = 0.36f;
 	// Measured on 1.29: a hurt hero's button turns red three times, for half a second each second, and its minimap
 	// mark flashes red five times, every 0.635 s; a hit while it flashes does not start it again.
 	private static final long HERO_ALERT_MILLIS = 2900;
@@ -77,6 +78,12 @@ final class MeleeUIControlGroups {
 	private int lastControlGroupPressed = -1;
 	private ControlGroupBar controlGroupBar;
 	private float heroBarScale = 1;
+	/** How far the hero buttons stand lower than the layout has them, to keep under the Hero Arena bar. */
+	private float heroBarArenaDrop;
+	private int heroBarFirstShown = -1;
+	private final float[] arenaScreen = new float[5];
+	private final float[] arenaUsual = new float[4];
+	private final float[] arenaColumn = new float[4];
 	private float idleWorkerScale = 1;
 	private long lastControlGroupPressMillis;
 
@@ -283,6 +290,7 @@ final class MeleeUIControlGroups {
 		final boolean resizeBar = barScale != this.heroBarScale;
 		this.heroBarScale = barScale;
 		final float step = TouchHudGeometry.HERO_BUTTON_STEP * barScale;
+		this.heroBarArenaDrop = arenaDrop(bar[1] + bar[3], step);
 		for (int i = 0; i < HERO_BAR_SIZE; i++) {
 			final HeroBarIcon icon = this.heroBarIcons[i];
 			if (icon == null) {
@@ -294,12 +302,18 @@ final class MeleeUIControlGroups {
 			icon.clearFramePointAssignments();
 			icon.addSetPoint(new SetPoint(FramePoint.TOPLEFT, this.ui.consoleUI, FramePoint.TOPLEFT,
 					GameUI.convertX(this.ui.uiViewport, bar[0]),
-					-GameUI.convertY(this.ui.uiViewport, (screen[2] - (bar[1] + bar[3])) + (i * step))));
+					-GameUI.convertY(this.ui.uiViewport,
+							(screen[2] - (bar[1] + bar[3])) + (i * step) + this.heroBarArenaDrop)));
 		}
 		if (this.ui.idleWorkerIcon != null) {
 			final float[] idle = new float[4];
 			TouchHudGeometry.usual(Element.IDLE, screen[0], screen[1], screen[2], usual);
 			layout.place(Element.IDLE, usual, screen[0], screen[1], screen[3], screen[4], idle);
+			final float[] frame = new float[2];
+			if (this.ui.arenaMinimapFrame(frame) && (idle[0] < frame[0]) && (idle[1] < frame[1])) {
+				// The Hero Arena console's minimap stands in the corner the button usually does.
+				idle[1] = frame[1] + TouchHudGeometry.GROUP_GAP;
+			}
 			final float idleScale = layout.scale(Element.IDLE);
 			if (idleScale != this.idleWorkerScale) {
 				this.idleWorkerScale = idleScale;
@@ -438,12 +452,18 @@ final class MeleeUIControlGroups {
 			}
 		}
 		final long now = TimeUtils.millis();
-		// Under the Hero Arena scheme the player's own heroes on the team bar are the hero buttons.
-		final boolean replacedByBar = this.ui.arenaBarActive();
+		// Under the Hero Arena scheme the hero the team bar shows for the player has its button there; the player's
+		// other heroes keep theirs, so a second hero or the copies of one can be picked as well.
+		final Object onArenaBar = this.ui.arenaBarActive() ? this.ui.arenaBarOwnHero() : null;
 		final boolean barShown = this.ui.heroBar.isVisible();
+		int firstShown = -1;
 		for (int i = 0; i < HERO_BAR_SIZE; i++) {
 			final HeroBarIcon icon = this.heroBarIcons[i];
-			final boolean used = !replacedByBar && (i < this.heroBarUnits.size()) && (this.heroBarUnits.get(i) != null);
+			final boolean used = (i < this.heroBarUnits.size()) && (this.heroBarUnits.get(i) != null)
+					&& (this.heroBarUnits.get(i) != onArenaBar);
+			if (used && (firstShown < 0)) {
+				firstShown = i;
+			}
 			if (icon.isVisible() != used) {
 				icon.setVisible(used);
 			}
@@ -473,6 +493,39 @@ final class MeleeUIControlGroups {
 				icon.setSkillPoints(0, barShown);
 			}
 		}
+		final int arenaFirstShown = onArenaBar == null ? -1 : firstShown;
+		if ((arenaFirstShown >= 0) || (this.heroBarArenaDrop != 0) || (arenaFirstShown != this.heroBarFirstShown)) {
+			keepHeroBarUnderArena(arenaFirstShown);
+		}
+	}
+
+	/** Moves the hero buttons again when the Hero Arena bar, or which of them is the first shown, changed. */
+	private void keepHeroBarUnderArena(final int firstShown) {
+		final float before = this.heroBarArenaDrop;
+		this.heroBarFirstShown = firstShown;
+		final float[] screen = this.arenaScreen;
+		HudScreen.bounds(this.ui.uiViewport, this.ui.war3MapViewer.isPackageInterface(), screen);
+		final TouchHudLayout layout = TouchHudLayout.effective();
+		final float[] bar = this.arenaColumn;
+		TouchHudGeometry.usual(Element.HEROES, screen[0], screen[1], screen[2], this.arenaUsual);
+		layout.place(Element.HEROES, this.arenaUsual, screen[0], screen[1], screen[3], screen[4], bar);
+		final float drop = arenaDrop(bar[1] + bar[3], TouchHudGeometry.HERO_BUTTON_STEP * layout.scale(Element.HEROES));
+		if (Math.abs(drop - before) > 0.0005f) {
+			anchorHeroBar();
+			positionHeroBar();
+		}
+	}
+
+	private float arenaDrop(final float columnTop, final float step) {
+		if (this.heroBarFirstShown < 0) {
+			return 0;
+		}
+		final float limit = (float) this.ui.arenaTopLimit();
+		if (Float.isNaN(limit)) {
+			return 0;
+		}
+		final float design = TouchHudGeometry.DESIGN_HEIGHT / ((ExtendViewport) this.ui.uiViewport).getMinWorldHeight();
+		return ArenaHeroPick.drop(columnTop, step, this.heroBarFirstShown, limit * design, TouchHudGeometry.GROUP_GAP);
 	}
 
 	/**

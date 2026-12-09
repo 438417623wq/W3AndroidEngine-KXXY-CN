@@ -1,0 +1,82 @@
+package com.etheller.warsmash.viewer5.handlers.w3x.ui;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+
+class ArenaAttackPickTest {
+	/** Units as handle, x, y, hero (1) and structure (1). */
+	private static ArenaAttackPick.Candidates units(final float[]... rows) {
+		return new ArenaAttackPick.Candidates() {
+			@Override
+			public int count() {
+				return rows.length;
+			}
+
+			@Override
+			public int handleId(final int index) {
+				return (int) rows[index][0];
+			}
+
+			@Override
+			public float x(final int index) {
+				return rows[index][1];
+			}
+
+			@Override
+			public float y(final int index) {
+				return rows[index][2];
+			}
+
+			@Override
+			public boolean hero(final int index) {
+				return rows[index][3] != 0;
+			}
+
+			@Override
+			public boolean structure(final int index) {
+				return rows[index][4] != 0;
+			}
+		};
+	}
+
+	@Test
+	void theChosenTargetWinsWhileItCanBeAttacked() {
+		final ArenaAttackPick.Candidates near = units(new float[] { 5, 10, 0, 1, 0 });
+		assertEquals(77, ArenaAttackPick.pick(77, true, 0, 0, 800, near));
+		assertEquals(5, ArenaAttackPick.pick(77, false, 0, 0, 800, near), "a chosen target lost goes to the search");
+	}
+
+	@Test
+	void aHeroInTheCircleComesBeforeCloserCreepsAndStructuresLast() {
+		final ArenaAttackPick.Candidates mixed = units(new float[] { 1, 50, 0, 0, 0 },
+				new float[] { 2, 700, 0, 1, 0 }, new float[] { 3, 20, 0, 0, 1 });
+		assertEquals(2, ArenaAttackPick.pick(0, false, 0, 0, 800, mixed));
+		final ArenaAttackPick.Candidates noHero = units(new float[] { 1, 500, 0, 0, 0 },
+				new float[] { 3, 20, 0, 0, 1 });
+		assertEquals(1, ArenaAttackPick.pick(0, false, 0, 0, 800, noHero));
+		assertEquals(3, ArenaAttackPick.pick(0, false, 0, 0, 800, units(new float[] { 3, 20, 0, 0, 1 })));
+	}
+
+	@Test
+	void nothingOutsideTheCircleIsTaken() {
+		final ArenaAttackPick.Candidates far = units(new float[] { 9, 601, 0, 1, 0 }, new float[] { 8, 450, 450, 0, 0 });
+		assertEquals(0, ArenaAttackPick.pick(0, false, 0, 0, ArenaAttackPick.radius(450), far));
+		assertEquals(9, ArenaAttackPick.pick(0, false, 2, 0, ArenaAttackPick.radius(450), far));
+	}
+
+	@Test
+	void equalDistancesTakeTheLowerHandleWhateverTheOrder() {
+		final ArenaAttackPick.Candidates a = units(new float[] { 12, 100, 0, 0, 0 }, new float[] { 4, -100, 0, 0, 0 });
+		final ArenaAttackPick.Candidates b = units(new float[] { 4, -100, 0, 0, 0 }, new float[] { 12, 100, 0, 0, 0 });
+		assertEquals(4, ArenaAttackPick.pick(0, false, 0, 0, 800, a));
+		assertEquals(4, ArenaAttackPick.pick(0, false, 0, 0, 800, b));
+	}
+
+	@Test
+	void theSearchReachesAFewStepsPastTheAttackRange() {
+		assertEquals(128f + ArenaAttackPick.ACQUIRE_MARGIN, ArenaAttackPick.radius(128f));
+		assertEquals(600f + ArenaAttackPick.ACQUIRE_MARGIN, ArenaAttackPick.radius(600f));
+		assertEquals(ArenaAttackPick.ACQUIRE_MARGIN, ArenaAttackPick.radius(0f));
+	}
+}

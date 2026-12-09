@@ -26,7 +26,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.JassGameEve
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.dialog.CScriptDialog;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.dialog.CScriptDialogButton;
 
-public class CommonTriggerExecutionScope extends TriggerExecutionScope {
+public class CommonTriggerExecutionScope extends TriggerExecutionScope implements Cloneable {
 	private CUnit triggeringUnit;
 	private CUnit filterUnit;
 	private CUnit enumUnit;
@@ -150,6 +150,22 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope {
 	public CommonTriggerExecutionScope(final CommonTriggerExecutionScope parentScope) {
 		super(parentScope.getTriggeringTrigger());
 		copyFrom(parentScope);
+	}
+
+	/**
+	 * What the constructor with a parent makes, with every field of the parent as it is now, for the scopes made
+	 * once for each unit of an enumeration: one copy of the object instead of a store for each of its fields.
+	 */
+	private static CommonTriggerExecutionScope derive(final TriggerExecutionScope parentScope) {
+		if (parentScope instanceof CommonTriggerExecutionScope) {
+			try {
+				return (CommonTriggerExecutionScope) ((CommonTriggerExecutionScope) parentScope).clone();
+			}
+			catch (final CloneNotSupportedException e) {
+				throw new IllegalStateException(e);
+			}
+		}
+		return new CommonTriggerExecutionScope(parentScope.getTriggeringTrigger());
 	}
 
 	private void copyFrom(final CommonTriggerExecutionScope parentScope) {
@@ -692,46 +708,40 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope {
 	 */
 	public static CommonTriggerExecutionScope filterScope(final TriggerExecutionScope parentScope,
 			final CUnit filterUnit) {
-		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(parentScope.getTriggeringTrigger(),
-				parentScope);
+		final CommonTriggerExecutionScope scope = derive(parentScope);
 		scope.filterUnit = filterUnit;
 		return scope;
 	}
 
 	public static CommonTriggerExecutionScope enumScope(final TriggerExecutionScope parentScope, final CUnit enumUnit) {
-		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(parentScope.getTriggeringTrigger(),
-				parentScope);
+		final CommonTriggerExecutionScope scope = derive(parentScope);
 		scope.enumUnit = enumUnit;
 		return scope;
 	}
 
 	public static CommonTriggerExecutionScope filterScope(final TriggerExecutionScope parentScope,
 			final CItem filterItem) {
-		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(parentScope.getTriggeringTrigger(),
-				parentScope);
+		final CommonTriggerExecutionScope scope = derive(parentScope);
 		scope.filterItem = filterItem;
 		return scope;
 	}
 
 	public static CommonTriggerExecutionScope enumScope(final TriggerExecutionScope parentScope, final CItem enumItem) {
-		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(parentScope.getTriggeringTrigger(),
-				parentScope);
+		final CommonTriggerExecutionScope scope = derive(parentScope);
 		scope.enumItem = enumItem;
 		return scope;
 	}
 
 	public static CommonTriggerExecutionScope filterScope(final TriggerExecutionScope parentScope,
 			final CDestructable filterDestructable) {
-		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(parentScope.getTriggeringTrigger(),
-				parentScope);
+		final CommonTriggerExecutionScope scope = derive(parentScope);
 		scope.filterDestructable = filterDestructable;
 		return scope;
 	}
 
 	public static CommonTriggerExecutionScope enumScope(final TriggerExecutionScope parentScope,
 			final CDestructable enumDestructable) {
-		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(parentScope.getTriggeringTrigger(),
-				parentScope);
+		final CommonTriggerExecutionScope scope = derive(parentScope);
 		scope.enumDestructable = enumDestructable;
 		// Measured on 1.29: in the action of EnumDestructablesInRect, GetFilterDestructable is the enumerated one too
 		// (Reforged Human03 opens its barricades with KillDestructable(GetFilterDestructable())).
@@ -741,16 +751,14 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope {
 
 	public static CommonTriggerExecutionScope filterScope(final TriggerExecutionScope parentScope,
 			final CPlayerJass filterPlayer) {
-		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(parentScope.getTriggeringTrigger(),
-				parentScope);
+		final CommonTriggerExecutionScope scope = derive(parentScope);
 		scope.filterPlayer = filterPlayer;
 		return scope;
 	}
 
 	public static CommonTriggerExecutionScope enumScope(final TriggerExecutionScope parentScope,
 			final CPlayerJass enumPlayer) {
-		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(parentScope.getTriggeringTrigger(),
-				parentScope);
+		final CommonTriggerExecutionScope scope = derive(parentScope);
 		scope.enumPlayer = enumPlayer;
 		return scope;
 	}
@@ -1427,8 +1435,7 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope {
 
 	public static CommonTriggerExecutionScope enumFileScope(final TriggerExecutionScope parentScope,
 			final String enumFile) {
-		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(parentScope.getTriggeringTrigger(),
-				parentScope);
+		final CommonTriggerExecutionScope scope = derive(parentScope);
 		scope.enumFilePath = enumFile;
 		return scope;
 	}

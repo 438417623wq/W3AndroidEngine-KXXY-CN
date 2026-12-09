@@ -28,6 +28,7 @@ class TapOrdersLayoutTest {
 		boolean placing;
 		boolean carrying;
 		boolean hero = true;
+		boolean selection = true;
 		List<String> calls = new ArrayList<>();
 
 		void at(final int x, final PointKind kind) {
@@ -76,6 +77,16 @@ class TapOrdersLayoutTest {
 			}
 			this.calls.add("selectHero");
 			this.roles = ARMY;
+			return true;
+		}
+
+		@Override
+		public boolean touchClearSelection() {
+			if (!this.selection) {
+				return false;
+			}
+			this.calls.add("clearSelection");
+			this.selection = false;
 			return true;
 		}
 
@@ -129,7 +140,7 @@ class TapOrdersLayoutTest {
 		}
 	}
 
-	/** What reaches the adapter: "select", "smart" (right click), "attackMove", camera and box calls. */
+	/** What reaches the adapter: "select", "smart" (right click), camera and box calls. */
 	private static final class Recorder implements GestureListener {
 		final List<String> calls = new ArrayList<>();
 		boolean world = true;
@@ -160,11 +171,6 @@ class TapOrdersLayoutTest {
 		@Override
 		public void secondaryTap(final float x, final float y) {
 			this.calls.add("smart " + at(x, y));
-		}
-
-		@Override
-		public void attackMoveTap(final float x, final float y) {
-			this.calls.add("attackMove " + at(x, y));
 		}
 
 		@Override
@@ -282,16 +288,16 @@ class TapOrdersLayoutTest {
 	}
 
 	@Test
-	void aTapOnGroundWithAnArmySendsItAttackMoving() {
+	void aTapOnGroundWithAnArmyIsAPlainMoveThatCanLeaveAFight() {
 		tapAt(100, 0);
-		assertEquals(List.of("attackMove 100,50"), this.recorder.calls);
+		assertEquals(List.of("smart 100,50"), this.recorder.calls);
 	}
 
 	@Test
-	void anAttackMoveIsGivenAtOnceAndASecondTapIsJustAnotherOne() {
+	void aGroundOrderIsGivenAtOnceAndASecondTapIsJustAnotherOne() {
 		tapAt(100, 0);
 		tapAt(100, 100);
-		assertEquals(List.of("attackMove 100,50", "attackMove 100,50"), this.recorder.calls);
+		assertEquals(List.of("smart 100,50", "smart 100,50"), this.recorder.calls);
 	}
 
 	@Test
@@ -302,10 +308,10 @@ class TapOrdersLayoutTest {
 	}
 
 	@Test
-	void aMixedSelectionAttackMovesAndLeavesTheWorkersToTheScreen() {
+	void aMixedSelectionTakesTheSmartOrderOnGround() {
 		this.target.roles = ARMY | TapOrders.WORKER;
 		tapAt(100, 0);
-		assertEquals(List.of("attackMove 100,50"), this.recorder.calls);
+		assertEquals(List.of("smart 100,50"), this.recorder.calls);
 	}
 
 	@Test
@@ -395,7 +401,8 @@ class TapOrdersLayoutTest {
 		move(102, 51, 280);
 		tick(320);
 		up(102, 51, 500);
-		assertEquals(List.of("boxReady", "longPress", "longPressEnd", "select 102,51"), this.recorder.calls);
+		assertEquals(List.of("boxReady", "longPress", "longPressEnd", "clearSelection", "select 102,51"),
+				this.recorder.calls);
 	}
 
 	@Test
@@ -410,7 +417,7 @@ class TapOrdersLayoutTest {
 	void aReleaseJustBeforeTheBoxHoldIsStillATap() {
 		down(100, 50, 0);
 		up(100, 50, 240);
-		assertEquals(List.of("attackMove 100,50"), this.recorder.calls);
+		assertEquals(List.of("smart 100,50"), this.recorder.calls);
 	}
 
 	@Test
@@ -432,6 +439,53 @@ class TapOrdersLayoutTest {
 	}
 
 	@Test
+	void holdingOnOpenGroundDropsTheSelectionOnlyThere() {
+		this.target.at(200, PointKind.OWN_UNIT);
+		this.target.at(300, PointKind.RESOURCE);
+		this.target.at(400, PointKind.ENEMY);
+		for (final int x : new int[] { 200, 300, 400 }) {
+			down(x, 50, x * 10);
+			tick((x * 10) + 320);
+			up(x, 50, (x * 10) + 500);
+		}
+		assertTrue(this.recorder.calls.stream().noneMatch(c -> c.equals("clearSelection")),
+				this.recorder.calls.toString());
+		this.recorder.calls.clear();
+		down(100, 50, 9000);
+		tick(9320);
+		up(100, 50, 9500);
+		assertEquals(List.of("boxReady", "longPress", "longPressEnd", "clearSelection", "select 100,50"),
+				this.recorder.calls);
+	}
+
+	@Test
+	void aHoldThatMovesOrAimsOrTapsKeepsTheSelection() {
+		down(100, 50, 0);
+		tick(260);
+		tick(320);
+		move(130, 50, 335);
+		up(130, 50, 340);
+		down(100, 50, 1000);
+		up(100, 50, 1100);
+		this.target.activeCommand = true;
+		down(100, 50, 2000);
+		tick(2320);
+		up(100, 50, 2500);
+		assertTrue(this.recorder.calls.stream().noneMatch(c -> c.equals("clearSelection")),
+				this.recorder.calls.toString());
+	}
+
+	@Test
+	void inHeroArenaAHoldOnOpenGroundKeepsTheSelection() {
+		build(TouchLayout.HERO_ARENA);
+		down(100, 50, 0);
+		tick(320);
+		up(100, 50, 500);
+		assertTrue(this.recorder.calls.stream().noneMatch(c -> c.equals("clearSelection")),
+				this.recorder.calls.toString());
+	}
+
+	@Test
 	void holdThenDragDrawsASelectionBox() {
 		down(100, 50, 0);
 		tick(260);
@@ -441,7 +495,7 @@ class TapOrdersLayoutTest {
 		up(130, 50, 340);
 		assertEquals(List.of("boxReady", "longPress", "boxStart 100,50", "box 115,50", "box 130,50", "boxEnd"),
 				this.recorder.calls);
-		assertTrue(this.recorder.calls.stream().noneMatch(c -> c.startsWith("smart") || c.startsWith("attackMove")),
+		assertTrue(this.recorder.calls.stream().noneMatch(c -> c.startsWith("smart")),
 				this.recorder.calls.toString());
 	}
 
@@ -450,7 +504,7 @@ class TapOrdersLayoutTest {
 		this.target.roles = ARMY;
 		send(PointerEvent.Tool.STYLUS, PointerEvent.Action.DOWN, 100, 50, 0);
 		send(PointerEvent.Tool.STYLUS, PointerEvent.Action.UP, 100, 50, 60);
-		assertEquals(List.of("attackMove 100,50"), this.recorder.calls);
+		assertEquals(List.of("smart 100,50"), this.recorder.calls);
 	}
 
 	@Test
@@ -479,7 +533,7 @@ class TapOrdersLayoutTest {
 	@Test
 	void everyKindIsDecidedByTheTableOfTapOrders() {
 		assertEquals(TapOrders.Action.SELECT, TapOrders.choose(PointKind.GROUND, false, 0));
-		assertEquals(TapOrders.Action.ATTACK_MOVE, TapOrders.choose(PointKind.GROUND, false, ARMY));
+		assertEquals(TapOrders.Action.SMART, TapOrders.choose(PointKind.GROUND, false, ARMY));
 		assertEquals(TapOrders.Action.SMART, TapOrders.choose(PointKind.GROUND, false, WORKERS));
 		assertEquals(TapOrders.Action.SMART, TapOrders.choose(PointKind.ENEMY, false, ARMY));
 		assertEquals(TapOrders.Action.SELECT, TapOrders.choose(PointKind.OWN_UNIT, true, ARMY));
@@ -498,6 +552,51 @@ class TapOrdersLayoutTest {
 		assertTrue(!tip.contains("options_tip_order_line"), tip);
 		final String classic = ControlTips.tip(ControlScheme.TOUCH, TouchLayout.CLASSIC, name -> name);
 		assertTrue(classic.contains("options_tip_order_line") && classic.contains("options_tip_tap_line"), classic);
+		assertTrue(classic.contains("options_tip_hold – options_tip_order_line"), classic);
+		assertTrue(!classic.contains("options_style_double"), classic);
+		final String doubleTap = ControlTips.tip(ControlScheme.TOUCH, TouchLayout.DOUBLE_TAP, name -> name);
+		assertTrue(doubleTap.contains("options_style_double – options_tip_order_line"), doubleTap);
+	}
+
+	@Test
+	void buildingsAloneTakeTheRightClickThatSetsTheirRallyPoint() {
+		final int rally = TapOrders.RALLY;
+		assertEquals(TapOrders.Action.SMART, TapOrders.choose(PointKind.GROUND, false, rally));
+		assertEquals(TapOrders.Action.SMART, TapOrders.choose(PointKind.ENEMY, false, rally));
+		assertEquals(TapOrders.Action.SMART, TapOrders.choose(PointKind.RESOURCE, false, rally));
+		assertEquals(TapOrders.Action.SMART, TapOrders.choose(PointKind.ITEM, false, rally));
+		assertEquals(TapOrders.Action.SELECT, TapOrders.choose(PointKind.OWN_UNIT, false, rally));
+		assertEquals(TapOrders.Action.SELECT, TapOrders.choose(PointKind.OTHER, false, rally));
+		assertEquals(TapOrders.Action.SELECT, TapOrders.choose(PointKind.INTERFACE, false, rally));
+		assertEquals(TapOrders.Action.SELECT, TapOrders.choose(PointKind.GROUND, false, 0));
+	}
+
+	@Test
+	void aSelectionWithUnitsAndBuildingsKeepsTheUnitOrders() {
+		final int army = TapOrders.MOVABLE | TapOrders.ARMY;
+		final int worker = TapOrders.MOVABLE | TapOrders.WORKER;
+		for (final PointKind kind : PointKind.values()) {
+			assertEquals(TapOrders.choose(kind, false, army), TapOrders.choose(kind, false, army | TapOrders.RALLY));
+			assertEquals(TapOrders.choose(kind, true, worker),
+					TapOrders.choose(kind, true, worker | TapOrders.RALLY));
+		}
+		assertEquals(TapOrders.Action.SELECT,
+				TapOrders.choose(PointKind.RESOURCE, false, army | TapOrders.RALLY));
+	}
+
+	@Test
+	void heroArenaIgnoresTheRallyOfSelectedBuildings() {
+		for (final PointKind kind : PointKind.values()) {
+			assertEquals(TapOrders.chooseArena(kind, false, 0), TapOrders.chooseArena(kind, false, TapOrders.RALLY),
+					kind.toString());
+		}
+	}
+
+	@Test
+	void aTapOnGroundWithABuildingSelectedSetsTheRallyPoint() {
+		this.target.roles = TapOrders.RALLY;
+		tapAt(100, 0);
+		assertEquals(List.of("smart 100,50"), this.recorder.calls);
 	}
 
 	@Test
@@ -581,7 +680,7 @@ class TapOrdersLayoutTest {
 		tapAt(100, 0);
 		this.mapper.setTouchLayout(TouchLayout.SMART);
 		tapAt(100, 400);
-		assertEquals(List.of("attackMove 100,50"), this.recorder.calls);
+		assertEquals(List.of("smart 100,50"), this.recorder.calls);
 	}
 
 	@Test

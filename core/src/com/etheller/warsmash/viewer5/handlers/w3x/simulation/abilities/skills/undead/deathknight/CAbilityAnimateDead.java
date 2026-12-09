@@ -108,6 +108,7 @@ public class CAbilityAnimateDead extends CAbilityNoTargetSpellBase implements CC
 			corpse.resurrectAsAnimatedCorpse(simulation);
 			if (corpse.getPlayerIndex() != caster.getPlayerIndex()) {
 				corpse.setPlayerIndex(simulation, caster.getPlayerIndex(), true);
+				corpse.markTakenBySpell(simulation);
 			}
 			if (this.raisedUnitsInvulnerable) {
 				corpse.setInvulnerableSource(simulation, CUnit.ANIMATED_INVULNERABLE, true);

@@ -140,4 +140,23 @@ class CampaignChoiceTest {
 		final ScenePlacement spire = ScenePlacement.place("mainmenu_tft", 384, 1600, 720, 1920f / 1012f);
 		assertTrue(spire.subjectX("mainmenu_tft") > 384 + 200);
 	}
+
+	@Test
+	void expansionListNamesItsCampaignsWithoutTheExSuffix() throws IOException {
+		final File root = new File(this.temp, "old-expansion");
+		write(new File(root, "UI/CampaignStrings_exp.txt"), "[Index]\r\nCampaignList=\"NightElf\",\"Human\"\r\n"
+				+ "[NightElf]\r\nHeader=\"Sentinels\"\r\nName=\"Terror\"\r\nDefaultOpen=1\r\n"
+				+ "[Human]\r\nHeader=\"Human\"\r\nName=\"Founding\"\r\nDefaultOpen=1\r\n");
+		final CampaignCatalog expansion = CampaignCatalog.load(new FolderDataSource(root.toPath()),
+				"UI\\CampaignStrings_exp.txt");
+		for (final CampaignCatalog.Entry entry : expansion.getEntries()) {
+			assertEquals(CampaignChoice.SECTION_FROZEN, CampaignChoice.section(entry));
+		}
+		final File reign = new File(this.temp, "old-reign");
+		write(new File(reign, "UI/CampaignStrings.txt"), "[Index]\r\nCampaignList=\"Human\"\r\n"
+				+ "[Human]\r\nHeader=\"Human\"\r\nName=\"Founding\"\r\nDefaultOpen=1\r\n");
+		final CampaignCatalog classic = CampaignCatalog.load(new FolderDataSource(reign.toPath()),
+				"UI\\CampaignStrings.txt");
+		assertEquals(CampaignChoice.SECTION_REIGN, CampaignChoice.section(classic.getEntries().get(0)));
+	}
 }

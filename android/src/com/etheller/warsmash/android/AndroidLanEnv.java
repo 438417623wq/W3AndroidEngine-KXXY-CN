@@ -10,6 +10,7 @@ import android.os.Looper;
 import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.lan.LanGameStart;
 import com.etheller.warsmash.lan.LanSessions;
+import com.etheller.warsmash.launcher.LanMapStorage;
 import com.etheller.warsmash.launcher.LaunchRequest;
 import com.etheller.warsmash.launcher.MapIssue;
 import com.etheller.warsmash.launcher.SkinArt;
@@ -49,12 +50,16 @@ final class AndroidLanEnv implements LanLauncherModel.Env {
 
 	@Override
 	public synchronized LanMapIndex mapIndex() {
-		if (this.index == null) {
-			final File maps = new File(this.context.getFilesDir(), "Maps");
-			final File download = new File(maps, "Download");
-			download.mkdirs();
+		final File maps = new File(this.context.getFilesDir(), "Maps");
+		final File content = new EngineSettings(this.context).customFolder();
+		final File download = LanMapStorage.downloadDir(content, maps);
+		if ((this.index == null) || !this.index.downloadDir().equals(download)) {
 			final LanMapIndex made = new LanMapIndex(new File(this.context.getCacheDir(), "lan-maps.txt"), download);
+			// Maps received before the content folder was chosen stay where they are and are still found there.
 			made.addRoot(maps);
+			if (content != null) {
+				made.addRoot(new File(content, "Maps"));
+			}
 			// A download nobody continued within a week is left over; this is the one place that clears them.
 			made.cleanStaleParts();
 			this.index = made;

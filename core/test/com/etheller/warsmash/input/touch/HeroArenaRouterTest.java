@@ -24,6 +24,9 @@ class HeroArenaRouterTest {
 	private final List<float[]> scrolls = new ArrayList<>();
 	private int barSlot = -1;
 	private boolean ringShown = true;
+	/** The console of the scheme covers the screen right of this x. */
+	private float hudLeft = Float.MAX_VALUE;
+	private boolean activeCommand;
 	private Object screen;
 	private Input savedInput;
 	private TouchInputRouter router;
@@ -44,6 +47,16 @@ class HeroArenaRouterTest {
 						return true;
 					case "touchArenaSlotAt":
 						return this.barSlot;
+					case "touchArenaHud": {
+						final PointerEvent.Action action = (PointerEvent.Action) args[0];
+						if ((action == PointerEvent.Action.DOWN) && ((Float) args[2] < this.hudLeft)) {
+							return false;
+						}
+						this.calls.add("hud " + action);
+						return true;
+					}
+					case "hasActiveCommand":
+						return this.activeCommand;
 					case "touchArenaHold":
 						this.calls.add("hold" + args[0]);
 						return null;
@@ -169,6 +182,45 @@ class HeroArenaRouterTest {
 		send(0, PointerEvent.Action.DOWN, 900, 40, 1000);
 		send(0, PointerEvent.Action.UP, 900, 40, 1060);
 		assertEquals(List.of("hold3", "hold-1", "tap3"), this.calls);
+	}
+
+	@Test
+	void aFingerOnTheConsoleStaysWithItAndReachesNoGesture() {
+		start(TouchLayout.HERO_ARENA);
+		this.hudLeft = 1500;
+		send(0, PointerEvent.Action.DOWN, 1700, 900, 1000);
+		send(0, PointerEvent.Action.MOVE, 1200, 600, 1050);
+		send(0, PointerEvent.Action.UP, 1200, 600, 1100);
+		send(0, PointerEvent.Action.HOVER_EXIT, 0, 0, 2000);
+		assertEquals(List.of("hud DOWN", "hud MOVE", "hud UP"), this.calls);
+	}
+
+	@Test
+	void aSpellPickedOnTheConsoleIsCastByTheNextTapOnTheWorld() {
+		start(TouchLayout.HERO_ARENA);
+		this.hudLeft = 1500;
+		send(0, PointerEvent.Action.DOWN, 1700, 900, 1000);
+		send(0, PointerEvent.Action.UP, 1700, 900, 1050);
+		// The console's button started the aiming; the next finger on the world is the target's click.
+		this.activeCommand = true;
+		send(1, PointerEvent.Action.DOWN, 800, 300, 1300);
+		send(1, PointerEvent.Action.UP, 800, 300, 1350);
+		send(1, PointerEvent.Action.HOVER_EXIT, 0, 0, 2000);
+		assertEquals(List.of("hud DOWN", "hud UP", "touchDown", "touchUp"), this.calls);
+	}
+
+	@Test
+	void theConsoleAndTheStickTakeTwoFingersAtOnce() {
+		start(TouchLayout.HERO_ARENA);
+		this.hudLeft = 1500;
+		send(0, PointerEvent.Action.DOWN, 230, 500, 1000);
+		send(1, PointerEvent.Action.DOWN, 1700, 900, 1010);
+		assertTrue(TouchInputRouter.ringHeld());
+		send(0, PointerEvent.Action.MOVE, 330, 500, 1050);
+		send(1, PointerEvent.Action.UP, 1700, 900, 1060);
+		send(0, PointerEvent.Action.UP, 330, 500, 1200);
+		assertEquals(List.of("hud DOWN", "hud UP"), this.calls);
+		assertFalse(this.scrolls.isEmpty());
 	}
 
 	@Test

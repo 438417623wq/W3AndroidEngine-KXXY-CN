@@ -21,6 +21,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityV
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.GetAbilityByRawcodeVisitor;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.generic.CLevelingAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.CAbilitySpellBase;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.tinker.CAbilityEngineeringUpgrade;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilitybuilder.ability.AbilityBuilderAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityPointTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
@@ -109,36 +110,50 @@ public class CAbilityHero extends AbstractCAbility {
 			final int orderId, final boolean autoOrder, final AbilityTarget target) {
 		final War3ID orderIdAsRawtype = new War3ID(orderId);
 		// The order comes from a player's command: only a skill of this hero it may learn now (points, level).
-		if (this.skillsAvailable.contains(orderIdAsRawtype)) {
+		if (offersSkill(caster, orderIdAsRawtype)) {
 			selectHeroSkill(game, caster, orderIdAsRawtype);
 		}
 		return false;
 	}
 
 	private void learnSkill(final CSimulation game, final CUnit caster, final War3ID skillId) {
-		final CAbilityType<?> abilityType = game.getAbilityData().getAbilityType(skillId);
-		if (abilityType != null) {
+		final CAbilityData abilityData = game.getAbilityData();
+		// A skill whose base ability the engine has no type for is still learned: it is the object data's ability at
+		// its level, and a map script reads and acts on that level.
+		final int levelCount = abilityData.getLevelCount(skillId);
+		if (levelCount >= 0) {
+			final CAbilityType<?> abilityType = abilityData.getAbilityType(skillId);
 			final CLevelingAbility existingAbility = caster
 					.getAbility(GetAbilityByRawcodeVisitor.getInstance().reset(skillId));
-			if ((existingAbility != null) && (existingAbility.getLevel() >= abilityType.getLevelCount())) {
+			if ((existingAbility != null) && (existingAbility.getLevel() >= Math.max(1, levelCount))) {
 				return;
 			}
 			this.skillPoints--;
 			if (existingAbility == null) {
-				final CAbility newAbility = abilityType.createAbility(game.getHandleIdAllocator().createId());
+				final CAbility newAbility = abilityData.createAbility(skillId, game.getHandleIdAllocator().createId());
 				newAbility.setHero(true);
 				this.learnedAbilities.add(newAbility);
 				caster.add(game, newAbility);
 				caster.fireHeroSkillEvents(game, skillId, 1);
 			}
 			else {
-				abilityType.setLevel(game, caster, existingAbility, existingAbility.getLevel() + 1);
+				setSkillLevel(game, caster, skillId, abilityType, existingAbility, existingAbility.getLevel() + 1);
 				caster.fireHeroSkillEvents(game, skillId, existingAbility.getLevel());
 			}
 		}
 		else {
 			game.getCommandErrorListener().showInterfaceError(caster.getPlayerIndex(),
 					"NOTEXTERN: Ability is not yet programmed, unable to learn!");
+		}
+	}
+
+	private static void setSkillLevel(final CSimulation game, final CUnit unit, final War3ID skillId,
+			final CAbilityType<?> abilityType, final CLevelingAbility ability, final int level) {
+		if (abilityType != null) {
+			abilityType.setLevel(game, unit, ability, level);
+		}
+		else {
+			ability.setLevel(game, unit, level);
 		}
 	}
 
@@ -155,17 +170,15 @@ public class CAbilityHero extends AbstractCAbility {
 			if (!(learned instanceof CLevelingAbility) || !(learned instanceof Aliased)) {
 				continue;
 			}
-			final CAbilityType<?> abilityType = game.getAbilityData().getAbilityType(((Aliased) learned).getAlias());
-			if (abilityType == null) {
-				continue;
-			}
-			final CAbility copy = abilityType.createAbility(game.getHandleIdAllocator().createId());
+			final War3ID alias = ((Aliased) learned).getAlias();
+			final CAbilityType<?> abilityType = game.getAbilityData().getAbilityType(alias);
+			final CAbility copy = game.getAbilityData().createAbility(alias, game.getHandleIdAllocator().createId());
 			copy.setHero(true);
 			this.learnedAbilities.add(copy);
 			unit.add(game, copy);
 			final int level = ((CLevelingAbility) learned).getLevel();
 			if ((level > 1) && (copy instanceof CLevelingAbility)) {
-				abilityType.setLevel(game, unit, (CLevelingAbility) copy, level);
+				setSkillLevel(game, unit, alias, abilityType, (CLevelingAbility) copy, level);
 			}
 		}
 	}
@@ -227,18 +240,21 @@ public class CAbilityHero extends AbstractCAbility {
 
 	private void unlearnForHeroLevel(final CSimulation game, final CUnit unit) {
 		final CAbilityData abilityData = game.getAbilityData();
-		for (final War3ID skillId : this.skillsAvailable) {
+		for (final War3ID listed : this.skillsAvailable) {
+			War3ID skillId = CAbilityEngineeringUpgrade.resolve(unit, listed);
 			CLevelingAbility ability = learnedSkill(unit, skillId);
 			while ((ability != null) && (this.heroLevel < abilityData.getHeroRequiredLevel(game, skillId,
 					ability.getLevel() - 1))) {
 				unlearnSkillLevel(game, unit, skillId, ability);
+				skillId = CAbilityEngineeringUpgrade.resolve(unit, listed);
 				ability = learnedSkill(unit, skillId);
 			}
 		}
 		while (this.skillPoints < 0) {
 			War3ID highestId = null;
 			CLevelingAbility highest = null;
-			for (final War3ID skillId : this.skillsAvailable) {
+			for (final War3ID listed : this.skillsAvailable) {
+				final War3ID skillId = CAbilityEngineeringUpgrade.resolve(unit, listed);
 				final CLevelingAbility ability = learnedSkill(unit, skillId);
 				if ((ability != null) && ((highest == null) || (ability.getLevel() > highest.getLevel()))) {
 					highestId = skillId;
@@ -264,7 +280,7 @@ public class CAbilityHero extends AbstractCAbility {
 			final CLevelingAbility ability) {
 		final int level = ability.getLevel();
 		if (level > 1) {
-			game.getAbilityData().getAbilityType(skillId).setLevel(game, unit, ability, level - 1);
+			setSkillLevel(game, unit, skillId, game.getAbilityData().getAbilityType(skillId), ability, level - 1);
 		}
 		else {
 			this.learnedAbilities.remove(ability);
@@ -323,7 +339,32 @@ public class CAbilityHero extends AbstractCAbility {
 		return this.learnedAbilities;
 	}
 
+	/**
+	 * The skills the hero can learn now: the hero's skill list, each as the unit has it (an Engineering Upgrade stands
+	 * an upgraded ability in for the one in the list; measured on 1.29, only the upgraded one can be learned).
+	 */
+	public List<War3ID> getCurrentSkills(final CUnit unit) {
+		final List<War3ID> skills = new ArrayList<>(this.skillsAvailable.size());
+		for (final War3ID skill : this.skillsAvailable) {
+			skills.add(CAbilityEngineeringUpgrade.resolve(unit, skill));
+		}
+		return skills;
+	}
+
+	private boolean offersSkill(final CUnit unit, final War3ID skillId) {
+		for (final War3ID skill : this.skillsAvailable) {
+			if (CAbilityEngineeringUpgrade.resolve(unit, skill).equals(skillId)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public void selectHeroSkill(final CSimulation game, final CUnit caster, final War3ID skillId) {
+		if (!CAbilityEngineeringUpgrade.resolve(caster, skillId).equals(skillId)) {
+			// An upgraded ability stands in for this one: only that one can be learned (measured on 1.29).
+			return;
+		}
 		final BooleanAbilityActivationReceiver activationReceiver = new BooleanAbilityActivationReceiver();
 		checkCanUse(game, caster, caster.getPlayerIndex(), skillId.getValue(), false, activationReceiver);
 		if (activationReceiver.isOk()) {
@@ -366,7 +407,7 @@ public class CAbilityHero extends AbstractCAbility {
 	public void checkCanTargetNoTarget(final CSimulation game, final CUnit unit, final int playerIndex,
 			final int orderId, final boolean autoOrder, final AbilityTargetCheckReceiver<Void> receiver) {
 		final War3ID orderIdAsRawtype = new War3ID(orderId);
-		if (this.skillsAvailable.contains(orderIdAsRawtype)) {
+		if (offersSkill(unit, orderIdAsRawtype)) {
 			receiver.targetOk(null);
 		}
 		else {
@@ -383,14 +424,14 @@ public class CAbilityHero extends AbstractCAbility {
 	protected void innerCheckCanUse(final CSimulation game, final CUnit unit, final int playerIndex, final int orderId,
 			final AbilityActivationReceiver receiver) {
 		final War3ID orderIdAsRawtype = new War3ID(orderId);
-		if (this.skillsAvailable.contains(orderIdAsRawtype)) {
+		if (offersSkill(unit, orderIdAsRawtype)) {
 			if (this.skillPoints > 0) {
 				final CAbilityData abilityData = game.getAbilityData();
 				final int priorLevel = unit.getAbilityLevel(orderIdAsRawtype);
 				final int heroRequiredLevel = abilityData.getHeroRequiredLevel(game, orderIdAsRawtype, priorLevel);
-				final CAbilityType<?> abilityType = abilityData.getAbilityType(orderIdAsRawtype);
+				final int levelCount = abilityData.getLevelCount(orderIdAsRawtype);
 				// TODO check abilityType.getRequiredLevel() which api doesn't currently offer!!
-				if ((abilityType == null) || (priorLevel < abilityType.getLevelCount())) {
+				if ((levelCount < 0) || (priorLevel < Math.max(1, levelCount))) {
 					if (this.heroLevel >= heroRequiredLevel) {
 						receiver.useOk();
 					}

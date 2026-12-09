@@ -840,6 +840,11 @@ public class GameCatalog {
 			if (named != MapIssue.NONE) {
 				return new LanMap(null, null, 0, 0, false, named);
 			}
+			if (!data().has(path) && War3Map.isUnpackedMap(data(), path)) {
+				// A map kept as separate files has no archive to send; the LAN transfer is of one file.
+				LauncherLog.w("The map cannot be shared in a LAN game: it is kept as separate files");
+				return null;
+			}
 			final File file = data().getFile(path);
 			if (file.length() > net.warsmash.lan.maps.MapRules.MAX_SIZE) {
 				LauncherLog.w("The map cannot be shared in a LAN game: " + file.length() + " bytes");
@@ -870,7 +875,7 @@ public class GameCatalog {
 						break;
 					}
 				}
-				return new LanMap(file, info, Math.max(1, Math.min(players, 24)), layout[1], sync, MapIssue.of(map));
+				return new LanMap(file, info, Math.max(1, Math.min(players, 24)), layout[1], sync, MapIssue.of(map, data()));
 			}
 			finally {
 				map.close();
@@ -933,7 +938,8 @@ public class GameCatalog {
 
 	/**
 	 * Every map file of the game data, straight from the data sources: a LAN search must not depend on the custom
-	 * list having been opened (or on the map being readable enough to be listed).
+	 * list having been opened (or on the map being readable enough to be listed). Maps kept as folders are not
+	 * files to compare, so they are left out.
 	 */
 	private List<String> listedMaps() {
 		if (this.closed) {
@@ -943,7 +949,7 @@ public class GameCatalog {
 			return this.worker.submit(() -> {
 				final List<String> paths = new ArrayList<>();
 				final Set<String> seen = new HashSet<>();
-				for (final String path : MapListContainer.listedMaps(data())) {
+				for (final String path : data().getListfile(MapListContainer.LISTED_MAPS)) {
 					if (seen.add(path.replace((char) 92, '/').toLowerCase(java.util.Locale.ROOT))) {
 						paths.add(path);
 					}
@@ -1068,7 +1074,7 @@ public class GameCatalog {
 			details.size = size[0] + " x " + size[1];
 			details.tileset = tilesetName(info.getTileset());
 			details.melee = info.hasFlag(War3MapW3iFlags.MELEE_MAP);
-			details.issue = MapIssue.of(map);
+			details.issue = MapIssue.of(map, data);
 			details.fixedSettings = info.hasFlag(War3MapW3iFlags.FIXED_PLAYER_SETTINGS_FOR_CUSTOM_FORCES);
 			details.customForces = info.hasFlag(War3MapW3iFlags.USE_CUSTOM_FORCES);
 			for (final Force force : info.getForces()) {

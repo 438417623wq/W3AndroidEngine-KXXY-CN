@@ -191,14 +191,9 @@ final class ReforgedMiscNatives {
 		});
 	}
 
-	private static War3ID cooldownKey(final CUnit unit, final War3ID alias) {
-		final CAbility ability = unit.getAbilityByRawcode(alias);
-		return ability == null ? alias : ability.getCode();
-	}
-
 	/** The cooldown that is running under this ability, by its alias or the code it is made from. */
 	private War3ID runningKey(final CUnit unit, final War3ID alias) {
-		final War3ID code = cooldownKey(unit, alias);
+		final War3ID code = AbilityNatives.cooldownKey(unit, alias);
 		return unit.getCooldownRemainingTicks(this.simulation, code) > unit.getCooldownRemainingTicks(this.simulation,
 				alias) ? code : alias;
 	}

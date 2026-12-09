@@ -96,11 +96,10 @@ public class CCollisionProjectile extends CProjectile {
 			travelDistance = c;
 		}
 
-		final float dx = d1x * travelDistance;
-		final float dy = d1y * travelDistance;
-
-		this.x = this.x + dx;
-		this.y = this.y + dy;
+		if (travelDistance > 0) {
+			this.x = this.x + (d1x * travelDistance);
+			this.y = this.y + (d1y * travelDistance);
+		}
 
 		if (game.getGameTurnTick() >= this.nextCollisionTick) {
 			if (this.collisionRadius != this.finalCollisionRadius) {

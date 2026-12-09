@@ -43,6 +43,7 @@ import com.etheller.warsmash.parsers.fdf.datamodel.Vector4Definition;
 import com.etheller.warsmash.parsers.fdf.datamodel.fields.FrameDefinitionField;
 import com.etheller.warsmash.parsers.fdf.datamodel.fields.StringPairFrameDefinitionField;
 import com.etheller.warsmash.parsers.fdf.datamodel.fields.visitor.GetMenuItemFieldVisitor;
+import com.etheller.warsmash.parsers.fdf.frames.AbstractRenderableFrame;
 import com.etheller.warsmash.parsers.fdf.frames.AbstractUIFrame;
 import com.etheller.warsmash.parsers.fdf.frames.BackdropFrame;
 import com.etheller.warsmash.parsers.fdf.frames.CheckBoxFrame;
@@ -584,6 +585,9 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 			index++;
 		}
 		holder.add(index, frame);
+		if (frame instanceof AbstractRenderableFrame) {
+			((AbstractRenderableFrame) frame).setHeldBy(owner, holder);
+		}
 		if (holder == this) {
 			registerName(frame.getName(), frame);
 		}
@@ -722,6 +726,12 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 		}
 		final BitmapFont frameFont = this.fontGenerator.generateFont(this.fontParam);
 		return frameFont;
+	}
+
+	/** The interface's font at a size given in the interface's own pixels (cached per size, like the FDF-sized ones). */
+	public BitmapFont generateFontPixels(final int pixels) {
+		this.fontParam.size = Math.max(1, pixels);
+		return this.fontGenerator.generateFont(this.fontParam);
 	}
 
 	/** A font of the given file at the given FDF size; the interface's own font when the file is not in the data. */

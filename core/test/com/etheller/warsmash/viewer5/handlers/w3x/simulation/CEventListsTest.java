@@ -40,4 +40,34 @@ public class CEventListsTest {
 		}
 		assertEquals(Arrays.asList("a", "c"), fired);
 	}
+
+	@Test
+	public void handlerRemovingSeveralRegistrationsDoesNotBreakTheWalk() {
+		final List<String> registered = new ArrayList<>(Arrays.asList("a", "b", "c", "d"));
+		final List<String> fired = new ArrayList<>();
+		for (final String event : CEventLists.firing(registered)) {
+			fired.add(event);
+			if (event.equals("a")) {
+				registered.remove("a");
+				registered.remove("b");
+				registered.remove("c");
+			}
+		}
+		assertEquals(Arrays.asList("a", "d"), fired);
+	}
+
+	@Test
+	public void newestFirstWalkSkipsRegistrationsRemovedWhileFiring() {
+		final List<String> registered = new ArrayList<>(Arrays.asList("a", "b", "c", "d"));
+		final List<String> fired = new ArrayList<>();
+		for (final String event : CEventLists.firingNewestFirst(registered)) {
+			fired.add(event);
+			if (event.equals("d")) {
+				registered.remove("d");
+				registered.remove("b");
+				registered.remove("a");
+			}
+		}
+		assertEquals(Arrays.asList("d", "c"), fired);
+	}
 }

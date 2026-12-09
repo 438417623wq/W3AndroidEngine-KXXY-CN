@@ -49,12 +49,23 @@ final class HudLayoutEditor implements TouchInputRouter.Interceptor {
 		/** The stick's usual rectangle: left, bottom, width and height in design units. */
 		default void stickUsual(final float[] screen, final float[] out) {
 		}
+
+		/**
+		 * The usual rectangle of the Hero Arena console's round buttons in design units, false when the scheme shows no
+		 * such block.
+		 */
+		default boolean abilitiesUsual(final float[] screen, final float[] out) {
+			return false;
+		}
 	}
 
 	private static final float BUTTON_WIDTH = 0.15f;
 	private static final float BUTTON_HEIGHT = 0.05f;
 	private static final float BUTTON_GAP = 0.012f;
 	private static final int BUTTON_COUNT = 3;
+	private static final float SLIDER_WIDTH = 0.3f;
+	/** The height of the strip that takes a touch for the slider, a thumb's reach. */
+	private static final float SLIDER_REACH = 0.05f;
 	private static final int MIRROR = 0;
 	private static final int RESET = 1;
 	private static final int DONE = 2;
@@ -83,14 +94,18 @@ final class HudLayoutEditor implements TouchInputRouter.Interceptor {
 	private final int[] stickButtons = { RESET, DONE };
 	private int[] shown = this.allButtons;
 	private final float[] stickRect = new float[4];
+	private final float[] abilitiesRect = new float[4];
 	private GlueTextButtonFrame[] buttons;
 	private float placedWidth;
 	private float placedHeight;
 	private Texture white;
+	private BackdropFrame sliderTrack;
+	private Texture sliderThumb;
 	private BackdropFrame frame;
 	private Texture grab;
 	private int pointer = -1;
 	private int pressedButton = -1;
+	private boolean sliderDragging;
 
 	HudLayoutEditor(final GameUI rootFrame, final Viewport uiViewport, final BooleanSupplier packageInterface,
 			final Host host) {
@@ -120,7 +135,14 @@ final class HudLayoutEditor implements TouchInputRouter.Interceptor {
 			this.host.stickUsual(this.screen, this.stickRect);
 			this.editor.setUsual(Element.STICK, this.stickRect[0], this.stickRect[1], this.stickRect[2],
 					this.stickRect[3]);
-			this.editor.restrictTo(Element.STICK);
+			if (this.host.abilitiesUsual(this.screen, this.abilitiesRect)) {
+				this.editor.setUsual(Element.ABILITIES, this.abilitiesRect[0], this.abilitiesRect[1],
+						this.abilitiesRect[2], this.abilitiesRect[3]);
+				this.editor.restrictTo(Element.STICK, Element.ABILITIES);
+			}
+			else {
+				this.editor.restrictTo(Element.STICK);
+			}
 		}
 		else {
 			this.editor.restrictTo(Element.GROUPS, Element.SHIFT, Element.IDLE, Element.HEROES);
@@ -140,6 +162,21 @@ final class HudLayoutEditor implements TouchInputRouter.Interceptor {
 						new Vector4Definition(0, 0, 0, 0), edge, false);
 			}
 			this.grab = this.rootFrame.loadTexture(GRAB_SHEET, false);
+		}
+		if (this.sliderTrack == null) {
+			// The track and the thumb of the Options menu's sliders, as the player's race skin names them.
+			final Texture background = skinTexture("EscMenuSliderBackground");
+			final Texture border = skinTexture("EscMenuSliderBorder");
+			if ((background != null) && (border != null)) {
+				this.sliderTrack = new BackdropFrame("SmashHudEditorSlider", this.rootFrame, false, true, background,
+						EnumSet.allOf(BackdropCornerFlags.class), GameUI.convertX(this.uiViewport, 0.006f),
+						GameUI.convertX(this.uiViewport, 0.006f),
+						new Vector4Definition(GameUI.convertX(this.uiViewport, 0.0025f),
+								GameUI.convertX(this.uiViewport, 0.0025f), GameUI.convertX(this.uiViewport, 0.0025f),
+								GameUI.convertX(this.uiViewport, 0.0025f)),
+						border, false);
+			}
+			this.sliderThumb = skinTexture("EscMenuSliderThumbButton");
 		}
 		if (this.buttons == null) {
 			this.buttons = new GlueTextButtonFrame[BUTTON_COUNT];
@@ -268,8 +305,41 @@ final class HudLayoutEditor implements TouchInputRouter.Interceptor {
 		return -1;
 	}
 
+	/** Whether the spell spacing slider is shown: only with the Hero Arena console's round buttons in the editor. */
+	private boolean sliderShown() {
+		return this.editor.isEditable(Element.ABILITIES);
+	}
+
+	private float sliderX() {
+		return (TouchHudGeometry.DESIGN_WIDTH - SLIDER_WIDTH) / 2;
+	}
+
+	private float sliderY() {
+		return buttonY() + BUTTON_HEIGHT + (2 * BUTTON_GAP);
+	}
+
+	private boolean onSlider(final float x, final float y) {
+		return sliderShown() && (x >= (sliderX() - (SLIDER_REACH / 2))) && (x <= (sliderX() + SLIDER_WIDTH + (SLIDER_REACH / 2)))
+				&& (y >= (sliderY() - (SLIDER_REACH / 2))) && (y <= (sliderY() + (SLIDER_REACH / 2)));
+	}
+
+	private void setSlider(final float x) {
+		final float share = Math.max(0, Math.min(1, (x - sliderX()) / SLIDER_WIDTH));
+		final float gap = TouchHudLayout.SKILL_GAP_MIN + (share * (TouchHudLayout.SKILL_GAP_MAX - TouchHudLayout.SKILL_GAP_MIN));
+		// The usual spacing is a notch the knob snaps to, so the default is easy to come back to.
+		final float notch = (1 - TouchHudLayout.SKILL_GAP_MIN) / (TouchHudLayout.SKILL_GAP_MAX - TouchHudLayout.SKILL_GAP_MIN);
+		this.editor.layout().setSkillGap(Math.abs(share - notch) < 0.03f ? 1f : gap);
+		TouchHudLayout.install(this.editor.layout());
+		this.host.layoutChanged();
+	}
+
 	private void press(final int screenX, final int screenY) {
 		toDesign(screenX, screenY);
+		if (onSlider(this.temp.x, this.temp.y)) {
+			this.sliderDragging = true;
+			setSlider(this.temp.x);
+			return;
+		}
 		this.pressedButton = buttonAt(this.temp.x, this.temp.y);
 		if ((this.pressedButton >= 0) && (this.buttons[this.pressedButton] != null)) {
 			this.buttons[this.pressedButton].mouseDown(this.rootFrame, this.uiViewport);
@@ -280,6 +350,11 @@ final class HudLayoutEditor implements TouchInputRouter.Interceptor {
 	}
 
 	private void drag(final int screenX, final int screenY) {
+		if (this.sliderDragging) {
+			toDesign(screenX, screenY);
+			setSlider(this.temp.x);
+			return;
+		}
 		if ((this.pressedButton >= 0) || !this.editor.isDragging()) {
 			return;
 		}
@@ -290,6 +365,10 @@ final class HudLayoutEditor implements TouchInputRouter.Interceptor {
 	}
 
 	private void release(final int screenX, final int screenY, final boolean accepted) {
+		if (this.sliderDragging) {
+			this.sliderDragging = false;
+			return;
+		}
 		final int pressed = this.pressedButton;
 		this.pressedButton = -1;
 		if ((pressed >= 0) && (this.buttons[pressed] != null)) {
@@ -340,6 +419,9 @@ final class HudLayoutEditor implements TouchInputRouter.Interceptor {
 			}
 		}
 		placeButtons();
+		if (sliderShown()) {
+			drawSlider(batch, font);
+		}
 		for (final int id : this.shown) {
 			if (this.buttons[id] != null) {
 				this.buttons[id].render(batch, font, this.glyphLayout);
@@ -347,6 +429,42 @@ final class HudLayoutEditor implements TouchInputRouter.Interceptor {
 		}
 		batch.setColor(1, 1, 1, 1);
 		font.setColor(Color.WHITE);
+	}
+
+	private Texture skinTexture(final String field) {
+		final String path = this.rootFrame.trySkinField(field);
+		return field.equals(path) ? null : this.rootFrame.loadTexture(path, false);
+	}
+
+	private void drawSlider(final SpriteBatch batch, final BitmapFont font) {
+		final float x = GameUI.convertX(this.uiViewport, sliderX());
+		final float y = GameUI.convertY(this.uiViewport, sliderY());
+		final float w = GameUI.convertX(this.uiViewport, SLIDER_WIDTH);
+		final float track = Math.max(3f, GameUI.convertY(this.uiViewport, 0.004f));
+		final float share = (this.editor.layout().skillGap() - TouchHudLayout.SKILL_GAP_MIN)
+				/ (TouchHudLayout.SKILL_GAP_MAX - TouchHudLayout.SKILL_GAP_MIN);
+		final float notch = (1 - TouchHudLayout.SKILL_GAP_MIN) / (TouchHudLayout.SKILL_GAP_MAX - TouchHudLayout.SKILL_GAP_MIN);
+		final float knob = GameUI.convertY(this.uiViewport, 0.026f);
+		fill(batch, x - (knob / 2), y - (knob * 0.9f), w + knob, knob * 2.9f, 0f, 0f, 0f, 0.6f);
+		if ((this.sliderTrack != null) && (this.sliderThumb != null)) {
+			final float bar = GameUI.convertY(this.uiViewport, 0.012f);
+			this.sliderTrack.setBounds(x, y - (bar / 2), w, bar);
+			batch.setColor(1, 1, 1, 1);
+			this.sliderTrack.render(batch, font, this.glyphLayout);
+			batch.setColor(1, 1, 1, 1);
+			fill(batch, x + (w * notch) - 1f, y - (bar * 0.9f), 2f, bar * 1.8f, 1f, 1f, 1f, 0.8f);
+			batch.setColor(1, 1, 1, 1);
+			batch.draw(this.sliderThumb, (x + (w * share)) - (knob / 2), y - (knob / 2), knob, knob);
+		}
+		else {
+			fill(batch, x, y - (track / 2), w, track, 1f, 1f, 1f, 0.7f);
+			fill(batch, x + (w * notch) - 1.5f, y - (knob * 0.4f), 3f, knob * 0.8f, 1f, 1f, 1f, 0.9f);
+			fill(batch, x, y - (track / 2), w * share, track, GOLD.r, GOLD.g, GOLD.b, 1f);
+			fill(batch, (x + (w * share)) - (knob / 2), y - (knob / 2), knob, knob, GOLD.r, GOLD.g, GOLD.b, 1f);
+			outline(batch, (x + (w * share)) - (knob / 2), y - (knob / 2), knob, knob, Color.BLACK);
+		}
+		drawCentered(batch, font, this.rootFrame.smashString("SMASH_HUD_SKILL_GAP", "Skill spacing"), Color.WHITE, x,
+				y + (knob * 0.6f), w, knob);
 	}
 
 	/** Puts the buttons at the top middle; laid out again only when the screen changes, as laying out resets their look. */
@@ -415,6 +533,9 @@ final class HudLayoutEditor implements TouchInputRouter.Interceptor {
 		}
 		case STICK:
 			drawCentered(batch, font, this.rootFrame.smashString("SMASH_HUD_STICK", "Stick"), color, x, y, w, h);
+			break;
+		case ABILITIES:
+			drawCentered(batch, font, this.rootFrame.smashString("SMASH_HUD_ABILITIES", "Abilities"), color, x, y, w, h);
 			break;
 		case SHIFT:
 			drawCentered(batch, font, "Shift", color, x, y, w, h);

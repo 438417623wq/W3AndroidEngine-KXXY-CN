@@ -239,8 +239,9 @@ final class SetupPanel {
 			final ImageView picture = new ImageView(this.activity);
 			picture.setImageBitmap(logo);
 			picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
-			column.addView(picture, new LinearLayout.LayoutParams(px((this.tablet ? 330 : 148) * 2),
-					px(this.tablet ? 330 : 148)));
+			// The phone's landscape screen is low: the logo is small there so that the window's last row stays in view.
+			final float logoH = this.tablet ? 330 : 56;
+			column.addView(picture, new LinearLayout.LayoutParams(px(logoH * 2), px(logoH)));
 		}
 
 		final float edge = this.tablet ? 48 : 32;
@@ -290,7 +291,7 @@ final class SetupPanel {
 				break;
 			case DETAIL:
 				text = label(line.text, smallSize(), art.text2(), font);
-				text.setSingleLine(true);
+				text.setMaxLines(3);
 				text.setEllipsize(TextUtils.TruncateAt.END);
 				break;
 			case STATUS:

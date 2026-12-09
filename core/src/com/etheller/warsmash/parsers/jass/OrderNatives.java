@@ -793,6 +793,9 @@ final class OrderNatives extends CommonNatives {
 			final int baseOrderId = ((SingleOrderAbility) ability).getBaseOrderId();
 			if (channel ? abilityData.isCustomOrderOf(ability.getAlias(), baseOrderId)
 					: (abilityData.isCustomOrderOf(ability.getAlias(), orderId) && (baseOrderId != 0))) {
+				if (channel) {
+					whichUnit.armOrderAlias(baseOrderId, OrderIds.channel);
+				}
 				return baseOrderId;
 			}
 		}
@@ -813,6 +816,7 @@ final class OrderNatives extends CommonNatives {
 		}
 		finally {
 			this.simulation.setScriptPointOrder(false);
+			whichUnit.disarmOrderAlias();
 		}
 	}
 
@@ -877,7 +881,17 @@ final class OrderNatives extends CommonNatives {
 	}
 
 	private boolean issueTargetOrder(final int orderingPlayerIndex, final CUnit whichUnit, final int scriptOrderId,
-			CWidget whichTarget, final boolean queue) {
+			final CWidget whichTarget, final boolean queue) {
+		try {
+			return issueTargetOrderAliased(orderingPlayerIndex, whichUnit, scriptOrderId, whichTarget, queue);
+		}
+		finally {
+			whichUnit.disarmOrderAlias();
+		}
+	}
+
+	private boolean issueTargetOrderAliased(final int orderingPlayerIndex, final CUnit whichUnit,
+			final int scriptOrderId, CWidget whichTarget, final boolean queue) {
 		final int orderId = abilityOrderId(whichUnit, scriptOrderId);
 		if ((whichTarget == null) || (this.simulation.getWidget(whichTarget.getHandleId()) == null)
 				|| whichUnit.isLoaded() || CAbilityMirrorImage.isHidingCaster(whichUnit)) {
@@ -979,6 +993,16 @@ final class OrderNatives extends CommonNatives {
 
 	private boolean issueImmediateOrder(final int orderingPlayerIndex, final CUnit whichUnit, final int scriptOrderId,
 			final boolean queue) {
+		try {
+			return issueImmediateOrderAliased(orderingPlayerIndex, whichUnit, scriptOrderId, queue);
+		}
+		finally {
+			whichUnit.disarmOrderAlias();
+		}
+	}
+
+	private boolean issueImmediateOrderAliased(final int orderingPlayerIndex, final CUnit whichUnit,
+			final int scriptOrderId, final boolean queue) {
 		final int orderId = abilityOrderId(whichUnit, scriptOrderId);
 		if (whichUnit.isLoaded() || CAbilityMirrorImage.isHidingCaster(whichUnit)) {
 			return orderId == OrderIds.stop;

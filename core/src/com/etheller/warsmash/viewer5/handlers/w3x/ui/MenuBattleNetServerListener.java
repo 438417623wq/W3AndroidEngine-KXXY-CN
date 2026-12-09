@@ -7,6 +7,7 @@ import java.util.Locale;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.utils.IntIntMap;
 import com.etheller.warsmash.datasources.DataSource;
+import com.etheller.warsmash.parsers.w3x.UnpackedMapRestore;
 import com.etheller.warsmash.parsers.w3x.War3Map;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.viewer5.handlers.w3x.AnimationTokens.PrimaryTag;
@@ -352,7 +353,13 @@ final class MenuBattleNetServerListener implements GamingNetworkServerToClientLi
 			if (this.currentNetGameMapLookup instanceof CurrentNetGameMapLookupFile) {
 				if ((checksum == this.lastJoinGameChecksum) && this.netMapDownloader.isSequenceNumberingOK()) {
 					final File mapFile = ((CurrentNetGameMapLookupFile) this.currentNetGameMapLookup).getFile();
-					battleNetUI().setJoinGamePreviewMap(mapFile);
+					if (keepAsHostHasIt(mapFile)) {
+						battleNetUI().setJoinGamePreviewMap(mapFile);
+					}
+					else {
+						this.menu.dialog.showError("NETERROR_MAPFILEINCOMPLETE", null);
+						this.gamingNetworkConnection.leaveGame(battleNetUI().getGamingNetworkSessionToken());
+					}
 				}
 				else {
 					this.menu.dialog.showError("NETERROR_MAPFILEINCOMPLETE", null);
@@ -363,6 +370,23 @@ final class MenuBattleNetServerListener implements GamingNetworkServerToClientLi
 				throw new IllegalStateException();
 			}
 		});
+	}
+
+	/**
+	 * A map the host keeps as separate files arrives as one stream of their names and contents; it is put back into the
+	 * folder it came from, which the game opens like an archive.
+	 *
+	 * @return whether the received map is in place
+	 */
+	private static boolean keepAsHostHasIt(final File mapFile) {
+		try {
+			UnpackedMapRestore.restoreInPlace(mapFile);
+			return true;
+		}
+		catch (final java.io.IOException e) {
+			Log.error(e);
+			return false;
+		}
 	}
 
 	@Override

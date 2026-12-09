@@ -194,6 +194,9 @@ public class CBehaviorTargetSpellBase extends CAbstractRangedBehavior {
 		if (isItemSpellCast()) {
 			return 0;
 		}
+		if (!this.ability.hasCastBackswing()) {
+			return this.unit.getUnitType().getCastPoint();
+		}
 		return this.unit.getUnitType().getCastPoint() + this.unit.getUnitType().getCastBackswingPoint();
 	}
 

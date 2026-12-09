@@ -1,5 +1,6 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability;
 
+import java.io.File;
 import java.io.UnsupportedEncodingException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -403,9 +404,10 @@ public class AbilityDataUI {
 	/** The player's CustomKeys.txt in the engine's own folder and their hotkey layout; none without a game. */
 	private static CustomKeys playerKeys() {
 		try {
-			final boolean grid = CustomKeys.LAYOUT_GRID
-					.equals(Gdx.app.getPreferences("WarsmashWC3Engine").getString(CustomKeys.KEY_LAYOUT, ""));
-			return CustomKeys.read(CustomKeys.playerFile(), grid);
+			final File file = CustomKeys.playerFile();
+			final boolean grid = CustomKeys.gridLayout(file,
+					Gdx.app.getPreferences("WarsmashWC3Engine").getString(CustomKeys.KEY_LAYOUT, ""));
+			return CustomKeys.read(file, grid);
 		}
 		catch (final RuntimeException e) {
 			return new CustomKeys(false);

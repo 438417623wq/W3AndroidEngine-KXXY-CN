@@ -94,7 +94,8 @@ public abstract class AbstractUIFrame extends AbstractRenderableFrame implements
 			final ListIterator<UIFrame> reverseIterator = this.childFrames.listIterator(this.childFrames.size());
 			while (reverseIterator.hasPrevious()) {
 				final UIFrame childFrame = reverseIterator.previous();
-				if ((childFrame instanceof AbstractRenderableFrame) && ((AbstractRenderableFrame) childFrame).isHiddenByAncestor()) {
+				if ((childFrame instanceof AbstractRenderableFrame) && (((AbstractRenderableFrame) childFrame).isHiddenByAncestor()
+						|| ((AbstractRenderableFrame) childFrame).isTransparent())) {
 					continue;
 				}
 				final UIFrame clickedChild = childFrame.touchDown(AbstractRenderableFrame.childX(this, childFrame, screenX),
@@ -116,7 +117,8 @@ public abstract class AbstractUIFrame extends AbstractRenderableFrame implements
 			final ListIterator<UIFrame> reverseIterator = this.childFrames.listIterator(this.childFrames.size());
 			while (reverseIterator.hasPrevious()) {
 				final UIFrame childFrame = reverseIterator.previous();
-				if ((childFrame instanceof AbstractRenderableFrame) && ((AbstractRenderableFrame) childFrame).isHiddenByAncestor()) {
+				if ((childFrame instanceof AbstractRenderableFrame) && (((AbstractRenderableFrame) childFrame).isHiddenByAncestor()
+						|| ((AbstractRenderableFrame) childFrame).isTransparent())) {
 					continue;
 				}
 				final UIFrame clickedChild = childFrame.touchUp(AbstractRenderableFrame.childX(this, childFrame, screenX),
@@ -138,7 +140,8 @@ public abstract class AbstractUIFrame extends AbstractRenderableFrame implements
 			final ListIterator<UIFrame> reverseIterator = this.childFrames.listIterator(this.childFrames.size());
 			while (reverseIterator.hasPrevious()) {
 				final UIFrame childFrame = reverseIterator.previous();
-				if ((childFrame instanceof AbstractRenderableFrame) && ((AbstractRenderableFrame) childFrame).isHiddenByAncestor()) {
+				if ((childFrame instanceof AbstractRenderableFrame) && (((AbstractRenderableFrame) childFrame).isHiddenByAncestor()
+						|| ((AbstractRenderableFrame) childFrame).isTransparent())) {
 					continue;
 				}
 				final UIFrame clickedChild = childFrame.getFrameChildUnderMouse(AbstractRenderableFrame.childX(this, childFrame, screenX),

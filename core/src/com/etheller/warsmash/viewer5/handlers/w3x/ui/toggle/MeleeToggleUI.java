@@ -1,6 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.ui.toggle;
 
 import com.etheller.warsmash.input.touch.PointKind;
+import com.etheller.warsmash.input.touch.PointerEvent;
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerUnitOrderListener;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.CineFilter;
@@ -438,11 +439,6 @@ public class MeleeToggleUI implements WarsmashUI {
 	}
 
 	@Override
-	public void attackMoveAt(final int screenX, final int screenY) {
-		this.meleeUI.attackMoveAt(screenX, screenY);
-	}
-
-	@Override
 	public boolean touchScrollBounds(final float[] out) {
 		return this.meleeUI.touchScrollBounds(out);
 	}
@@ -488,8 +484,19 @@ public class MeleeToggleUI implements WarsmashUI {
 	}
 
 	@Override
+	public boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
+			final float screenY, final long timeMillis) {
+		return this.meleeUI.touchArenaHud(action, pointerId, screenX, screenY, timeMillis);
+	}
+
+	@Override
 	public boolean touchSelectArenaHero() {
 		return this.meleeUI.touchSelectArenaHero();
+	}
+
+	@Override
+	public boolean touchClearSelection() {
+		return this.meleeUI.touchClearSelection();
 	}
 
 	@Override

@@ -23,7 +23,6 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.sound.CSoundMixer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.sound.CStackedSounds;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.CWidgetAbilityTargetCheckReceiver;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.unit.BuildOnBuildingIntersector;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilitybuilder.ability.GetInstantTransformationBuffVisitor;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.commandbuttons.CommandCardPopulatingAbilityVisitor;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.CUnitAttackMissileSplash;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.CUnitAttackMissileBounce;
@@ -228,6 +227,8 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 	/** A scene update with no time passing skips the animation work the first real one has to do. */
 	private static final float OPENING_UPDATE_SECONDS = 0.001f;
 	private boolean openingStepsPlayed;
+	/** The game time of the next frame without drawing is dropped too (see {@link #dropTimeDebt()}). */
+	boolean frameTimeDropped;
 	private final EnumSet<PauseSource> pauseSources = EnumSet.noneOf(PauseSource.class);
 	private BooleanSupplier scriptDialogPause = () -> false;
 	float timeScale = defaultTimeScale;
@@ -657,7 +658,6 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 		CUnitAttackMissileBounce.releaseStaticReferences();
 		CUnitAttackMissileSplash.releaseStaticReferences();
 		CommandCardPopulatingAbilityVisitor.INSTANCE.release();
-		GetInstantTransformationBuffVisitor.getInstance().release();
 		BuildOnBuildingIntersector.INSTANCE.reset(0, 0);
 		TreeBlightingCallback.INSTANCE.reset(null);
 		CWidgetAbilityTargetCheckReceiver.INSTANCE.reset();
@@ -1306,6 +1306,10 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 		}
 		this.gameEnded = true;
 		this.updateTime = 0;
+		// The world is not updated any more, so its loops would sound on under the score screen and a quit.
+		if ((this.worldScene != null) && (this.worldScene.audioContext != null)) {
+			this.worldScene.audioContext.endLoops();
+		}
 		SimulationChecksum.gameEnded(this.simulation);
 		if (this.replaySession != null) {
 			this.replaySession.gameEnded();
@@ -1548,6 +1552,7 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 				this.updateTime = 0;
 			}
 			int stepsThisFrame = 0;
+			final long simulationStart = System.nanoTime();
 			// A pause, from a command or the map's script, stops the very step it comes at, whatever the frame time.
 			while ((this.updateTime >= WarsmashConstants.SIMULATION_STEP_TIME) && !this.gameEnded
 					&& !isGamePaused()) {
@@ -1566,13 +1571,7 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 				if (latestTurn >= this.simulation.getGameTurnTick()) {
 					this.updateTime -= WarsmashConstants.SIMULATION_STEP_TIME;
 					PerfStats.stepEnd(PerfStats.Step.TURN);
-					this.simulation.update();
-					PerfStats.simulationStep();
-					PerfStats.stepMark();
-					this.gameTurnManager.turnCompleted(this.simulation.getGameTurnTick());
-					PerfStats.stepEnd(PerfStats.Step.TURN);
-					MapViewerSaves.runPendingSaveRequests(this);
-					PerfStats.stepEnd(PerfStats.Step.SAVES);
+					playStep();
 				} else {
 					if (this.updateTime > (WarsmashConstants.SIMULATION_STEP_TIME * 3)) {
 						this.gameTurnManager.framesSkipped(this.updateTime / WarsmashConstants.SIMULATION_STEP_TIME);
@@ -1580,6 +1579,9 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 					}
 					break;
 				}
+			}
+			if (!this.gameEnded && !this.worldHidden) {
+				MapViewerUpdate.playExtraSteps(this, simulationStart);
 			}
 			PerfStats.end(PerfStats.Section.SIMULATION);
 			if (hasPendingModels()) {
@@ -1633,6 +1635,27 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 				this.dncTarget.update(rawDeltaTime, null);
 			}
 		}
+	}
+
+	/** One step of the game, once its turn allows it; the frame's own steps and the extra ones of a late game alike. */
+	void playStep() {
+		this.simulation.update();
+		PerfStats.simulationStep();
+		PerfStats.stepMark();
+		this.gameTurnManager.turnCompleted(this.simulation.getGameTurnTick());
+		PerfStats.stepEnd(PerfStats.Step.TURN);
+		MapViewerSaves.runPendingSaveRequests(this);
+		PerfStats.stepEnd(PerfStats.Step.SAVES);
+	}
+
+	/**
+	 * Drops the game time this frame has not played yet, as a frame that hit the step limit does. A test uses it to
+	 * make a game fall behind the way a slow frame does.
+	 */
+	public void dropTimeDebt() {
+		this.updateTime = 0;
+		// A drawn frame's step limit drops the stand-still's time when it comes; one without drawing has no limit.
+		this.frameTimeDropped = NO_RENDER;
 	}
 
 	/**

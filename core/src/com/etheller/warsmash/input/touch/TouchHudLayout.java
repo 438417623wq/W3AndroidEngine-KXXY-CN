@@ -13,7 +13,12 @@ public final class TouchHudLayout {
 		GROUPS('G', true, true, true, true, MIN_SCALE, MAX_SCALE), SHIFT('S', false, false, false, true, MIN_SCALE, MAX_SCALE),
 		IDLE('I', false, false, false, true, MIN_SCALE, MAX_SCALE), HEROES('H', false, true, true, true, MIN_SCALE, MAX_SCALE),
 		/** The Hero Arena stick: it keeps its side when the others are mirrored and can only grow from its usual size. */
-		STICK('T', false, false, false, false, 1f, STICK_MAX_SCALE);
+		STICK('T', false, false, false, false, 1f, STICK_MAX_SCALE),
+		/**
+		 * The round buttons of the Hero Arena console, Attack and the spells, moved and sized as one block. It stands on
+		 * the screen's bottom edge, where no console is, and keeps its side when the others are mirrored.
+		 */
+		ABILITIES('A', true, false, false, false, ABILITIES_MIN_SCALE, ABILITIES_MAX_SCALE);
 
 		public final char key;
 		/** The corner of the element that stays put when it is resized, which is the one at its screen edge. */
@@ -50,11 +55,17 @@ public final class TouchHudLayout {
 	public static final float MIN_SCALE = 0.6f;
 	public static final float MAX_SCALE = 1.6f;
 	public static final float STICK_MAX_SCALE = 2.2f;
+	public static final float ABILITIES_MIN_SCALE = 0.7f;
+	public static final float ABILITIES_MAX_SCALE = 1.5f;
+	/** How far the four spell buttons of the Hero Arena console spread apart on their arc, as a factor of the usual step. */
+	public static final float SKILL_GAP_MIN = 0.95f;
+	public static final float SKILL_GAP_MAX = 1.33f;
 	private static final float MAX_OFFSET = 1;
 	private static final TouchHudLayout USUAL = new TouchHudLayout();
 	private static volatile TouchHudLayout installed = USUAL;
 
 	private boolean mirror;
+	private float skillGap = 1;
 	private final float[] offsetX = new float[Element.values().length];
 	private final float[] offsetY = new float[Element.values().length];
 	private final float[] scale = newScales();
@@ -82,10 +93,20 @@ public final class TouchHudLayout {
 	public TouchHudLayout copy() {
 		final TouchHudLayout copy = new TouchHudLayout();
 		copy.mirror = this.mirror;
+		copy.skillGap = this.skillGap;
 		System.arraycopy(this.offsetX, 0, copy.offsetX, 0, this.offsetX.length);
 		System.arraycopy(this.offsetY, 0, copy.offsetY, 0, this.offsetY.length);
 		System.arraycopy(this.scale, 0, copy.scale, 0, this.scale.length);
 		return copy;
+	}
+
+	/** The spread of the Hero Arena spell buttons along their arc; 1 is the usual one, the distance to Attack never changes. */
+	public float skillGap() {
+		return this.skillGap;
+	}
+
+	public void setSkillGap(final float gap) {
+		this.skillGap = Math.max(SKILL_GAP_MIN, Math.min(SKILL_GAP_MAX, gap));
 	}
 
 	public boolean isMirrored() {
@@ -124,8 +145,8 @@ public final class TouchHudLayout {
 	}
 
 	public boolean isUsual() {
-		return !this.mirror && isUsual(Element.GROUPS) && isUsual(Element.SHIFT) && isUsual(Element.IDLE)
-				&& isUsual(Element.HEROES) && isUsual(Element.STICK);
+		return !this.mirror && (this.skillGap == 1) && isUsual(Element.GROUPS) && isUsual(Element.SHIFT) && isUsual(Element.IDLE)
+				&& isUsual(Element.HEROES) && isUsual(Element.STICK) && isUsual(Element.ABILITIES);
 	}
 
 	public boolean isUsual(final Element element) {
@@ -144,10 +165,14 @@ public final class TouchHudLayout {
 		this.offsetX[at] = 0;
 		this.offsetY[at] = 0;
 		this.scale[at] = 1;
+		if (element == Element.ABILITIES) {
+			this.skillGap = 1;
+		}
 	}
 
 	public void reset() {
 		this.mirror = false;
+		this.skillGap = 1;
 		java.util.Arrays.fill(this.offsetX, 0);
 		java.util.Arrays.fill(this.offsetY, 0);
 		java.util.Arrays.fill(this.scale, 1);
@@ -182,11 +207,16 @@ public final class TouchHudLayout {
 		float y = (element.anchorTop ? anchorY - height : anchorY) + this.offsetY[at];
 		x = Math.max(screenLeft, Math.min(screenRight - width, x));
 		// A button taller than the free band keeps its top under the top bar, as the usual layout does.
-		y = Math.min(freeTop - height, Math.max(freeBottom, y));
+		y = Math.min(freeTop - height, Math.max(lowest(element, freeBottom), y));
 		out[0] = x;
 		out[1] = y;
 		out[2] = width;
 		out[3] = height;
+	}
+
+	/** The lowest y the element may take: the console's top, or the screen's bottom for one that has no console under it. */
+	static float lowest(final Element element, final float freeBottom) {
+		return element == Element.ABILITIES ? 0 : freeBottom;
 	}
 
 	/** The x of the anchor corner after mirroring, which does not move when the element is resized. */
@@ -208,7 +238,7 @@ public final class TouchHudLayout {
 		final float baseY = element.anchorTop ? anchorY - height : anchorY;
 		final float minX = screenLeft - baseX;
 		final float maxX = (screenRight - width) - baseX;
-		final float minY = freeBottom - baseY;
+		final float minY = lowest(element, freeBottom) - baseY;
 		final float maxY = (freeTop - height) - baseY;
 		this.offsetX[at] = Math.max(Math.min(minX, maxX), Math.min(Math.max(minX, maxX), this.offsetX[at]));
 		this.offsetY[at] = Math.min(maxY, Math.max(minY, this.offsetY[at]));
@@ -218,6 +248,9 @@ public final class TouchHudLayout {
 	public String toIni() {
 		final StringBuilder text = new StringBuilder();
 		text.append("Mirror:").append(this.mirror ? 1 : 0);
+		if (this.skillGap != 1) {
+			text.append(" Gap:").append(String.format(Locale.ROOT, "%.3f", this.skillGap));
+		}
 		for (final Element element : Element.values()) {
 			final int at = element.ordinal();
 			text.append(' ').append(element.key).append(':')
@@ -235,12 +268,16 @@ public final class TouchHudLayout {
 		}
 		for (final String token : value.trim().split("\\s+")) {
 			final int colon = token.indexOf(':');
-			if (colon != 1 && !token.startsWith("Mirror:")) {
+			if (colon != 1 && !token.startsWith("Mirror:") && !token.startsWith("Gap:")) {
 				continue;
 			}
 			try {
 				if (token.startsWith("Mirror:")) {
 					layout.mirror = "1".equals(token.substring(7));
+					continue;
+				}
+				if (token.startsWith("Gap:")) {
+					layout.setSkillGap(finite(Float.parseFloat(token.substring(4)), 1));
 					continue;
 				}
 				final Element element = Element.of(token.charAt(0));

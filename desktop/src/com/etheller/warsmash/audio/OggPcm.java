@@ -59,6 +59,25 @@ final class OggPcm {
 		return this.direct;
 	}
 
+	/** The samples as a 16 bit PCM WAV file, for the paths that take a WAV (a file of another format named .wav). */
+	byte[] toWav() {
+		final int bytes = size();
+		final int channelCount = this.channels > 1 ? 2 : 1;
+		final ByteBuffer out = ByteBuffer.allocate(44 + bytes).order(ByteOrder.LITTLE_ENDIAN);
+		out.put(new byte[] { 'R', 'I', 'F', 'F' }).putInt(36 + bytes).put(new byte[] { 'W', 'A', 'V', 'E' });
+		out.put(new byte[] { 'f', 'm', 't', ' ' }).putInt(16).putShort((short) 1).putShort((short) channelCount);
+		out.putInt(this.sampleRate).putInt(this.sampleRate * channelCount * 2).putShort((short) (channelCount * 2))
+				.putShort((short) 16);
+		out.put(new byte[] { 'd', 'a', 't', 'a' }).putInt(bytes);
+		if (this.pcm != null) {
+			out.put(this.pcm, 0, bytes);
+		}
+		else {
+			out.put(this.direct.duplicate().position(0).limit(bytes));
+		}
+		return out.array();
+	}
+
 	/** Collects decoded samples and hands over its array whole, where toByteArray would copy it. */
 	static final class Collector extends java.io.ByteArrayOutputStream {
 		Collector(final int capacity) {

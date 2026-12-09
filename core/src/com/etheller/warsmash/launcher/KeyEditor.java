@@ -22,7 +22,7 @@ public final class KeyEditor {
 
 	/** The player's keys as the game has them: their file and the layout their preferences name. */
 	public static KeyEditor open(final File file, final LauncherStore engine) {
-		return new KeyEditor(CustomKeys.read(file, CustomKeys.LAYOUT_GRID.equals(engine.getString(CustomKeys.KEY_LAYOUT, ""))),
+		return new KeyEditor(CustomKeys.read(file, CustomKeys.gridLayout(file, engine.getString(CustomKeys.KEY_LAYOUT, ""))),
 				file);
 	}
 
@@ -68,9 +68,12 @@ public final class KeyEditor {
 		return save();
 	}
 
-	/** Chooses the layout, in the engine's preferences where the game reads it. */
+	/** Chooses the layout, beside the keys and in the engine's preferences, which tell it to an older game. */
 	public void setGrid(final boolean grid, final LauncherStore engine) {
 		this.keys.setGrid(grid);
+		if (this.file != null) {
+			CustomKeys.writeLayout(this.file, grid);
+		}
 		engine.edit().putString(CustomKeys.KEY_LAYOUT, grid ? CustomKeys.LAYOUT_GRID : "classic").commit();
 	}
 

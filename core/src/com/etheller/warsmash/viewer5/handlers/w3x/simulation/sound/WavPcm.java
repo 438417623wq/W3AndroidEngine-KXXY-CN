@@ -2,6 +2,7 @@ package com.etheller.warsmash.viewer5.handlers.w3x.simulation.sound;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.Arrays;
 
 /**
  * Turns a WAV file of any common encoding into one of 16 bit PCM with one or two channels, which is all the sound
@@ -15,6 +16,8 @@ public final class WavPcm {
 	private static final int ALAW = 6;
 	private static final int MULAW = 7;
 	private static final int IMA_ADPCM = 0x11;
+	private static final int MPEG = 0x50;
+	private static final int MPEG_LAYER3 = 0x55;
 	private static final int EXTENSIBLE = 0xFFFE;
 
 	private static final int[] MS_ADAPT = { 230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230,
@@ -40,11 +43,13 @@ public final class WavPcm {
 		int coefficientCount;
 	}
 
-	/**
-	 * @return the file as 16 bit PCM with one or two channels: the same array when it already is
-	 * @throws IOException when the file is not a WAV or its encoding is not one of those above
-	 */
-	public static byte[] toPcm16(final byte[] wav) throws IOException {
+	private static final class Located {
+		Format format;
+		int dataStart;
+		int dataSize;
+	}
+
+	private static Located locate(final byte[] wav) throws IOException {
 		Format format = null;
 		int dataStart = -1;
 		long dataSize = 0;
@@ -69,10 +74,43 @@ public final class WavPcm {
 		if ((format == null) || (dataStart < 0)) {
 			throw new IOException("WAV file without format or data");
 		}
+		final Located located = new Located();
+		located.format = format;
+		located.dataStart = dataStart;
+		located.dataSize = (int) dataSize;
+		return located;
+	}
+
+	/**
+	 * @return the MPEG audio stream a WAV holds (format MPEG layer 3 or MPEG, as some maps ship their sounds under a
+	 *         .wav name), or null when the file is any other WAV or no WAV at all
+	 */
+	public static byte[] mpegPayload(final byte[] wav) {
+		final Located located;
+		try {
+			located = locate(wav);
+		}
+		catch (final IOException e) {
+			return null;
+		}
+		if ((located.format.tag != MPEG_LAYER3) && (located.format.tag != MPEG)) {
+			return null;
+		}
+		return Arrays.copyOfRange(wav, located.dataStart, located.dataStart + located.dataSize);
+	}
+
+	/**
+	 * @return the file as 16 bit PCM with one or two channels: the same array when it already is
+	 * @throws IOException when the file is not a WAV or its encoding is not one of those above (an MPEG stream in a
+	 *                     WAV is {@link #mpegPayload}, for the caller's MP3 decoder)
+	 */
+	public static byte[] toPcm16(final byte[] wav) throws IOException {
+		final Located located = locate(wav);
+		final Format format = located.format;
 		if ((format.tag == PCM) && (format.bits == 16) && (format.channels >= 1) && (format.channels <= 2)) {
 			return wav;
 		}
-		final short[] samples = decode(format, wav, dataStart, (int) dataSize);
+		final short[] samples = decode(format, wav, located.dataStart, located.dataSize);
 		return write(samples, format.channels == 1 ? 1 : 2, format.sampleRate, format.channels);
 	}
 

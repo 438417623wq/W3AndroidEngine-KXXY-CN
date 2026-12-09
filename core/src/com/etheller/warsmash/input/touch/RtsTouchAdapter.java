@@ -5,8 +5,8 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputProcessor;
 
 /**
- * Gives gestures their mouse meaning on whichever screen owns input: tap is a left click, a long press is a right
- * click (an order) the moment it is recognized, one finger drag is a left drag (selection box), two finger drag is a
+ * Gives gestures their mouse meaning on whichever screen owns input: tap is a left click, a long press on the world is
+ * a right click (an order) the moment it is recognized when the layout gives orders that way, one finger drag is a left drag (selection box), two finger drag is a
  * middle drag (camera) and pinch steps are wheel steps. On an interface button a long press shows the tooltip, and on
  * a button with autocast it is the right click that toggles it. A two finger tap cancels an active command.
  * <p>
@@ -28,6 +28,7 @@ public final class RtsTouchAdapter implements GestureListener {
 	private static final int BOX_READY_VIBRATION_MS = 15;
 	/** A drag from an item slot picks the item up, so a tap there may drift further before it becomes one. */
 	private static final float INVENTORY_DRAG_SLOPS = 2.5f;
+	private volatile boolean longPressOrders;
 	private boolean aiming;
 	/** A drag that means nothing: from the control group bar, or from a slot without an item. */
 	private boolean inertDrag;
@@ -54,6 +55,12 @@ public final class RtsTouchAdapter implements GestureListener {
 		this.settings = settings;
 		this.debugLog = debugLog;
 		this.edgeScroll = new EdgeScroll(settings.edgeScrollZonePx, settings.edgeScrollSpeed);
+		this.longPressOrders = settings.touchLayout.longPressOrders();
+	}
+
+	/** @param layout with Classic a long press on the world gives the order; elsewhere it gives none there */
+	void setTouchLayout(final TouchLayout layout) {
+		this.longPressOrders = layout.longPressOrders();
 	}
 
 	/** While a finger drags a box, an aimed command or a ghost near the edge, the camera scrolls under it. */
@@ -204,19 +211,6 @@ public final class RtsTouchAdapter implements GestureListener {
 	}
 
 	@Override
-	public void attackMoveTap(final float x, final float y) {
-		final InputProcessor processor = processor();
-		final TouchTarget target = target();
-		if ((processor == null) || (target == null)) {
-			secondaryTap(x, y);
-			return;
-		}
-		moveTo(processor, x, y);
-		target.attackMoveAt(Math.round(x), Math.round(y));
-		log("tap order " + (int) x + "," + (int) y + " -> attack move");
-	}
-
-	@Override
 	public void longPress(final float x, final float y) {
 		final InputProcessor processor = processor();
 		if (processor == null) {
@@ -250,7 +244,14 @@ public final class RtsTouchAdapter implements GestureListener {
 			log("long press on interface: tooltip only");
 			return;
 		}
-		log("long press on the world: no order");
+		// A command waiting for a target, a ghost or a carried item takes the resting finger as an aim, not an order.
+		if (!this.longPressOrders || (target == null) || target.hasActiveCommand() || target.isPlacingBuilding()
+				|| target.isCarryingItem() || (target.pointKindAt(Math.round(x), Math.round(y)) == PointKind.INTERFACE)) {
+			log("long press on the world: no order");
+			return;
+		}
+		click(processor, x, y, Input.Buttons.RIGHT);
+		log("long press " + (int) x + "," + (int) y + " -> right click");
 	}
 
 	@Override

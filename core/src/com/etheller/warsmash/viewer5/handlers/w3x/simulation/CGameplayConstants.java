@@ -73,6 +73,12 @@ public class CGameplayConstants {
 	private final boolean ensnareIsMagic;
 	private final boolean webIsMagic;
 	private final boolean displayEnemyInventory;
+	private final boolean displayBuildingStatus;
+	private final boolean itemStackingEnabled;
+	private final boolean illusionsBestowAuras;
+	private final boolean animatedUnitsBestowAuras;
+	private final float etherealHealBonus;
+	private final float reactionDelay;
 
 	private final int heroMaxAwakenCostGold;
 	private final int heroMaxAwakenCostLumber;
@@ -297,6 +303,17 @@ public class CGameplayConstants {
 		this.webIsMagic = miscData.getFieldValue("WebIsMagic") != 0;
 		this.displayEnemyInventory = !miscData.hasFieldValue("DisplayEnemyInventory")
 				|| (miscData.getFieldValue("DisplayEnemyInventory") != 0);
+
+		this.displayBuildingStatus = miscData.getFieldValue("DisplayBuildingStatus") != 0;
+		// A Reforged key: stacking charges is on unless a map's constants turn it off.
+		this.itemStackingEnabled = !miscData.hasFieldValue("ItemStackingEnabled")
+				|| (miscData.getFieldValue("ItemStackingEnabled") != 0);
+		this.illusionsBestowAuras = miscData.getFieldValue("IllusionsBestowAuras") != 0;
+		this.animatedUnitsBestowAuras = miscData.getFieldValue("AnimatedUnitsBestowAuras") != 0;
+		this.etherealHealBonus = miscData.hasFieldValue("EtherealHealBonus")
+				? miscData.getFieldFloatValue("EtherealHealBonus")
+				: 1.0f;
+		this.reactionDelay = miscData.hasFieldValue("ReactionDelay") ? miscData.getFieldFloatValue("ReactionDelay") : 0.25f;
 
 		this.heroMaxAwakenCostGold = capField(miscData, "HeroMaxAwakenCostGold");
 		this.heroMaxAwakenCostLumber = capField(miscData, "HeroMaxAwakenCostLumber");
@@ -729,6 +746,30 @@ public class CGameplayConstants {
 
 	public boolean isDisplayEnemyInventory() {
 		return this.displayEnemyInventory;
+	}
+
+	public boolean isItemStackingEnabled() {
+		return this.itemStackingEnabled;
+	}
+
+	public boolean isDisplayBuildingStatus() {
+		return this.displayBuildingStatus;
+	}
+
+	public boolean isIllusionsBestowAuras() {
+		return this.illusionsBestowAuras;
+	}
+
+	public boolean isAnimatedUnitsBestowAuras() {
+		return this.animatedUnitsBestowAuras;
+	}
+
+	public float getEtherealHealBonus() {
+		return this.etherealHealBonus;
+	}
+
+	public float getReactionDelay() {
+		return this.reactionDelay;
 	}
 
 	public int getHeroAwakenGoldCost(final int originalCost, final int level) {

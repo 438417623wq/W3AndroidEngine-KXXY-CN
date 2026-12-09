@@ -709,6 +709,90 @@ public enum RenderMathUtils {
 		return true;
 	}
 
+	/**
+	 * The same for triangles gathered in groups with a box around each: only the groups whose box the ray passes are
+	 * tested. A triangle nearer than the best so far wins, and one as near wins when its first corner comes first, which
+	 * is what a test in the order of the faces answers whatever order the groups are walked in.
+	 */
+	public static boolean intersectRayTriangles(final Ray ray, final FloatBuffer vertices, final CharBuffer indices,
+			final int vertexSize, final float[] total, final float[] bounds, final int[] chunkStart, final int[] faces,
+			final Vector3 intersection) {
+		final float ox = ray.origin.x;
+		final float oy = ray.origin.y;
+		final float oz = ray.origin.z;
+		final float ix = 1f / ray.direction.x;
+		final float iy = 1f / ray.direction.y;
+		final float iz = 1f / ray.direction.z;
+		if (!rayPassesBox(ox, oy, oz, ix, iy, iz, total, 0)) {
+			return false;
+		}
+		float min_dist = Float.MAX_VALUE;
+		int bestFace = Integer.MAX_VALUE;
+		boolean hit = false;
+		final int chunks = chunkStart.length - 1;
+		for (int chunk = 0; chunk < chunks; chunk++) {
+			if (!rayPassesBox(ox, oy, oz, ix, iy, iz, bounds, chunk * 6)) {
+				continue;
+			}
+			for (int f = chunkStart[chunk], end = chunkStart[chunk + 1]; f < end; f++) {
+				final int i = faces[f];
+				final int i1 = indices.get(i) * vertexSize;
+				final int i2 = indices.get(i + 1) * vertexSize;
+				final int i3 = indices.get(i + 2) * vertexSize;
+
+				final boolean result = FixedIntersector.intersectRayTriangle(ray,
+						tmp1.set(vertices.get(i1), vertices.get(i1 + 1), vertices.get(i1 + 2)),
+						tmp2.set(vertices.get(i2), vertices.get(i2 + 1), vertices.get(i2 + 2)),
+						tmp3.set(vertices.get(i3), vertices.get(i3 + 1), vertices.get(i3 + 2)), tmp);
+
+				if (result) {
+					final float dist = ray.origin.dst2(tmp);
+					if ((dist < min_dist) || ((dist == min_dist) && (i < bestFace))) {
+						min_dist = dist;
+						bestFace = i;
+						best.set(tmp);
+						hit = true;
+					}
+				}
+			}
+		}
+		if (!hit) {
+			return false;
+		}
+		if (intersection != null) {
+			intersection.set(best);
+		}
+		return true;
+	}
+
+	/** Whether the half line from (ox, oy, oz) along the direction whose inverse is (ix, iy, iz) passes the box. */
+	private static boolean rayPassesBox(final float ox, final float oy, final float oz, final float ix, final float iy,
+			final float iz, final float[] box, final int at) {
+		float tMin = 0;
+		float tMax = Float.MAX_VALUE;
+		for (int axis = 0; axis < 3; axis++) {
+			final float origin = (axis == 0) ? ox : ((axis == 1) ? oy : oz);
+			final float inverse = (axis == 0) ? ix : ((axis == 1) ? iy : iz);
+			final float low = box[at + axis];
+			final float high = box[at + 3 + axis];
+			if (Float.isInfinite(inverse)) {
+				if ((origin < low) || (origin > high)) {
+					return false;
+				}
+			}
+			else {
+				final float t1 = (low - origin) * inverse;
+				final float t2 = (high - origin) * inverse;
+				tMin = Math.max(tMin, Math.min(t1, t2));
+				tMax = Math.min(tMax, Math.max(t1, t2));
+				if (tMin > tMax) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	private static boolean intersectRayTriangles(final Ray ray, final float[] vertices, final int[] intIndices,
 			final char[] charIndices, final int indexCount, final int vertexSize, final Vector3 intersection) {
 		float min_dist = Float.MAX_VALUE;

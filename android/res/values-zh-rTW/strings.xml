@@ -363,7 +363,7 @@
     <string name="options_layout_classic">Classic</string>
     <string name="options_layout_double_tap">Double tap</string>
     <string name="options_touch_layout_tip">How fingers and the pen give orders and move the camera; the pen button is a right click</string>
-    <string name="options_layout_classic_tip">Double tap gives the order, drag draws a selection box, two fingers move the camera</string>
+    <string name="options_layout_classic_tip">長按下達命令，拖曳框選單位，雙指移動鏡頭</string>
     <string name="options_layout_double_tap_tip">Double tap gives the order, drag moves the camera, hold then drag draws a selection box</string>
     <string name="options_box_hold">Selection box hold</string>
     <string name="options_box_hold_tip">How long to hold before a drag draws a selection box (Double tap, Smart)</string>
@@ -396,6 +396,7 @@
     <string name="options_source">來源</string>
     <string name="options_source_casc">已安裝的遊戲</string>
     <string name="options_source_folder">解壓縮的資料夾</string>
+    <string name="options_source_mpq">Warcraft III %1$s (MPQ)</string>
     <string name="options_folder">資料夾</string>
     <string name="options_version">版本</string>
     <string name="options_version_unknown">解壓縮的資料未註明</string>
@@ -458,6 +459,7 @@
     <string name="game_unreadable">無法讀取遊戲資料。</string>
     <string name="game_closed_title">遊戲意外關閉</string>
     <string name="game_closed_line">請重新啟動；最後一次自動存檔在「載入遊戲」中。</string>
+    <string name="game_closed_plain">請重新啟動。</string>
     <string name="game_not_started">無法啟動遊戲。</string>
     <string name="game_map_unreadable">無法讀取地圖。</string>
     <string name="map_issue_lua">這張地圖使用 Lua 腳本，而本系統沒有 Lua 程式庫。</string>
@@ -467,6 +469,7 @@
     <string name="map_issue_replay_version">此重播由其他版本錄製，本版本不支援。</string>
     <string name="map_issue_no_single_player">此地圖不支援單人遊戲。</string>
     <string name="map_issue_old_script">此地圖使用了舊版魔獸爭霸 III（1.26-1.28）的腳本技巧，無法執行。</string>
+    <string name="map_issue_newer_data">此地圖需要更新的遊戲資料：其腳本呼叫了這些遊戲檔案中沒有的函式。</string>
     <string name="map_tag_lua">Lua 腳本</string>
     <string name="map_tag_no_script">無腳本</string>
     <string name="map_tag_protected">受保護</string>
@@ -474,6 +477,7 @@
     <string name="map_tag_replay_version">不支援</string>
     <string name="map_tag_no_single_player">僅限多人</string>
     <string name="map_tag_old_script">舊版腳本</string>
+    <string name="map_tag_newer_data">需新資料</string>
     <string name="game_cannot_load">無法載入此遊戲</string>
     <string name="game_delete_save">要刪除存檔「%1$s」嗎？</string>
     <string name="game_import_map">匯入地圖…</string>
@@ -765,6 +769,8 @@
     <string name="profile_mode_campaign">戰役</string>
     <string name="profile_win_percent" formatted="false">勝率</string>
     <string name="profile_xp_gain">+%1$d XP</string>
+    <string name="profile_recent_matches">最近比賽</string>
+    <string name="profile_no_matches">尚未進行任何遊戲。</string>
     <string name="profile_level_n">等級 %1$d</string>
     <string name="profile_level_up">升級！</string>
     <string name="profile_achievement_unlocked">成就解鎖</string>

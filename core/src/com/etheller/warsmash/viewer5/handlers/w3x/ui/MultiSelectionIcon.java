@@ -121,13 +121,22 @@ public class MultiSelectionIcon extends AbstractRenderableFrame implements Click
 		super.setHeight(height);
 	}
 
-	private void innerSetDimensions(final float newWidth, final float newHeight) {
+	protected void innerSetDimensions(final float newWidth, final float newHeight) {
 		this.iconFrame.setWidth(newWidth);
 		this.iconFrame.setHeight(newHeight);
 		this.hpBarFrame.setWidth(newWidth * 1.05f);
 		this.hpBarFrame.setHeight(Math.max(7, newHeight * HP_BAR_HEIGHT_RATIO));
 		this.manaBarFrame.setWidth(newWidth * 1.05f);
 		this.manaBarFrame.setHeight(Math.max(7, newHeight * HP_BAR_HEIGHT_RATIO));
+	}
+
+	/** The size of the icon at rest, as a part of its full size, while it is not focused. */
+	protected float restRatio() {
+		return 0.75f;
+	}
+
+	private float pressedRestRatio(final float pressedRatio) {
+		return restRatio() >= 1f ? 0.95f : pressedRatio;
 	}
 
 	public void showUnFocused(final GameUI gameUI, final Viewport uiViewport) {
@@ -145,7 +154,7 @@ public class MultiSelectionIcon extends AbstractRenderableFrame implements Click
 	}
 
 	public void showMousePressed(final GameUI gameUI, final Viewport uiViewport) {
-		final float ratio = this.focused ? 0.95f : 0.70f;
+		final float ratio = this.focused ? 0.95f : pressedRestRatio(0.70f);
 		final float newWidth = this.defaultWidth * ratio;
 		final float newHeight = this.defaultHeight * ratio;
 		innerSetDimensions(newWidth, newHeight);
@@ -159,7 +168,7 @@ public class MultiSelectionIcon extends AbstractRenderableFrame implements Click
 	}
 
 	public void showMouseReleased(final GameUI gameUI, final Viewport uiViewport) {
-		final float ratio = this.focused ? 1.00f : 0.75f;
+		final float ratio = this.focused ? 1.00f : restRatio();
 		final float newWidth = this.defaultWidth * ratio;
 		final float newHeight = this.defaultHeight * ratio;
 		innerSetDimensions(newWidth, newHeight);

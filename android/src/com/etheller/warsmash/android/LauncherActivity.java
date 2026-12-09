@@ -137,6 +137,8 @@ public class LauncherActivity extends AndroidApplication {
 	/** The campaign mission's result the Missions page shows instead of the chapters, until Continue or Back. */
 	GameResult campaignResult;
 	private boolean returnedUnexpectedly;
+	/** When the game that closed unexpectedly was started: a save made since then is its autosave. */
+	private long returnedLaunched;
 	Profiles profiles;
 	GlueBackdropRenderer renderer;
 	private View sceneView;
@@ -376,6 +378,7 @@ public class LauncherActivity extends AndroidApplication {
 		this.returned = LaunchContract.takeResult(this);
 		this.returnedUnexpectedly = this.returned == null ? LaunchContract.crashedSince(this, launched)
 				: this.returned.crashed();
+		this.returnedLaunched = launched;
 		if ((this.returned != null) && this.returned.crashed()) {
 			this.returned = null;
 		}
@@ -529,7 +532,23 @@ public class LauncherActivity extends AndroidApplication {
 		this.returned = null;
 		this.returnedUnexpectedly = false;
 		if (unexpectedly) {
-			this.dialogs.showMessage(getString(R.string.game_closed_title), getString(R.string.game_closed_line));
+			final long launched = this.returnedLaunched;
+			if (this.catalog == null) {
+				this.dialogs.showMessage(getString(R.string.game_closed_title), getString(R.string.game_closed_plain));
+			}
+			else {
+				// Only a game that saved has an autosave to point to; a melee game does not.
+				this.catalog.saves(saves -> {
+					boolean saved = false;
+					if (saves != null) {
+						for (final com.etheller.warsmash.launcher.GameCatalog.SaveEntry entry : saves) {
+							saved |= entry.saved >= launched;
+						}
+					}
+					this.dialogs.showMessage(getString(R.string.game_closed_title),
+							getString(saved ? R.string.game_closed_line : R.string.game_closed_plain));
+				});
+			}
 		}
 		else if ((result != null) && (result.loadFailure != null)) {
 			this.dialogs.showMessage(getString(R.string.game_cannot_load),
@@ -559,12 +578,8 @@ public class LauncherActivity extends AndroidApplication {
 		}
 	}
 
-	@SuppressWarnings("deprecation")
 	private void hideSystemBars() {
-		getWindow().getDecorView()
-				.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
-						| View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-						| View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+		SystemBars.hide(getWindow().getDecorView());
 	}
 
 	@Override

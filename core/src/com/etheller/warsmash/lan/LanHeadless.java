@@ -59,6 +59,8 @@ import net.warsmash.lan.transport.LanFaultInjector;
  * <li>-Dwarsmash.lan.lobbyquit=&lt;n&gt;: the host leaves the lobby (and the program ends) as soon as n humans are in
  * it, instead of starting the game; -Dwarsmash.lan.retire=1: a player that stops hands the game on the way a leaving
  * host does (see {@link LanSession#retire}) instead of closing at once;</li>
+ * <li>-Dwarsmash.lan.hitch=&lt;ms&gt;@&lt;step&gt;: at that step the game stands still for that long and then drops the
+ * game time it missed, as a slow frame of a drawn game does at its step limit (the game falls behind the host);</li>
  * <li>-Dwarsmash.lan.desync=&lt;step&gt;: at that step this player's game is changed (one gold more) so that its sums
  * differ from the others'; once in this program's life, or in every game it plays again with
  * -Dwarsmash.lan.desync.repeat=1 (a difference the replay reproduces: the player is given up);</li>
@@ -106,6 +108,8 @@ public final class LanHeadless {
 	private static boolean desyncDone;
 	private volatile boolean restarting;
 	private int crashAt = -1;
+	private int hitchAt = -1;
+	private long hitchMs;
 	private int chatAt = -1;
 	private String chatText = "";
 	private boolean resultLogged;
@@ -216,6 +220,11 @@ public final class LanHeadless {
 		}
 		this.leaveAt = Integer.getInteger("warsmash.lan.leave", -1);
 		this.crashAt = Integer.getInteger("warsmash.lan.crash", -1);
+		final String hitch = System.getProperty("warsmash.lan.hitch", "");
+		if (hitch.contains("@")) {
+			this.hitchMs = Long.parseLong(hitch.substring(0, hitch.indexOf('@')));
+			this.hitchAt = Integer.parseInt(hitch.substring(hitch.indexOf('@') + 1));
+		}
 		this.desyncAt = Integer.getInteger("warsmash.lan.desync", -1);
 		final String chat = System.getProperty("warsmash.lan.chat", "");
 		if (chat.indexOf(':') > 0) {
@@ -637,6 +646,10 @@ public final class LanHeadless {
 			Log.warn("LAN: changing this game at step " + tick + " to make it differ");
 			this.start.turnManager().simulation().getPlayer(this.start.viewSlot()).addGold(7);
 		}
+		if ((this.hitchAt >= 0) && (tick >= this.hitchAt) && !this.session.client().isCatchingUp()) {
+			this.hitchAt = -1;
+			hitch(tick);
+		}
 		if ((this.crashAt >= 0) && (tick >= this.crashAt)) {
 			Log.warn("LAN: crashing at step " + tick);
 			Runtime.getRuntime().halt(9);
@@ -691,6 +704,20 @@ public final class LanHeadless {
 		if ((this.botInterval > 0) && ((tick % this.botInterval) == 0) && (tick > 0) && !replaying) {
 			bot();
 		}
+	}
+
+	private void hitch(final int tick) {
+		final LockstepTurnManager turns = this.start.turnManager();
+		Log.warn("LAN: the game stands still for " + this.hitchMs + " ms at step " + tick + ", backlog "
+				+ turns.backlogSteps() + " steps");
+		try {
+			Thread.sleep(this.hitchMs);
+		}
+		catch (final InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+		turns.dropTimeDebt();
+		Log.warn("LAN: after the stand-still the backlog is " + turns.backlogSteps() + " steps");
 	}
 
 	private String localResult() {

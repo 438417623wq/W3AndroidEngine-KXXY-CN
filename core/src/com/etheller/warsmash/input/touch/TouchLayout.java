@@ -1,9 +1,9 @@
 package com.etheller.warsmash.input.touch;
 
 /**
- * How a finger or the pen is used on the world. Classic draws a selection box with a drag and gives orders by a double
- * tap, Double tap drags the camera with one finger and gives orders by a double tap, Smart drags the camera and gives
- * the order with a single tap.
+ * How a finger or the pen is used on the world. Classic draws a selection box with a drag and gives the order when a
+ * finger is held still, Double tap drags the camera with one finger and gives orders by a double tap, Smart drags the
+ * camera and gives the order with a single tap.
  */
 public enum TouchLayout {
 	CLASSIC("Classic", "Classic", "Classic", "classic", false),
@@ -40,6 +40,16 @@ public enum TouchLayout {
 	/** Whether one finger on the world drags the camera and only draws a box after a hold. */
 	public boolean oneFingerCamera() {
 		return this != CLASSIC;
+	}
+
+	/** Whether a finger held still on the world gives the order, as a right click, the moment the hold is recognized. */
+	public boolean longPressOrders() {
+		return this == CLASSIC;
+	}
+
+	/** Whether a second tap soon after a first one, close to it, gives the order. */
+	public boolean doubleTapOrders() {
+		return this == DOUBLE_TAP;
 	}
 
 	/** Whether a tap on the world gives the order at once. */

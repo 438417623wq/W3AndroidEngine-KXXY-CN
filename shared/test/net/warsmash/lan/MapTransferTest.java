@@ -216,6 +216,47 @@ class MapTransferTest {
 	}
 
 	@Test
+	void mapsKeptAsFoldersOnTheClientAreNotTakenForTheHostsFile() throws Exception {
+		final File map = MapTestFiles.writeMap(new File(dir("host"), "Camp01.w3m"), 200000, 25);
+		// The client keeps a map of that name as a folder of files, in its own folders and in the game data.
+		final File mine = dir("mine");
+		final File folderMap = new File(mine, "Maps/Custom/Camp01.w3m");
+		Files.write(dir("mine/Maps/Custom/Camp01.w3m").toPath().resolve("war3map.w3i"), new byte[200000]);
+		Files.write(folderMap.toPath().resolve("war3map.j"), new byte[16]);
+		final LanMapIndex.VirtualMaps data = new LanMapIndex.VirtualMaps() {
+			@Override
+			public List<String> pathsNamed(final String fileName) {
+				return Arrays.asList("Maps\\Campaign\\" + fileName);
+			}
+
+			@Override
+			public List<String> pathsOfSize(final long size) {
+				return Arrays.asList("Maps\\Campaign\\Other.w3m");
+			}
+
+			@Override
+			public File extract(final String path) {
+				return folderMap;
+			}
+
+			@Override
+			public long stamp() {
+				return 1;
+			}
+		};
+		this.env.startHost(hostConfig(map));
+		final File dl = dir("dl");
+		final LanClient.Config cfg = clientConfig("Thrall", dl, mine);
+		cfg.mapIndex.setVirtualMaps(data);
+		final MapRecorder rec = new MapRecorder();
+		this.env.join(cfg, rec);
+		waitFor("the map came from the host", 10000, () -> rec.state == LanClient.MAP_READY);
+		assertSameContent(map, rec.file);
+		assertOnlyThe(dl, "Camp01.w3m");
+		assertTrue(folderMap.isDirectory(), "the player's folder is untouched");
+	}
+
+	@Test
 	void aClientWithoutAMapIndexIsTreatedAsHavingTheMap() throws Exception {
 		final File map = MapTestFiles.writeMap(new File(dir("host"), "Legacy.w3x"), 100000, 23);
 		this.env.startHost(hostConfig(map));

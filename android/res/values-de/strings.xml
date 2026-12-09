@@ -363,7 +363,7 @@ Android installiert die Release-Version nicht über diese Kopie, weil sie mit ei
     <string name="options_layout_classic">Classic</string>
     <string name="options_layout_double_tap">Double tap</string>
     <string name="options_touch_layout_tip">How fingers and the pen give orders and move the camera; the pen button is a right click</string>
-    <string name="options_layout_classic_tip">Double tap gives the order, drag draws a selection box, two fingers move the camera</string>
+    <string name="options_layout_classic_tip">Halten gibt den Befehl, Ziehen zieht einen Auswahlrahmen, zwei Finger bewegen die Kamera</string>
     <string name="options_layout_double_tap_tip">Double tap gives the order, drag moves the camera, hold then drag draws a selection box</string>
     <string name="options_box_hold">Selection box hold</string>
     <string name="options_box_hold_tip">How long to hold before a drag draws a selection box (Double tap, Smart)</string>
@@ -396,6 +396,7 @@ Android installiert die Release-Version nicht über diese Kopie, weil sie mit ei
     <string name="options_source">Quelle</string>
     <string name="options_source_casc">Installiertes Spiel</string>
     <string name="options_source_folder">Extrahierter Ordner</string>
+    <string name="options_source_mpq">Warcraft III %1$s (MPQ)</string>
     <string name="options_folder">Ordner</string>
     <string name="options_version">Version</string>
     <string name="options_version_unknown">Von extrahierten Daten nicht angegeben</string>
@@ -458,6 +459,7 @@ Android installiert die Release-Version nicht über diese Kopie, weil sie mit ei
     <string name="game_unreadable">Die Spieldaten konnten nicht gelesen werden.</string>
     <string name="game_closed_title">Das Spiel wurde unerwartet beendet</string>
     <string name="game_closed_line">Starte es erneut; der letzte automatische Spielstand ist unter „Gespeichertes Spiel laden“.</string>
+    <string name="game_closed_plain">Starte es erneut.</string>
     <string name="game_not_started">Das Spiel konnte nicht gestartet werden.</string>
     <string name="game_map_unreadable">Die Karte konnte nicht gelesen werden.</string>
     <string name="map_issue_lua">Diese Karte verwendet ein Lua-Skript, und die Lua-Bibliothek ist auf diesem System nicht verfügbar.</string>
@@ -467,6 +469,7 @@ Android installiert die Release-Version nicht über diese Kopie, weil sie mit ei
     <string name="map_issue_replay_version">Die Wiederholung wurde mit einer anderen Version aufgezeichnet und wird in dieser Version nicht unterstützt.</string>
     <string name="map_issue_no_single_player">Diese Karte unterstützt keinen Einzelspielermodus.</string>
     <string name="map_issue_old_script">Diese Karte nutzt Skripttricks älterer Warcraft-III-Versionen (1.26-1.28) und kann nicht ausgeführt werden.</string>
+    <string name="map_issue_newer_data">Diese Karte benötigt neuere Spieldaten: Ihr Skript ruft Funktionen auf, die diese Spieldateien nicht haben.</string>
     <string name="map_tag_lua">Lua-Skript</string>
     <string name="map_tag_no_script">Kein Skript</string>
     <string name="map_tag_protected">Geschützt</string>
@@ -474,6 +477,7 @@ Android installiert die Release-Version nicht über diese Kopie, weil sie mit ei
     <string name="map_tag_replay_version">Nicht unterstützt</string>
     <string name="map_tag_no_single_player">Nur Mehrspieler</string>
     <string name="map_tag_old_script">Altes Skript</string>
+    <string name="map_tag_newer_data">Neuere Daten</string>
     <string name="game_cannot_load">Dieses Spiel kann nicht geladen werden</string>
     <string name="game_delete_save">Gespeichertes Spiel \'%1$s\' löschen?</string>
     <string name="game_import_map">Karte importieren…</string>
@@ -765,6 +769,8 @@ Android installiert die Release-Version nicht über diese Kopie, weil sie mit ei
     <string name="profile_mode_campaign">Kampagne</string>
     <string name="profile_win_percent" formatted="false">Siegquote</string>
     <string name="profile_xp_gain">+%1$d XP</string>
+    <string name="profile_recent_matches">Letzte Spiele</string>
+    <string name="profile_no_matches">Noch keine Spiele gespielt.</string>
     <string name="profile_level_n">Stufe %1$d</string>
     <string name="profile_level_up">Stufenaufstieg!</string>
     <string name="profile_achievement_unlocked">Erfolg freigeschaltet</string>

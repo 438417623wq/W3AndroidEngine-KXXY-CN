@@ -110,6 +110,9 @@ public class CAbilitySiphonMana extends CAbilityTargetSpellBase {
 		this.buffedTarget = targetUnit;
 		if (!friendly) {
 			startBonus(simulation, caster, kind);
+			// Measured on 1.29: Life Drain and Siphon Mana both raise the target's damaged event with no damage once
+			// the spell effect event has run.
+			targetUnit.fireSpellHitEvent(simulation, caster);
 		}
 		removeBeam();
 		// A negative duration keeps the beam until the channel ends instead of the lightning type's own duration.

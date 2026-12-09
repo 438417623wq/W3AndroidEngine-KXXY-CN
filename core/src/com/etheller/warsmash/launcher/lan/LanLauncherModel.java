@@ -213,6 +213,8 @@ public final class LanLauncherModel {
 	private boolean welcomed;
 	private String error;
 	private String ipError;
+	/** The connection was asked from the Join by IP dialog, which shows its own refusal. */
+	private boolean askedByIp;
 	private LanMessages.LobbyState lobbyState;
 	private LanLobbyView lobby;
 	private boolean ownReadyAsked;
@@ -611,6 +613,7 @@ public final class LanLauncherModel {
 			return;
 		}
 		this.ipError = null;
+		this.askedByIp = false;
 		connect(new InetSocketAddress(row.found.address, row.found.info.tcpPort),
 				row.rejoin ? rejoinKeyOf(row.id()) : null);
 	}
@@ -660,6 +663,7 @@ public final class LanLauncherModel {
 			return;
 		}
 		this.ipError = null;
+		this.askedByIp = true;
 		connect(address, null);
 	}
 
@@ -681,6 +685,9 @@ public final class LanLauncherModel {
 			LauncherLog.w("Unable to connect", e);
 			endSession();
 			this.ipError = LanText.connectFailed();
+			if (!this.askedByIp) {
+				this.error = this.ipError;
+			}
 			startBrowsing();
 		}
 	}
@@ -799,6 +806,7 @@ public final class LanLauncherModel {
 				LauncherLog.w("The game cannot be announced on the network", e);
 			}
 			this.hostingSince = System.currentTimeMillis();
+			this.askedByIp = false;
 			s.connect(clientConfig(), new InetSocketAddress("127.0.0.1", port));
 			return null;
 		}
@@ -1163,7 +1171,7 @@ public final class LanLauncherModel {
 		@Override
 		public void onReject(final LanMessages.Reject reject) {
 			final String text = LanText.reject(reject);
-			final boolean fromIp = LanLauncherModel.this.mode == Mode.JOIN;
+			final boolean fromIp = LanLauncherModel.this.askedByIp;
 			endSession();
 			LanLauncherModel.this.setMode(Mode.JOIN);
 			LanLauncherModel.this.ipError = text;
@@ -1195,6 +1203,9 @@ public final class LanLauncherModel {
 			LanLauncherModel.this.setMode(Mode.JOIN);
 			if (before) {
 				LanLauncherModel.this.ipError = LanText.connectFailed();
+				if (!LanLauncherModel.this.askedByIp) {
+					LanLauncherModel.this.error = LanText.connectFailed();
+				}
 			}
 			else {
 				LanLauncherModel.this.error = LanText.lostHost();

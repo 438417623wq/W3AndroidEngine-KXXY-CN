@@ -104,7 +104,10 @@ public interface TouchTarget {
 		return false;
 	}
 
-	/** The {@link TapOrders} role bits of the selection, 0 when it holds no unit of the player's that can move. */
+	/**
+	 * The {@link TapOrders} role bits of the selection, 0 when it holds no unit of the player's that can move or building
+	 * of the player's that sets a rally point.
+	 */
 	default int selectionRoles() {
 		return 0;
 	}
@@ -115,13 +118,6 @@ public interface TouchTarget {
 	 */
 	default boolean isOwnOrderTargetAt(final int screenX, final int screenY) {
 		return false;
-	}
-
-	/**
-	 * Gives the attack-move order at the point as an attack command and a left click give it, to the army of the
-	 * selection only; its other units get the smart order there.
-	 */
-	default void attackMoveAt(final int screenX, final int screenY) {
 	}
 
 	/**
@@ -149,6 +145,17 @@ public interface TouchTarget {
 	}
 
 	/**
+	 * A finger on the console of the Hero Arena scheme, in screen pixels with y down: the press, and the moves and the
+	 * lift of a finger whose press it took.
+	 *
+	 * @return whether the console takes the finger; one it does not take goes on to the gestures
+	 */
+	default boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
+			final float screenY, final long timeMillis) {
+		return false;
+	}
+
+	/**
 	 * The stick of the Hero Arena scheme, given on every frame while a finger leans on it past its middle, and once
 	 * more with held false when the finger lets go or comes back to the middle.
 	 *
@@ -164,10 +171,20 @@ public interface TouchTarget {
 	}
 
 	/**
-	 * A tap on the ring: selects the player's hero alone, as its hero key does, and brings the camera back to it in a
-	 * short glide, to follow it from then on.
+	 * A tap on the ring: brings the camera back to the player's hero in a short glide, to follow it from then on
+	 * unless another unit is selected for the stick; the selection stays as it is.
 	 */
 	default void touchCenterOnHero() {
+	}
+
+	/**
+	 * Clears the selection, for a hold released on open ground in the Smart scheme, where every tap on the ground is an
+	 * order.
+	 *
+	 * @return false when nothing was selected or selecting is off
+	 */
+	default boolean touchClearSelection() {
+		return false;
 	}
 
 	/**

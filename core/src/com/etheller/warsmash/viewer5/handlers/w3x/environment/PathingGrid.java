@@ -95,6 +95,14 @@ public class PathingGrid implements SavedAddedFields {
 	private short[] scriptFlags;
 	/** How many cells of {@link #scriptFlags} have a peon harvest flag set; zero lets a scripted-terrain query return at once. */
 	private int scriptedCells;
+	/**
+	 * The box around every cell that has had a peon harvest flag; a scripted-terrain query of a point away from it
+	 * (as most of a path search's queries are) returns without reading the flags around the point.
+	 */
+	private int scriptedMinX = Integer.MAX_VALUE;
+	private int scriptedMinY = Integer.MAX_VALUE;
+	private int scriptedMaxX = Integer.MIN_VALUE;
+	private int scriptedMaxY = Integer.MIN_VALUE;
 
 	public PathingGrid(final War3MapWpm terrainPathing, final float[] centerOffset) {
 		this.centerOffset = centerOffset;
@@ -144,6 +152,19 @@ public class PathingGrid implements SavedAddedFields {
 				}
 			}
 			this.scriptedCells = count;
+		}
+		if (fieldNames.contains("scriptedMinX") || fieldNames.contains("scriptFlags")) {
+			this.scriptedMinX = Integer.MAX_VALUE;
+			this.scriptedMinY = Integer.MAX_VALUE;
+			this.scriptedMaxX = Integer.MIN_VALUE;
+			this.scriptedMaxY = Integer.MIN_VALUE;
+			if (this.scriptFlags != null) {
+				for (int index = 0; index < this.scriptFlags.length; index++) {
+					if ((this.scriptFlags[index] & (SCRIPT_PEON_BLOCKED | SCRIPT_PEON_OPEN)) != 0) {
+						includeScriptedCell(index % this.pathingGridSizes[0], index / this.pathingGridSizes[0]);
+					}
+				}
+			}
 		}
 	}
 
@@ -631,11 +652,19 @@ public class PathingGrid implements SavedAddedFields {
 		if ((before & peonMask) == 0) {
 			if ((after & peonMask) != 0) {
 				this.scriptedCells++;
+				includeScriptedCell(cellX, cellY);
 			}
 		}
 		else if ((after & peonMask) == 0) {
 			this.scriptedCells--;
 		}
+	}
+
+	private void includeScriptedCell(final int cellX, final int cellY) {
+		this.scriptedMinX = Math.min(this.scriptedMinX, cellX);
+		this.scriptedMinY = Math.min(this.scriptedMinY, cellY);
+		this.scriptedMaxX = Math.max(this.scriptedMaxX, cellX);
+		this.scriptedMaxY = Math.max(this.scriptedMaxY, cellY);
 	}
 
 	/** Whether a script has changed the walkability of a pathing cell within the given cells of a point. */
@@ -645,6 +674,10 @@ public class PathingGrid implements SavedAddedFields {
 		}
 		final int centerX = getCellX(x);
 		final int centerY = getCellY(y);
+		if (((centerX + cells) < this.scriptedMinX) || ((centerX - cells) > this.scriptedMaxX)
+				|| ((centerY + cells) < this.scriptedMinY) || ((centerY - cells) > this.scriptedMaxY)) {
+			return false;
+		}
 		for (int cellY = centerY - cells; cellY <= (centerY + cells); cellY++) {
 			for (int cellX = centerX - cells; cellX <= (centerX + cells); cellX++) {
 				if (isCellInside(cellX, cellY) && ((this.scriptFlags[(cellY * this.pathingGridSizes[0])

@@ -363,7 +363,7 @@ Android will not install the release over this copy, because it is signed with a
     <string name="options_layout_classic">Classic</string>
     <string name="options_layout_double_tap">Double tap</string>
     <string name="options_touch_layout_tip">How fingers and the pen give orders and move the camera; the pen button is a right click</string>
-    <string name="options_layout_classic_tip">Double tap gives the order, drag draws a selection box, two fingers move the camera</string>
+    <string name="options_layout_classic_tip">Hold gives the order, drag draws a selection box, two fingers move the camera</string>
     <string name="options_layout_double_tap_tip">Double tap gives the order, drag moves the camera, hold then drag draws a selection box</string>
     <string name="options_box_hold">Selection box hold</string>
     <string name="options_box_hold_tip">How long to hold before a drag draws a selection box (Double tap, Smart)</string>
@@ -396,6 +396,7 @@ Android will not install the release over this copy, because it is signed with a
     <string name="options_source">Source</string>
     <string name="options_source_casc">Installed game</string>
     <string name="options_source_folder">Extracted folder</string>
+    <string name="options_source_mpq">Warcraft III %1$s (MPQ)</string>
     <string name="options_folder">Folder</string>
     <string name="options_version">Version</string>
     <string name="options_version_unknown">Not stated by extracted data</string>
@@ -458,6 +459,7 @@ Android will not install the release over this copy, because it is signed with a
     <string name="game_unreadable">The game data could not be read.</string>
     <string name="game_closed_title">The game closed unexpectedly</string>
     <string name="game_closed_line">Start it again; the last autosave is in Load Saved Game.</string>
+    <string name="game_closed_plain">Start it again.</string>
     <string name="game_not_started">The game could not be started.</string>
     <string name="game_map_unreadable">The map could not be read.</string>
     <string name="map_issue_lua">This map uses a Lua script, and the Lua library is not available on this system.</string>
@@ -467,6 +469,7 @@ Android will not install the release over this copy, because it is signed with a
     <string name="map_issue_replay_version">The replay was recorded with another version and is not supported in this version.</string>
     <string name="map_issue_no_single_player">This map does not support single player.</string>
     <string name="map_issue_old_script">This map uses script tricks from older Warcraft III versions (1.26-1.28) and cannot run.</string>
+    <string name="map_issue_newer_data">This map needs newer game data: its script calls functions these game files do not have.</string>
     <string name="map_tag_lua">Lua script</string>
     <string name="map_tag_no_script">No script</string>
     <string name="map_tag_protected">Protected</string>
@@ -474,6 +477,7 @@ Android will not install the release over this copy, because it is signed with a
     <string name="map_tag_replay_version">Not supported</string>
     <string name="map_tag_no_single_player">Multiplayer only</string>
     <string name="map_tag_old_script">Old script</string>
+    <string name="map_tag_newer_data">Newer data</string>
     <string name="game_cannot_load">Cannot load this game</string>
     <string name="game_delete_save">Delete the saved game \'%1$s\'?</string>
     <string name="game_import_map">Import map…</string>
@@ -767,6 +771,8 @@ Android will not install the release over this copy, because it is signed with a
     <string name="profile_mode_campaign">Campaign</string>
     <string name="profile_win_percent" formatted="false">Win %</string>
     <string name="profile_xp_gain">+%1$d XP</string>
+    <string name="profile_recent_matches">Recent Matches</string>
+    <string name="profile_no_matches">No games played yet.</string>
     <string name="profile_level_n">Level %1$d</string>
     <string name="profile_level_up">Level Up!</string>
     <string name="profile_achievement_unlocked">Achievement Unlocked</string>

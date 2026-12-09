@@ -562,6 +562,46 @@ class LanLauncherModelTest {
 	}
 
 	@Test
+	void aRefusedJoinFromTheListIsSaidOnThePage() throws Exception {
+		final LanSession other = new LanSession(new LanTimings(), this.network);
+		try {
+			final net.warsmash.lan.host.LanHost.Config hc = new net.warsmash.lan.host.LanHost.Config();
+			hc.engineVersion = "test";
+			hc.buildCommit = "abc";
+			hc.dataChecksum = 8;
+			hc.options.gameName = "Other Data";
+			hc.map = this.env.mapIndex().describe(map());
+			hc.mapFile = map();
+			hc.maxSlots = 4;
+			hc.port = 0;
+			hc.commandValidator = new com.etheller.warsmash.lan.LanCommandValidator();
+			other.openHost(hc);
+			other.announce();
+
+			this.model = new LanLauncherModel(this.env);
+			this.model.showJoin();
+			until("the game in the list", () -> {
+				this.model.update(0);
+				return !this.model.games().isEmpty();
+			});
+			this.model.join(this.model.games().get(0));
+			until("the refusal", () -> !this.model.inSession());
+			final String refused = LanText.reject(new LanMessages.Reject(LanProtocol.REJECT_DATA, ""));
+			assertEquals(refused, this.model.takeError());
+			assertEquals(LanLauncherModel.Mode.JOIN, this.model.mode());
+
+			// From the Join by IP dialog the refusal stays in the dialog.
+			this.model.joinByIp("127.0.0.1:" + other.host().port());
+			until("the refusal by address", () -> !this.model.inSession() && this.model.ipError() != null);
+			assertEquals(refused, this.model.ipError());
+			assertNull(this.model.takeError());
+		}
+		finally {
+			other.close();
+		}
+	}
+
+	@Test
 	void addressesAreParsed() {
 		assertEquals(new InetSocketAddress("192.168.1.40", 6112), LanLauncherModel.parseAddress("192.168.1.40"));
 		assertEquals(new InetSocketAddress("192.168.1.40", 7000), LanLauncherModel.parseAddress(" 192.168.1.40:7000 "));

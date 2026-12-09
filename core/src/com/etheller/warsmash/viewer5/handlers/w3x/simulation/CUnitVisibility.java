@@ -106,9 +106,13 @@ final class CUnitVisibility {
 									&& !sourcePlayer.hasAlliance(self.fakePlayerIndex, CAllianceType.PASSIVE))
 							|| (friendAllowed
 									&& sourcePlayer.hasAlliance(self.fakePlayerIndex, CAllianceType.SHARED_SPELLS))) {
-						if (!targetsAllowed.contains(CTargetType.MECHANICAL)
+						// Measured on 1.29: a set naming both of an excluding pair ("mechanical,organic", "hero,nonhero")
+						// allows both, like "ancient,nonancient".
+						final boolean anyMechanicalness = targetsAllowed.contains(CTargetType.MECHANICAL)
+								&& targetsAllowed.contains(CTargetType.ORGANIC);
+						if (anyMechanicalness || !targetsAllowed.contains(CTargetType.MECHANICAL)
 								|| self.classifications.contains(CUnitClassification.MECHANICAL)) {
-							if (!targetsAllowed.contains(CTargetType.ORGANIC)
+							if (anyMechanicalness || !targetsAllowed.contains(CTargetType.ORGANIC)
 									|| !self.classifications.contains(CUnitClassification.MECHANICAL)) {
 								// "ancient,nonancient" (Finger of Death) allows both, like the alliance flags.
 								final boolean anyAncientness = targetsAllowed.contains(CTargetType.ANCIENT)
@@ -122,8 +126,11 @@ final class CUnitVisibility {
 												|| !targetsAllowed.contains(CTargetType.INVULNERABLE)))
 												|| (invulnerable
 														&& targetsAllowed.contains(CTargetType.INVULNERABLE))) {
-											if (!targetsAllowed.contains(CTargetType.HERO) || (self.getHeroData() != null)) {
-												if (!targetsAllowed.contains(CTargetType.NONHERO)
+											final boolean anyHeroness = targetsAllowed.contains(CTargetType.HERO)
+													&& targetsAllowed.contains(CTargetType.NONHERO);
+											if (anyHeroness || !targetsAllowed.contains(CTargetType.HERO)
+													|| (self.getHeroData() != null)) {
+												if (anyHeroness || !targetsAllowed.contains(CTargetType.NONHERO)
 														|| (self.getHeroData() == null)) {
 													if (self.isDead()) {
 														if (self.isRaisable() && self.isDecays() && self.isUsableCorpse()) {

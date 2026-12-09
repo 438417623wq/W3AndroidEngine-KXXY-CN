@@ -96,6 +96,25 @@ final class HeroBarIcon extends MultiSelectionIcon {
 		}
 	}
 
+	/** Hero bar buttons rest at their full size, unlike the shrunk unfocused icons of a selection. */
+	@Override
+	protected float restRatio() {
+		return 1f;
+	}
+
+	/** The bars keep the width and height ratios of the bar layout, so a pressed button returns to it exactly. */
+	@Override
+	protected void innerSetDimensions(final float newWidth, final float newHeight) {
+		getIconFrame().setWidth(newWidth);
+		getIconFrame().setHeight(newHeight);
+		if (getHpBarFrame() != null) {
+			getHpBarFrame().setWidth(newWidth);
+			getHpBarFrame().setHeight(newHeight * HP_BAR_HEIGHT_RATIO);
+			getManaBarFrame().setWidth(newWidth);
+			getManaBarFrame().setHeight(newHeight * HP_BAR_HEIGHT_RATIO);
+		}
+	}
+
 	@Override
 	protected void innerPositionBounds(final GameUI gameUI, final Viewport viewport) {
 		super.innerPositionBounds(gameUI, viewport);

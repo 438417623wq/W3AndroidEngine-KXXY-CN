@@ -48,6 +48,11 @@ final class ProfileMatchesPage extends ProfileViews {
 		super(activity);
 	}
 
+	/** Binds the page to a profile's data, for the game lines the Summary borrows from it. */
+	void bind(final ProfileData data) {
+		this.data = data;
+	}
+
 	/**
 	 * @param rebuild shows the tab again, after the filter changed
 	 */
@@ -218,7 +223,7 @@ final class ProfileMatchesPage extends ProfileViews {
 		return ProfileLogic.count(this.data.games, filter == null ? null : kindOrRace, filter == null ? kindOrRace : filter);
 	}
 
-	private String modeName(final ProfileGame game) {
+	String modeName(final ProfileGame game) {
 		if (game.campaign()) {
 			return getString(R.string.profile_mode_campaign);
 		}
@@ -230,7 +235,7 @@ final class ProfileMatchesPage extends ProfileViews {
 	}
 
 	/** The name a game is listed under: the mission of a campaign game, else the map's name, else its file. */
-	private CharSequence matchName(final ProfileGame game) {
+	CharSequence matchName(final ProfileGame game) {
 		if (game.campaign() && !game.customCampaign) {
 			final CampaignMission mission = missionOf(game.mapKey);
 			if (mission != null) {
@@ -254,7 +259,7 @@ final class ProfileMatchesPage extends ProfileViews {
 		return ProfileLogic.missionOf(this.activity.campaigns == null ? null : this.activity.campaigns.catalog, mapKey);
 	}
 
-	private String xpText(final ProfileGame game) {
+	String xpText(final ProfileGame game) {
 		if (game.xp < 0) {
 			return "–";
 		}
@@ -276,7 +281,7 @@ final class ProfileMatchesPage extends ProfileViews {
 	}
 
 	/** The tip of a game's experience: how it was made of the factors, or why it is none. */
-	private String xpTip(final ProfileGame game) {
+	String xpTip(final ProfileGame game) {
 		if (game.xp == 0) {
 			return noXpReason(game);
 		}

@@ -15,6 +15,7 @@ import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.interpreter.ast.scope.trigger.RemovableTriggerEvent;
 import com.etheller.interpreter.ast.scope.trigger.Trigger;
 import com.etheller.interpreter.ast.scope.variableevent.CLimitOp;
+import com.etheller.interpreter.ast.util.GoneFromGame;
 import com.etheller.warsmash.util.ArgbImage;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.util.WarsmashConstants;
@@ -31,6 +32,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid.Pathin
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedComponent;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitStateListener.CUnitStateNotifier;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.tinker.CAbilityEngineeringUpgrade;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityDisableType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityVisitor;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.GetAbilityByRawcodeVisitor;
@@ -122,7 +124,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitAcquisition.Au
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitOrders.UseAbilityOnTargetByIdVisitor;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitPlacement.RegionCheckerImpl;
 
-public class CUnit extends CWidget {
+public class CUnit extends CWidget implements GoneFromGame {
 	static final int CHEESY_UNIQUE_NUMBER = 1337;
 	// The original game's free cell search for a unit covers 63 x 63 cells, 31 rings round the point.
 	static final int UNIT_PLACE_SEARCH_CELLS = 63 * 63;
@@ -140,6 +142,9 @@ public class CUnit extends CWidget {
 	/** Team color a script gave the unit with SetUnitColor, or -1 while it shows its owner's color. */
 	@SavedDefault("-1")
 	private int teamColorOverride = -1;
+	/** The game step a spell last gave the unit to another player, -1 for never; read by interfaces only. */
+	@SavedTransient
+	private transient int spellOwnerChangeStep = -1;
 	private int finalSpeed;
 
 
@@ -245,6 +250,15 @@ public class CUnit extends CWidget {
 	private boolean limitedMagicImmune = false;
 	/** The order a structure reads as its current one while the events of that order run; 0 outside them. */
 	private int eventOrderId;
+	// Measured on 1.29: a Channel ability that answers to "channel" by script reports that id as its order. The alias
+	// of the order the unit is on is state (it shapes what the order events and GetUnitCurrentOrder say after a load);
+	// the pending one only lives inside one order native and is empty between steps.
+	private int orderAliasFrom;
+	private int orderAliasTo;
+	@SavedTransient
+	private int pendingOrderAliasFrom;
+	@SavedTransient
+	private int pendingOrderAliasTo;
 	private final boolean selectable = false;
 	static final Rectangle callForHelpRect = new Rectangle();
 	static final float CREEP_ALERT_RADIUS = 800f;
@@ -593,6 +607,7 @@ public class CUnit extends CWidget {
 		} else {
 			ability.onAdd(simulation, this);
 		}
+		CAbilityEngineeringUpgrade.onAbilityAdded(simulation, this, ability);
 		this.stateNotifier.abilitiesChanged();
 	}
 
@@ -1072,6 +1087,16 @@ public class CUnit extends CWidget {
 		if ((this.teamColorOverride == -1) && (newPlayerIndex != this.playerIndex)) {
 			this.teamColorOverride = simulation.getPlayer(this.playerIndex).getColor();
 		}
+	}
+
+	/** Notes that a spell of its new owner's units (Charm, Control Magic, Possession, Animate Dead) took the unit now. */
+	public void markTakenBySpell(final CSimulation simulation) {
+		this.spellOwnerChangeStep = simulation.getGameTurnTick();
+	}
+
+	/** The game step a spell last gave the unit to another player, -1 for never. */
+	public int getSpellOwnerChangeStep() {
+		return this.spellOwnerChangeStep;
 	}
 
 	public void changeOwner(final CSimulation simulation, final int newPlayerIndex, final boolean changeColor) {
@@ -1663,7 +1688,11 @@ public class CUnit extends CWidget {
 	}
 
 	public void heal(final CSimulation game, final float lifeToRegain) {
-		setLife(game, Math.min(getLife() + (lifeToRegain * this.healingReceivedFactor), getMaximumLife()));
+		// Measured: an ethereal unit gains EtherealHealBonus times what heals give it, Heal and Holy Light alike.
+		final float bonus = (lifeToRegain > 0) && isUnitType(CUnitTypeJass.ETHEREAL)
+				? game.getGameplayConstants().getEtherealHealBonus()
+				: 1f;
+		setLife(game, Math.min(getLife() + (lifeToRegain * bonus * this.healingReceivedFactor), getMaximumLife()));
 	}
 
 	public void addHealingReceivedFactor(final float factor) {
@@ -2119,6 +2148,28 @@ public class CUnit extends CWidget {
 		this.eventOrderId = eventOrderId;
 	}
 
+	/** The next order given to the unit reports the order id {@code from} as {@code to}; until {@link #disarmOrderAlias}. */
+	public void armOrderAlias(final int from, final int to) {
+		this.pendingOrderAliasFrom = from;
+		this.pendingOrderAliasTo = to;
+	}
+
+	public void disarmOrderAlias() {
+		this.pendingOrderAliasFrom = 0;
+		this.pendingOrderAliasTo = 0;
+	}
+
+	/** A new order replaces the alias of the one before it. */
+	void adoptOrderAlias() {
+		this.orderAliasFrom = this.pendingOrderAliasFrom;
+		this.orderAliasTo = this.pendingOrderAliasTo;
+	}
+
+	/** The id a script and the order events see for the unit's order with this id. */
+	public int reportedOrderId(final int orderId) {
+		return ((this.orderAliasFrom != 0) && (orderId == this.orderAliasFrom)) ? this.orderAliasTo : orderId;
+	}
+
 	public void cancelLastBuildQueueItem(final CSimulation game) {
 		CUnitProduction.cancelLastBuildQueueItem(this, game);
 	}
@@ -2496,6 +2547,11 @@ public class CUnit extends CWidget {
 	 * scripts then read type 0, position 0, no owner and not hidden.
 	 */
 	public boolean isRemovedFromGame() {
+		return this.removedFromGame;
+	}
+
+	@Override
+	public boolean isGoneFromGame() {
 		return this.removedFromGame;
 	}
 
@@ -3115,6 +3171,13 @@ public class CUnit extends CWidget {
 	/** Whether the unit is a corpse raised by Animate Dead, which counts for neither food nor its player's units. */
 	public boolean isAnimatedCorpse() {
 		return this.death.animatedCorpse;
+	}
+
+	/** Whether the auras the unit carries reach others: illusions and raised corpses hand them out only if the constants say so. */
+	public boolean bestowsAuras(final CSimulation game) {
+		final CGameplayConstants constants = game.getGameplayConstants();
+		return (!isIllusion() || constants.isIllusionsBestowAuras())
+				&& (!isAnimatedCorpse() || constants.isAnimatedUnitsBestowAuras());
 	}
 
 	public void setRaisable(final boolean raisable) {

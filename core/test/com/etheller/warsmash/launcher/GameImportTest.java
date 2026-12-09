@@ -368,19 +368,91 @@ class GameImportTest {
 	}
 
 	@Test
-	void theImportTailPutsTheBuildInPlaceAndKeepsTheGraphicsSets() throws IOException {
+	void theImportTailPutsTheBuildInPlaceAndLeavesNothingOfTheOldPackage() throws IOException {
 		final File target = new File(this.temp, "data");
 		touch(new File(target, "stale.txt"), 1);
+		touch(new File(target, LayeredDataSource.DE_PACKAGE + "/units/a.mdx"), 4);
 		touch(new File(target, LayeredDataSource.HD_PACKAGE + "/units/a.mdx"), 4);
+		touch(new File(target, "_locales/deDE.w3mod/ui/a.txt"), 4);
 		final File staging = GameImport.staging(target);
 		Files.write(touch(staging, "ui/WorldEditGameStrings.txt"), "[WorldEditStrings]\n".getBytes(StandardCharsets.UTF_8));
 		Files.write(touch(staging, "units/UnitData.slk"), "ID;PWXL;N;E\n".getBytes(StandardCharsets.UTF_8));
 		DataPackage.commitStaged(staging, target);
 		assertFalse(staging.exists());
-		assertFalse(new File(target, "stale.txt").exists());
-		assertTrue(new File(target, "units/UnitData.slk").isFile());
-		assertTrue(new File(target, LayeredDataSource.HD_PACKAGE + "/units/a.mdx").isFile());
+		assertEquals(java.util.Arrays.asList("ui/WorldEditGameStrings.txt", "units/UnitData.slk"), filesBelow(target));
 		assertFalse(new File(this.temp, "data.old").exists());
+	}
+
+	@Test
+	void aZipImportStillKeepsTheGraphicsSetsOfTheOldFolder() throws IOException {
+		final File target = new File(this.temp, "data");
+		touch(new File(target, "stale.txt"), 1);
+		touch(new File(target, LayeredDataSource.HD_PACKAGE + "/units/a.mdx"), 4);
+		final File staging = GameImport.staging(target);
+		Files.write(touch(staging, "units/UnitData.slk"), "ID;PWXL;N;E\n".getBytes(StandardCharsets.UTF_8));
+		Files.write(touch(staging, "ui/WorldEditGameStrings.txt"), ("[WorldEditStrings]\n").getBytes(StandardCharsets.UTF_8));
+		DataPackage.commitStaged(staging, target, true);
+		assertFalse(new File(target, "stale.txt").exists());
+		assertTrue(new File(target, LayeredDataSource.HD_PACKAGE + "/units/a.mdx").isFile());
+		assertTrue(new File(target, "units/UnitData.slk").isFile());
+	}
+
+	@Test
+	void anImportThatStoppedBetweenTheRenamesGivesTheOldPackageBackBeforeTheNextOne() throws IOException {
+		final File target = new File(this.temp, "data");
+		final File old = new File(this.temp, "data.old");
+		touch(new File(old, "units/UnitData.slk"), 7);
+		touch(new File(old, LayeredDataSource.DE_PACKAGE + "/units/a.mdx"), 4);
+		final File staging = GameImport.staging(target);
+		// The next build is not game data: it is refused, and the old package is the target again, whole.
+		touch(new File(staging, "readme.txt"), 1);
+		assertThrows(DataPackage.ImportException.class, () -> DataPackage.commitStaged(staging, target));
+		assertTrue(new File(target, "units/UnitData.slk").isFile());
+		assertTrue(new File(target, LayeredDataSource.DE_PACKAGE + "/units/a.mdx").isFile());
+		assertFalse(old.exists());
+		// A good build then replaces it without the old sets.
+		DataPackage.deleteTree(staging);
+		final File good = GameImport.staging(target);
+		Files.write(touch(good, "units/UnitData.slk"), "ID;PWXL;N;E\n".getBytes(StandardCharsets.UTF_8));
+		Files.write(touch(good, "ui/WorldEditGameStrings.txt"), "[WorldEditStrings]\n".getBytes(StandardCharsets.UTF_8));
+		DataPackage.commitStaged(good, target);
+		assertEquals(java.util.Arrays.asList("ui/WorldEditGameStrings.txt", "units/UnitData.slk"), filesBelow(target));
+	}
+
+	@Test
+	void anOldFolderLeftBesideAFinishedSwapIsNotMergedIntoTheNewPackage() throws IOException {
+		final File target = new File(this.temp, "data");
+		final File old = new File(this.temp, "data.old");
+		touch(new File(target, "units/UnitData.slk"), 1);
+		touch(new File(old, LayeredDataSource.DE_PACKAGE + "/units/a.mdx"), 4);
+		final File staging = GameImport.staging(target);
+		Files.write(touch(staging, "units/UnitData.slk"), "ID;PWXL;N;E\n".getBytes(StandardCharsets.UTF_8));
+		Files.write(touch(staging, "ui/WorldEditGameStrings.txt"), "[WorldEditStrings]\n".getBytes(StandardCharsets.UTF_8));
+		DataPackage.commitStaged(staging, target);
+		assertEquals(java.util.Arrays.asList("ui/WorldEditGameStrings.txt", "units/UnitData.slk"), filesBelow(target));
+		assertFalse(old.exists());
+	}
+
+	/** The files below a folder as "a/b.txt" paths in name order, folders not listed. */
+	private static List<String> filesBelow(final File folder) {
+		final List<String> found = new java.util.ArrayList<>();
+		collect(folder, "", found);
+		java.util.Collections.sort(found);
+		return found;
+	}
+
+	private static void collect(final File folder, final String prefix, final List<String> found) {
+		final File[] children = folder.listFiles();
+		if (children == null) {
+			return;
+		}
+		for (final File child : children) {
+			if (child.isDirectory()) {
+				collect(child, prefix + child.getName() + "/", found);
+			} else {
+				found.add(prefix + child.getName());
+			}
+		}
 	}
 
 	@Test

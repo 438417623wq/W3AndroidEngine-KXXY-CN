@@ -363,7 +363,7 @@ Android nie zainstaluje wydania nad tą kopią, ponieważ jest podpisana innym k
     <string name="options_layout_classic">Classic</string>
     <string name="options_layout_double_tap">Double tap</string>
     <string name="options_touch_layout_tip">How fingers and the pen give orders and move the camera; the pen button is a right click</string>
-    <string name="options_layout_classic_tip">Double tap gives the order, drag draws a selection box, two fingers move the camera</string>
+    <string name="options_layout_classic_tip">Przytrzymanie wydaje rozkaz, przeciągnięcie rysuje ramkę zaznaczenia, dwa palce przesuwają kamerę</string>
     <string name="options_layout_double_tap_tip">Double tap gives the order, drag moves the camera, hold then drag draws a selection box</string>
     <string name="options_box_hold">Selection box hold</string>
     <string name="options_box_hold_tip">How long to hold before a drag draws a selection box (Double tap, Smart)</string>
@@ -396,6 +396,7 @@ Android nie zainstaluje wydania nad tą kopią, ponieważ jest podpisana innym k
     <string name="options_source">Źródło</string>
     <string name="options_source_casc">Zainstalowana gra</string>
     <string name="options_source_folder">Wyodrębniony folder</string>
+    <string name="options_source_mpq">Warcraft III %1$s (MPQ)</string>
     <string name="options_folder">Folder</string>
     <string name="options_version">Wersja</string>
     <string name="options_version_unknown">Nie podano w wyodrębnionych danych</string>
@@ -458,6 +459,7 @@ Android nie zainstaluje wydania nad tą kopią, ponieważ jest podpisana innym k
     <string name="game_unreadable">Nie udało się odczytać danych gry.</string>
     <string name="game_closed_title">Gra nieoczekiwanie się zamknęła</string>
     <string name="game_closed_line">Uruchom ją ponownie; ostatni autozapis jest w Wczytaj zapisaną grę.</string>
+    <string name="game_closed_plain">Uruchom ją ponownie.</string>
     <string name="game_not_started">Nie udało się uruchomić gry.</string>
     <string name="game_map_unreadable">Nie udało się odczytać mapy.</string>
     <string name="map_issue_lua">Ta mapa używa skryptu Lua, a biblioteka Lua nie jest dostępna w tym systemie.</string>
@@ -467,6 +469,7 @@ Android nie zainstaluje wydania nad tą kopią, ponieważ jest podpisana innym k
     <string name="map_issue_replay_version">Powtórka została nagrana w innej wersji i nie jest obsługiwana w tej wersji.</string>
     <string name="map_issue_no_single_player">Ta mapa nie obsługuje trybu jednego gracza.</string>
     <string name="map_issue_old_script">Ta mapa używa sztuczek skryptowych ze starszych wersji Warcraft III (1.26-1.28) i nie może zostać uruchomiona.</string>
+    <string name="map_issue_newer_data">Ta mapa wymaga nowszych danych gry: jej skrypt wywołuje funkcje, których te pliki nie mają.</string>
     <string name="map_tag_lua">Skrypt Lua</string>
     <string name="map_tag_no_script">Brak skryptu</string>
     <string name="map_tag_protected">Chroniona</string>
@@ -474,6 +477,7 @@ Android nie zainstaluje wydania nad tą kopią, ponieważ jest podpisana innym k
     <string name="map_tag_replay_version">Nieobsługiwana</string>
     <string name="map_tag_no_single_player">Tylko wieloosobowa</string>
     <string name="map_tag_old_script">Stary skrypt</string>
+    <string name="map_tag_newer_data">Nowsze dane</string>
     <string name="game_cannot_load">Nie można wczytać tej gry</string>
     <string name="game_delete_save">Usunąć zapisaną grę \'%1$s\'?</string>
     <string name="game_import_map">Importuj mapę…</string>
@@ -765,6 +769,8 @@ Android nie zainstaluje wydania nad tą kopią, ponieważ jest podpisana innym k
     <string name="profile_mode_campaign">Kampania</string>
     <string name="profile_win_percent" formatted="false">% zwycięstw</string>
     <string name="profile_xp_gain">+%1$d XP</string>
+    <string name="profile_recent_matches">Ostatnie mecze</string>
+    <string name="profile_no_matches">Nie rozegrano jeszcze żadnych gier.</string>
     <string name="profile_level_n">Poziom %1$d</string>
     <string name="profile_level_up">Awans na poziom!</string>
     <string name="profile_achievement_unlocked">Osiągnięcie odblokowane</string>

@@ -369,12 +369,12 @@ final class ProfileAchievementsPage extends ProfileViews {
 	}
 
 	/** The picture of an achievement: its reward portrait (Reforged), else the nearest classic command button. */
-	private Bitmap achievementArt(final AchievementDefs.Def def) {
+	Bitmap achievementArt(final AchievementDefs.Def def) {
 		return bitmapOf(ProfileLogic.achievementFile(this.data, def, this.activity.art.reforged(), this.activity.art::has));
 	}
 
 	/** The name of an achievement: the game's name of its reward, else one made from its rule. */
-	private String nameOf(final AchievementDefs.Def def) {
+	String nameOf(final AchievementDefs.Def def) {
 		final String key = AchievementRules.textKey(def.id);
 		final String named = key == null ? null : this.activity.art.string(key + "_NAME", null);
 		if (named != null) {
@@ -426,7 +426,7 @@ final class ProfileAchievementsPage extends ProfileViews {
 	}
 
 	/** What a long press shows: the name, what it asks, how far it has come and how the wins are counted. */
-	private String tipOf(final AchievementDefs.Def def) {
+	String tipOf(final AchievementDefs.Def def) {
 		final StringBuilder tip = new StringBuilder(nameOf(def));
 		final String key = AchievementRules.textKey(def.id);
 		String description = key == null ? null : this.activity.art.string(key + "_DESC", null);

@@ -239,6 +239,11 @@ class TouchRouterFlowTest {
 		TouchInputRouter.install(this.router);
 	}
 
+	private void startDoubleTap() {
+		start(ControlScheme.TOUCH);
+		this.router.setTouchLayout(TouchLayout.DOUBLE_TAP);
+	}
+
 	private void send(final PointerEvent.Tool tool, final PointerEvent.Action action, final float x, final float y,
 			final int buttons, final long time) {
 		this.clock.set(time);
@@ -257,7 +262,7 @@ class TouchRouterFlowTest {
 
 	@Test
 	void doubleTapOnGroundGivesTheRightClick() {
-		start(ControlScheme.TOUCH);
+		startDoubleTap();
 		finger(PointerEvent.Action.DOWN, 1000);
 		finger(PointerEvent.Action.UP, 1060);
 		finger(PointerEvent.Action.DOWN, 1200);
@@ -268,7 +273,7 @@ class TouchRouterFlowTest {
 
 	@Test
 	void doubleTapWhoseSecondTapLastsPastTheWindowStillGivesTheRightClick() {
-		start(ControlScheme.TOUCH);
+		startDoubleTap();
 		finger(PointerEvent.Action.DOWN, 1000);
 		finger(PointerEvent.Action.UP, 1060);
 		idle(1130);
@@ -282,7 +287,7 @@ class TouchRouterFlowTest {
 
 	@Test
 	void doubleTapOnAnEnemyWhoseSecondTapLastsPastTheWindowGivesTheRightClick() {
-		start(ControlScheme.TOUCH);
+		startDoubleTap();
 		this.screen.kind = PointKind.ENEMY;
 		finger(PointerEvent.Action.DOWN, 1000);
 		finger(PointerEvent.Action.UP, 1060);
@@ -323,7 +328,7 @@ class TouchRouterFlowTest {
 
 	@Test
 	void doubleTapOnAnEnemyGivesOnlyTheRightClick() {
-		start(ControlScheme.TOUCH);
+		startDoubleTap();
 		this.screen.kind = PointKind.ENEMY;
 		finger(PointerEvent.Action.DOWN, 1000);
 		finger(PointerEvent.Action.UP, 1060);
@@ -367,7 +372,7 @@ class TouchRouterFlowTest {
 
 	@Test
 	void penTapWithoutTheButtonFollowsTheTouchLayoutLikeAFinger() {
-		start(ControlScheme.TOUCH);
+		startDoubleTap();
 		this.screen.kind = PointKind.ENEMY;
 		pen(PointerEvent.Action.DOWN, 0, 1010);
 		pen(PointerEvent.Action.UP, 0, 1060);
@@ -421,6 +426,158 @@ class TouchRouterFlowTest {
 		finger(PointerEvent.Action.DOWN, 1000);
 		finger(PointerEvent.Action.UP, 1060);
 		assertEquals(List.of("downR", "upR"), this.screen.calls);
+	}
+
+	@Test
+	void classicLongPressOnTheGroundGivesTheRightClickWhenTheHoldFires() {
+		start(ControlScheme.TOUCH);
+		finger(PointerEvent.Action.DOWN, 1000);
+		idle(1200);
+		assertEquals(List.of(), this.screen.calls);
+		idle(1310);
+		assertEquals(List.of("downR", "upR"), this.screen.calls);
+		finger(PointerEvent.Action.UP, 1500);
+		idle(2000);
+		assertEquals(List.of("downR", "upR"), this.screen.calls);
+	}
+
+	@Test
+	void classicLongPressWithThePenGivesTheRightClickToo() {
+		start(ControlScheme.TOUCH);
+		pen(PointerEvent.Action.DOWN, 0, 1000);
+		idle(1310);
+		pen(PointerEvent.Action.UP, 0, 1500);
+		idle(2000);
+		assertEquals(List.of("downR", "upR"), this.screen.calls);
+	}
+
+	@Test
+	void classicDoubleTapGivesNoOrder() {
+		start(ControlScheme.TOUCH);
+		finger(PointerEvent.Action.DOWN, 1000);
+		finger(PointerEvent.Action.UP, 1060);
+		finger(PointerEvent.Action.DOWN, 1200);
+		finger(PointerEvent.Action.UP, 1250);
+		idle(2000);
+		assertEquals(List.of("downL", "upL", "downL", "upL"), this.screen.calls);
+		this.screen.calls.clear();
+		this.screen.kind = PointKind.ENEMY;
+		finger(PointerEvent.Action.DOWN, 3000);
+		finger(PointerEvent.Action.UP, 3060);
+		assertEquals(List.of("downL", "upL"), this.screen.calls);
+		finger(PointerEvent.Action.DOWN, 3200);
+		finger(PointerEvent.Action.UP, 3250);
+		idle(4000);
+		assertEquals(List.of("downL", "upL", "downL", "upL"), this.screen.calls);
+	}
+
+	@Test
+	void classicDragDrawsTheSelectionBox() {
+		start(ControlScheme.TOUCH);
+		send(PointerEvent.Tool.FINGER, PointerEvent.Action.DOWN, 100, 100, 0, 1000);
+		send(PointerEvent.Tool.FINGER, PointerEvent.Action.MOVE, 160, 140, 0, 1050);
+		send(PointerEvent.Tool.FINGER, PointerEvent.Action.MOVE, 300, 260, 0, 1400);
+		send(PointerEvent.Tool.FINGER, PointerEvent.Action.UP, 300, 260, 0, 1450);
+		idle(2000);
+		assertEquals(List.of("downL", "upL"), this.screen.calls);
+		assertEquals("100,100", this.screen.points.get(0));
+	}
+
+	@Test
+	void classicLongPressOnTheInterfaceGivesNoOrder() {
+		start(ControlScheme.TOUCH);
+		send(PointerEvent.Tool.FINGER, PointerEvent.Action.DOWN, 1600, 100, 0, 1000);
+		idle(1310);
+		send(PointerEvent.Tool.FINGER, PointerEvent.Action.UP, 1600, 100, 0, 1500);
+		idle(2000);
+		assertEquals(List.of(), this.screen.calls);
+	}
+
+	@Test
+	void classicLongPressWithASpellAimsAndCastsWhereItLifts() {
+		start(ControlScheme.TOUCH);
+		this.screen.activeCommand = true;
+		finger(PointerEvent.Action.DOWN, 1000);
+		idle(1310);
+		finger(PointerEvent.Action.UP, 1500);
+		idle(2000);
+		assertEquals(List.of("downL", "upL"), this.screen.calls);
+	}
+
+	@Test
+	void doubleTapAndSmartLongPressesOnTheGroundGiveNoOrder() {
+		for (final TouchLayout layout : new TouchLayout[] { TouchLayout.DOUBLE_TAP, TouchLayout.SMART }) {
+			start(ControlScheme.TOUCH);
+			this.router.setTouchLayout(layout);
+			this.screen.calls.clear();
+			finger(PointerEvent.Action.DOWN, 1000);
+			idle(1310);
+			assertFalse(this.screen.calls.contains("downR"), layout + " " + this.screen.calls);
+			finger(PointerEvent.Action.UP, 1500);
+			idle(2000);
+			TouchInputRouter.install(null);
+		}
+	}
+
+	@Test
+	void smartTapOnTheGroundWithBuildingsSelectedSetsTheirRallyPoint() {
+		start(ControlScheme.TOUCH);
+		this.router.setTouchLayout(TouchLayout.SMART);
+		this.screen.roles = TapOrders.RALLY;
+		finger(PointerEvent.Action.DOWN, 1000);
+		finger(PointerEvent.Action.UP, 1060);
+		assertEquals(List.of("downR", "upR"), this.screen.calls);
+		this.screen.calls.clear();
+		this.screen.kind = PointKind.OWN_UNIT;
+		finger(PointerEvent.Action.DOWN, 2000);
+		finger(PointerEvent.Action.UP, 2060);
+		assertEquals(List.of("downL", "upL"), this.screen.calls);
+	}
+
+	@Test
+	void smartTapOnTheGroundWithUnitsSelectedKeepsTheUnitOrder() {
+		start(ControlScheme.TOUCH);
+		this.router.setTouchLayout(TouchLayout.SMART);
+		this.screen.roles = TapOrders.MOVABLE | TapOrders.WORKER | TapOrders.RALLY;
+		finger(PointerEvent.Action.DOWN, 1000);
+		finger(PointerEvent.Action.UP, 1060);
+		assertEquals(List.of("downR", "upR"), this.screen.calls);
+		this.screen.calls.clear();
+		this.screen.roles = TapOrders.MOVABLE | TapOrders.ARMY | TapOrders.RALLY;
+		finger(PointerEvent.Action.DOWN, 2000);
+		finger(PointerEvent.Action.UP, 2060);
+		assertEquals(List.of("downR", "upR"), this.screen.calls);
+	}
+
+	@Test
+	void doubleTapOnTheGroundWithABuildingSelectedGivesTheRightClick() {
+		startDoubleTap();
+		this.screen.roles = TapOrders.RALLY;
+		finger(PointerEvent.Action.DOWN, 1000);
+		finger(PointerEvent.Action.UP, 1060);
+		finger(PointerEvent.Action.DOWN, 1200);
+		finger(PointerEvent.Action.UP, 1250);
+		idle(2000);
+		assertEquals(List.of("downL", "upL", "downR", "upR"), this.screen.calls);
+	}
+
+	@Test
+	void anIniOfTheLongPressSchemeWithoutALayoutStartsOnClassic(@org.junit.jupiter.api.io.TempDir final java.io.File folder)
+			throws java.io.IOException {
+		final java.io.File ini = new java.io.File(folder, "warsmash.ini");
+		java.nio.file.Files.write(ini.toPath(),
+				"[Touch]\nTouchScheme=TapHold\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		final com.etheller.warsmash.launcher.EngineSettings engine = new com.etheller.warsmash.launcher.EngineSettings(
+				folder, "p", ini);
+		assertEquals(TouchLayout.CLASSIC, engine.touchLayout());
+		final com.etheller.warsmash.units.DataTable table = new com.etheller.warsmash.units.DataTable(
+				com.etheller.warsmash.util.StringBundle.EMPTY);
+		try (java.io.InputStream stream = new java.io.FileInputStream(ini)) {
+			table.readTXT(stream, true);
+		}
+		final TouchLayout layout = TouchSettings.fromIni(table.get("Touch"), 1f, ControlScheme.TOUCH).touchLayout;
+		assertEquals(TouchLayout.CLASSIC, layout);
+		assertTrue(layout.longPressOrders() && !layout.doubleTapOrders());
 	}
 
 	@Test
@@ -601,7 +758,7 @@ class TouchRouterFlowTest {
 		start(ControlScheme.TOUCH);
 		this.router.setTouchLayout(TouchLayout.SMART);
 		this.screen.roles = TapOrders.MOVABLE | TapOrders.ARMY;
-		this.screen.kind = PointKind.GROUND;
+		this.screen.kind = PointKind.ENEMY;
 		touch(1, PointerEvent.Action.DOWN, 900, 300, 2100);
 		touch(1, PointerEvent.Action.UP, 900, 300, 2150);
 		touch(1, PointerEvent.Action.DOWN, 900, 300, 2250);
@@ -611,7 +768,7 @@ class TouchRouterFlowTest {
 		this.screen.calls.clear();
 		TouchInputRouter.install(null);
 		startArena();
-		this.screen.kind = PointKind.GROUND;
+		this.screen.kind = PointKind.ENEMY;
 		touch(0, PointerEvent.Action.DOWN, 230, 500, 2000);
 		touch(1, PointerEvent.Action.DOWN, 900, 300, 2100);
 		touch(1, PointerEvent.Action.UP, 900, 300, 2150);
@@ -620,6 +777,7 @@ class TouchRouterFlowTest {
 		touch(0, PointerEvent.Action.MOVE, 300, 500, 2400);
 		idle(3000);
 		touch(0, PointerEvent.Action.UP, 300, 500, 3100);
+		assertFalse(smart.isEmpty());
 		assertEquals(smart, this.screen.calls);
 		assertEquals(0, this.screen.centered);
 	}

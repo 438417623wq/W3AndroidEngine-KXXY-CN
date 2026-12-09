@@ -6,6 +6,7 @@ package com.etheller.warsmash.input.touch;
  */
 public final class OnscreenKeyboard {
 	private static volatile int coveredHeightPixels;
+	private static volatile boolean physicalKeyboard;
 
 	private OnscreenKeyboard() {
 	}
@@ -13,6 +14,15 @@ public final class OnscreenKeyboard {
 	/** Set by the platform when the keyboard opens, closes or changes height. */
 	public static void setCoveredHeightPixels(final int pixels) {
 		coveredHeightPixels = Math.max(0, pixels);
+	}
+
+	/** Set by the platform while a physical keyboard is connected: text boxes then need no on-screen keyboard. */
+	public static void setPhysicalKeyboard(final boolean present) {
+		physicalKeyboard = present;
+	}
+
+	public static boolean isPhysicalKeyboard() {
+		return physicalKeyboard;
 	}
 
 	public static int getCoveredHeightPixels() {

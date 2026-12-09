@@ -15,6 +15,8 @@ final class ArenaSkin {
 	/** The knob that follows the finger. */
 	private static final String KNOB_CLASSIC = "UI\\Widgets\\EscMenu\\Forsaken\\FK-Slider-Knob.dds";
 	private static final String KNOB_REFORGED = "UI\\Widgets\\EscMenu\\Forsaken\\FK-Slider-Knob.dds";
+	/** The same orb in green that every version's data has, for data without the Forsaken one (1.31 and older). */
+	private static final String KNOB_ANY = "UI\\Widgets\\EscMenu\\NightElf\\NightElf-Slider-Knob.dds";
 	/** What stands for an enemy hero not met yet: the Cancel icon, the art the lobby shows for a closed slot. */
 	private static final String UNSEEN = "ReplaceableTextures\\CommandButtons\\BTNCancel.dds";
 
@@ -41,11 +43,29 @@ final class ArenaSkin {
 
 	ArenaSkin(final GameUI ui, final boolean reforged) {
 		this.ring = ui.loadTexture(reforged ? RING_REFORGED : RING_CLASSIC, false);
-		this.knob = ui.loadTexture(reforged ? KNOB_REFORGED : KNOB_CLASSIC, false);
-		final String markerPath = reforged ? MARKER_REFORGED : MARKER_CLASSIC;
-		this.markerSize = reforged ? MARKER_SIZE_REFORGED : MARKER_SIZE_CLASSIC;
-		this.markerTurn = reforged ? MARKER_TURN_REFORGED : MARKER_TURN_CLASSIC;
-		this.marker = markerPath == null ? null : ui.loadTexture(markerPath, false);
+		this.knob = firstLoaded(path -> ui.loadTexture(path, false), reforged ? KNOB_REFORGED : KNOB_CLASSIC,
+				KNOB_ANY);
+		// Data without the Reforged arrow draws the Classic one, turned and sized as that picture needs.
+		final Texture reforgedMarker = reforged ? ui.loadTexture(MARKER_REFORGED, false) : null;
+		final boolean reforgedLook = reforgedMarker != null;
+		this.markerSize = reforgedLook ? MARKER_SIZE_REFORGED : MARKER_SIZE_CLASSIC;
+		this.markerTurn = reforgedLook ? MARKER_TURN_REFORGED : MARKER_TURN_CLASSIC;
+		this.marker = reforgedLook ? reforgedMarker : ui.loadTexture(MARKER_CLASSIC, false);
 		this.unseen = ui.loadTexture(UNSEEN, false);
+	}
+
+	/** The first of the paths that the data has; null when it has none. */
+	static <T> T firstLoaded(final java.util.function.Function<String, T> load, final String... paths) {
+		for (final String path : paths) {
+			final T texture = load.apply(path);
+			if (texture != null) {
+				return texture;
+			}
+		}
+		return null;
+	}
+
+	static String[] knobPaths(final boolean reforged) {
+		return new String[] { reforged ? KNOB_REFORGED : KNOB_CLASSIC, KNOB_ANY };
 	}
 }

@@ -213,7 +213,8 @@ public final class MeleeChat {
 
 	/**
 	 * Opens the line; a recipient of null takes the player's default from the Chat dialog. Measured on 1.29: with no
-	 * other human in the game the line is just "Message:" and everything is sent to all, allies or not.
+	 * other human in the game the line is just "Message:" and everything is sent to all, allies or not; a single player
+	 * game has no other human whatever its other user slots are.
 	 */
 	void openEntry(final Recipient override) {
 		final boolean alone = this.watcherName == null && !hasOtherHumans();
@@ -495,6 +496,9 @@ public final class MeleeChat {
 	}
 
 	private boolean hasOtherHumans() {
+		if (this.host.isCheatGame()) {
+			return false;
+		}
 		for (int i = 0; i < this.simulation.getGameData().getMaxPlayers(); i++) {
 			final CPlayer other = this.simulation.getPlayer(i);
 			if ((other != this.localPlayer) && (other.getSlotState() == CPlayerSlotState.PLAYING)
