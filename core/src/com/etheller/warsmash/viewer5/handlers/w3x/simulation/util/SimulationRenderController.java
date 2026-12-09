@@ -54,6 +54,9 @@ public interface SimulationRenderController {
 
 	void spawnDamageSound(CWidget damagedDestructable, String weaponSound, String armorType);
 
+	void spawnAttackSwingSound(CUnit source, String weaponSound,
+			com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CWeaponType weaponType);
+
 	void spawnUnitConstructionSound(CUnit constructingUnit, CUnit constructedStructure);
 
 	void removeUnit(CUnit unit);

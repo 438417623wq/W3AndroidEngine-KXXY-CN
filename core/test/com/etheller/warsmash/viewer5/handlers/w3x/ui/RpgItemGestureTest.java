@@ -3,6 +3,7 @@ package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -17,12 +18,16 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import com.etheller.warsmash.input.touch.ControlScheme;
+import com.etheller.warsmash.input.touch.RtsOverlayState;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.input.touch.TouchSettings;
 import com.etheller.warsmash.testing.TestObjects;
 import com.etheller.warsmash.util.GameDataConstants;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.AbilityDataUI;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.IconUI;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.ItemUI;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CItem;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
@@ -35,6 +40,8 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerUnit
 class RpgItemGestureTest {
 	private static final long DOWN_AT = 1_000_000_000L;
 	private static final long HOLD_NANOS = 350_000_000L;
+	private static final long INFO_HOLD_NANOS = 450_000_000L;
+	private static final War3ID ITEM_TYPE = War3ID.fromString("I001");
 	private static final int POINTER = 7;
 	private static final float SLOT_X = 130f;
 	private static final float SLOT_Y = 130f;
@@ -194,6 +201,124 @@ class RpgItemGestureTest {
 		assertArrayEquals(new Object[] { 101, 0, OrderIds.stop, false }, fixture.orderArguments.get(1));
 	}
 
+	@Test
+	void stationaryLongHoldShowsItemInfoAndHidesWhenDragged() {
+		final Fixture fixture = new Fixture();
+		fixture.setItemUi("|cffffcc00治疗药水|r", "购买治疗药水", "|cff00ff00恢复 250 点生命值|r|n冷却 10 秒", "短描述");
+
+		fixture.updateCarry(HOLD_NANOS, SLOT_X, SLOT_Y);
+		assertTrue(fixture.carrying(), "Carry state begins at 350 ms");
+		assertNull(fixture.rpg.activeInfo(DOWN_AT + INFO_HOLD_NANOS - 1L), "Info must not show before 450 ms");
+
+		final MeleeUIRpg.SkillInfo info = fixture.rpg.activeInfo(DOWN_AT + INFO_HOLD_NANOS);
+		assertNotNull(info, "Stationary long hold must display item details even after carry activates");
+		assertEquals("治疗药水", info.title);
+		assertEquals("恢复 250 点生命值\n冷却 10 秒", info.body);
+
+		TestObjects.set(fixture.rpg, "actionDragged", true);
+		assertNull(fixture.rpg.activeInfo(DOWN_AT + INFO_HOLD_NANOS), "Dragging the item must dismiss its info box");
+	}
+
+	@Test
+	void itemInfoRespectsOverridesAndFallbacksAndIgnoresBlankSlots() {
+		final Fixture fixture = new Fixture();
+		fixture.setItemUi("", "|cffffcc00短标题|r", " |n ", "备用描述");
+		MeleeUIRpg.SkillInfo info = fixture.rpg.itemInfo(fixture.rpg.localHero(), 0);
+		assertNotNull(info);
+		assertEquals("短标题", info.title);
+		assertEquals("备用描述", info.body);
+
+		fixture.item.setNameOverride("|cff00ffcc传说之刃|r");
+		fixture.item.setDescriptionOverride("攻击力 +100");
+		info = fixture.rpg.itemInfo(fixture.rpg.localHero(), 0);
+		assertNotNull(info);
+		assertEquals("传说之刃", info.title);
+		assertEquals("攻击力 +100", info.body);
+
+		assertNull(fixture.rpg.itemInfo(fixture.rpg.localHero(), 1), "Empty slot must return null");
+		assertNull(fixture.rpg.itemInfo(fixture.rpg.localHero(), -1));
+		assertNull(fixture.rpg.itemInfo(fixture.rpg.localHero(), 6));
+	}
+
+	@Test
+	void stationaryHoldWithTinyJitterAcrossPanelEdgeDoesNotDropItem() throws ReflectiveOperationException {
+		final Fixture fixture = new Fixture();
+		TestObjects.set(fixture.rpg, "actionDownX", 101f);
+		TestObjects.set(fixture.rpg, "actionDownY", SLOT_Y);
+		withActiveRpgInput(() -> {
+			assertTrue(fixture.rpg.isActive());
+			TestObjects.set(fixture.rpg, "actionDownAt", System.nanoTime() - INFO_HOLD_NANOS);
+			assertTrue(fixture.release(96f, SLOT_Y, false));
+		});
+		assertTrue(fixture.orderMethods.isEmpty(), "Tiny release jitter after a stationary hold must not drop the item");
+		assertEquals(0, fixture.itemButton.clicks);
+		fixture.assertGestureCleared();
+	}
+
+	@Test
+	void expandedZoomAndPanSpeedRangesAreAccepted() {
+		final RtsOverlayState state = RtsOverlayState.get();
+		final float prevZoom = state.viewZoom();
+		final float prevPan = state.panSpeed();
+		try {
+			state.setViewZoom(0.35f);
+			assertEquals(0.35f, state.viewZoom(), 0.001f);
+			state.setViewZoom(5.0f);
+			assertEquals(5.0f, state.viewZoom(), 0.001f);
+			state.setPanSpeed(0.2f);
+			assertEquals(0.2f, state.panSpeed(), 0.001f);
+			state.setPanSpeed(4.0f);
+			assertEquals(4.0f, state.panSpeed(), 0.001f);
+		}
+		finally {
+			state.setViewZoom(prevZoom);
+			state.setPanSpeed(prevPan);
+		}
+	}
+
+	@Test
+	void skillAndItemCardsAnchorSnuglyToTheirOwnButtons() {
+		final Fixture fixture = new Fixture();
+		TestObjects.set(fixture.rpg, "layoutWidth", 1600);
+		TestObjects.set(fixture.rpg, "layoutHeight", 720);
+		TestObjects.set(fixture.rpg, "unit", 720f);
+		final Object invPanel = TestObjects.get(fixture.rpg, "inventoryPanelRect");
+		TestObjects.call(invPanel, "set", new Class<?>[] { float.class, float.class, float.class, float.class },
+				1380f, 380f, 180f, 260f);
+		final Object[] slots = (Object[]) TestObjects.get(fixture.rpg, "itemSlotRects");
+		TestObjects.call(slots[0], "set", new Class<?>[] { float.class, float.class, float.class, float.class },
+				1395f, 540f, 60f, 60f);
+		final Object[] skills = (Object[]) TestObjects.get(fixture.rpg, "skillCircles");
+		TestObjects.call(skills[1], "set", new Class<?>[] { float.class, float.class, float.class },
+				1260f, 240f, 45f);
+
+		final Enum<?> currentKind = (Enum<?>) TestObjects.get(fixture.rpg, "actionKind");
+		Object itemKind = null;
+		Object skillKind = null;
+		for (final Object kind : currentKind.getDeclaringClass().getEnumConstants()) {
+			if (((Enum<?>) kind).name().equals("ITEM")) {
+				itemKind = kind;
+			}
+			else if (((Enum<?>) kind).name().equals("SKILL")) {
+				skillKind = kind;
+			}
+		}
+
+		final float[] itemPos = new float[2];
+		TestObjects.call(fixture.rpg, "computeInfoCardPosition",
+				new Class<?>[] { currentKind.getDeclaringClass(), int.class, float.class, float.class, float[].class },
+				itemKind, 0, 320f, 180f, itemPos);
+		assertTrue(itemPos[0] + 320f < 1380f, "Item card must sit snugly to the left of the right-side inventory panel");
+		assertTrue(itemPos[0] + 320f > 1350f, "Item card must stay close to the inventory panel");
+
+		final float[] skillPos = new float[2];
+		TestObjects.call(fixture.rpg, "computeInfoCardPosition",
+				new Class<?>[] { currentKind.getDeclaringClass(), int.class, float.class, float.class, float[].class },
+				skillKind, 1, 320f, 160f, skillPos);
+		assertTrue(skillPos[0] + 320f < 1215f, "Skill card must sit to the left of the pressed skill circle");
+		assertTrue(skillPos[1] > 285f, "Skill card must sit above the pressed skill circle");
+	}
+
 	private static void withActiveRpgInput(final Runnable action) throws ReflectiveOperationException {
 		// Only the installed scheme is needed; avoid changing VirtualCursor globals via install().
 		final Field installed = TouchInputRouter.class.getDeclaredField("installed");
@@ -232,12 +357,16 @@ class RpgItemGestureTest {
 		final List<String> orderMethods = new ArrayList<>();
 		final List<Object[]> orderArguments = new ArrayList<>();
 
+		final War3MapViewer viewer;
+		final HashMap<War3ID, ItemUI> itemUis = new HashMap<>();
+
 		Fixture() {
 			final CUnit hero = TestObjects.allocate(CUnit.class);
 			TestObjects.set(hero, "handleId", 101);
 			TestObjects.set(hero, "life", 100f);
 			TestObjects.set(hero, "abilities", Collections.<CAbility>singletonList(this.inventory));
 			TestObjects.set(this.item, "handleId", 103);
+			TestObjects.set(this.item, "typeId", ITEM_TYPE);
 			((CItem[]) TestObjects.get(this.inventory, "itemsHeld"))[0] = this.item;
 			final CPlayer player = TestObjects.allocate(CPlayer.class);
 			TestObjects.set(player, "heroes", Collections.singletonList(hero));
@@ -247,10 +376,13 @@ class RpgItemGestureTest {
 			this.ui.userUIEnabled = true;
 			TestObjects.set(this.ui, "commands", new MeleeUICommands(this.ui));
 
-			final War3MapViewer viewer = TestObjects.allocate(War3MapViewer.class);
-			TestObjects.set(viewer, "gameData", TestObjects.allocate(GameDataConstants.class));
-			TestObjects.set(viewer, "unitToRenderPeer", new HashMap<>());
-			TestObjects.set(this.ui, "war3MapViewer", viewer);
+			final AbilityDataUI abilityData = TestObjects.allocate(AbilityDataUI.class);
+			TestObjects.set(abilityData, "rawcodeToItemUI", this.itemUis);
+			this.viewer = TestObjects.allocate(War3MapViewer.class);
+			TestObjects.set(this.viewer, "abilityDataUI", abilityData);
+			TestObjects.set(this.viewer, "gameData", TestObjects.allocate(GameDataConstants.class));
+			TestObjects.set(this.viewer, "unitToRenderPeer", new HashMap<>());
+			TestObjects.set(this.ui, "war3MapViewer", this.viewer);
 			TestObjects.set(this.itemButton, "orderId", 900001);
 			TestObjects.set(this.ui, "inventoryWidth", 2);
 			final CommandCardIcon[][] icons = new CommandCardIcon[MeleeUI.INVENTORY_HEIGHT][2];
@@ -285,6 +417,11 @@ class RpgItemGestureTest {
 			TestObjects.set(this.rpg, "actionDownAt", DOWN_AT);
 			TestObjects.set(this.rpg, "aimWorldValid", true);
 			TestObjects.set(this.rpg, "aimLockedEnemy", this.aimTarget);
+		}
+
+		void setItemUi(final String name, final String tip, final String uberTip, final String description) {
+			final IconUI iconUI = new IconUI(null, null, 0, 0, tip, uberTip, '\0');
+			this.itemUis.put(ITEM_TYPE, new ItemUI(iconUI, name, description, null));
 		}
 
 		void updateCarry(final long heldNanos, final float x, final float y) {

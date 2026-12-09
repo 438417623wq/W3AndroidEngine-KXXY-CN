@@ -160,6 +160,24 @@ public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 		return false;
 	}
 
+	default boolean isOverMinimap(final int screenX, final int screenY) {
+		return false;
+	}
+
+	default int autoSelectionCapabilities() {
+		return selectionRoles();
+	}
+
+	default com.etheller.warsmash.input.touch.AutoMouseResolver.TargetKind autoTargetKindAt(final int screenX,
+			final int screenY) {
+		if (isOverMinimap(screenX, screenY)) {
+			return com.etheller.warsmash.input.touch.AutoMouseResolver.TargetKind.MINIMAP;
+		}
+		final PointKind kind = pointKindAt(screenX, screenY);
+		final boolean ownOrderTarget = (kind == PointKind.OTHER) && isOwnOrderTargetAt(screenX, screenY);
+		return com.etheller.warsmash.input.touch.AutoMouseResolver.TargetKind.fromPointKind(kind, ownOrderTarget);
+	}
+
 	/** The attack-move order of an attack command and a left click, for the army of the selection. */
 	default void attackMoveAt(final int screenX, final int screenY) {
 	}

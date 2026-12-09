@@ -12,6 +12,8 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttack;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttackListener;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttackMove;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorRpgApproach;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorRpgIdle;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CAttackType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.CUnitAttack;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
@@ -19,10 +21,21 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceTy
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.unit.CUnitTypeJass;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.AbilityActivationReceiver;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.AbilityTargetCheckReceiver;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.CWidgetAbilityTargetCheckReceiver;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.CommandStringErrorKeys;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.ExternStringMsgTargetCheckReceiver;
 
 public class CAbilityAttack extends AbstractCAbility {
+	private long rpgOrderRevision;
+
+	/** Receipt is recorded even when execution rejects a target that left range in transit. */
+	public void receiveRpgOrder(final int orderId) {
+		if (orderId == OrderIds.rpgattack || orderId == OrderIds.rpgautoattack) this.rpgOrderRevision++;
+	}
+
+	public long getRpgOrderRevision() {
+		return this.rpgOrderRevision;
+	}
 
 	public CAbilityAttack(final int handleId) {
 		super(handleId, War3ID.fromString("Aatk"));
@@ -31,7 +44,14 @@ public class CAbilityAttack extends AbstractCAbility {
 	@Override
 	protected void innerCheckCanUse(final CSimulation game, final CUnit unit, final int playerIndex, final int orderId,
 			final AbilityActivationReceiver receiver) {
-		if (unit.getCurrentAttacks().isEmpty()) {
+		if ((orderId == OrderIds.rpgstop) || (orderId == OrderIds.rpgstand)) {
+			receiver.useOk();
+			return;
+		}
+		final boolean rpgSwing = orderId == OrderIds.rpgattack || orderId == OrderIds.rpgautoattack
+				|| orderId == OrderIds.rpgapproach || orderId == OrderIds.rpgchase;
+		if (unit.getCurrentAttacks().isEmpty() || (rpgSwing
+				&& (unit.isDisableAttacks() || unit.isPaused() || unit.isStunnedBySpell() || unit.isDead()))) {
 			receiver.disabled();
 		}
 		else {
@@ -42,6 +62,18 @@ public class CAbilityAttack extends AbstractCAbility {
 	@Override
 	public void checkCanTarget(final CSimulation game, final CUnit unit, final int playerIndex, final int orderId,
 			final boolean autoOrder, final CWidget target, final AbilityTargetCheckReceiver<CWidget> receiver) {
+		if (orderId == OrderIds.rpgapproach || orderId == OrderIds.rpgchase) {
+			// A drag lock buys a short hop; the passive attack may walk a screen, so the two orders carry their own reach.
+			final float travel = orderId == OrderIds.rpgchase ? CBehaviorRpgApproach.PURSUIT_TRAVEL
+					: CBehaviorRpgApproach.DRAG_TRAVEL;
+			if (target instanceof CUnit && CBehaviorRpgApproach.weaponFor(game, unit, (CUnit) target, travel) != null) {
+				receiver.targetOk(target);
+			}
+			else {
+				receiver.orderIdNotAccepted();
+			}
+			return;
+		}
 		if (target == unit) {
 			receiver.targetCheckFailed(CommandStringErrorKeys.UNABLE_TO_TARGET_SELF);
 			return; // no attacking self ever
@@ -62,7 +94,8 @@ public class CAbilityAttack extends AbstractCAbility {
 				return;
 			}
 		}
-		if ((orderId == OrderIds.smart) || (orderId == OrderIds.attack)) {
+		if ((orderId == OrderIds.smart) || (orderId == OrderIds.attack) || (orderId == OrderIds.rpgattack)
+				|| (orderId == OrderIds.rpgautoattack)) {
 			boolean canTarget = false;
 			CUnitAttack lastUnavailableAttack = null;
 			for (final CUnitAttack attack : unit.getCurrentAttacks()) {
@@ -179,6 +212,7 @@ public class CAbilityAttack extends AbstractCAbility {
 			final boolean autoOrder, final AbilityPointTarget target,
 			final AbilityTargetCheckReceiver<AbilityPointTarget> receiver) {
 		switch (orderId) {
+		case OrderIds.rpgattack:
 		case OrderIds.attack:
 			receiver.targetOk(target);
 			break;
@@ -195,7 +229,12 @@ public class CAbilityAttack extends AbstractCAbility {
 	@Override
 	public void checkCanTargetNoTarget(final CSimulation game, final CUnit unit, final int playerIndex,
 			final int orderId, final boolean autoOrder, final AbilityTargetCheckReceiver<Void> receiver) {
-		receiver.targetCheckFailed(CommandStringErrorKeys.MUST_TARGET_A_UNIT_WITH_THIS_ACTION);
+		if ((orderId == OrderIds.rpgstop) || (orderId == OrderIds.rpgstand)) {
+			receiver.targetOk(null);
+		}
+		else {
+			receiver.targetCheckFailed(CommandStringErrorKeys.MUST_TARGET_A_UNIT_WITH_THIS_ACTION);
+		}
 	}
 
 	@Override
@@ -229,6 +268,23 @@ public class CAbilityAttack extends AbstractCAbility {
 	@Override
 	public CBehavior begin(final CSimulation game, final CUnit caster, final int playerIndex, final int orderId,
 			final boolean autoOrder, final CWidget target) {
+		if (orderId == OrderIds.rpgapproach) {
+			return target instanceof CUnit ? CBehaviorRpgApproach.start(game, caster, (CUnit) target)
+					: new CBehaviorRpgIdle(caster);
+		}
+		if (orderId == OrderIds.rpgchase) {
+			return target instanceof CUnit ? CBehaviorRpgApproach.startPursuit(game, caster, (CUnit) target)
+					: new CBehaviorRpgIdle(caster);
+		}
+		if ((orderId == OrderIds.rpgattack) || (orderId == OrderIds.rpgautoattack)) {
+			receiveRpgOrder(orderId);
+			for (final CUnitAttack attack : caster.getCurrentAttacks()) {
+				if (target.canBeTargetedBy(game, caster, attack.getTargetsAllowed()) && inRpgRange(caster, target, attack)) {
+					return caster.getAttackBehavior().resetRpg(game, attack, target, false);
+				}
+			}
+			return new CBehaviorRpgIdle(caster);
+		}
 		CBehavior behavior = null;
 		for (final CUnitAttack attack : caster.getCurrentAttacks()) {
 			if (target.canBeTargetedBy(game, caster, attack.getTargetsAllowed())) {
@@ -254,6 +310,12 @@ public class CAbilityAttack extends AbstractCAbility {
 	public CBehavior begin(final CSimulation game, final CUnit caster, final int playerIndex, final int orderId,
 			final boolean autoOrder, final AbilityPointTarget point) {
 		switch (orderId) {
+		case OrderIds.rpgattack:
+			receiveRpgOrder(orderId);
+			if (caster.getCurrentAttacks().isEmpty()) {
+				return new CBehaviorRpgIdle(caster);
+			}
+			return caster.getAttackBehavior().resetRpg(game, caster.getCurrentAttacks().get(0), point, true);
 		case OrderIds.attack:
 			if (caster.getAttackMoveBehavior() == null) {
 				return caster.pollNextOrderBehavior(game);
@@ -279,9 +341,82 @@ public class CAbilityAttack extends AbstractCAbility {
 		}
 	}
 
+	public static boolean canRpgHit(final CSimulation game, final CUnit caster, final CWidget target) {
+		if (!isRpgTargetable(game, caster, target) || !rpgAbilityAccepts(game, caster, target)) {
+			return false;
+		}
+		for (final CUnitAttack attack : caster.getCurrentAttacks()) {
+			if (target.canBeTargetedBy(game, caster, attack.getTargetsAllowed()) && inRpgRange(caster, target, attack)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * True when a walk of up to travel units would bring a weapon onto the target, whether or not it is in reach now:
+	 * the passive attack walks this instead of ignoring an enemy that stepped out of the weapon's range.
+	 */
+	public static boolean canRpgPursue(final CSimulation game, final CUnit caster, final CWidget target,
+			final float travel) {
+		if (!isRpgTargetable(game, caster, target) || !rpgAbilityAccepts(game, caster, target)) {
+			return false;
+		}
+		if (caster.isMovementDisabled()) {
+			return false;
+		}
+		for (final CUnitAttack attack : caster.getCurrentAttacks()) {
+			if (target.canBeTargetedBy(game, caster, attack.getTargetsAllowed())
+					&& (caster.distance(target) >= caster.getUnitType().getMinimumAttackRange())
+					&& (inRpgRange(caster, target, attack)
+							|| caster.canReach(target, attack.getRange() + travel))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Alive, seen, and not the caster's ally: what both the swing and the chase want before any weapon test. */
+	private static boolean isRpgTargetable(final CSimulation game, final CUnit caster, final CWidget target) {
+		if (target == null || target == caster || target.isDead() || target.isInvulnerable()) {
+			return false;
+		}
+		if (target instanceof CUnit) {
+			final CUnit enemy = (CUnit) target;
+			if (enemy.isRemovedFromGame() || enemy.isHidden() || !enemy.isVisible(game, caster.getPlayerIndex())
+					|| game.getPlayer(caster.getPlayerIndex()).hasAlliance(enemy.getPlayerIndex(), CAllianceType.PASSIVE)) {
+				return false;
+			}
+			return true;
+		}
+		return target instanceof CDestructable;
+	}
+
+	private static boolean rpgAbilityAccepts(final CSimulation game, final CUnit caster, final CWidget target) {
+		final CAbilityAttack ability = caster.getFirstAbilityOfType(CAbilityAttack.class);
+		if (ability == null || ability.isDisabled()) {
+			return false;
+		}
+		ability.checkCanTarget(game, caster, caster.getPlayerIndex(), OrderIds.rpgattack, false, target,
+				CWidgetAbilityTargetCheckReceiver.INSTANCE.reset());
+		return CWidgetAbilityTargetCheckReceiver.INSTANCE.getTarget() != null;
+	}
+
+	/** Uses weapon range and collision footprints, including a building's pathing edge. */
+	public static boolean inRpgRange(final CUnit caster, final CWidget target, final CUnitAttack attack) {
+		final double distance = caster.distance(target);
+		final boolean reached = target instanceof CUnit && ((CUnit) target).isBuilding()
+				? distance <= attack.getRange() || caster.isBesideBuilding((CUnit) target)
+				: caster.canReach(target, attack.getRange());
+		return reached && distance >= caster.getUnitType().getMinimumAttackRange();
+	}
+
 	@Override
 	public CBehavior beginNoTarget(final CSimulation game, final CUnit caster, final int playerIndex, final int orderId,
 			final boolean autoOrder) {
+		if ((orderId == OrderIds.rpgstop) || (orderId == OrderIds.rpgstand)) {
+			return new CBehaviorRpgIdle(caster);
+		}
 		return caster.pollNextOrderBehavior(game);
 	}
 

@@ -761,6 +761,8 @@ Android n\'installera pas la version officielle par-dessus cette copie, car elle
     <string name="options_rpg_note">RPG : interface mobile RPG avec joystick 2.63 (zone morte 0.02, suivi 3s, protection d\'incantation), bascule héros/entrepôt, barre de stats, commandes rapides (hg/qb), inventaire 2×3 à lancement rapide, changement de sac et ramassage.</string>
     <string name="options_rpg_quick_cast">RPG : lancement rapide des sorts et objets</string>
     <string name="options_rpg_compact_stats">RPG : barre de stats inférieure compacte</string>
+    <string name="options_scheme_auto_lr">Auto G/D</string>
+    <string name="options_auto_lr_note">Auto G/D : un appui choisit automatiquement clic gauche ou droit selon le contexte (déplacement pur clic droit au sol, attaque/récolte/ralliement/ramassage sur les cibles, clic gauche sur vos unités, boutiques et interface). Glisser déplace la caméra ; maintenir puis glisser pour la sélection en rectangle, ou maintenir et relâcher pour forcer un clic gauche. Maintenir la minicarte pour un ordre clic droit.</string>
     <string name="profile_tab_summary">Résumé</string>
     <string name="profile_tab_mastery">Maîtrise des campagnes</string>
     <string name="profile_tab_matches">Parties</string>

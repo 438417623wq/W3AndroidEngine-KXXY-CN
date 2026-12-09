@@ -1646,7 +1646,7 @@ final class UnitNatives extends CommonNatives {
 					render.post(RenderSide.WORLD, () -> {
 						final RenderUnit renderPeer = war3MapViewer.getRenderPeer(whichUnit);
 						if (renderPeer != null) {
-							renderPeer.instance.setAnimationSpeed(timeScale);
+							renderPeer.setAnimationTimeScale(timeScale);
 						}
 					});
 					return null;

@@ -29,9 +29,12 @@ import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.IconUI;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityDisableType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityGenericDoNothing;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.blight.CAbilityBlight;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.combat.CAbilityColdArrows;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.hero.CAbilityHero;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
 
 class RpgSkillInfoTest {
@@ -63,21 +66,21 @@ class RpgSkillInfoTest {
 		fixture.hero.getAbilities().add(passive);
 		fixture.learnWithButton(SKILL_C, 0, false);
 
-		assertInfo(fixture.info(0), "Learn A001", "Learn body A001");
-		assertInfo(fixture.info(1), "Level 1 A002", "Body 1 A002");
+		assertInfo(fixture.info(0), "Command A003", "Command body A003");
+		assertNull(fixture.info(1));
 		passive.setLevel(null, fixture.hero, 2);
-		assertInfo(fixture.info(1), "Level 2 A002", "Body 2 A002");
-		assertInfo(fixture.info(2), "Command A003", "Command body A003");
+		assertNull(fixture.info(1));
+		assertNull(fixture.info(2));
 	}
 
 	@Test
 	void pagesKeepExtraAndSubmenuDescriptionsSeparateFromHeroSlots() {
 		final Fixture fixture = new Fixture(SKILL_A, SKILL_B, SKILL_C, SKILL_D, SKILL_E);
 		final RecordingSkillButton extra = fixture.learnWithButton(EXTRA, 0, false);
-		assertInfo(fixture.info(0), "Learn A001", "Learn body A001");
+		assertInfo(fixture.info(0), "Command E001", "Command body E001");
 		TestObjects.set(fixture.rpg, "skillPage", 1);
-		assertInfo(fixture.info(0), "Learn A005", "Learn body A005");
-		assertInfo(fixture.info(1), "Command E001", "Command body E001");
+		assertNull(fixture.info(0));
+		assertNull(fixture.info(1));
 		assertNull(fixture.info(2));
 
 		TestObjects.set(fixture.rpg, "skillPage", 0);
@@ -197,6 +200,82 @@ class RpgSkillInfoTest {
 			cancelled.assertGestureCleared();
 			assertFalse(cancelled.release(SLOT_X, false), "A late UP must not revive the cancelled skill");
 			assertTrue(cancelledButton.clicks.isEmpty());
+		});
+	}
+
+	@Test
+	void menuButtonHeroSkillResolvesAndClicksInsteadOfDimming() {
+		final Fixture fixture = new Fixture(SKILL_A);
+		final RecordingSkillButton menuBtn = fixture.learnWithButton(SKILL_A, 0, false);
+		TestObjects.set(menuBtn, "menuButton", true);
+		TestObjects.set(menuBtn, "orderId", 852595);
+
+		assertEquals(menuBtn, fixture.rpg.resolveSkillButton(fixture.hero, 0));
+		fixture.finish(0L, false);
+		assertEquals(Collections.singletonList(Input.Buttons.LEFT), menuBtn.clicks);
+	}
+
+	@Test
+	void duplicateAliasAbilitySkipsUnmappedFirstInstance() {
+		final Fixture fixture = new Fixture(SKILL_A);
+		// First instance has no command card button (e.g. hidden/disabled helper sharing alias).
+		final CAbility hidden = new CAbilityGenericDoNothing(SKILL_A, SKILL_A, 50);
+		hidden.setDisabled(true, CAbilityDisableType.PLAYER);
+		fixture.hero.getAbilities().add(hidden);
+		final RecordingSkillButton activeBtn = fixture.learnWithButton(SKILL_A, 0, false);
+
+		assertEquals(activeBtn, fixture.rpg.resolveSkillButton(fixture.hero, 0));
+		assertNotNull(fixture.rpg.resolveHeroSkillAbility(fixture.hero, 0));
+		assertEquals(activeBtn.getAbilityHandleId(),
+				fixture.rpg.resolveHeroSkillAbility(fixture.hero, 0).getHandleId());
+	}
+
+	@Test
+	void visualShadeAndDirectCastFallbackDistinguishUnlearnedDisabledPassiveAndActive() {
+		final Fixture fixture = new Fixture(SKILL_A, SKILL_B);
+		// Unlearned -> dimmed 0.38f
+		assertEquals(0.38f, MeleeUIRpg.skillVisualShade(null, null), 0.001f);
+
+		// Learned passive -> full brightness 1.0f, no direct cast order
+		final CAbilityBlight passive = new CAbilityBlight(201, SKILL_A, SKILL_A, true, 0f, 0f, 1f);
+		fixture.hero.getAbilities().add(passive);
+		assertEquals(1f, MeleeUIRpg.skillVisualShade(null, passive), 0.001f);
+		assertEquals(0, MeleeUIRpg.extractDirectCastOrderId(passive));
+
+		// Learned active displaced from commandCard -> full brightness 1.0f + valid direct cast order
+		final CAbilityColdArrows active = TestObjects.allocate(CAbilityColdArrows.class);
+		TestObjects.set(active, "handleId", 202);
+		TestObjects.set(active, "alias", SKILL_B);
+		fixture.hero.getAbilities().add(active);
+		assertEquals(1f, MeleeUIRpg.skillVisualShade(null, active), 0.001f);
+		assertEquals(OrderIds.coldarrowstarg, MeleeUIRpg.extractDirectCastOrderId(active));
+
+		// Disabled learned active -> dimmed 0.45f + direct cast suppressed
+		active.setDisabled(true, CAbilityDisableType.PLAYER);
+		assertEquals(0.45f, MeleeUIRpg.skillVisualShade(null, active), 0.001f);
+		assertEquals(0, MeleeUIRpg.extractDirectCastOrderId(active));
+	}
+
+	@Test
+	void failedQuickCastCancelsLingeringActiveCommandSoCommandCardIsNotLocked() throws ReflectiveOperationException {
+		withActiveRpgInput(() -> {
+			final Fixture fixture = new Fixture(SKILL_A);
+			final CAbility lingering = new CAbilityGenericDoNothing(SKILL_A, SKILL_A, 300);
+			final CommandCardIcon button = new CommandCardIcon("skill", null, null) {
+				@Override
+				public void onClick(final int btn) {
+					// Simulate a unit-target skill entering activeCommand targeting state with no valid targets nearby.
+					fixture.ui.activeCommand = lingering;
+					fixture.ui.activeCommandUnit = null;
+				}
+			};
+			fixture.hero.getAbilities().add(lingering);
+			TestObjects.set(button, "abilityHandleId", lingering.getHandleId());
+			TestObjects.set(button, "orderId", 900300);
+			fixture.ui.commandCard[2][0] = button;
+
+			fixture.finish(0L, false);
+			assertNull(fixture.ui.activeCommand, "Failed quick-cast must cancel activeCommand instead of locking skills");
 		});
 	}
 

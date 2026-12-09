@@ -10,6 +10,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.shop.CAbilityNeutralBuilding;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityAttack;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CTrackable;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityPointTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorHoldPosition;
@@ -17,6 +18,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CGroupMov
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderDropItemAtPoint;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderDropItemAtTargetWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderNoTarget;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderRpgShop;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderTargetPoint;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderTargetWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
@@ -34,18 +36,13 @@ public class CPlayerUnitOrderExecutor implements CPlayerUnitOrderListener {
 	}
 
 	private boolean sharedControl(final CUnit unit) {
-		boolean controlShared = this.game.getPlayer(unit.getPlayerIndex()).hasAlliance(this.playerIndex,
-				CAllianceType.SHARED_CONTROL);
-		if (!controlShared) {
-			final CAbilityNeutralBuilding neutralBuildingData = unit.getNeutralBuildingData();
-			if (neutralBuildingData != null) {
-				final CUnit selectedPlayerUnit = neutralBuildingData.getSelectedPlayerUnit(this.playerIndex);
-				if (selectedPlayerUnit != null) {
-					controlShared = true;
-				}
-			}
-		}
-		return controlShared;
+		return sharedControl(this.game, unit, this.playerIndex);
+	}
+
+	public static boolean sharedControl(final CSimulation game, final CUnit unit, final int playerIndex) {
+		if (game.getPlayer(unit.getPlayerIndex()).hasAlliance(playerIndex, CAllianceType.SHARED_CONTROL)) return true;
+		final CAbilityNeutralBuilding neutral = unit.getNeutralBuildingData();
+		return (neutral != null) && (neutral.getSelectedPlayerUnit(playerIndex) != null);
 	}
 
 	/** The command card's buttons: a script may have registered for this ability and order. */
@@ -63,10 +60,24 @@ public class CPlayerUnitOrderExecutor implements CPlayerUnitOrderListener {
 	public void issueTargetOrder(final int unitHandleId, final int abilityHandleId, final int orderId,
 			final int targetHandleId, final boolean queue) {
 		final CUnit unit = this.game.getUnit(unitHandleId);
-		if (unit == null) {
+		if (abilityHandleId < 0) {
+			if (queue || (abilityHandleId == Integer.MIN_VALUE)) {
+				COrderRpgShop.feedback(this.game, this.playerIndex, "无效的商店指令");
+				return;
+			}
+			final COrderRpgShop order = new COrderRpgShop(this.playerIndex, -abilityHandleId, orderId, targetHandleId);
+			if (order.isValid(this.game, unit)) {
+				noteCommand(unit, -abilityHandleId, orderId);
+				unit.order(this.game, order, false);
+			}
 			return;
 		}
+		if (unit == null) return;
 		if ((this.playerIndex == unit.getPlayerIndex()) || sharedControl(unit)) {
+			final CAbility ability = this.game.getAbility(abilityHandleId);
+			if (ability instanceof CAbilityAttack && unit.getAbilities().contains(ability)) {
+				((CAbilityAttack) ability).receiveRpgOrder(orderId);
+			}
 			noteCommand(unit, abilityHandleId, orderId);
 			unit.order(this.game,
 					new COrderTargetWidget(this.playerIndex, abilityHandleId, orderId, targetHandleId, queue), queue);

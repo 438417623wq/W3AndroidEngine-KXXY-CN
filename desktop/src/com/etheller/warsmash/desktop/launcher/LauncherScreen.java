@@ -2953,7 +2953,8 @@ public final class LauncherScreen implements Screen, InputProcessor {
 			}
 			rows.add(radioRow(rowY, index, x, w, controlX, s("options_control_scheme"),
 					new String[] { s("options_scheme_mouse"), s("options_scheme_touch"),
-							s("options_scheme_rts"), s("options_scheme_moba") }, null,
+							s("options_scheme_rts"), s("options_scheme_moba"),
+							s("options_scheme_rpg"), s("options_scheme_auto_lr") }, null,
 					engine.controlScheme(ControlScheme.MOUSE_KEYBOARD).ordinal(), choice -> {
 						final ControlScheme scheme = ControlScheme.values()[choice];
 						engine.setControlScheme(scheme);

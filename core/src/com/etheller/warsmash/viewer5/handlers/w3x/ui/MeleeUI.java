@@ -468,7 +468,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 				if (dialog.getHandleId() == dialogHandleId) {
 					for (final CScriptDialogButton button : dialog.getButtons()) {
 						if (button.getHandleId() == buttonHandleId) {
-							runSimulationDriven(() -> button.click(dialog));
+							runSimulationDriven(() -> button.click(dialog, MeleeUI.this.war3MapViewer.simulation.getPlayer(playerIndex)));
 							return;
 						}
 					}
@@ -2195,6 +2195,8 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 			}
 			return true;
 		}
+		if ((this.rpg != null) && ((keycode == Input.Keys.ESCAPE) || (keycode == Input.Keys.BACK))
+				&& this.rpg.closeShop()) return true;
 		sendScriptKeyEvent(keycode, true);
 		return this.input.keyDown(keycode);
 	}
@@ -2423,6 +2425,22 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	@Override
 	public boolean isOwnOrderTargetAt(final int screenX, final int screenY) {
 		return this.input.isOwnOrderTargetAt(screenX, screenY);
+	}
+
+	@Override
+	public boolean isOverMinimap(final int screenX, final int screenY) {
+		return this.input.isOverMinimap(screenX, screenY);
+	}
+
+	@Override
+	public int autoSelectionCapabilities() {
+		return this.input.autoSelectionCapabilities();
+	}
+
+	@Override
+	public com.etheller.warsmash.input.touch.AutoMouseResolver.TargetKind autoTargetKindAt(final int screenX,
+			final int screenY) {
+		return this.input.autoTargetKindAt(screenX, screenY);
 	}
 
 	@Override

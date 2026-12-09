@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.badlogic.gdx.Input;
 import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
 
@@ -26,9 +27,30 @@ public final class RpgHudLayout {
 	public static final String MOD_STOP = "stop";
 	public static final String MOD_HOLD = "hold";
 	public static final String MOD_NPC = "npc";
+	public static final String MOD_SHOP = "shop";
+	public static final String MOD_TARGET_LOCK = "targetLock";
 	public static final String MOD_JOYSTICK = "joystick";
 	public static final String MOD_CLASSIC_STATS = "classicStats";
 	public static final String MOD_COMBAT = "combat";
+	public static final String MOD_LEARN_BUTTON = "learnButton";
+	public static final String MOD_LEARN_BAR = "learnBar";
+	public static final String MOD_LEARN_BADGE = "learnBadge";
+
+	public static final class LearningConfig {
+		/** Skills per row (or per column when opening upwards). Kept as pageSize in saved layouts. */
+		public final int pageSize;
+		/** 0 = left, 1 = right, 2 = up. */
+		public final int direction;
+		public final float spacing;
+		public final boolean autoOpen;
+
+		public LearningConfig(final int pageSize, final int direction, final float spacing, final boolean autoOpen) {
+			this.pageSize = Math.max(2, Math.min(8, pageSize));
+			this.direction = Math.max(0, Math.min(2, direction));
+			this.spacing = clamp(spacing, 0f, 0.5f);
+			this.autoOpen = autoOpen;
+		}
+	}
 	public static final String MOD_SKILL_1 = "skill1";
 	public static final String MOD_SKILL_2 = "skill2";
 	public static final String MOD_SKILL_3 = "skill3";
@@ -38,6 +60,7 @@ public final class RpgHudLayout {
 	private static final float[] SKILL_ANGLES = { 186f, 154f, 122f, 88f };
 
 	public static final String CMD_ESCAPE = "__ESC__";
+	public static final String KEY_PREFIX = "__KEY__:";
 	public static final float MIN_SCALE = 0.65f;
 	public static final float MAX_SCALE = 1.45f;
 	public static final float MIN_ALPHA = 0.25f;
@@ -91,8 +114,15 @@ public final class RpgHudLayout {
 
 	private final Map<String, ModuleConfig> modules;
 	private final List<CommandButton> commands;
+	private final LearningConfig learning;
 
 	public RpgHudLayout(final Map<String, ModuleConfig> modules, final List<CommandButton> commands) {
+		this(modules, commands, new LearningConfig(4, 0, 0.12f, true));
+	}
+
+	private RpgHudLayout(final Map<String, ModuleConfig> modules, final List<CommandButton> commands,
+			final LearningConfig learning) {
+		this.learning = learning;
 		final Map<String, ModuleConfig> copy = new LinkedHashMap<>();
 		for (final String id : allModuleIds()) {
 			ModuleConfig cfg = (modules == null) ? null : modules.get(id);
@@ -119,15 +149,139 @@ public final class RpgHudLayout {
 		ids.add(MOD_STOP);
 		ids.add(MOD_HOLD);
 		ids.add(MOD_NPC);
+		ids.add(MOD_SHOP);
+		ids.add(MOD_TARGET_LOCK);
 		ids.add(MOD_JOYSTICK);
 		ids.add(MOD_CLASSIC_STATS);
 		ids.add(MOD_COMBAT);
+		ids.add(MOD_LEARN_BUTTON);
+		ids.add(MOD_LEARN_BAR);
+		ids.add(MOD_LEARN_BADGE);
 		Collections.addAll(ids, SKILL_MODULES);
 		return ids;
 	}
 
 	public static String skillModuleId(final int slot) {
 		return SKILL_MODULES[slot];
+	}
+
+	public LearningConfig learning() {
+		return this.learning;
+	}
+
+	public RpgHudLayout withLearning(final LearningConfig config) {
+		return new RpgHudLayout(this.modules, this.commands, config);
+	}
+
+	/** Bottom-left bounds shared by rendering, touch input and the editor. */
+	public void learningGeometry(final String id, final float width, final float height, final float[] out) {
+		learningGeometry(id, this.learning.pageSize, width, height, out);
+	}
+
+	public void learningGeometry(final String id, final int skillCount, final float width, final float height,
+			final float[] out) {
+		final float s = Math.min(width, height);
+		final ModuleConfig button = module(MOD_LEARN_BUTTON);
+		final float buttonSize = s * 0.09f * button.scale;
+		final float bx = clamp(width - s * 0.22f + button.dx * width, 0, width - buttonSize);
+		final float by = clamp(s * 0.47f + button.dy * height, 0, height - buttonSize);
+		final ModuleConfig cfg = module(id);
+		float x = bx, y = by, w = buttonSize, h = buttonSize;
+		if (MOD_LEARN_BAR.equals(id)) {
+			final int count = Math.max(1, skillCount);
+			final int primary = Math.min(count, this.learning.pageSize);
+			final int secondary = (count - 1) / this.learning.pageSize + 1;
+			final float size = learningCellSize(count, width, height);
+			final float length = size * (primary + (primary - 1) * this.learning.spacing);
+			final float depth = size * (secondary + (secondary - 1) * this.learning.spacing);
+			w = this.learning.direction == 2 ? depth : length;
+			h = this.learning.direction == 2 ? length : depth;
+			x = this.learning.direction == 0 ? bx - w - s * 0.016f
+					: this.learning.direction == 1 ? bx + buttonSize + s * 0.016f : bx + (buttonSize - w) / 2f;
+			y = this.learning.direction == 2 ? by + buttonSize + s * 0.016f : by;
+			x += cfg.dx * width;
+			y += cfg.dy * height;
+		}
+		else if (MOD_LEARN_BADGE.equals(id)) {
+			w = h = s * 0.035f * cfg.scale;
+			x = bx + buttonSize - w * 0.65f;
+			y = by + buttonSize - h * 0.65f;
+		}
+		out[0] = clamp(x, 0, Math.max(0, width - w));
+		out[1] = clamp(y, 0, Math.max(0, height - h));
+		out[2] = w;
+		out[3] = h;
+	}
+
+	private float learningCellSize(final int count, final float width, final float height) {
+		final int primary = Math.min(count, this.learning.pageSize);
+		final int secondary = (count - 1) / this.learning.pageSize + 1;
+		final float columns = this.learning.direction == 2 ? secondary : primary;
+		final float rows = this.learning.direction == 2 ? primary : secondary;
+		return Math.min(Math.min(width, height) * 0.105f * module(MOD_LEARN_BAR).scale,
+				Math.min(width / (columns + (columns - 1) * this.learning.spacing),
+						height / (rows + (rows - 1) * this.learning.spacing)));
+	}
+
+	/** All skills remain visible, wrapping into additional rows or columns. */
+	public void learningCellGeometry(final int slot, final int skillCount, final float width, final float height,
+			final float[] out) {
+		learningGeometry(MOD_LEARN_BAR, skillCount, width, height, out);
+		final float size = learningCellSize(Math.max(1, skillCount), width, height);
+		final float offset = (slot % this.learning.pageSize) * size * (1f + this.learning.spacing);
+		final float wrap = (slot / this.learning.pageSize) * size * (1f + this.learning.spacing);
+		if (this.learning.direction == 0) {
+			out[0] += out[2] - offset - size;
+			out[1] += wrap;
+		}
+		else if (this.learning.direction == 1) {
+			out[0] += offset;
+			out[1] += wrap;
+		}
+		else {
+			out[0] += wrap;
+			out[1] += offset;
+		}
+		out[2] = size;
+		out[3] = size;
+	}
+
+	/** Bottom-left X/Y, width/height, shared by the game and layout editor. */
+	public void npcGeometry(final float width, final float height, final float[] out) {
+		final ModuleConfig cfg = module(MOD_NPC);
+		final float s = Math.min(width, height);
+		out[2] = Math.min(width, s * 0.21f * cfg.scale);
+		out[3] = Math.min(height, s * 0.064f * cfg.scale);
+		out[0] = clamp(width * (0.605f + cfg.dx), 0, width - out[2]);
+		out[1] = clamp(height * (0.545f + cfg.dy), 0, height - out[3]);
+	}
+
+	public void shopGeometry(final float width, final float height, final float[] out) {
+		final ModuleConfig cfg = module(MOD_SHOP);
+		final float s = Math.min(width, height), x = width * 0.178f;
+		final float baseW = Math.min(width - x - s * 0.025f,
+				Math.max(s * 0.90f, Math.min(width * 0.51f, width - x - s * 0.69f)));
+		final float baseH = height * 0.65f;
+		final float scale = Math.min(cfg.scale, Math.min(width / baseW, height / baseH));
+		out[2] = baseW * scale;
+		out[3] = baseH * scale;
+		out[0] = clamp(x + cfg.dx * width, 0, Math.max(0, width - out[2]));
+		out[1] = clamp(height * (0.225f + cfg.dy), 0, Math.max(0, height - out[3]));
+	}
+
+	/** Position by center, with Android-style Y measured from the top. */
+	public RpgHudLayout withShopCenter(final String id, final float width, final float height,
+			final float centerX, final float centerY) {
+		if (!MOD_NPC.equals(id) && !MOD_SHOP.equals(id)) return this;
+		final float[] bounds = new float[4];
+		if (MOD_NPC.equals(id)) npcGeometry(width, height, bounds); else shopGeometry(width, height, bounds);
+		final ModuleConfig cfg = module(id);
+		final float baseX = MOD_NPC.equals(id) ? 0.605f : 0.178f;
+		final float baseY = MOD_NPC.equals(id) ? 0.545f : 0.225f;
+		final float x = clamp(centerX * width - bounds[2] * 0.5f, 0, width - bounds[2]);
+		final float y = clamp((1f - centerY) * height - bounds[3] * 0.5f, 0, height - bounds[3]);
+		return withModule(id, new ModuleConfig(x / width - baseX, y / height - baseY,
+				cfg.scale, cfg.alpha, cfg.visible));
 	}
 
 	public static boolean isSkillModule(final String id) {
@@ -153,7 +307,158 @@ public final class RpgHudLayout {
 		out[2] = radius;
 	}
 
+	public static boolean isKeyCommand(final String command) {
+		return CMD_ESCAPE.equals(command) || ((command != null) && command.startsWith(KEY_PREFIX)
+				&& (command.length() > KEY_PREFIX.length()));
+	}
+
+	public static String keyCommand(final String keyName) {
+		if ((keyName == null) || keyName.trim().isEmpty()) {
+			return CMD_ESCAPE;
+		}
+		final String upper = keyName.trim().toUpperCase(java.util.Locale.ROOT);
+		return "ESCAPE".equals(upper) ? CMD_ESCAPE : (KEY_PREFIX + upper);
+	}
+
+	public static String keyName(final String command) {
+		if (CMD_ESCAPE.equals(command)) {
+			return "ESCAPE";
+		}
+		if ((command != null) && command.startsWith(KEY_PREFIX)) {
+			return command.substring(KEY_PREFIX.length()).trim().toUpperCase(java.util.Locale.ROOT);
+		}
+		return "";
+	}
+
+	public static int parseKeyCode(final String command) {
+		final String name = keyName(command);
+		if (name.isEmpty()) {
+			return -1;
+		}
+		switch (name) {
+		case "ESCAPE":
+		case "ESC":
+			return Input.Keys.ESCAPE;
+		case "F1":
+			return Input.Keys.F1;
+		case "F2":
+			return Input.Keys.F2;
+		case "F3":
+			return Input.Keys.F3;
+		case "F4":
+			return Input.Keys.F4;
+		case "F5":
+			return Input.Keys.F5;
+		case "F6":
+			return Input.Keys.F6;
+		case "F7":
+			return Input.Keys.F7;
+		case "F8":
+			return Input.Keys.F8;
+		case "TAB":
+			return Input.Keys.TAB;
+		case "SPACE":
+			return Input.Keys.SPACE;
+		case "ENTER":
+			return Input.Keys.ENTER;
+		case "BACKSPACE":
+			return Input.Keys.BACKSPACE;
+		case "ALT":
+		case "ALT_LEFT":
+			return Input.Keys.ALT_LEFT;
+		case "CTRL":
+		case "CONTROL_LEFT":
+			return Input.Keys.CONTROL_LEFT;
+		case "SHIFT":
+		case "SHIFT_LEFT":
+			return Input.Keys.SHIFT_LEFT;
+		case "UP":
+			return Input.Keys.UP;
+		case "DOWN":
+			return Input.Keys.DOWN;
+		case "LEFT":
+			return Input.Keys.LEFT;
+		case "RIGHT":
+			return Input.Keys.RIGHT;
+		case "NUMPAD_0":
+			return Input.Keys.NUMPAD_0;
+		case "NUMPAD_1":
+			return Input.Keys.NUMPAD_1;
+		case "NUMPAD_2":
+			return Input.Keys.NUMPAD_2;
+		case "NUMPAD_3":
+			return Input.Keys.NUMPAD_3;
+		case "NUMPAD_4":
+			return Input.Keys.NUMPAD_4;
+		case "NUMPAD_5":
+			return Input.Keys.NUMPAD_5;
+		case "NUMPAD_6":
+			return Input.Keys.NUMPAD_6;
+		case "NUMPAD_7":
+			return Input.Keys.NUMPAD_7;
+		case "NUMPAD_8":
+			return Input.Keys.NUMPAD_8;
+		case "NUMPAD_9":
+			return Input.Keys.NUMPAD_9;
+		default:
+			if (name.length() == 1) {
+				final char ch = name.charAt(0);
+				if ((ch >= 'A') && (ch <= 'Z')) {
+					return Input.Keys.A + (ch - 'A');
+				}
+				if ((ch >= '0') && (ch <= '9')) {
+					return Input.Keys.NUM_0 + (ch - '0');
+				}
+			}
+			return -1;
+		}
+	}
+
+	public static String keyDisplayName(final String command) {
+		final String name = keyName(command);
+		if (name.isEmpty()) {
+			return "";
+		}
+		switch (name) {
+		case "ESCAPE":
+			return "ESC";
+		case "SPACE":
+			return "空格";
+		case "ENTER":
+			return "回车";
+		case "BACKSPACE":
+			return "退格";
+		case "TAB":
+			return "Tab";
+		case "ALT":
+		case "ALT_LEFT":
+			return "Alt";
+		case "CTRL":
+		case "CONTROL_LEFT":
+			return "Ctrl";
+		case "SHIFT":
+		case "SHIFT_LEFT":
+			return "Shift";
+		case "UP":
+			return "↑";
+		case "DOWN":
+			return "↓";
+		case "LEFT":
+			return "←";
+		case "RIGHT":
+			return "→";
+		default:
+			if (name.startsWith("NUMPAD_") && (name.length() == 8)) {
+				return "小" + name.charAt(7);
+			}
+			return name;
+		}
+	}
+
 	public static String moduleDisplayName(final String id) {
+		if (MOD_LEARN_BUTTON.equals(id)) return "学习技能按钮";
+		if (MOD_LEARN_BAR.equals(id)) return "展开学习条";
+		if (MOD_LEARN_BADGE.equals(id)) return "技能加点角标";
 		if (MOD_MINIMAP.equals(id)) {
 			return "小地图";
 		}
@@ -182,7 +487,11 @@ public final class RpgHudLayout {
 			return "守住 H";
 		}
 		if (MOD_NPC.equals(id)) {
-			return "附近NPC交互钮";
+			return "商店／NPC 交互按钮";
+		}
+		if (MOD_SHOP.equals(id)) return "商店面板";
+		if (MOD_TARGET_LOCK.equals(id)) {
+			return "锁定目标血条";
 		}
 		if (MOD_JOYSTICK.equals(id)) {
 			return "移动轮盘";
@@ -226,11 +535,11 @@ public final class RpgHudLayout {
 	public RpgHudLayout withModule(final String id, final ModuleConfig cfg) {
 		final Map<String, ModuleConfig> next = new LinkedHashMap<>(this.modules);
 		next.put(id, cfg == null ? ModuleConfig.defaults() : cfg);
-		return new RpgHudLayout(next, this.commands);
+		return new RpgHudLayout(next, this.commands, this.learning);
 	}
 
 	public RpgHudLayout withCommands(final List<CommandButton> nextCommands) {
-		return new RpgHudLayout(this.modules, nextCommands);
+		return new RpgHudLayout(this.modules, nextCommands, this.learning);
 	}
 
 	public String toJson() {
@@ -265,7 +574,10 @@ public final class RpgHudLayout {
 					.append(",\"a\":").append(c.alpha)
 					.append(",\"v\":").append(c.visible).append('}');
 		}
-		sb.append("]}");
+		sb.append("],\"learning\":{\"pageSize\":").append(this.learning.pageSize)
+				.append(",\"direction\":").append(this.learning.direction)
+				.append(",\"spacing\":").append(this.learning.spacing)
+				.append(",\"autoOpen\":").append(this.learning.autoOpen).append("}}");
 		return sb.toString();
 	}
 
@@ -305,7 +617,10 @@ public final class RpgHudLayout {
 							item.getBoolean("v", true)));
 				}
 			}
-			return new RpgHudLayout(mods, cmds);
+			final JsonValue learning = root.get("learning");
+			return new RpgHudLayout(mods, cmds, learning == null ? new LearningConfig(4, 0, 0.12f, true)
+					: new LearningConfig(learning.getInt("pageSize", 4), learning.getInt("direction", 0),
+							learning.getFloat("spacing", 0.12f), learning.getBoolean("autoOpen", true)));
 		}
 		catch (final RuntimeException exc) {
 			return null;

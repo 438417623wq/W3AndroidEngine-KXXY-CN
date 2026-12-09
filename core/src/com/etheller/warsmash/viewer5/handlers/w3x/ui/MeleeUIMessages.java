@@ -178,7 +178,14 @@ final class MeleeUIMessages {
 
 	public void showCommandErrorWithoutSound(final int playerIndex, final String message) {
 		if (this.ui.war3MapViewer.isViewedPlayer(playerIndex)) {
-			showLocalCommandErrorString(playerIndex, message);
+			if ((this.ui.rpg != null) && this.ui.rpg.isActive() && !message.isEmpty()) {
+				// The shop panel covers the native error frame. Show simulation feedback above it.
+				final String localized = this.ui.rootFrame.getErrorString(message);
+				this.ui.rpg.showToast((localized == null) || localized.isEmpty() ? message : localized);
+			}
+			else {
+				showLocalCommandErrorString(playerIndex, message);
+			}
 		}
 	}
 

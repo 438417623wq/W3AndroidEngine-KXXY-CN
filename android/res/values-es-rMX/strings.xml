@@ -759,6 +759,8 @@
     <string name="options_rpg_note">RPG: diseño móvil para mapas RPG con joystick 2.63 (zona muerta 0.02, seguimiento 3s, protección de lanzamiento), cambio rápido de héroe/almacén, barra de atributos, comandos rápidos (hg/qb), inventario 2×3 con lanzamiento rápido, cambio de bolsa y recogida.</string>
     <string name="options_rpg_quick_cast">RPG: lanzamiento rápido de habilidades y objetos</string>
     <string name="options_rpg_compact_stats">RPG: barra inferior de atributos compacta</string>
+    <string name="options_scheme_auto_lr">Auto I/D</string>
+    <string name="options_auto_lr_note">Auto I/D: un toque elige automáticamente clic izquierdo o derecho según el contexto (mover puro con clic derecho en el suelo, atacar/recolectar/punto de reunión/recoger en objetivos, clic izquierdo en unidades propias, tiendas e interfaz). Arrastrar mueve la cámara; mantén y arrastra para cuadro de selección, o mantén y suelta para clic izquierdo forzado. Mantén el minimapa para dar orden con clic derecho.</string>
     <string name="profile_tab_summary">Resumen</string>
     <string name="profile_tab_mastery">Maestría de campaña</string>
     <string name="profile_tab_matches">Partidas</string>

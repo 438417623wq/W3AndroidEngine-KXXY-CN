@@ -13,6 +13,7 @@ import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.TimeUtils;
+import com.etheller.warsmash.input.touch.AutoMouseResolver;
 import com.etheller.warsmash.input.touch.PointKind;
 import com.etheller.warsmash.input.touch.TapOrders;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
@@ -43,6 +44,9 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidgetFilterFunction;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.inventory.CAbilityInventory;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.shop.CAbilitySellItems;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.shop.CAbilitySellUnits;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.shop.CAbilityShopPurhaseItem;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityMove;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityAttack;
@@ -2065,6 +2069,120 @@ final class MeleeUIInput {
 		}
 		final CWidget widget = picked.getSimulationWidget();
 		return (widget instanceof CUnit) && isControlledByLocalPlayer((CUnit) widget) && selectionHasSmartAction(widget);
+	}
+
+	public boolean isOverMinimap(final int screenX, final int screenY) {
+		if (!this.ui.userControlEnabled) {
+			return false;
+		}
+		MeleeUI.screenCoordsVector.set(screenX, screenY);
+		this.ui.uiViewport.unproject(MeleeUI.screenCoordsVector);
+		return this.ui.meleeUIMinimap.containsMouse(MeleeUI.screenCoordsVector.x, MeleeUI.screenCoordsVector.y);
+	}
+
+	public int autoSelectionCapabilities() {
+		int caps = 0;
+		for (final RenderUnit selected : this.ui.selectedUnits) {
+			final CUnit unit = selected.getSimulationUnit();
+			if (unit.isHidden() || !isControlledByLocalPlayer(unit)) {
+				continue;
+			}
+			if (canMove(unit)) {
+				caps |= AutoMouseResolver.CAP_MOVABLE;
+			}
+			if (canAttack(unit)) {
+				caps |= AutoMouseResolver.CAP_ATTACKER;
+			}
+			if (isWorker(unit)) {
+				caps |= AutoMouseResolver.CAP_WORKER;
+			}
+			for (final CAbility ability : unit.getAbilities()) {
+				if (ability instanceof CAbilityRally) {
+					caps |= AutoMouseResolver.CAP_RALLYABLE;
+				}
+				else if (ability instanceof CAbilityInventory) {
+					caps |= AutoMouseResolver.CAP_INVENTORY;
+				}
+			}
+		}
+		return caps;
+	}
+
+	public AutoMouseResolver.TargetKind autoTargetKindAt(final int screenX, final int screenY) {
+		SimThreadGuard.assertSim();
+		if (!this.ui.userControlEnabled || isOverClickableUi(screenX, screenY)
+				|| (this.ui.groups.touchOverlaySlotAt(screenX, screenY) >= 0)) {
+			return AutoMouseResolver.TargetKind.INTERFACE;
+		}
+		MeleeUI.screenCoordsVector.set(screenX, screenY);
+		this.ui.uiViewport.unproject(MeleeUI.screenCoordsVector);
+		final float uiX = MeleeUI.screenCoordsVector.x;
+		final float uiY = MeleeUI.screenCoordsVector.y;
+		if (this.ui.meleeUIMinimap.containsMouse(uiX, uiY)) {
+			return AutoMouseResolver.TargetKind.MINIMAP;
+		}
+		if (isOverPanel(uiX, uiY)
+				|| (getHoveredFrame(this.ui.rootFrame, uiX, uiY, this.ui.includeFrames, this.ui.ignoreFrames) != null)) {
+			return AutoMouseResolver.TargetKind.INTERFACE;
+		}
+		final float worldScreenY = this.ui.war3MapViewer.canvas.getHeight() - screenY;
+		RenderWidget picked = this.ui.war3MapViewer.rayPickUnit(screenX, worldScreenY, this.anyClickableUnitFilter);
+		if (picked == null) {
+			picked = this.ui.war3MapViewer.rayPickUnit(screenX, worldScreenY, this.anyTargetableUnitFilter);
+		}
+		if (picked == null) {
+			picked = this.ui.war3MapViewer.pickNearestTree(screenX, worldScreenY, fingerTreeTolerancePx(),
+					this.selectionHarvestsTreeFilter);
+			return picked != null ? AutoMouseResolver.TargetKind.RESOURCE : AutoMouseResolver.TargetKind.GROUND;
+		}
+		final CWidget widget = picked.getSimulationWidget();
+		if (widget instanceof CItem) {
+			return AutoMouseResolver.TargetKind.ITEM;
+		}
+		if (widget instanceof CDestructable) {
+			if (this.selectionHarvestsTreeFilter.call(widget)) {
+				return AutoMouseResolver.TargetKind.RESOURCE;
+			}
+			final CDestructable destructable = (CDestructable) widget;
+			return destructable.isInvulnerable() ? AutoMouseResolver.TargetKind.GROUND
+					: AutoMouseResolver.TargetKind.ATTACKABLE_DESTRUCTABLE;
+		}
+		if (widget instanceof CUnit) {
+			final CUnit unit = (CUnit) widget;
+			if (isControlledByLocalPlayer((RenderUnit) picked)) {
+				if (readSimulation(() -> selectionHasSmartAction(unit))) {
+					return AutoMouseResolver.TargetKind.SMART_INTERACT;
+				}
+				return isShopUnit(unit) ? AutoMouseResolver.TargetKind.SHOP : AutoMouseResolver.TargetKind.OWN_UNIT;
+			}
+			for (final CAbility ability : unit.getAbilities()) {
+				if (ability instanceof CAbilityGoldMinable) {
+					return AutoMouseResolver.TargetKind.RESOURCE;
+				}
+			}
+			final boolean allyOrNeutral = this.ui.unitView.unit((RenderUnit) picked) && this.ui.unitView.isAllyOfLocal();
+			if (allyOrNeutral) {
+				if (isShopUnit(unit)) {
+					return AutoMouseResolver.TargetKind.SHOP;
+				}
+				if (readSimulation(() -> selectionHasSmartAction(unit))) {
+					return AutoMouseResolver.TargetKind.SMART_INTERACT;
+				}
+				return AutoMouseResolver.TargetKind.OTHER;
+			}
+			return AutoMouseResolver.TargetKind.ENEMY;
+		}
+		return AutoMouseResolver.TargetKind.OTHER;
+	}
+
+	private static boolean isShopUnit(final CUnit unit) {
+		for (final CAbility ability : unit.getAbilities()) {
+			if ((ability instanceof CAbilitySellItems) || (ability instanceof CAbilitySellUnits)
+					|| (ability instanceof CAbilityShopPurhaseItem)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

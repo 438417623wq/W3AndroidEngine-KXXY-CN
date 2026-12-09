@@ -36,8 +36,8 @@ android {
         applicationId = "com.warsmash.KXXY"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5888
-        versionName = "0.5.888-subtitle-test2-hall4"
+        versionCode = 5901
+        versionName = "0.5.901-rpg-auto-chase"
         // The ABIs of the libGDX natives below; the project's own small library is built for the same ones.
         ndk {
             abiFilters "armeabi-v7a", "arm64-v8a", "x86_64"
@@ -141,6 +141,7 @@ tasks.matching { it.name.contains("merge") && it.name.contains("JniLibFolders") 
 tasks.register("copyAbilityBehaviors", Sync) {
     from("../core/assets/abilityBehaviors") { into "abilityBehaviors" }
     from("../core/assets/abilityBehaviors_compatibility") { into "abilityBehaviors_compatibility" }
+    from("../core/assets/rpgAudio") { into "rpgAudio" }
     from("../resources") { into "engineResources" }
     into "build/generated/engineAssets"
 }

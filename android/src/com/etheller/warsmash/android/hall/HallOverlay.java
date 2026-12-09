@@ -141,12 +141,29 @@ public final class HallOverlay extends FrameLayout {
 		final LayoutParams cardParams = new LayoutParams(px(CARD_WIDTH_DP), LayoutParams.WRAP_CONTENT);
 		cardParams.gravity = Gravity.TOP | Gravity.START;
 		addView(this.card, cardParams);
+		// The card can overlap the dot on a small screen. Keep both drawing and touch dispatch above it.
+		this.touch.bringToFront();
+
+		final LinearLayout header = new LinearLayout(context);
+		header.setOrientation(LinearLayout.HORIZONTAL);
+		header.setGravity(Gravity.CENTER_VERTICAL);
+		this.card.addView(header);
 
 		this.title = new TextView(context);
 		this.title.setTextColor(TEXT);
 		this.title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
 		this.title.setTypeface(Typeface.DEFAULT_BOLD);
-		this.card.addView(this.title);
+		this.title.setMaxLines(2);
+		this.title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+		header.addView(this.title, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+		final TextView close = new TextView(context);
+		close.setText("×");
+		close.setTextColor(TEXT);
+		close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+		close.setGravity(Gravity.CENTER);
+		close.setContentDescription(LauncherText.get("import_close"));
+		close.setOnClickListener(view -> closeCard());
+		header.addView(close, new LinearLayout.LayoutParams(px(48), px(48)));
 
 		this.status = new TextView(context);
 		this.status.setTextColor(TEXT2);
@@ -314,8 +331,12 @@ public final class HallOverlay extends FrameLayout {
 	}
 
 	private void toggleCard() {
-		this.cardOpen = !this.cardOpen;
-		this.card.setVisibility(this.cardOpen ? VISIBLE : GONE);
+		if (this.cardOpen) {
+			closeCard();
+			return;
+		}
+		this.cardOpen = true;
+		this.card.setVisibility(VISIBLE);
 		removeCallbacks(this.qualityClock);
 		if (this.cardOpen) {
 			if (this.lastState != null) {
@@ -326,6 +347,12 @@ public final class HallOverlay extends FrameLayout {
 		}
 	}
 
+	private void closeCard() {
+		this.cardOpen = false;
+		this.card.setVisibility(GONE);
+		removeCallbacks(this.qualityClock);
+	}
+
 	/** The card opens on the side of the dot that has room, so it is never cut off by the screen's edge. */
 	private void positionCard() {
 		if (!this.cardOpen || (getWidth() <= 0) || (getHeight() <= 0)) {
@@ -333,25 +360,21 @@ public final class HallOverlay extends FrameLayout {
 		}
 		final int margin = px(MARGIN_DP);
 		final int gap = px(GAP_DP);
-		final int cardWidth = px(CARD_WIDTH_DP);
+		final int cardWidth = Math.max(1, Math.min(px(CARD_WIDTH_DP), getWidth() - (2 * margin)));
 		this.card.measure(MeasureSpec.makeMeasureSpec(cardWidth, MeasureSpec.EXACTLY),
-				MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+				MeasureSpec.makeMeasureSpec(Math.max(1, getHeight() - (2 * margin)), MeasureSpec.AT_MOST));
 		final int cardHeight = this.card.getMeasuredHeight();
-		final float centerX = this.dotX + (this.touchSize / 2f);
-		float x = centerX > (getWidth() / 2f) ? this.dotX - cardWidth + this.touchSize : this.dotX;
-		x = clamp(x, margin, Math.max(margin, getWidth() - cardWidth - margin));
-		float y = (this.dotY + this.touchSize + gap + cardHeight) > getHeight()
-				? this.dotY - gap - cardHeight
-				: this.dotY + this.touchSize + gap;
-		y = clamp(y, margin, Math.max(margin, getHeight() - cardHeight - margin));
-		this.cardX = x;
-		this.cardY = y;
+		final HallOverlayPlacement position = HallOverlayPlacement.calculate(getWidth(), getHeight(),
+				this.dotX, this.dotY, this.touchSize, cardWidth, cardHeight, margin, gap);
+		this.cardX = position.x;
+		this.cardY = position.y;
 		// Laid out at its place like the dot, so it is drawn there over the game's surface.
 		final ViewGroup.LayoutParams params = this.card.getLayoutParams();
 		if (params instanceof MarginLayoutParams) {
 			final MarginLayoutParams margins = (MarginLayoutParams) params;
-			margins.leftMargin = Math.round(x);
-			margins.topMargin = Math.round(y);
+			margins.width = cardWidth;
+			margins.leftMargin = Math.round(this.cardX);
+			margins.topMargin = Math.round(this.cardY);
 			this.card.setLayoutParams(margins);
 		}
 		this.card.invalidate();
@@ -369,9 +392,7 @@ public final class HallOverlay extends FrameLayout {
 			if (!this.managedVisibility) {
 				setVisibility(GONE);
 			}
-			this.cardOpen = false;
-			this.card.setVisibility(GONE);
-			removeCallbacks(this.qualityClock);
+			closeCard();
 			return;
 		}
 		if (!this.managedVisibility) {

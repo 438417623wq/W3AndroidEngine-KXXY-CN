@@ -18,5 +18,8 @@ public interface COrder {
 
 	boolean isQueued();
 
+	/** Optional execution-time constraint carried by an order, independent of the local UI mode. */
+	default boolean isValid(final CSimulation game, final CUnit caster) { return true; }
+
 	void fireEvents(CSimulation game, CUnit unit);
 }

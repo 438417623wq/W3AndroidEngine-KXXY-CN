@@ -126,10 +126,15 @@ public final class TouchInputRouter {
 				scheme.usesNativeTouchLayout() ? this.boxHoldMs : this.settings.boxHoldMs);
 	}
 
-	/** Whether the on-screen Shift button is drawn and takes touches: under the touch scheme, but not in Hero Arena. */
+	/** Whether the on-screen Shift button is drawn and takes touches: under native touch (except Hero Arena) and Auto-LR. */
 	public static boolean shiftShown() {
 		final TouchInputRouter router = installed;
-		return (router != null) && (router.scheme() == ControlScheme.TOUCH) && shiftShownFor(router.touchLayout);
+		if (router == null) {
+			return false;
+		}
+		final ControlScheme scheme = router.scheme();
+		return (scheme == ControlScheme.AUTO_LR)
+				|| ((scheme == ControlScheme.TOUCH) && shiftShownFor(router.touchLayout));
 	}
 
 	/** The Hero Arena scheme gives the left thumb to the stick and leaves no Shift. */
@@ -385,8 +390,9 @@ public final class TouchInputRouter {
 		if (!isCurrent(session, processor)) {
 			return;
 		}
-		final boolean rts = session.scheme == ControlScheme.RTS;
-		if (rts) {
+		final boolean usesOverlayBoxHold = (session.scheme == ControlScheme.RTS)
+				|| (session.scheme == ControlScheme.AUTO_LR);
+		if (usesOverlayBoxHold) {
 			this.recognizer.setLongPressMs(RtsOverlayState.get().boxHoldMs());
 		}
 		QueuedEvent event;
@@ -435,6 +441,11 @@ public final class TouchInputRouter {
 		if (session.scheme == ControlScheme.RTS) {
 			this.recognizer = new GestureRecognizer(this.settings,
 					new RtsGestureListener(this.settings, this.adapter, RtsOverlayState.get()));
+		}
+		else if (session.scheme == ControlScheme.AUTO_LR) {
+			this.recognizer = new GestureRecognizer(this.settings,
+					new AutoMouseGestureListener(this.adapter, RtsOverlayState.get(), this.debugLog));
+			this.recognizer.setLongPressMs(RtsOverlayState.get().boxHoldMs());
 		}
 		else if ((session.scheme == ControlScheme.MOUSE_KEYBOARD) && (session.style == TouchStyle.TAP_HOLD)) {
 			this.penMouse = new PenMouse(this.settings);
@@ -611,7 +622,9 @@ public final class TouchInputRouter {
 	 * other fingers keep giving ordinary taps and drags meanwhile.
 	 */
 	private boolean handleShiftPointer(final PointerEvent event, final InputProcessor processor) {
-		if (!this.activeSession.scheme.usesNativeTouchLayout() || !shiftShownFor(this.activeSession.layout)) {
+		final boolean shiftAllowed = (this.activeSession.scheme == ControlScheme.AUTO_LR)
+				|| (this.activeSession.scheme.usesNativeTouchLayout() && shiftShownFor(this.activeSession.layout));
+		if (!shiftAllowed) {
 			return false;
 		}
 		if (event.pointerId == this.shiftPointerId) {

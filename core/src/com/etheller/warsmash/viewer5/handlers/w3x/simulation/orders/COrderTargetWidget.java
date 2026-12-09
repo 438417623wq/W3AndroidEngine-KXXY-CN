@@ -4,6 +4,8 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityAttack;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorRpgIdle;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.ExternStringMsgAbilityActivationReceiver;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.ExternStringMsgTargetCheckReceiver;
@@ -57,7 +59,19 @@ public class COrderTargetWidget implements COrder {
 	}
 
 	@Override
+	public boolean isValid(final CSimulation game, final CUnit caster) {
+		return this.orderId != OrderIds.rpgautoattack || (CBehaviorRpgIdle.mayAcquire(caster)
+				&& game.getGameTurnTick() >= caster.getCooldownEndTime()
+				&& CAbilityAttack.canRpgHit(game, caster, getTarget(game)));
+	}
+
+	@Override
 	public CBehavior begin(final CSimulation game, final CUnit caster) {
+		if (this.orderId == OrderIds.rpgattack || this.orderId == OrderIds.rpgautoattack) {
+			final CAbilityAttack attack = caster.getFirstAbilityOfType(CAbilityAttack.class);
+			if (attack != null && attack.getHandleId() == this.abilityHandleId) attack.receiveRpgOrder(this.orderId);
+		}
+		if (!isValid(game, caster)) return caster.getCurrentBehavior();
 		final CAbility ability = game.getAbility(this.abilityHandleId);
 		if (ability == null) {
 			if (!caster.order(game, this.orderId, this.getTarget(game))) {
@@ -77,6 +91,7 @@ public class COrderTargetWidget implements COrder {
 			final CWidget checkedTarget = targetReceiver.getTarget();
 			if (checkedTarget != null) {
 				caster.fireOrderEvents(game, this);
+				if (!isValid(game, caster)) return caster.getCurrentBehavior();
 				return ability.begin(game, caster, this.playerIndex, this.orderId, this.autoOrder, checkedTarget);
 			}
 			else {

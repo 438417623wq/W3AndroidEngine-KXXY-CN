@@ -53,6 +53,9 @@ public final class ControlTips {
 		if (scheme == ControlScheme.RPG) {
 			return strings.apply("options_rpg_note");
 		}
+		if (scheme == ControlScheme.AUTO_LR) {
+			return strings.apply("options_auto_lr_note");
+		}
 		if (scheme == ControlScheme.RTS) {
 			final StringBuilder rts = new StringBuilder(strings.apply("options_rts_note"));
 			for (final String[] line : RTS) {

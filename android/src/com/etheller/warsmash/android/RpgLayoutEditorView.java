@@ -22,7 +22,9 @@ import android.view.ViewGroup;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -54,7 +56,11 @@ final class RpgLayoutEditorView extends FrameLayout {
 	private RpgHudLayout layout;
 
 	private final EditorCanvas canvasView;
+	private final HorizontalScrollView toolbarScroll;
 	private final LinearLayout toolbar;
+	private final TextView dockToggleBtn;
+	private final TextView expandToolbarPill;
+	private boolean toolbarAtTop;
 	private final LinearLayout propCard;
 	private final TextView propTitle;
 	private final SeekBar scaleSeek;
@@ -63,6 +69,9 @@ final class RpgLayoutEditorView extends FrameLayout {
 	private final TextView alphaVal;
 	private final CheckBox visibleCheck;
 	private final LinearLayout cmdActionRow;
+	private final TextView editCmdBtn;
+	private final LinearLayout shopActionRow;
+	private final TextView shopPositionHint;
 	private boolean bindingProps;
 
 	private String selectedModuleId;
@@ -80,30 +89,57 @@ final class RpgLayoutEditorView extends FrameLayout {
 		this.canvasView = new EditorCanvas(context);
 		addView(this.canvasView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-		// Top floating toolbar.
+		// Dockable & collapsible floating toolbar (defaults to BOTTOM so TOP-CENTER is 100% free for placing buttons!).
 		this.toolbar = new LinearLayout(context);
 		this.toolbar.setOrientation(LinearLayout.HORIZONTAL);
 		this.toolbar.setGravity(Gravity.CENTER_VERTICAL);
-		this.toolbar.setPadding(px(12), px(6), px(12), px(6));
+		this.toolbar.setPadding(px(10), px(5), px(10), px(5));
 		this.toolbar.setBackground(pillBg(CARD_BG, ACCENT, 24));
 
-		final TextView title = label("RPG 编辑布局", ACCENT, 12, true);
-		title.setPadding(0, 0, px(10), 0);
-		this.toolbar.addView(title);
-		this.toolbar.addView(toolbarChip("+ 添加指令钮", GOLD, 0xFF10181C, v -> addCustomCommandButton()));
-		this.toolbar.addView(spacer(px(6)));
-		this.toolbar.addView(toolbarChip("重置默认", 0x33FFFFFF, TEXT, v -> {
+		this.dockToggleBtn = toolbarChip("⇅移顶", 0x33FFFFFF, TEXT, v -> toggleToolbarDock());
+		this.toolbar.addView(this.dockToggleBtn);
+		this.toolbar.addView(spacer(px(5)));
+		this.toolbar.addView(toolbarChip("+指令钮", GOLD, 0xFF10181C, v -> addCustomCommandButton()));
+		this.toolbar.addView(spacer(px(5)));
+		this.toolbar.addView(toolbarChip("+键盘钮", ACCENT, 0xFF071A1C, v -> addCustomKeyButton()));
+		this.toolbar.addView(spacer(px(5)));
+		this.toolbar.addView(toolbarChip("⚙预设", 0xFF9B7BFF, Color.WHITE, v -> openPresetsDialog()));
+		this.toolbar.addView(spacer(px(5)));
+		this.toolbar.addView(toolbarChip("商店", GOLD, 0xFF10181C, v -> new AlertDialog.Builder(getContext())
+				.setTitle("商店布局")
+				.setItems(new String[] { "商店／NPC 交互按钮", "商店面板" },
+						(dialog, which) -> selectModule(which == 0 ? RpgHudLayout.MOD_NPC : RpgHudLayout.MOD_SHOP))
+				.show()));
+		this.toolbar.addView(spacer(px(5)));
+		this.toolbar.addView(toolbarChip("学习条", ACCENT, 0xFF071A1C, v -> editLearningSettings()));
+		this.toolbar.addView(spacer(px(5)));
+		this.toolbar.addView(toolbarChip("重置", 0x33FFFFFF, TEXT, v -> {
 			this.layout = RpgHudLayout.defaultLayout();
 			clearSelection();
 			applyLive();
 		}));
-		this.toolbar.addView(spacer(px(6)));
-		this.toolbar.addView(toolbarChip("完成", ACCENT, 0xFF071A1C, v -> finishEditor()));
+		this.toolbar.addView(spacer(px(5)));
+		this.toolbar.addView(toolbarChip("收起", 0x28FFFFFF, TEXT_DIM, v -> setToolbarCollapsed(true)));
+		this.toolbar.addView(spacer(px(5)));
+		this.toolbar.addView(toolbarChip("完成", 0xFF34D399, 0xFF071A1C, v -> finishEditor()));
+
+		this.toolbarScroll = new HorizontalScrollView(context);
+		this.toolbarScroll.setHorizontalScrollBarEnabled(false);
+		this.toolbarScroll.addView(this.toolbar);
 
 		final LayoutParams tbLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-		tbLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-		tbLp.topMargin = px(12);
-		addView(this.toolbar, tbLp);
+		tbLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+		tbLp.bottomMargin = px(10);
+		addView(this.toolbarScroll, tbLp);
+
+		// Tiny corner pill when toolbar is collapsed for completely unobstructed dragging.
+		this.expandToolbarPill = toolbarChip("✎ 展开编辑栏", GOLD, 0xFF10181C, v -> setToolbarCollapsed(false));
+		this.expandToolbarPill.setVisibility(GONE);
+		final LayoutParams expLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+		expLp.gravity = Gravity.TOP | Gravity.END;
+		expLp.topMargin = px(10);
+		expLp.rightMargin = px(10);
+		addView(this.expandToolbarPill, expLp);
 
 		// Floating property card for selected module or custom command button.
 		this.propCard = new LinearLayout(context);
@@ -142,13 +178,29 @@ final class RpgLayoutEditorView extends FrameLayout {
 		this.visibleCheck.setTextSize(12);
 		this.propCard.addView(this.visibleCheck);
 
+		this.shopActionRow = new LinearLayout(context);
+		this.shopActionRow.addView(toolbarChip("设置坐标", GOLD, 0xFF10181C, v -> editShopPosition()));
+		this.shopActionRow.addView(spacer(px(6)));
+		this.shopActionRow.addView(toolbarChip("恢复此项", 0x33FFFFFF, TEXT, v -> {
+			if (isShopSelection()) {
+				this.layout = this.layout.withModule(this.selectedModuleId, RpgHudLayout.ModuleConfig.defaults());
+				applyLive();
+				selectModule(this.selectedModuleId);
+			}
+		}));
+		this.shopActionRow.setVisibility(GONE);
+		this.propCard.addView(this.shopActionRow);
+		this.shopPositionHint = label("", TEXT_DIM, 11, false);
+		this.shopPositionHint.setVisibility(GONE);
+		this.propCard.addView(this.shopPositionHint);
+
 		// Command-specific edit/delete buttons.
 		this.cmdActionRow = new LinearLayout(context);
 		this.cmdActionRow.setOrientation(LinearLayout.HORIZONTAL);
 		this.cmdActionRow.setPadding(0, px(6), 0, 0);
-		final TextView editCmdBtn = toolbarChip("编辑名称与指令", GOLD, 0xFF10181C, v -> openEditCommandDialog());
+		this.editCmdBtn = toolbarChip("编辑名称与指令", GOLD, 0xFF10181C, v -> openEditCommandDialog());
 		final TextView delCmdBtn = toolbarChip("删除此按钮", DANGER, Color.WHITE, v -> deleteSelectedCommand());
-		this.cmdActionRow.addView(editCmdBtn,
+		this.cmdActionRow.addView(this.editCmdBtn,
 				new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 		this.cmdActionRow.addView(spacer(px(8)));
 		this.cmdActionRow.addView(delCmdBtn);
@@ -156,8 +208,8 @@ final class RpgLayoutEditorView extends FrameLayout {
 		this.propCard.addView(this.cmdActionRow);
 
 		final LayoutParams propLp = new LayoutParams(px(300), LayoutParams.WRAP_CONTENT);
-		propLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-		propLp.bottomMargin = px(14);
+		propLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+		propLp.topMargin = px(12);
 		addView(this.propCard, propLp);
 
 		wirePropertyListeners();
@@ -235,6 +287,64 @@ final class RpgLayoutEditorView extends FrameLayout {
 		}
 	}
 
+	private void toggleToolbarDock() {
+		this.toolbarAtTop = !this.toolbarAtTop;
+		final LayoutParams lp = (LayoutParams) this.toolbarScroll.getLayoutParams();
+		if (this.toolbarAtTop) {
+			lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+			lp.topMargin = px(10);
+			lp.bottomMargin = 0;
+			this.dockToggleBtn.setText("⇅移底");
+		}
+		else {
+			lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+			lp.topMargin = 0;
+			lp.bottomMargin = px(10);
+			this.dockToggleBtn.setText("⇅移顶");
+		}
+		this.toolbarScroll.setLayoutParams(lp);
+		positionPropCardForSelection();
+	}
+
+	private void setToolbarCollapsed(final boolean collapsed) {
+		this.toolbarScroll.setVisibility(collapsed ? GONE : VISIBLE);
+		this.expandToolbarPill.setVisibility(collapsed ? VISIBLE : GONE);
+		positionPropCardForSelection();
+	}
+
+	private void positionPropCardForSelection() {
+		if (this.propCard.getVisibility() != VISIBLE) {
+			return;
+		}
+		float selectedYFrac = 0.5f;
+		if (this.selectedCommandId != null) {
+			final RpgHudLayout.CommandButton cb = findCommand(this.selectedCommandId);
+			if (cb != null) {
+				selectedYFrac = 1f - cb.yFrac;
+			}
+		}
+		else if (this.selectedModuleId != null) {
+			final RectF r = this.canvasView.moduleRects.get(this.selectedModuleId);
+			if ((r != null) && (getHeight() > 0)) {
+				selectedYFrac = r.centerY() / getHeight();
+			}
+		}
+		final boolean toolbarShown = (this.toolbarScroll.getVisibility() == VISIBLE);
+		final boolean putAtBottom = selectedYFrac < 0.48f;
+		final LayoutParams lp = (LayoutParams) this.propCard.getLayoutParams();
+		if (putAtBottom) {
+			lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+			lp.topMargin = 0;
+			lp.bottomMargin = (toolbarShown && !this.toolbarAtTop) ? px(56) : px(12);
+		}
+		else {
+			lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+			lp.bottomMargin = 0;
+			lp.topMargin = (toolbarShown && this.toolbarAtTop) ? px(56) : px(12);
+		}
+		this.propCard.setLayoutParams(lp);
+	}
+
 	private void selectModule(final String moduleId) {
 		this.selectedModuleId = moduleId;
 		this.selectedCommandId = null;
@@ -244,13 +354,51 @@ final class RpgLayoutEditorView extends FrameLayout {
 		this.scaleSeek.setProgress(Math.round((cfg.scale - RpgHudLayout.MIN_SCALE) * 100f));
 		this.alphaSeek.setProgress(Math.round((cfg.alpha - RpgHudLayout.MIN_ALPHA) * 100f));
 		this.visibleCheck.setChecked(cfg.visible);
+		this.visibleCheck.setEnabled(!RpgHudLayout.MOD_SHOP.equals(moduleId));
+		this.visibleCheck.setText(RpgHudLayout.MOD_SHOP.equals(moduleId) ? "打开商店时显示面板" : "实战中显示此板块");
+		this.shopActionRow.setVisibility(isShopSelection() ? VISIBLE : GONE);
+		this.shopPositionHint.setVisibility(isShopSelection() ? VISIBLE : GONE);
 		this.cmdActionRow.setVisibility(GONE);
 		this.bindingProps = false;
 		this.propCard.setVisibility(VISIBLE);
+		positionPropCardForSelection();
 		this.canvasView.invalidate();
+		updateShopPositionHint();
+	}
+
+	private void editLearningSettings() {
+		final RpgHudLayout.LearningConfig current = this.layout.learning();
+		final String[] directions = { "向左", "向右", "向上" };
+		new AlertDialog.Builder(getContext()).setTitle("学习条设置")
+				.setSingleChoiceItems(directions, current.direction, (dialog, which) -> {
+					final RpgHudLayout.LearningConfig latest = this.layout.learning();
+					this.layout = this.layout.withLearning(new RpgHudLayout.LearningConfig(
+							latest.pageSize, which, latest.spacing, latest.autoOpen));
+					applyLive();
+				})
+				.setNeutralButton("自动展开：" + (current.autoOpen ? "开" : "关"), (dialog, which) -> {
+					final RpgHudLayout.LearningConfig latest = this.layout.learning();
+					this.layout = this.layout.withLearning(new RpgHudLayout.LearningConfig(
+							latest.pageSize, latest.direction, latest.spacing, !latest.autoOpen));
+					applyLive();
+				})
+				.setPositiveButton("每行/列技能数 " + current.pageSize, (dialog, which) -> {
+					final String[] counts = { "2", "3", "4", "5", "6", "7", "8" };
+					new AlertDialog.Builder(getContext()).setTitle("每行/列技能数，全部技能自动换行")
+							.setItems(counts, (countDialog, count) -> {
+								final RpgHudLayout.LearningConfig latest = this.layout.learning();
+								this.layout = this.layout.withLearning(new RpgHudLayout.LearningConfig(
+										Integer.parseInt(counts[count]), latest.direction, latest.spacing, latest.autoOpen));
+								applyLive();
+							}).show();
+				}).show();
 	}
 
 	private void selectCommand(final String commandId) {
+		this.visibleCheck.setEnabled(true);
+		this.visibleCheck.setText("实战中显示此板块");
+		this.shopActionRow.setVisibility(GONE);
+		this.shopPositionHint.setVisibility(GONE);
 		this.selectedModuleId = null;
 		this.selectedCommandId = commandId;
 		final RpgHudLayout.CommandButton cb = findCommand(commandId);
@@ -258,15 +406,74 @@ final class RpgLayoutEditorView extends FrameLayout {
 			clearSelection();
 			return;
 		}
+		final boolean isKey = RpgHudLayout.isKeyCommand(cb.command);
 		this.bindingProps = true;
-		this.propTitle.setText("指令按钮：" + cb.label + "  [" + (RpgHudLayout.CMD_ESCAPE.equals(cb.command) ? "ESC键" : cb.command) + "]");
+		this.propTitle.setText((isKey ? "键盘钮：" : "指令钮：") + cb.label + "  ["
+				+ (isKey ? (RpgHudLayout.keyDisplayName(cb.command) + "键") : cb.command) + "]");
+		this.editCmdBtn.setText(isKey ? "更换按键与名称" : "编辑名称与指令");
 		this.scaleSeek.setProgress(Math.round((cb.scale - RpgHudLayout.MIN_SCALE) * 100f));
 		this.alphaSeek.setProgress(Math.round((cb.alpha - RpgHudLayout.MIN_ALPHA) * 100f));
 		this.visibleCheck.setChecked(cb.visible);
 		this.cmdActionRow.setVisibility(VISIBLE);
 		this.bindingProps = false;
 		this.propCard.setVisibility(VISIBLE);
+		positionPropCardForSelection();
 		this.canvasView.invalidate();
+	}
+
+	private boolean isShopSelection() {
+		return RpgHudLayout.MOD_NPC.equals(this.selectedModuleId) || RpgHudLayout.MOD_SHOP.equals(this.selectedModuleId);
+	}
+
+	private void updateShopPositionHint() {
+		if (!isShopSelection() || this.canvasView.getWidth() <= 0 || this.canvasView.getHeight() <= 0) return;
+		this.canvasView.computeRects(this.canvasView.getWidth(), this.canvasView.getHeight());
+		final RectF r = this.canvasView.moduleRects.get(this.selectedModuleId);
+		String warning = "";
+		for (final Map.Entry<String, RectF> entry : this.canvasView.moduleRects.entrySet()) {
+			if (!entry.getKey().equals(this.selectedModuleId) && !RpgHudLayout.MOD_SHOP.equals(entry.getKey())
+					&& this.layout.module(entry.getKey()).visible && RectF.intersects(r, entry.getValue())) {
+				warning = "\n与其他控件重叠，仍可保留此位置";
+				break;
+			}
+		}
+		this.shopPositionHint.setText(String.format(Locale.ROOT, "中心：横向 %.1f%% · 距顶部 %.1f%%%s",
+				r.centerX() * 100f / this.canvasView.getWidth(), r.centerY() * 100f / this.canvasView.getHeight(), warning));
+	}
+
+	private void editShopPosition() {
+		if (!isShopSelection() || this.canvasView.getWidth() <= 0 || this.canvasView.getHeight() <= 0) return;
+		final String id = this.selectedModuleId;
+		updateShopPositionHint();
+		final RectF r = this.canvasView.moduleRects.get(id);
+		final LinearLayout form = new LinearLayout(getContext());
+		form.setOrientation(LinearLayout.VERTICAL);
+		form.setPadding(px(18), px(8), px(18), px(8));
+		form.addView(label("中心位置百分比（0—100），超出屏幕会自动收回边缘", TEXT_DIM, 12, false));
+		final EditText x = new EditText(getContext()), y = new EditText(getContext());
+		for (final EditText input : new EditText[] { x, y }) {
+			input.setSingleLine(true);
+			input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+		}
+		x.setHint("横向百分比"); y.setHint("距顶部百分比");
+		x.setText(String.format(Locale.ROOT, "%.1f", r.centerX() * 100f / this.canvasView.getWidth()));
+		y.setText(String.format(Locale.ROOT, "%.1f", r.centerY() * 100f / this.canvasView.getHeight()));
+		form.addView(label("横向", TEXT_DIM, 12, false)); form.addView(x);
+		form.addView(label("距顶部", TEXT_DIM, 12, false)); form.addView(y);
+		final AlertDialog dialog = new AlertDialog.Builder(getContext()).setTitle("设置" + RpgHudLayout.moduleDisplayName(id))
+				.setView(form).setPositiveButton("应用", null).setNegativeButton("取消", null).create();
+		dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+			try {
+				final float fx = Float.parseFloat(x.getText().toString().trim());
+				final float fy = Float.parseFloat(y.getText().toString().trim());
+				if (!Float.isFinite(fx) || !Float.isFinite(fy) || fx < 0 || fx > 100 || fy < 0 || fy > 100)
+					throw new NumberFormatException();
+				this.layout = this.layout.withShopCenter(id, this.canvasView.getWidth(), this.canvasView.getHeight(), fx / 100f, fy / 100f);
+				applyLive(); dialog.dismiss();
+			}
+			catch (final NumberFormatException invalid) { x.setError("请填写 0—100 的位置百分比"); }
+		}));
+		dialog.show();
 	}
 
 	private void clearSelection() {
@@ -288,11 +495,15 @@ final class RpgLayoutEditorView extends FrameLayout {
 	private void addCustomCommandButton() {
 		final String id = "cmd_" + System.currentTimeMillis();
 		final List<RpgHudLayout.CommandButton> next = new ArrayList<>(this.layout.commands());
-		next.add(new RpgHudLayout.CommandButton(id, "-suiji", "-suiji", 0.50f, 0.36f, 1f, 1f, true));
+		next.add(new RpgHudLayout.CommandButton(id, "-suiji", "-suiji", 0.50f, 0.52f, 1f, 1f, true));
 		this.layout = this.layout.withCommands(next);
 		applyLive();
 		selectCommand(id);
 		openEditCommandDialog();
+	}
+
+	private void addCustomKeyButton() {
+		openKeyPickerDialog(null);
 	}
 
 	private void deleteSelectedCommand() {
@@ -313,6 +524,10 @@ final class RpgLayoutEditorView extends FrameLayout {
 	private void openEditCommandDialog() {
 		final RpgHudLayout.CommandButton current = findCommand(this.selectedCommandId);
 		if (current == null) {
+			return;
+		}
+		if (RpgHudLayout.isKeyCommand(current.command)) {
+			openKeyPickerDialog(current);
 			return;
 		}
 		final LinearLayout form = new LinearLayout(getContext());
@@ -361,7 +576,245 @@ final class RpgLayoutEditorView extends FrameLayout {
 				.show();
 	}
 
+	private void openKeyPickerDialog(final RpgHudLayout.CommandButton existing) {
+		final String[] pickedKey = { existing == null ? "F1" : RpgHudLayout.keyName(existing.command) };
+		if (pickedKey[0].isEmpty()) {
+			pickedKey[0] = "F1";
+		}
+		final LinearLayout root = new LinearLayout(getContext());
+		root.setOrientation(LinearLayout.VERTICAL);
+		root.setPadding(px(14), px(8), px(14), px(4));
+
+		final TextView pickedLabel = label("当前按键：" + RpgHudLayout.keyDisplayName(RpgHudLayout.keyCommand(pickedKey[0])),
+				ACCENT, 13, true);
+		root.addView(pickedLabel);
+
+		final EditText nameInput = new EditText(getContext());
+		nameInput.setHint("按钮显示文字（如：F1 / 显血 / 空格）");
+		nameInput.setText(existing == null ? RpgHudLayout.keyDisplayName(RpgHudLayout.keyCommand(pickedKey[0])) : existing.label);
+		nameInput.setSingleLine(true);
+		root.addView(nameInput);
+
+		final String[][][] groups = {
+				{ { "常用功能键" }, { "ESCAPE", "ESC" }, { "F1", "F1" }, { "F2", "F2" }, { "F3", "F3" }, { "F4", "F4" },
+						{ "F5", "F5" }, { "F6", "F6" }, { "F7", "F7" }, { "F8", "F8" }, { "TAB", "Tab" },
+						{ "SPACE", "空格" }, { "ENTER", "回车" }, { "ALT", "Alt" }, { "CTRL", "Ctrl" }, { "SHIFT", "Shift" } },
+				{ { "方向键" }, { "UP", "↑" }, { "DOWN", "↓" }, { "LEFT", "←" }, { "RIGHT", "→" } },
+				{ { "数字与小键盘物品键" }, { "1", "1" }, { "2", "2" }, { "3", "3" }, { "4", "4" }, { "5", "5" }, { "6", "6" },
+						{ "7", "7" }, { "8", "8" }, { "9", "9" }, { "0", "0" }, { "NUMPAD_7", "小7" },
+						{ "NUMPAD_8", "小8" }, { "NUMPAD_4", "小4" }, { "NUMPAD_5", "小5" }, { "NUMPAD_1", "小1" },
+						{ "NUMPAD_2", "小2" } },
+				{ { "字母键 (A-Z)" }, { "A", "A" }, { "B", "B" }, { "C", "C" }, { "D", "D" }, { "E", "E" }, { "F", "F" },
+						{ "G", "G" }, { "H", "H" }, { "I", "I" }, { "J", "J" }, { "K", "K" }, { "L", "L" }, { "M", "M" },
+						{ "N", "N" }, { "O", "O" }, { "P", "P" }, { "Q", "Q" }, { "R", "R" }, { "S", "S" }, { "T", "T" },
+						{ "U", "U" }, { "V", "V" }, { "W", "W" }, { "X", "X" }, { "Y", "Y" }, { "Z", "Z" } }
+		};
+
+		final ScrollView scroll = new ScrollView(getContext());
+		final LinearLayout list = new LinearLayout(getContext());
+		list.setOrientation(LinearLayout.VERTICAL);
+		for (final String[][] group : groups) {
+			final TextView header = label(group[0][0], TEXT_DIM, 11, true);
+			header.setPadding(0, px(8), 0, px(4));
+			list.addView(header);
+			LinearLayout row = null;
+			for (int i = 1; i < group.length; i++) {
+				if (((i - 1) % 6) == 0) {
+					row = new LinearLayout(getContext());
+					row.setOrientation(LinearLayout.HORIZONTAL);
+					row.setPadding(0, 0, 0, px(4));
+					list.addView(row);
+				}
+				final String code = group[i][0];
+				final String disp = group[i][1];
+				final TextView chip = toolbarChip(disp, 0xFF1F2D33, TEXT, v -> {
+					pickedKey[0] = code;
+					pickedLabel.setText("当前按键：" + disp);
+					nameInput.setText(disp);
+				});
+				final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+				lp.setMargins(px(2), 0, px(2), 0);
+				row.addView(chip, lp);
+			}
+		}
+		scroll.addView(list);
+		root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(220)));
+
+		new AlertDialog.Builder(getContext())
+				.setTitle(existing == null ? "添加自定义键盘按钮" : "更换键盘按键")
+				.setView(root)
+				.setPositiveButton("确定放置", (dialog, which) -> {
+					final String cmd = RpgHudLayout.keyCommand(pickedKey[0]);
+					final String rawLbl = nameInput.getText() == null ? "" : nameInput.getText().toString().trim();
+					final String finalLbl = rawLbl.isEmpty() ? RpgHudLayout.keyDisplayName(cmd) : rawLbl;
+					final List<RpgHudLayout.CommandButton> next = new ArrayList<>();
+					String focusId;
+					if (existing != null) {
+						focusId = existing.id;
+						for (final RpgHudLayout.CommandButton c : this.layout.commands()) {
+							if (c.id.equals(existing.id)) {
+								next.add(new RpgHudLayout.CommandButton(c.id, finalLbl, cmd, c.xFrac, c.yFrac,
+										c.scale, c.alpha, c.visible));
+							}
+							else {
+								next.add(c);
+							}
+						}
+					}
+					else {
+						focusId = "key_" + System.currentTimeMillis();
+						next.addAll(this.layout.commands());
+						next.add(new RpgHudLayout.CommandButton(focusId, finalLbl, cmd, 0.50f, 0.62f, 1f, 1f, true));
+					}
+					this.layout = this.layout.withCommands(next);
+					applyLive();
+					selectCommand(focusId);
+				})
+				.setNegativeButton("取消", null)
+				.show();
+	}
+
+	private void openPresetsDialog() {
+		final RtsOverlayState state = RtsOverlayState.get();
+		final ScrollView scroll = new ScrollView(getContext());
+		final LinearLayout root = new LinearLayout(getContext());
+		root.setOrientation(LinearLayout.VERTICAL);
+		root.setPadding(px(14), px(8), px(14), px(6));
+
+		// Default View Zoom (0.35..5.00 -> progress 0..93 step 0.05)
+		final TextView zoomVal = label(String.format(Locale.ROOT, "%.2f×", state.viewZoom()), GOLD, 12, true);
+		final SeekBar zoomSeek = new SeekBar(getContext());
+		zoomSeek.setMax(Math.round((RtsOverlayState.MAX_VIEW_ZOOM - RtsOverlayState.MIN_VIEW_ZOOM) / 0.05f));
+		zoomSeek.setProgress(Math.round((state.viewZoom() - RtsOverlayState.MIN_VIEW_ZOOM) / 0.05f));
+		zoomSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+			@Override
+			public void onProgressChanged(final SeekBar seekBar, final int progress, final boolean fromUser) {
+				final float z = RtsOverlayState.MIN_VIEW_ZOOM + (progress * 0.05f);
+				zoomVal.setText(String.format(Locale.ROOT, "%.2f×", z));
+				if (fromUser) {
+					state.setViewZoom(z);
+				}
+			}
+
+			@Override
+			public void onStartTrackingTouch(final SeekBar seekBar) {
+			}
+
+			@Override
+			public void onStopTrackingTouch(final SeekBar seekBar) {
+			}
+		});
+		root.addView(sliderRow("默认视距", zoomSeek, zoomVal));
+
+		// Default Pan Speed (0.20..4.00 -> progress 0..38 step 0.1)
+		final TextView panVal = label(String.format(Locale.ROOT, "%.2f×", state.panSpeed()), ACCENT, 12, true);
+		final SeekBar panSeek = new SeekBar(getContext());
+		panSeek.setMax(Math.round((RtsOverlayState.MAX_PAN_SPEED - RtsOverlayState.MIN_PAN_SPEED) / 0.1f));
+		panSeek.setProgress(Math.round((state.panSpeed() - RtsOverlayState.MIN_PAN_SPEED) / 0.1f));
+		panSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+			@Override
+			public void onProgressChanged(final SeekBar seekBar, final int progress, final boolean fromUser) {
+				final float p = RtsOverlayState.MIN_PAN_SPEED + (progress * 0.1f);
+				panVal.setText(String.format(Locale.ROOT, "%.2f×", p));
+				if (fromUser) {
+					state.setPanSpeed(p);
+				}
+			}
+
+			@Override
+			public void onStartTrackingTouch(final SeekBar seekBar) {
+			}
+
+			@Override
+			public void onStopTrackingTouch(final SeekBar seekBar) {
+			}
+		});
+		root.addView(sliderRow("默认滑屏", panSeek, panVal));
+
+		// Top-bar Zoom Cycle Stops
+		final TextView stopsHeader = label("顶栏「视距」快切循环档位（可多选）：", TEXT_DIM, 11, true);
+		stopsHeader.setPadding(0, px(8), 0, px(4));
+		root.addView(stopsHeader);
+
+		final float[] allStops = { 0.45f, 0.65f, 0.85f, 1.00f, 1.35f, 1.65f, 2.20f, 3.00f, 4.00f };
+		final float[] curStops = state.rpgZoomPresets();
+		final boolean[] checked = new boolean[allStops.length];
+		for (int i = 0; i < allStops.length; i++) {
+			for (final float cs : curStops) {
+				if (Math.abs(cs - allStops[i]) < 0.06f) {
+					checked[i] = true;
+					break;
+				}
+			}
+		}
+		final CheckBox[] stopBoxes = new CheckBox[allStops.length];
+		LinearLayout row = null;
+		for (int i = 0; i < allStops.length; i++) {
+			if ((i % 3) == 0) {
+				row = new LinearLayout(getContext());
+				row.setOrientation(LinearLayout.HORIZONTAL);
+				root.addView(row);
+			}
+			final CheckBox cb = new CheckBox(getContext());
+			cb.setText(String.format(Locale.ROOT, "%.2f×", allStops[i]));
+			cb.setTextSize(12);
+			cb.setChecked(checked[i]);
+			stopBoxes[i] = cb;
+			row.addView(cb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		}
+
+		// Default Camera Lock & Quick Presets
+		final CheckBox lockBox = new CheckBox(getContext());
+		lockBox.setText("开局默认智能锁定跟随英雄");
+		lockBox.setTextSize(12);
+		lockBox.setChecked(state.rpgDefaultCameraLocked());
+		root.addView(lockBox);
+
+		final LinearLayout quickRow = new LinearLayout(getContext());
+		quickRow.setOrientation(LinearLayout.HORIZONTAL);
+		quickRow.setPadding(0, px(8), 0, 0);
+		quickRow.addView(toolbarChip("标准 1.0×", GOLD, 0xFF10181C, v -> {
+			zoomSeek.setProgress(Math.round((1.00f - RtsOverlayState.MIN_VIEW_ZOOM) / 0.05f));
+			panSeek.setProgress(Math.round((1.20f - RtsOverlayState.MIN_PAN_SPEED) / 0.1f));
+			state.setViewZoom(1.00f);
+			state.setPanSpeed(1.20f);
+		}));
+		quickRow.addView(spacer(px(6)));
+		quickRow.addView(toolbarChip("广角防守 2.2×", ACCENT, 0xFF071A1C, v -> {
+			zoomSeek.setProgress(Math.round((2.20f - RtsOverlayState.MIN_VIEW_ZOOM) / 0.05f));
+			panSeek.setProgress(Math.round((1.80f - RtsOverlayState.MIN_PAN_SPEED) / 0.1f));
+			state.setViewZoom(2.20f);
+			state.setPanSpeed(1.80f);
+		}));
+		root.addView(quickRow);
+
+		scroll.addView(root);
+		new AlertDialog.Builder(getContext())
+				.setTitle("功能预设与默认视距档位")
+				.setView(scroll)
+				.setPositiveButton("保存预设", (dialog, which) -> {
+					final List<Float> selected = new ArrayList<>();
+					for (int i = 0; i < stopBoxes.length; i++) {
+						if (stopBoxes[i].isChecked()) {
+							selected.add(allStops[i]);
+						}
+					}
+					if (!selected.isEmpty()) {
+						final float[] arr = new float[selected.size()];
+						for (int i = 0; i < selected.size(); i++) {
+							arr[i] = selected.get(i);
+						}
+						state.setRpgZoomPresets(arr);
+					}
+					state.setRpgDefaultCameraLocked(lockBox.isChecked());
+					applyLive();
+				})
+				.setNegativeButton("取消", null)
+				.show();
+	}
+
 	private void applyLive() {
+		updateShopPositionHint();
 		RtsOverlayState.get().setRpgLayout(this.layout);
 		if (this.callback != null) {
 			this.callback.onLayoutChanged(this.layout);
@@ -437,8 +890,14 @@ final class RpgLayoutEditorView extends FrameLayout {
 					atkYDown - (outer * 0.8480f), s * 0.042f, w, h, l);
 			putModuleRect(RpgHudLayout.MOD_PICKUP, atkX - (outer * 0.9945f) - (s * 0.06f),
 					atkYDown + (outer * 0.1045f) - (s * 0.06f), s * 0.12f, s * 0.15f, w, h, l);
-			putModuleRect(RpgHudLayout.MOD_NPC, w * 0.605f, (h * 0.455f) - (s * 0.064f), s * 0.21f, s * 0.064f, w, h,
-					l);
+			final float[] shopBounds = new float[4];
+			l.npcGeometry(w, h, shopBounds);
+			this.moduleRects.put(RpgHudLayout.MOD_NPC, new RectF(shopBounds[0], h - shopBounds[1] - shopBounds[3],
+					shopBounds[0] + shopBounds[2], h - shopBounds[1]));
+			final float lockW = s * 0.34f;
+			final float lockH = s * 0.062f;
+			putModuleRect(RpgHudLayout.MOD_TARGET_LOCK, (w * 0.5f) - (lockW * 0.5f), (s * 0.165f) - lockH, lockW, lockH,
+					w, h, l);
 			final float joyD = s * 0.10f * RtsOverlayState.get().rpgJoystickScale();
 			putModuleRect(RpgHudLayout.MOD_JOYSTICK, (w * 0.112f) - (joyD * 0.5f), (h * 0.775f) - (joyD * 0.5f), joyD,
 					joyD, w, h, l);
@@ -446,12 +905,22 @@ final class RpgLayoutEditorView extends FrameLayout {
 			putModuleRect(RpgHudLayout.MOD_CLASSIC_STATS, (w * 0.375f) - (statsW * 0.5f), h - (s * 0.203f), statsW,
 					s * 0.185f, w, h, l);
 			putModuleRect(RpgHudLayout.MOD_COMBAT, w - (s * 0.70f), h - (s * 0.61f), s * 0.69f, s * 0.57f, w, h, l);
+			l.shopGeometry(w, h, shopBounds);
+			this.moduleRects.put(RpgHudLayout.MOD_SHOP, new RectF(shopBounds[0], h - shopBounds[1] - shopBounds[3],
+					shopBounds[0] + shopBounds[2], h - shopBounds[1]));
 			for (int i = 0; i < RpgHudLayout.SKILL_SLOT_COUNT; i++) {
 				l.skillGeometry(i, w, h, this.skillGeometry);
 				final float cx = this.skillGeometry[0];
 				final float cy = h - this.skillGeometry[1];
 				final float r = this.skillGeometry[2];
 				this.moduleRects.put(RpgHudLayout.skillModuleId(i), new RectF(cx - r, cy - r, cx + r, cy + r));
+			}
+			for (final String id : new String[] { RpgHudLayout.MOD_LEARN_BUTTON, RpgHudLayout.MOD_LEARN_BAR,
+					RpgHudLayout.MOD_LEARN_BADGE }) {
+				final float[] bounds = new float[4];
+				l.learningGeometry(id, w, h, bounds);
+				this.moduleRects.put(id, new RectF(bounds[0], h - bounds[1] - bounds[3],
+						bounds[0] + bounds[2], h - bounds[1]));
 			}
 
 			for (final RpgHudLayout.CommandButton c : l.commands()) {
@@ -501,6 +970,7 @@ final class RpgLayoutEditorView extends FrameLayout {
 			final DashPathEffect dash = new DashPathEffect(new float[] { px(6), px(4) }, 0);
 			for (final Map.Entry<String, RectF> entry : this.moduleRects.entrySet()) {
 				final String id = entry.getKey();
+				if (RpgHudLayout.MOD_SHOP.equals(id) && !id.equals(RpgLayoutEditorView.this.selectedModuleId)) continue;
 				final RectF r = entry.getValue();
 				final RpgHudLayout.ModuleConfig cfg = RpgLayoutEditorView.this.layout.module(id);
 				final boolean sel = id.equals(RpgLayoutEditorView.this.selectedModuleId);
@@ -520,8 +990,11 @@ final class RpgLayoutEditorView extends FrameLayout {
 					continue;
 				}
 				final boolean sel = cb.id.equals(RpgLayoutEditorView.this.selectedCommandId);
-				this.boxFill.setColor(sel ? 0x66F5B841 : (cb.visible ? 0x44F5B841 : 0x33E55353));
-				this.boxStroke.setColor(sel ? Color.WHITE : GOLD);
+				final boolean isKey = RpgHudLayout.isKeyCommand(cb.command);
+				final int baseStroke = isKey ? ACCENT : GOLD;
+				this.boxFill.setColor(sel ? (isKey ? 0x662FD8CB : 0x66F5B841)
+						: (cb.visible ? (isKey ? 0x442FD8CB : 0x44F5B841) : 0x33E55353));
+				this.boxStroke.setColor(sel ? Color.WHITE : baseStroke);
 				this.boxStroke.setPathEffect(null);
 				canvas.drawRoundRect(r, px(8), px(8), this.boxFill);
 				canvas.drawRoundRect(r, px(8), px(8), this.boxStroke);
@@ -531,6 +1004,7 @@ final class RpgLayoutEditorView extends FrameLayout {
 		}
 
 		private boolean startModuleDrag(final String id, final float x, final float y) {
+			if (RpgHudLayout.MOD_SHOP.equals(id) && !id.equals(RpgLayoutEditorView.this.selectedModuleId)) return false;
 			final RectF rect = this.moduleRects.get(id);
 			if ((rect == null) || !rect.contains(x, y)) {
 				return false;
@@ -541,6 +1015,10 @@ final class RpgLayoutEditorView extends FrameLayout {
 			this.dragStartY = y;
 			this.dragBaseDx = cfg.dx;
 			this.dragBaseDy = cfg.dy;
+			if (RpgHudLayout.MOD_NPC.equals(id) || RpgHudLayout.MOD_SHOP.equals(id)) {
+				this.dragBaseDx = rect.centerX() / Math.max(1f, getWidth());
+				this.dragBaseDy = rect.centerY() / Math.max(1f, getHeight());
+			}
 			selectModule(id);
 			return true;
 		}
@@ -557,6 +1035,7 @@ final class RpgLayoutEditorView extends FrameLayout {
 				computeRects(w, h);
 				this.dragModId = null;
 				this.dragCmdId = null;
+				if (isShopSelection() && startModuleDrag(RpgLayoutEditorView.this.selectedModuleId, x, y)) return true;
 				// Hit-test custom command buttons first (smaller & above panels).
 				for (final RpgHudLayout.CommandButton cb : RpgLayoutEditorView.this.layout.commands()) {
 					final RectF r = this.commandRects.get(cb.id);
@@ -576,6 +1055,9 @@ final class RpgLayoutEditorView extends FrameLayout {
 						return true;
 					}
 				}
+				if (startModuleDrag(RpgHudLayout.MOD_LEARN_BUTTON, x, y)) return true;
+				if (startModuleDrag(RpgHudLayout.MOD_LEARN_BAR, x, y)) return true;
+				if (startModuleDrag(RpgHudLayout.MOD_LEARN_BADGE, x, y)) return true;
 				for (final String id : this.moduleRects.keySet()) {
 					if (startModuleDrag(id, x, y)) {
 						return true;
@@ -603,7 +1085,10 @@ final class RpgLayoutEditorView extends FrameLayout {
 				}
 				else if (this.dragModId != null) {
 					final RpgHudLayout.ModuleConfig cur = RpgLayoutEditorView.this.layout.module(this.dragModId);
-					RpgLayoutEditorView.this.layout = RpgLayoutEditorView.this.layout.withModule(this.dragModId,
+					RpgLayoutEditorView.this.layout = (RpgHudLayout.MOD_NPC.equals(this.dragModId) || RpgHudLayout.MOD_SHOP.equals(this.dragModId))
+							? RpgLayoutEditorView.this.layout.withShopCenter(this.dragModId, w, h,
+									this.dragBaseDx + dxFrac, this.dragBaseDy - dyFracUp)
+							: RpgLayoutEditorView.this.layout.withModule(this.dragModId,
 							new RpgHudLayout.ModuleConfig(this.dragBaseDx + dxFrac, this.dragBaseDy + dyFracUp,
 									cur.scale, cur.alpha, cur.visible));
 					applyLive();

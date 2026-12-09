@@ -970,11 +970,11 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope {
 	}
 
 	public static CommonTriggerExecutionScope triggerDialogScope(final JassGameEventsWar3 triggerEventId,
-			final Trigger trigger, final CScriptDialog clickedDialog, final CScriptDialogButton clickedButton) {
-		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(trigger, TriggerExecutionScope.EMPTY);
+			final Trigger trigger, final CPlayerJass player, final CScriptDialog clickedDialog,
+			final CScriptDialogButton clickedButton) {
+		final CommonTriggerExecutionScope scope = triggerPlayerScope(triggerEventId, trigger, player);
 		scope.clickedDialog = clickedDialog;
 		scope.clickedButton = clickedButton;
-		scope.triggerEventId = triggerEventId;
 		return scope;
 	}
 

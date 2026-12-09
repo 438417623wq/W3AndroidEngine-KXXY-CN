@@ -761,6 +761,8 @@ Android nie zainstaluje wydania nad tą kopią, ponieważ jest podpisana innym k
     <string name="options_rpg_note">RPG: układ mobilny RPG z joystickiem 2.63 (martwa strefa 0.02, śledzenie 3s, ochrona rzucania), przełączaniem bohatera/magazynu, paskiem statystyk, komendami (hg/qb), ekwipunkiem 2×3 z szybkim użyciem, zmianą plecaka i podnoszeniem.</string>
     <string name="options_rpg_quick_cast">RPG: szybkie rzucanie umiejętności i przedmiotów</string>
     <string name="options_rpg_compact_stats">RPG: kompaktowy dolny pasek statystyk</string>
+    <string name="options_scheme_auto_lr">Auto L/P</string>
+    <string name="options_auto_lr_note">Auto L/P: pojedyncze dotknięcie automatycznie wybiera lewy lub prawy przycisk myszy według kontekstu (czysty ruch PPM po ziemi, atak/zbieranie/punkt zborny/podnoszenie na celach, LPM na własnych jednostkach, sklepach i interfejsie). Przeciągnięcie przesuwa kamerę; przytrzymaj i przeciągnij dla ramki zaznaczenia lub przytrzymaj i puść, aby wymusić LPM. Przytrzymaj minimapę dla rozkazu PPM.</string>
     <string name="profile_tab_summary">Podsumowanie</string>
     <string name="profile_tab_mastery">Mistrzostwo kampanii</string>
     <string name="profile_tab_matches">Mecze</string>

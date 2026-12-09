@@ -228,7 +228,8 @@ class RpgControlAdapterTest {
 	@Test
 	void rpgHudLayoutRoundTripsModulesAndCustomCommandButtons() {
 		final RpgHudLayout base = RpgHudLayout.defaultLayout();
-		assertEquals(17, base.modules().size());
+		assertEquals(22, base.modules().size());
+		assertModuleConfig(base, RpgHudLayout.MOD_TARGET_LOCK, RpgHudLayout.ModuleConfig.defaults());
 		assertModuleConfig(base, RpgHudLayout.MOD_STOP, RpgHudLayout.ModuleConfig.defaults());
 		assertModuleConfig(base, RpgHudLayout.MOD_HOLD, RpgHudLayout.ModuleConfig.defaults());
 		assertEquals(4, base.commands().size());
@@ -265,7 +266,7 @@ class RpgControlAdapterTest {
 				+ "\"x\":0.42,\"y\":0.31,\"s\":1.2,\"a\":0.6,\"v\":false}]}";
 		final RpgHudLayout restored = RpgHudLayout.read(legacyJson);
 		assertNotNull(restored);
-		assertEquals(17, restored.modules().size());
+		assertEquals(22, restored.modules().size());
 		assertModuleConfig(restored, RpgHudLayout.MOD_STOP, RpgHudLayout.ModuleConfig.defaults());
 		assertModuleConfig(restored, RpgHudLayout.MOD_HOLD, RpgHudLayout.ModuleConfig.defaults());
 		assertModuleConfig(restored, RpgHudLayout.MOD_COMBAT,
@@ -301,7 +302,7 @@ class RpgControlAdapterTest {
 					.withModule(RpgHudLayout.MOD_HOLD, hold);
 			final RpgHudLayout restored = RpgHudLayout.read(modified.toJson());
 			assertNotNull(restored);
-			assertEquals(17, restored.modules().size());
+			assertEquals(22, restored.modules().size());
 			assertModuleConfig(restored, RpgHudLayout.MOD_STOP, stop);
 			assertModuleConfig(restored, RpgHudLayout.MOD_HOLD, hold);
 			assertModuleConfig(restored, RpgHudLayout.MOD_COMBAT, combat);

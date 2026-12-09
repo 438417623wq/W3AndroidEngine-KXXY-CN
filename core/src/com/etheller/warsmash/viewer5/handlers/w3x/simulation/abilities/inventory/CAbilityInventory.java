@@ -286,6 +286,20 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		return false;
 	}
 
+	/** Can giveItem take the entire new shop item, without leaving excess charges on the ground? */
+	public boolean canReceiveAll(final CItemType type) {
+		if (this.canUseItems && type.isUseAutomaticallyWhenAcquired()) return true;
+		int remaining = type.getNumberOfCharges();
+		for (final CItem held : this.itemsHeld) {
+			if (held == null) return true;
+			if ((remaining > 0) && (type.getStackMax() > 0) && type.getTypeId().equals(held.getTypeId())) {
+				remaining -= Math.max(0, type.getStackMax() - held.getCharges());
+				if (remaining <= 0) return true;
+			}
+		}
+		return false;
+	}
+
 	public CItem getItemInSlot(final int slotIndex) {
 		if ((slotIndex < 0) || (slotIndex >= this.itemsHeld.length)) {
 			return null;
@@ -331,6 +345,10 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 			}
 		}
 		return false;
+	}
+
+	public boolean isCanUseItems() {
+		return this.canUseItems;
 	}
 
 	public boolean isCanGetItems() {

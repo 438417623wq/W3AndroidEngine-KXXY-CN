@@ -6,6 +6,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.SequenceUtils;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityAttack;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTargetStillAliveAndTargetableVisitor;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTargetVisitor;
@@ -13,6 +14,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.CUni
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.replacement.CUnitAttackModifier;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.replacement.CUnitAttackSettings;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderTargetWidget;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CExactExpiry;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.BooleanAbilityTargetCheckReceiver;
@@ -64,6 +66,9 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 	private CUnitAttackModifier forcedModifier;
 	private CUnitAttackSettings settings;
 	private boolean throughFog;
+	private boolean rpgSingleSwing;
+	private boolean rpgEmptySwing;
+	private boolean rpgSwingStarted;
 
 	private float orderX;
 	private float orderY;
@@ -75,6 +80,21 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 
 	public CBehavior reset(final CSimulation game, final int highlightOrderId, final CUnitAttack unitAttack,
 			final AbilityTarget target, final boolean disableMove, final CBehaviorAttackListener attackListener) {
+		return reset(game, highlightOrderId, unitAttack, target, disableMove, attackListener, false, false);
+	}
+
+	public CBehavior resetRpg(final CSimulation game, final CUnitAttack attack, final AbilityTarget target,
+			final boolean emptySwing) {
+		this.forcedModifier = null;
+		return reset(game, OrderIds.rpgattack, attack, target, true, CBehaviorAttackListener.DO_NOTHING, true, emptySwing);
+	}
+
+	private CBehavior reset(final CSimulation game, final int highlightOrderId, final CUnitAttack unitAttack,
+			final AbilityTarget target, final boolean disableMove, final CBehaviorAttackListener attackListener,
+			final boolean rpgSingleSwing, final boolean rpgEmptySwing) {
+		this.rpgSingleSwing = rpgSingleSwing;
+		this.rpgEmptySwing = rpgEmptySwing;
+		this.rpgSwingStarted = false;
 		this.highlightOrderId = highlightOrderId;
 		this.attackListener = attackListener;
 		this.throughFog = false;
@@ -182,6 +202,22 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 		return this.damagePointLaunchTime != 0;
 	}
 
+	public boolean isRpgSingleSwing() {
+		return this.rpgSingleSwing;
+	}
+
+	/** Also protects a pending turn/cooldown from the held joystick replacing its order. */
+	public boolean isRpgWaitingForSwing() {
+		return this.rpgSingleSwing && !this.rpgSwingStarted;
+	}
+
+	/** Single swings also keep their remaining cooldown in step with attack-speed buffs while idle. */
+	public void updateRpgCooldown(final CSimulation simulation) {
+		if (this.rpgSingleSwing && (this.unitAttack != null)) {
+			rescaleCooldown(simulation);
+		}
+	}
+
 	@Override
 	public int getHighlightOrderId() {
 		return this.highlightOrderId;
@@ -189,6 +225,9 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 
 	@Override
 	public boolean isWithinRange(final CSimulation simulation) {
+		if (this.rpgEmptySwing) {
+			return true;
+		}
 		float range = this.unitAttack.getRange();
 		// Measured on 1.29: the motion buffer only keeps a target already reached; a new one is approached during cooldown.
 		if (isWasInRange() && (simulation.getGameTurnTick() < this.unit.getCooldownEndTime())) {
@@ -219,6 +258,13 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 		if (this.unit.isDisableAttacks()) {
 			return false;
 		}
+		if (this.rpgEmptySwing) {
+			return !this.unit.isDead();
+		}
+		if (this.rpgSingleSwing && !CAbilityAttack.inRpgRange(this.unit,
+				(CWidget) this.target, this.unitAttack)) {
+			return false;
+		}
 		final CUnit targetUnit = this.throughFog ? this.target.visit(AbilityTargetVisitor.UNIT) : null;
 		if (targetUnit != null) {
 			return !targetUnit.isDead() && !targetUnit.isHidden() && targetUnit.canBeTargetedBy(simulation, this.unit,
@@ -246,13 +292,32 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 			this.damagePointLaunchTime = 0;
 			this.damagePoint.cancel(simulation);
 			cancelBackswing(simulation);
-			return this.attackListener.onFinish(simulation, this.unit);
+			return finishAttack(simulation);
+		}
+		if (this.rpgSingleSwing) {
+			// Losing a target ends this command; a projectile already launched keeps its damage and cooldown.
+			cancelBackswing(simulation);
+			cancelSwingReady(simulation);
+			return finishRpgAttack(simulation);
 		}
 		if ((this.backSwingTime != 0) && !backswingOver(simulation)) {
 			return this;
 		}
 		this.backSwingTime = 0;
-		return this.attackListener.onFinish(simulation, this.unit);
+		return finishAttack(simulation);
+	}
+
+	private CBehavior finishAttack(final CSimulation simulation) {
+		return this.rpgSingleSwing ? finishRpgAttack(simulation) : this.attackListener.onFinish(simulation, this.unit);
+	}
+
+	private CBehavior finishRpgAttack(final CSimulation simulation) {
+		return this.unit.getOrderQueue().isEmpty() ? new CBehaviorRpgIdle(this.unit)
+				: this.unit.pollNextOrderBehavior(simulation);
+	}
+
+	private CBehavior afterBackswing(final CSimulation simulation) {
+		return this.rpgSingleSwing ? finishRpgAttack(simulation) : this.attackListener.onFirstUpdateAfterBackswing(this);
 	}
 
 	private void cancelBackswing(final CSimulation simulation) {
@@ -279,14 +344,19 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 			return;
 		}
 		this.backSwingTime = 0;
-		final CBehavior next = checkTargetStillValid(simulation) ? this.attackListener.onFirstUpdateAfterBackswing(this)
-				: this.attackListener.onFinish(simulation, this.unit);
+		final CBehavior next = checkTargetStillValid(simulation) ? afterBackswing(simulation) : finishAttack(simulation);
 		if (next != this) {
 			this.unit.beginBehavior(simulation, next);
 		}
 	}
 
 	private void launch(final CSimulation simulation) {
+		if (this.rpgEmptySwing) {
+			// No projectile, damage roll, modifier or on-hit event exists without a victim.
+			simulation.unitAttackSwingEvent(this.unit, this.unitAttack.getWeaponSound(), this.unitAttack.getWeaponType());
+			this.damagePointLaunchTime = 0;
+			return;
+		}
 		final int damage = this.unitAttack.roll(simulation.getCombatRandom());
 		this.settings.setBaseDamage(damage);
 		final AbilityTarget target = this.target;
@@ -370,6 +440,7 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 	}
 
 	private void startSwing(final CSimulation simulation) {
+		this.rpgSwingStarted = this.rpgSingleSwing;
 		final int currentTurnTick = simulation.getGameTurnTick();
 		final float cooldownTime = this.unitAttack.getCooldownTime();
 		final float animationDamagePoint = this.unitAttack.getAnimationDamagePoint();
@@ -397,10 +468,10 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 		}
 		this.backswing.start(simulation, animationDamagePoint + animationBackswingPoint);
 		this.settings = this.unitAttack.initialSettings();
-		if (this.forcedModifier != null && this.forcedModifier.checkPreLaunchApplication(simulation, this.unit, target, this.unitAttack,
+		if (!this.rpgEmptySwing && this.forcedModifier != null && this.forcedModifier.checkPreLaunchApplication(simulation, this.unit, target, this.unitAttack,
 				this.settings)) {
 			this.forcedModifier.applyPreLaunchModification(simulation, this.unit, target, this.unitAttack, this.settings, null);
-		} else {
+		} else if (!this.rpgEmptySwing) {
 			this.settings = this.unit.checkForAttackPreLaunchModification(simulation, target, unitAttack, this.settings);
 		}
 		this.unit.getUnitAnimationListener().playAnimationWithDuration(true, PrimaryTag.ATTACK,
@@ -422,6 +493,11 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 
 	@Override
 	public CBehavior update(final CSimulation simulation, final boolean withinFacingWindow) {
+		updateRpgCooldown(simulation);
+		// A single swing must finish even when its cooldown is shorter than its backswing.
+		if (this.rpgSingleSwing && this.rpgSwingStarted && (this.damagePointLaunchTime == 0)) {
+			return backswingOver(simulation) ? finishRpgAttack(simulation) : this;
+		}
 		int cooldownEndTime = this.unit.getCooldownEndTime();
 		final int currentTurnTick = simulation.getGameTurnTick();
 		this.lastWithinFacingWindow = withinFacingWindow;
@@ -460,7 +536,7 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 		}
 		if ((this.backSwingTime != 0) && (this.damagePointLaunchTime == 0) && backswingOver(simulation)) {
 			this.backSwingTime = 0;
-			return this.attackListener.onFirstUpdateAfterBackswing(this);
+			return afterBackswing(simulation);
 		}
 		return this;
 	}

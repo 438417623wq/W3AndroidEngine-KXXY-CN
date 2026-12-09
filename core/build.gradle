@@ -64,7 +64,7 @@ def identityPatterns = ["*.gradle", "gradle.properties", "gradle/**", "gradlew*"
         "core/src/**", "shared/src/**", "jassparser/src/**", "fdfparser/src/**", "lua/src/**", "lua/native/**",
         "android/src/**", "android/src-debug/**", "android/res/**", "android/assets/**", "android/jni/**",
         "android/*.xml", "android/*.txt", "android/*.pro", "android/*.gradle", "android/*.cpp",
-        "core/assets/abilityBehaviors/**", "core/assets/abilityBehaviors_compatibility/**", "resources/**",
+        "core/assets/abilityBehaviors/**", "core/assets/abilityBehaviors_compatibility/**", "core/assets/rpgAudio/**", "resources/**",
         "desktop/src/**", "server/src/**", "*/antlr-src/**", "*/build.gradle", "jars/**", "*/libs/*.jar", "libs/**"]
 def identityFiles = { rootProject.fileTree(rootProject.projectDir) { include identityPatterns }.files.sort { a, b ->
     rootProject.relativePath(a) <=> rootProject.relativePath(b)

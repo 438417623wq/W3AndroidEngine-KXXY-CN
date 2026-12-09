@@ -1909,6 +1909,12 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		this.simulationRenderController.spawnDamageSound(damagedUnit, weaponSound, armorType);
 	}
 
+	/** Audible release of an empty RPG swing; deliberately independent of damage and attack triggers. */
+	public void unitAttackSwingEvent(final CUnit source, final String weaponSound,
+			final com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CWeaponType weaponType) {
+		this.simulationRenderController.spawnAttackSwingSound(source, weaponSound, weaponType);
+	}
+
 	public void destructableDamageEvent(final CDestructable damagedDestructable, final String weaponSound,
 			final String armorType) {
 		this.simulationRenderController.spawnDamageSound(damagedDestructable, weaponSound, armorType);

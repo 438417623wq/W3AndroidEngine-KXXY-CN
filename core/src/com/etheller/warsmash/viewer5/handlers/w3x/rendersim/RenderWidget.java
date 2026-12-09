@@ -71,7 +71,9 @@ public interface RenderWidget {
 					|| (this.currentAnimation == PrimaryTag.DISSIPATE);
 		}
 		private EnumSet<SecondaryTag> currentAnimationSecondaryTags = SequenceUtils.EMPTY;
-		private float currentSpeedRatio;
+		private float currentSpeedRatio = 1.0f;
+		private float animationTimeScale = 1.0f;
+		private boolean waitingAnimation;
 		private boolean currentlyAllowingRarityVariations;
 		private int currentSequenceIndex = -1;
 		/** The duration asked for the current animation while the model was not built yet, 0 for none. */
@@ -82,6 +84,8 @@ public interface RenderWidget {
 		private int lastWalkFrame = -1;
 		private float animationWalkSpeed;
 		private float animationRunSpeed;
+		/** Positive only when movement, rather than a script, selected the current walk. */
+		private float walkMovementSpeed;
 		private MdxNode turretBone;
 		private LockTarget turretFacingLock;
 		private MdxNode headBone;
@@ -110,6 +114,20 @@ public interface RenderWidget {
 			return this.instance.isWaiting();
 		}
 
+		/** Script time scale belongs to the unit, and survives selection of a different sequence. */
+		public void setAnimationTimeScale(final float timeScale) {
+			if (!Float.isFinite(timeScale)) {
+				return;
+			}
+			this.animationTimeScale = timeScale;
+			applyAnimationSpeed();
+			wake();
+		}
+
+		private void applyAnimationSpeed() {
+			this.instance.setAnimationSpeed(this.currentSpeedRatio * this.animationTimeScale);
+		}
+
 		private void keepWhileWaiting(final PrimaryTag animationName, final EnumSet<SecondaryTag> secondaryAnimationTags,
 				final int sequenceIndex, final float speedRatio, final float duration,
 				final boolean allowRarityVariations) {
@@ -118,6 +136,8 @@ public interface RenderWidget {
 			this.currentSequenceIndex = sequenceIndex;
 			this.currentSpeedRatio = speedRatio;
 			this.waitingDuration = duration;
+			this.waitingName = null;
+			this.waitingAnimation = true;
 			this.currentlyAllowingRarityVariations = allowRarityVariations;
 		}
 
@@ -126,6 +146,9 @@ public interface RenderWidget {
 			this.headBone = null;
 			this.bonesToFind = this.instance.hasNodes();
 			final List<QueuedAnimation> queued = new ArrayList<>(this.animationQueue);
+			final boolean requested = this.waitingAnimation;
+			this.waitingAnimation = false;
+			this.animationQueue.clear();
 			final float duration = this.waitingDuration;
 			this.waitingDuration = 0;
 			final String name = this.waitingName;
@@ -134,11 +157,14 @@ public interface RenderWidget {
 					this.currentlyAllowingRarityVariations)) {
 				// played by its own name
 			}
+			else if (this.walkMovementSpeed > 0) {
+				playWalkAnimation(true, this.walkMovementSpeed, this.currentlyAllowingRarityVariations);
+			}
 			else if (this.currentSequenceIndex != -1) {
 				playAnimation(true, this.currentSequenceIndex, this.currentSpeedRatio,
 						this.currentlyAllowingRarityVariations);
 			}
-			else if (this.currentAnimation != null) {
+			else if (requested) {
 				if (duration > 0) {
 					playAnimationWithDuration(true, this.currentAnimation, this.currentAnimationSecondaryTags, duration,
 							this.currentlyAllowingRarityVariations);
@@ -172,8 +198,27 @@ public interface RenderWidget {
 				animationMoveSpeed = this.animationWalkSpeed;
 			}
 			animationMoveSpeed *= this.instance.localScale.x;
-			final float speedRatio = (currentMovementSpeed) / animationMoveSpeed;
-			playAnimation(force, PrimaryTag.WALK, secondaryWalkTags, speedRatio, allowRarityVariations);
+			final float speedRatio = animationMoveSpeed > 0 ? currentMovementSpeed / animationMoveSpeed : 1.0f;
+			playAnimation(force, PrimaryTag.WALK, secondaryWalkTags,
+					Float.isFinite(speedRatio) ? speedRatio : 1.0f, allowRarityVariations);
+			this.walkMovementSpeed = (this.currentAnimation == PrimaryTag.WALK)
+					&& Float.isFinite(currentMovementSpeed) && (currentMovementSpeed > 0)
+					? currentMovementSpeed : 0;
+		}
+
+		/** The displacement actually shown, after interpolation and any network catch-up. */
+		public void updateWalkAnimation(final float dx, final float dy, final boolean locomotionAllowed) {
+			if (locomotionAllowed && (this.walkMovementSpeed > 0) && (this.currentAnimation == PrimaryTag.WALK)) {
+				this.instance.setNextWalkAnimationTime((float) Math.hypot(dx, dy) / this.walkMovementSpeed);
+			}
+			else {
+				this.instance.clearWalkAnimationTime();
+			}
+		}
+
+		private void clearMovementAnimation() {
+			this.walkMovementSpeed = 0;
+			this.instance.clearWalkAnimationTime();
 		}
 
 		@Override
@@ -188,8 +233,14 @@ public interface RenderWidget {
 
 		@Override
 		public void forceResetCurrentAnimation() {
+			if (isWaiting()) {
+				return;
+			}
 			if (!this.animationQueue.isEmpty()) {
 				playQueued(this.animationQueue.poll());
+			}
+			else if (this.walkMovementSpeed > 0) {
+				playWalkAnimation(true, this.walkMovementSpeed, this.currentlyAllowingRarityVariations);
 			}
 			else {
 				playAnimation(true, this.currentAnimation, this.currentAnimationSecondaryTags, this.currentSpeedRatio,
@@ -199,12 +250,15 @@ public interface RenderWidget {
 
 		@Override
 		public void replayEndedAnimation() {
-			if (!this.instance.sequenceEnded) {
+			if (isWaiting() || !this.instance.sequenceEnded) {
 				return;
 			}
 			final QueuedAnimation nextAnimation = this.animationQueue.poll();
 			if (nextAnimation != null) {
 				playQueued(nextAnimation);
+			}
+			else if (this.walkMovementSpeed > 0) {
+				playWalkAnimation(true, this.walkMovementSpeed, this.currentlyAllowingRarityVariations);
 			}
 			else if (this.currentSequenceIndex != -1) {
 				playAnimation(true, this.currentSequenceIndex, this.currentSpeedRatio,
@@ -239,6 +293,7 @@ public interface RenderWidget {
 		@Override
 		public void playAnimation(final boolean force, final int sequenceIndex, final float speedRatio,
 				final boolean allowRarityVariations) {
+			clearMovementAnimation();
 			wake();
 			this.animationQueue.clear();
 			if (isWaiting()) {
@@ -247,7 +302,7 @@ public interface RenderWidget {
 			}
 			if (force || this.instance.sequenceEnded) {
 				this.currentSpeedRatio = speedRatio;
-				this.instance.setAnimationSpeed(speedRatio);
+				applyAnimationSpeed();
 				final MdxModel model = (MdxModel) this.instance.model;
 				if ((sequenceIndex >= 0) && (sequenceIndex < model.sequences.size())) {
 					final Sequence sequence = model.sequences.get(sequenceIndex);
@@ -271,6 +326,7 @@ public interface RenderWidget {
 		public void playAnimation(final boolean force, final PrimaryTag animationName,
 				final EnumSet<SecondaryTag> secondaryAnimationTags, final float speedRatio,
 				final boolean allowRarityVariations) {
+			clearMovementAnimation();
 			wake();
 			this.animationQueue.clear();
 			if (isWaiting()) {
@@ -284,7 +340,7 @@ public interface RenderWidget {
 				this.recycleSet.clear();
 				this.recycleSet.addAll(this.secondaryAnimationTags);
 				this.recycleSet.addAll(secondaryAnimationTags);
-				this.instance.setAnimationSpeed(speedRatio);
+				applyAnimationSpeed();
 				if ((animationName != PrimaryTag.WALK) && (this.currentAnimation == PrimaryTag.WALK)) {
 					this.lastWalkFrame = this.instance.frame;
 				}
@@ -306,6 +362,7 @@ public interface RenderWidget {
 		public void playAnimationWithDuration(final boolean force, final PrimaryTag animationName,
 				final EnumSet<SecondaryTag> secondaryAnimationTags, final float duration,
 				final boolean allowRarityVariations) {
+			clearMovementAnimation();
 			wake();
 			this.animationQueue.clear();
 			if (isWaiting()) {
@@ -333,7 +390,7 @@ public interface RenderWidget {
 					this.currentSequenceIndex = -1;
 					this.currentSpeedRatio = ((sequence.getInterval()[1] - sequence.getInterval()[0]) / 1000.0f)
 							/ duration;
-					this.instance.setAnimationSpeed(this.currentSpeedRatio);
+					applyAnimationSpeed();
 				}
 			}
 		}
@@ -362,6 +419,7 @@ public interface RenderWidget {
 		 */
 		public boolean playAnimationNamed(final String name, final PrimaryTag animationName,
 				final EnumSet<SecondaryTag> secondaryAnimationTags, final boolean allowRarityVariations) {
+			clearMovementAnimation();
 			wake();
 			if (isWaiting()) {
 				this.animationQueue.clear();
@@ -416,12 +474,18 @@ public interface RenderWidget {
 		}
 
 		public void update() {
+			if (isWaiting()) {
+				return;
+			}
 			if (this.instance.sequenceEnded || (this.instance.sequence == -1)) {
 				// animation done
 				if ((this.instance.sequence != -1) && (((MdxModel) this.instance.model).getSequences()
 						.get(this.instance.sequence).getFlags() == 0)) {
 					// animation is a looping animation
-					if (this.currentSequenceIndex != -1) {
+					if (this.walkMovementSpeed > 0) {
+						playWalkAnimation(true, this.walkMovementSpeed, this.currentlyAllowingRarityVariations);
+					}
+					else if (this.currentSequenceIndex != -1) {
 						playAnimation(true, this.currentSequenceIndex, this.currentSpeedRatio,
 								this.currentlyAllowingRarityVariations);
 					}

@@ -17,6 +17,7 @@ import com.etheller.warsmash.parsers.fdf.frames.StringFrame;
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
 import com.etheller.warsmash.parsers.jass.scope.CommonTriggerExecutionScope;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedFormerly;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerJass;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.JassGameEventsWar3;
 
 public class CScriptDialog extends AllocatedHandle {
@@ -188,12 +189,12 @@ public class CScriptDialog extends AllocatedHandle {
 		}
 	}
 
-	public void onButtonClick(final CScriptDialogButton cScriptDialogButton) {
+	public void onButtonClick(final CScriptDialogButton cScriptDialogButton, final CPlayerJass player) {
 		setVisible(false);
 		// The triggers run as they are queued and may register or remove events of this dialog meanwhile.
 		for (final Trigger trigger : EventLists.firing(this.eventTriggers)) {
 			final CommonTriggerExecutionScope scope = CommonTriggerExecutionScope
-					.triggerDialogScope(JassGameEventsWar3.EVENT_DIALOG_CLICK, trigger, this, cScriptDialogButton);
+					.triggerDialogScope(JassGameEventsWar3.EVENT_DIALOG_CLICK, trigger, player, this, cScriptDialogButton);
 			this.globalScope.queueTrigger(null, null, trigger, scope, scope);
 		}
 	}

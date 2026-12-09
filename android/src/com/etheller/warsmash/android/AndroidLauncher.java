@@ -136,6 +136,7 @@ public class AndroidLauncher extends AndroidApplication {
 	private RtsOverlay rtsOverlay;
 	/** The hall's own small entry over the game, when this phone is in one. */
 	private com.etheller.warsmash.android.hall.HallOverlay hallOverlay;
+	private boolean hallTouchActive;
 	/** Started by the launcher: the game begins at once and the launcher comes back when it ends. */
 	private boolean fromLauncher;
 	private volatile boolean resultWritten;
@@ -1055,10 +1056,21 @@ public class AndroidLauncher extends AndroidApplication {
 
 	@Override
 	public boolean dispatchTouchEvent(final MotionEvent event) {
-		// The hall's dot lies over the game and is not in the game's touch router, so its own touches go to it first;
-		// every other touch is the game's, exactly as before the dot existed.
-		if ((this.hallOverlay != null) && this.hallOverlay.hitTest(event.getX(), event.getY())) {
-			return this.hallOverlay.dispatchTouchEvent(event);
+		// Decide ownership at DOWN and keep it until UP/CANCEL. A fast drag can leave the dot's old bounds
+		// before its next layout; routing that MOVE to the game would strand the dot and lose its release.
+		if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+			this.hallTouchActive = this.hallOverlay != null
+					&& this.hallOverlay.hitTest(event.getX(), event.getY());
+		}
+		if (this.hallTouchActive) {
+			if (this.hallOverlay != null) {
+				this.hallOverlay.dispatchTouchEvent(event);
+			}
+			if (event.getActionMasked() == MotionEvent.ACTION_UP
+					|| event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+				this.hallTouchActive = false;
+			}
+			return true;
 		}
 		if ((this.rtsOverlay != null) && this.rtsOverlay.handleEvent(event, this::dispatchToGame)) {
 			return true;

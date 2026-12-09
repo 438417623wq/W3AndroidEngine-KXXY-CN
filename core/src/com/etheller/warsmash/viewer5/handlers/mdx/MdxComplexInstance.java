@@ -34,6 +34,7 @@ import com.etheller.warsmash.viewer5.gl.DataTexture;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.etheller.warsmash.viewer5.gl.BoneAtlas;
 import com.etheller.warsmash.viewer5.handlers.w3x.DynamicShadowManager;
+import com.etheller.warsmash.viewer5.handlers.w3x.AnimationTokens.PrimaryTag;
 
 public class MdxComplexInstance extends ModelInstance {
 	private static final float[] visibilityHeap = new float[1];
@@ -119,6 +120,8 @@ public class MdxComplexInstance extends ModelInstance {
 	public Texture[] replaceableTextures_normal;
 	public Texture[] replaceableTextures_orm;
 	private float animationSpeed = 1.0f;
+	/** One presentation frame of locomotion, measured from distance instead of the render clock. */
+	private float nextWalkAnimationTime = Float.NaN;
 	private float blendTime;
 	private float blendTimeRemaining;
 	private boolean blendedLastUpdate;
@@ -426,6 +429,7 @@ public class MdxComplexInstance extends ModelInstance {
 	 */
 	@Override
 	public void hide() {
+		clearWalkAnimationTime();
 		super.hide();
 
 		for (int i = 0, n = this.attachments.size(); i < n; i++) {
@@ -935,13 +939,18 @@ public class MdxComplexInstance extends ModelInstance {
 	}
 
 	private void advanceSequenceClock(final float dt) {
+		final float walkTime = this.nextWalkAnimationTime;
+		clearWalkAnimationTime();
 		final MdxModel model = (MdxModel) this.model;
 		final int sequenceId = this.sequence;
 
 		if ((sequenceId != -1) && (model.sequences.size() != 0)) {
 			final Sequence sequence = model.sequences.get(sequenceId);
 			final long[] interval = sequence.getInterval();
-			final float frameTime = dt * 1000 * this.animationSpeed;
+			final boolean distanceDriven = Float.isFinite(walkTime)
+					&& sequence.getPrimaryTags().contains(PrimaryTag.WALK);
+			final float animationTime = distanceDriven ? (dt > 0 ? walkTime : 0) : dt;
+			final float frameTime = animationTime * 1000 * this.animationSpeed;
 
 			final int lastIntegerFrame = this.frame;
 			this.floatingFrame += frameTime;
@@ -957,7 +966,20 @@ public class MdxComplexInstance extends ModelInstance {
 
 			final boolean wasEnded = this.sequenceEnded;
 			final long animEnd = interval[1] - 1;
-			if (this.floatingFrame >= animEnd) {
+			if (distanceDriven && (sequence.getFlags() == 0) && (interval[1] > interval[0])
+					&& ((this.sequenceLoopMode == SequenceLoopMode.NEVER_LOOP)
+							|| (this.sequenceLoopMode == SequenceLoopMode.MODEL_LOOP)
+							|| (this.sequenceLoopMode == SequenceLoopMode.ALWAYS_LOOP))) {
+				// RenderUnit normally restarts looping walks through its listener. Keep the remainder here:
+				// a network catch-up may cover more than one stride in a frame, and dropping it causes sliding.
+				if (this.floatingFrame >= interval[1]) {
+					this.floatingFrame = interval[0] + ((this.floatingFrame - interval[0]) % (interval[1] - interval[0]));
+					this.frame = (int) this.floatingFrame;
+					resetEventEmitters();
+				}
+				this.sequenceEnded = false;
+			}
+			else if (this.floatingFrame >= animEnd) {
 				boolean sequenceRestarted = false;
 				if ((this.sequenceLoopMode == SequenceLoopMode.ALWAYS_LOOP)
 						|| ((this.sequenceLoopMode == SequenceLoopMode.MODEL_LOOP) && (sequence.getFlags() == 0))) {
@@ -1227,6 +1249,7 @@ public class MdxComplexInstance extends ModelInstance {
 	 * Set the sequence of this instance.
 	 */
 	public MdxComplexInstance setSequence(final int id) {
+		clearWalkAnimationTime();
 		final MdxModel model = (MdxModel) this.model;
 
 		if (model.ok) {
@@ -1456,6 +1479,19 @@ public class MdxComplexInstance extends ModelInstance {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * The scene poses models before RenderUnit interpolates their positions. Consume the distance of that
+	 * presentation frame at the next pose update, once only, independent of the next frame's duration.
+	 * This leaves script time scale and non-walk animations on their existing clocks.
+	 */
+	public void setNextWalkAnimationTime(final float seconds) {
+		this.nextWalkAnimationTime = Float.isFinite(seconds) && (seconds >= 0) ? seconds : Float.NaN;
+	}
+
+	public void clearWalkAnimationTime() {
+		this.nextWalkAnimationTime = Float.NaN;
 	}
 
 	public void setAnimationSpeed(final float speedRatio) {

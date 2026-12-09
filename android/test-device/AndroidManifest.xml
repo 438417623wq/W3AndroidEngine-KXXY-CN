@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.warsmash.maplist.regression">
+    <application android:label="Map list regression" android:debuggable="true"
+        android:theme="@android:style/Theme.Material.NoActionBar" />
+    <instrumentation android:name="com.etheller.warsmash.android.MapLibraryListRegression"
+        android:targetPackage="com.warsmash.maplist.regression" />
+</manifest>

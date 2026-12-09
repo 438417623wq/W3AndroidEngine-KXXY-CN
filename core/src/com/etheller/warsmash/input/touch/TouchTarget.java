@@ -136,6 +136,29 @@ public interface TouchTarget {
 		return false;
 	}
 
+	/** Whether the screen point (pixels, y down) lies inside the minimap rectangle. */
+	default boolean isOverMinimap(final int screenX, final int screenY) {
+		return false;
+	}
+
+	/**
+	 * Extended selection capability bits for {@link AutoMouseResolver} (movable, attacker including static towers,
+	 * worker, rallyable production building, inventory).
+	 */
+	default int autoSelectionCapabilities() {
+		return selectionRoles();
+	}
+
+	/** Extended target classification for {@link AutoMouseResolver}. */
+	default AutoMouseResolver.TargetKind autoTargetKindAt(final int screenX, final int screenY) {
+		if (isOverMinimap(screenX, screenY)) {
+			return AutoMouseResolver.TargetKind.MINIMAP;
+		}
+		final PointKind kind = pointKindAt(screenX, screenY);
+		final boolean ownOrderTarget = (kind == PointKind.OTHER) && isOwnOrderTargetAt(screenX, screenY);
+		return AutoMouseResolver.TargetKind.fromPointKind(kind, ownOrderTarget);
+	}
+
 	/**
 	 * Gives the attack-move order at the point as an attack command and a left click give it, to the army of the
 	 * selection only; its other units get the smart order there.

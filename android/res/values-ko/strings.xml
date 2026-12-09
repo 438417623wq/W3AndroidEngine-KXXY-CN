@@ -761,6 +761,8 @@
     <string name="options_rpg_note">RPG: 모바일 RPG 전용 배치(2.63 조이스틱, 0.02 데드존, 3초 카메라 유지, 시전 보호), 영웅/창고 전환, 하단 능력치 바, 단축 명령어(hg/qb), 2×3 빠른 시전 인벤토리, 가방 전환, 아이템 줍기 및 멀티보드 회피.</string>
     <string name="options_rpg_quick_cast">RPG: 스킬 및 아이템 빠른 시전</string>
     <string name="options_rpg_compact_stats">RPG: 하단 능력치 바 간소화</string>
+    <string name="options_scheme_auto_lr">자동 좌/우</string>
+    <string name="options_auto_lr_note">자동 좌/우: 한 번 탭하면 상황에 따라 좌클릭/우클릭을 자동 판별합니다(지형은 순수 우클릭 이동/집결지, 적/자원/아이템/상호작용 대상은 우클릭, 아군/상점/UI는 좌클릭). 드래그로 카메라 이동, 잠시 누른 뒤 드래그하면 박스 선택, 누른 뒤 그대로 떼면 강제 좌클릭. 미니맵을 길게 누르면 우클릭 이동 명령.</string>
     <string name="profile_tab_summary">요약</string>
     <string name="profile_tab_mastery">캠페인 숙련도</string>
     <string name="profile_tab_matches">경기</string>

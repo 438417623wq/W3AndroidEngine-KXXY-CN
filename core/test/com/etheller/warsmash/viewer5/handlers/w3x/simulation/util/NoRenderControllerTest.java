@@ -37,6 +37,7 @@ class NoRenderControllerTest {
 		controller.createInstantAttackEffect(null, null, null, null);
 		controller.spawnTemporarySpellEffectOnPoint(0, 0, 0, alias, CEffectType.EFFECT, 0);
 		controller.spawnDamageSound(null, "MetalHeavyBash", "Flesh");
+		controller.spawnAttackSwingSound(null, null, null);
 		assertNull(controller.spawnTextTag(null, TextTagConfigType.GOLD, 5));
 		assertSame(SimulationRenderComponentModel.DO_NOTHING,
 				controller.spawnPersistentSpellEffectOnUnit(null, alias, CEffectType.TARGET));
@@ -64,11 +65,12 @@ class NoRenderControllerTest {
 		final NoRenderController controller = new NoRenderController(recordingWorld());
 		final War3ID alias = War3ID.fromString("AHtb");
 		controller.setPresenting(true);
+		controller.spawnAttackSwingSound(null, null, null);
 		controller.spawnProjectileArt(null, null, alias);
 		controller.spawnDamageSound(null, "MetalHeavyBash", "Flesh");
 		controller.createLightning(null, "CLPB", null, null);
 		controller.setPresenting(false);
 		controller.spawnGainLevelEffect(null);
-		assertEquals(List.of("spawnProjectileArt", "spawnDamageSound", "createLightning"), this.calls);
+		assertEquals(List.of("spawnAttackSwingSound", "spawnProjectileArt", "spawnDamageSound", "createLightning"), this.calls);
 	}
 }

@@ -42,6 +42,25 @@ public final class HeldTouchTarget implements TouchTarget {
 	}
 
 	@Override
+	public boolean isOverMinimap(final int screenX, final int screenY) {
+		return this.game.isOverMinimap(screenX, screenY);
+	}
+
+	@Override
+	public int autoSelectionCapabilities() {
+		final int[] caps = new int[1];
+		this.hold.accept(() -> caps[0] = this.game.autoSelectionCapabilities());
+		return caps[0];
+	}
+
+	@Override
+	public AutoMouseResolver.TargetKind autoTargetKindAt(final int screenX, final int screenY) {
+		final AutoMouseResolver.TargetKind[] kind = new AutoMouseResolver.TargetKind[1];
+		this.hold.accept(() -> kind[0] = this.game.autoTargetKindAt(screenX, screenY));
+		return kind[0];
+	}
+
+	@Override
 	public void attackMoveAt(final int screenX, final int screenY) {
 		this.hold.accept(() -> this.game.attackMoveAt(screenX, screenY));
 	}

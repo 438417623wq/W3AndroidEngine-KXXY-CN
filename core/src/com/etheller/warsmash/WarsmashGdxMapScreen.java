@@ -1212,6 +1212,22 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		}
 
 		@Override
+		public boolean isOverMinimap(final int screenX, final int screenY) {
+			return WarsmashGdxMapScreen.this.meleeUI.isOverMinimap(screenX, screenY);
+		}
+
+		@Override
+		public int autoSelectionCapabilities() {
+			return WarsmashGdxMapScreen.this.meleeUI.autoSelectionCapabilities();
+		}
+
+		@Override
+		public com.etheller.warsmash.input.touch.AutoMouseResolver.TargetKind autoTargetKindAt(final int screenX,
+				final int screenY) {
+			return WarsmashGdxMapScreen.this.meleeUI.autoTargetKindAt(screenX, screenY);
+		}
+
+		@Override
 		public void attackMoveAt(final int screenX, final int screenY) {
 			runDeferredMove();
 			WarsmashGdxMapScreen.this.meleeUI.attackMoveAt(screenX, screenY);

@@ -103,6 +103,11 @@ public class SellStockState {
 		return this.currentIntervalTicks * WarsmashConstants.SIMULATION_STEP_TIME;
 	}
 
+	/** Release an unfulfilled sale without restarting the replenishment clock. */
+	void restoreOne() {
+		if (this.stock < this.maxStock) this.stock++;
+	}
+
 	public boolean chargeStock(final int count) {
 		if (this.stock >= count) {
 			this.stock -= count;

@@ -763,6 +763,8 @@ Android will not install the release over this copy, because it is signed with a
     <string name="options_rpg_note">RPG: custom mobile RPG layout with 2.63 joystick (0.02 deadzone, 3s follow buffer, cast protection), hero &amp; warehouse quick switch, full hero stats bar, quick text commands (hg/qb), 2×3 quick-cast inventory with bag switcher, item pickup button, skill paging, and multiboard avoidance.</string>
     <string name="options_rpg_quick_cast">RPG: skill &amp; item quick cast</string>
     <string name="options_rpg_compact_stats">RPG: compact bottom stats bar</string>
+    <string name="options_scheme_auto_lr">Auto L/R</string>
+    <string name="options_auto_lr_note">Auto L/R: single tap automatically picks left or right click from context (pure right-click move on ground, attack/gather/rally/pickup/interact on targets, left click on own units, shops and UI). One-finger drag pans the camera; pause briefly then drag for box selection, or pause and release for a forced left click. Hold the minimap to issue a map-wide right-click order.</string>
     <string name="profile_tab_summary">Summary</string>
     <string name="profile_tab_mastery">Campaign Mastery</string>
     <string name="profile_tab_matches">Matches</string>
@@ -928,4 +930,26 @@ Android will not install the release over this copy, because it is signed with a
     <string name="import_no_space_line">The game data needs %1$s and %2$s is free. Free %3$s more, then try again.</string>
     <string name="import_originals_title">Delete originals</string>
     <string name="import_play">Play</string>
+    <string name="map_library_all">All</string>
+    <string name="map_library_favorites">Favorites</string>
+    <string name="map_library_search">Search</string>
+    <string name="map_library_manage">Manage</string>
+    <string name="map_library_done">Done</string>
+    <string name="map_library_select_all">Select all</string>
+    <string name="map_library_delete">Delete</string>
+    <string name="map_library_clear">Clear search</string>
+    <string name="map_library_working">Working…</string>
+    <string name="map_library_search_hint">Map name or filename</string>
+    <string name="map_library_count">%1$d maps</string>
+    <string name="map_library_results">%1$d results · %2$s</string>
+    <string name="map_library_selected">%1$d selected</string>
+    <string name="map_library_no_results">No matching maps. Clear the search to see all maps.</string>
+    <string name="map_library_no_favorites">No favorites yet. Tap ☆ beside a map to add it.</string>
+    <string name="map_library_read_only">Only map files inside your custom content folder can be deleted here. Built-in maps and unpacked map folders are kept.</string>
+    <string name="map_library_select_map">Select %1$s</string>
+    <string name="map_library_favorite">Favorite %1$s</string>
+    <string name="map_library_unfavorite">Unfavorite %1$s</string>
+    <string name="map_library_delete_question">Delete %1$d maps (%2$s)?</string>
+    <string name="map_library_delete_warning">This permanently deletes the selected map files. Saves and replays are kept.</string>
+    <string name="map_library_deleted">Deleted: %1$d. Not deleted: %2$d.</string>
 </resources>

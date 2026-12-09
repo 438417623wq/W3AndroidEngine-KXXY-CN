@@ -761,6 +761,8 @@ Android non installerà la release sopra questa copia, perché è firmata con un
     <string name="options_rpg_note">RPG: layout mobile RPG con joystick 2.63 (zona morta 0.02, inseguimento 3s, protezione lancio), cambio rapido eroe/magazzino, barra statistiche, comandi rapidi (hg/qb), inventario 2×3 con lancio rapido, cambio borsa e raccolta.</string>
     <string name="options_rpg_quick_cast">RPG: lancio rapido abilità e oggetti</string>
     <string name="options_rpg_compact_stats">RPG: barra statistiche inferiore compatta</string>
+    <string name="options_scheme_auto_lr">Auto S/D</string>
+    <string name="options_auto_lr_note">Auto S/D: un tocco sceglie automaticamente clic sinistro o destro in base al contesto (movimento puro con clic destro sul terreno, attacco/raccolta/raduno/raccogli sui bersagli, clic sinistro su unità proprie, negozi e interfaccia). Trascina per spostare la telecamera; tieni premuto e trascina per il riquadro di selezione, oppure tieni premuto e rilascia per forzare il clic sinistro. Tieni premuta la minimappa per un ordine clic destro.</string>
     <string name="profile_tab_summary">Riepilogo</string>
     <string name="profile_tab_mastery">Maestria delle campagne</string>
     <string name="profile_tab_matches">Partite</string>

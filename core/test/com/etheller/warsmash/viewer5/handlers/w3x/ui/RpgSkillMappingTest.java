@@ -35,31 +35,31 @@ class RpgSkillMappingTest {
 	private static final War3ID EXTRA_B = War3ID.fromString("E002");
 
 	@Test
-	void unlearnedHeroSkillDoesNotBorrowAnotherSkillsButton() {
+	void unlearnedHeroSkillDoesNotOccupyCombatSlot() {
 		final Fixture fixture = new Fixture(SKILL_A, SKILL_B);
 		final CommandCardIcon learnedB = fixture.learnWithButton(SKILL_B, 0, 2);
 
-		assertNull(fixture.skillButton(0), "Unlearned A must not fall back to B's only command button");
-		assertSame(learnedB, fixture.skillButton(1));
+		assertSame(learnedB, fixture.skillButton(0));
+		assertNull(fixture.skillButton(1));
 		assertNull(fixture.skillButton(2), "B must not also appear as an extra skill");
 		assertNull(fixture.skillButton(3));
 		assertEquals(1, fixture.pageCount());
 	}
 
 	@Test
-	void learnedPassiveWithoutACommandButtonKeepsAnEmptySlot() {
+	void learnedPassiveWithoutACommandButtonDoesNotOccupyCombatSlot() {
 		final Fixture fixture = new Fixture(SKILL_A, SKILL_B);
 		fixture.hero.getAbilities().add(new CAbilityBlight(fixture.nextHandleId++, SKILL_A, SKILL_A,
 				true, 0f, 0f, 1f));
 		final CommandCardIcon learnedB = fixture.learnWithButton(SKILL_B, 0, 2);
 
-		assertNull(fixture.skillButton(0), "A learned passive cannot borrow B's active command button");
-		assertSame(learnedB, fixture.skillButton(1));
+		assertSame(learnedB, fixture.skillButton(0));
+		assertNull(fixture.skillButton(1));
 		assertNull(fixture.skillButton(2));
 	}
 
 	@Test
-	void heroSkillsUseLearnUiRowAndColumnOrderLikeMoba() {
+	void activeSkillsFollowFirstLearnedOrderWhileLearningMenuUsesFixedOrder() {
 		final Fixture fixture = new Fixture(SKILL_C, SKILL_A, SKILL_B);
 		// Object-data order, active-icon order and learn-icon order intentionally disagree.
 		fixture.skillUi(SKILL_A, 3, 0, 2, 2);
@@ -68,12 +68,10 @@ class RpgSkillMappingTest {
 		final CommandCardIcon buttonC = fixture.learnWithButton(SKILL_C, 1, 0);
 		final CommandCardIcon buttonB = fixture.learnWithButton(SKILL_B, 0, 0);
 		final CommandCardIcon buttonA = fixture.learnWithButton(SKILL_A, 2, 2);
-		final MeleeUIMoba moba = new MeleeUIMoba(fixture.ui);
-		final CommandCardIcon[] expected = { buttonA, buttonB, buttonC };
+		final CommandCardIcon[] expected = { buttonC, buttonB, buttonA };
 
 		for (int slot = 0; slot < expected.length; slot++) {
 			assertSame(expected[slot], fixture.skillButton(slot), "RPG learn slot " + slot);
-			assertSame(moba.skillButton(fixture.hero, slot), fixture.skillButton(slot), "MOBA slot " + slot);
 		}
 		assertNull(fixture.skillButton(3));
 		assertEquals(1, fixture.pageCount());
@@ -86,14 +84,14 @@ class RpgSkillMappingTest {
 		final CommandCardIcon extraA = fixture.learnWithButton(EXTRA_A, 1, 2);
 		final CommandCardIcon extraB = fixture.learnWithButton(EXTRA_B, 2, 2);
 
-		assertEquals(2, fixture.pageCount(), "Three hero slots plus two extras need two pages");
-		assertNull(fixture.skillButton(0));
-		assertSame(learnedB, fixture.skillButton(1));
-		assertNull(fixture.skillButton(2));
-		assertSame(extraA, fixture.skillButton(3), "The first extra follows even unlearned hero slots");
+		assertEquals(1, fixture.pageCount(), "Only learned active skills occupy pages");
+		assertSame(learnedB, fixture.skillButton(0));
+		assertSame(extraA, fixture.skillButton(1));
+		assertSame(extraB, fixture.skillButton(2));
+		assertNull(fixture.skillButton(3));
 
 		fixture.page(1);
-		assertSame(extraB, fixture.skillButton(0));
+		assertNull(fixture.skillButton(0));
 		assertNull(fixture.skillButton(1), "Neither hero nor extra buttons may be repeated");
 		assertNull(fixture.skillButton(2));
 		assertNull(fixture.skillButton(3));
@@ -103,7 +101,7 @@ class RpgSkillMappingTest {
 	void subMenuUsesCurrentCommandsWithoutMixingInHeroSlots() {
 		final Fixture fixture = new Fixture(SKILL_A, SKILL_B, SKILL_C, SKILL_D, SKILL_E);
 		final CommandCardIcon learnedB = fixture.learnWithButton(SKILL_B, 0, 2);
-		assertEquals(2, fixture.pageCount());
+		assertEquals(1, fixture.pageCount());
 		fixture.ui.commandCard[2][0] = null;
 		fixture.ui.subMenuOrderIdStack.add(900001);
 		// Submenu commands need not be handles of abilities on the hero (for example, a spellbook).
@@ -122,9 +120,9 @@ class RpgSkillMappingTest {
 		fixture.ui.subMenuOrderIdStack.clear();
 		fixture.ui.commandCard[2][0] = learnedB;
 		fixture.ui.commandCard[2][1] = null;
-		assertEquals(2, fixture.pageCount());
-		assertNull(fixture.skillButton(0));
-		assertSame(learnedB, fixture.skillButton(1));
+		assertEquals(1, fixture.pageCount());
+		assertSame(learnedB, fixture.skillButton(0));
+		assertNull(fixture.skillButton(1));
 		assertNull(fixture.skillButton(2));
 	}
 

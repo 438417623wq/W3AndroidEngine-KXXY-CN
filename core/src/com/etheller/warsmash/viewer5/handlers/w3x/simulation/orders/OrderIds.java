@@ -18,6 +18,15 @@ package com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders;
  *
  */
 public class OrderIds {
+	/** Engine-only, synchronized single swing used by the RPG attack button. */
+	public static final int rpgattack = 85290001;
+	public static final int rpgstop = 85290002;
+	/** One bounded approach to a target explicitly selected with the RPG attack orb. */
+	public static final int rpgapproach = 85290003;
+	public static final int rpgautoattack = 85290004;
+	public static final int rpgstand = 85290005;
+	/** The passive attack's walk to an enemy that stands outside the weapon's reach. */
+	public static final int rpgchase = 85290006;
 	;/**
 		 * This is an order with no target that opens up the build menu of a unit that
 		 * can build structures.

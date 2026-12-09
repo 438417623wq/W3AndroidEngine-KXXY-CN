@@ -203,30 +203,42 @@ public final class CAbilitySellUnits extends AbstractCAbility {
 	@Override
 	public CBehavior beginNoTarget(final CSimulation game, final CUnit caster, final int playerIndex, final int orderId,
 			final boolean autoOrder) {
+		sell(game, caster, playerIndex, orderId, null);
+		return null;
+	}
+
+	/** RPG callers pin the validated patron; normal orders retain the native post-training selection. */
+	public boolean sell(final CSimulation game, final CUnit caster, final int playerIndex, final int orderId,
+			final CUnit patron) {
 		final War3ID unitTypeId = new War3ID(orderId);
 		final SellStockState sellState = this.unitToSellState.get(unitTypeId);
 		final CUnitType unitType = game.getUnitData().getUnitType(unitTypeId);
 		if ((sellState == null) || (unitType == null) || (sellState.getStock() <= 0)
 				|| !CAbilityNeutralBuilding.hasPatron(caster, playerIndex)) {
-			return null;
+			return false;
 		}
 		final CPlayer buyer = game.getPlayer(playerIndex);
 		if (!buyer.isTechtreeAllowedByMax(unitTypeId) || (unitType.isHero() && !buyer.isHeroCountAllowedByMax(game))
 				|| ((unitType.getFoodUsed() != 0)
 						&& ((buyer.getFoodUsed() + unitType.getFoodUsed()) > buyer.getFoodCapLimit()))) {
-			return null;
+			return false;
 		}
-		if (unitType.isHero() && (buyer.getHeroTokens() > 0)) {
+		sellState.chargeStock(1);
+		final boolean useToken = unitType.isHero() && (buyer.getHeroTokens() > 0);
+		if (useToken) {
 			buyer.setHeroTokens(buyer.getHeroTokens() - 1);
 		}
 		else if (!buyer.charge(unitType.getGoldCost(), unitType.getLumberCost())) {
-			return null;
+			sellState.restoreOne();
+			return false;
 		}
-		sellState.chargeStock(1);
 		final CUnit soldUnit = game.createUnit(unitTypeId, playerIndex, caster.getX(), caster.getY(),
 				game.getGameplayConstants().getBuildingAngle());
 		if (soldUnit == null) {
-			return null;
+			sellState.restoreOne();
+			if (useToken) buyer.setHeroTokens(buyer.getHeroTokens() + 1);
+			else buyer.refund(unitType.getGoldCost(), unitType.getLumberCost());
+			return false;
 		}
 		buyer.setUnitFoodUsed(soldUnit, unitType.getFoodUsed());
 		buyer.setUnitFoodMade(soldUnit, unitType.getFoodMade());
@@ -237,14 +249,14 @@ public final class CAbilitySellUnits extends AbstractCAbility {
 		}
 		soldUnit.nudgeAround(game, caster);
 		game.unitTrainedEvent(caster, soldUnit);
-		final CAbilityNeutralBuilding neutralBuildingData = caster.getNeutralBuildingData();
-		CUnit buyingUnit = neutralBuildingData == null ? null
-				: neutralBuildingData.getSelectedPlayerUnit(playerIndex);
+		CUnit buyingUnit = patron;
 		if (buyingUnit == null) {
-			buyingUnit = CAbilityNeutralBuilding.patronAt(game, caster, playerIndex);
+			final CAbilityNeutralBuilding neutral = caster.getNeutralBuildingData();
+			buyingUnit = neutral == null ? null : neutral.getSelectedPlayerUnit(playerIndex);
+			if (buyingUnit == null) buyingUnit = CAbilityNeutralBuilding.patronAt(game, caster, playerIndex);
 		}
 		CShopEvents.fireSellEvents(game, caster, soldUnit, buyingUnit);
-		return null;
+		return true;
 	}
 
 	@Override

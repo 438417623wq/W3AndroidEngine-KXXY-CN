@@ -30,7 +30,7 @@ class RpgHudLayoutTest {
 		assertNotNull(roundTrip);
 		assertEquals(4, RpgHudLayout.SKILL_SLOT_COUNT);
 		for (final RpgHudLayout layout : new RpgHudLayout[] { migrated, roundTrip }) {
-			assertEquals(17, layout.modules().size());
+			assertEquals(22, layout.modules().size());
 			assertConfig(layout, RpgHudLayout.MOD_COMBAT, LEGACY_COMBAT);
 			for (int slot = 0; slot < SKILLS.length; slot++) {
 				assertEquals(SKILLS[slot], RpgHudLayout.skillModuleId(slot));
@@ -134,6 +134,56 @@ class RpgHudLayoutTest {
 				}
 			}
 		}
+	}
+
+	@Test
+	void allLearningSkillsFitWithoutOverlapInEveryExpansionDirection() {
+		for (final int count : new int[] { 1, 4, 9, 13, 64 }) {
+			for (int direction = 0; direction < 3; direction++) {
+				for (final float[] screen : new float[][] { { 1280, 720 }, { 720, 1280 } }) {
+					for (final float offset : new float[] { -0.85f, 0, 0.85f }) {
+						final RpgHudLayout layout = RpgHudLayout.defaultLayout()
+								.withLearning(new RpgHudLayout.LearningConfig(4, direction, 0.12f, true))
+								.withModule(RpgHudLayout.MOD_LEARN_BAR,
+										new RpgHudLayout.ModuleConfig(offset, offset, 1.45f, 1f, true));
+						final float[] bar = new float[4];
+						layout.learningGeometry(RpgHudLayout.MOD_LEARN_BAR, count, screen[0], screen[1], bar);
+						final float[][] cells = new float[count][4];
+						for (int i = 0; i < count; i++) {
+							final float[] cell = cells[i];
+							layout.learningCellGeometry(i, count, screen[0], screen[1], cell);
+							assertTrue(cell[2] > 0 && cell[3] > 0);
+							assertTrue(cell[0] >= bar[0] - EPSILON && cell[1] >= bar[1] - EPSILON);
+							assertTrue(cell[0] + cell[2] <= bar[0] + bar[2] + EPSILON);
+							assertTrue(cell[1] + cell[3] <= bar[1] + bar[3] + EPSILON);
+							assertTrue(cell[0] >= -EPSILON && cell[1] >= -EPSILON);
+							assertTrue(cell[0] + cell[2] <= screen[0] + EPSILON);
+							assertTrue(cell[1] + cell[3] <= screen[1] + EPSILON);
+							for (int j = 0; j < i; j++) {
+								final float[] other = cells[j];
+								assertTrue(cell[0] + cell[2] <= other[0] + EPSILON
+										|| other[0] + other[2] <= cell[0] + EPSILON
+										|| cell[1] + cell[3] <= other[1] + EPSILON
+										|| other[1] + other[3] <= cell[1] + EPSILON);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	@Test
+	void learningSettingsRoundTripAndOlderLayoutsGetDefaults() {
+		final RpgHudLayout legacy = RpgHudLayout.read(LEGACY_JSON);
+		assertEquals(4, legacy.learning().pageSize);
+		assertTrue(legacy.learning().autoOpen);
+		final RpgHudLayout restored = RpgHudLayout.read(legacy
+				.withLearning(new RpgHudLayout.LearningConfig(6, 2, 0.3f, false)).toJson());
+		assertEquals(6, restored.learning().pageSize);
+		assertEquals(2, restored.learning().direction);
+		assertEquals(0.3f, restored.learning().spacing, EPSILON);
+		assertEquals(false, restored.learning().autoOpen);
 	}
 
 	private static void assertConfig(final RpgHudLayout layout, final String id,

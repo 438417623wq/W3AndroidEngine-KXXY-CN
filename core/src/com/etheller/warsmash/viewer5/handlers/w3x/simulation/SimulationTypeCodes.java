@@ -28,6 +28,8 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorMoveThroughWayGate;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorPatrol;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorStop;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorRpgApproach;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorRpgIdle;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorStun;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CRangedBehavior;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.build.AbstractCBehaviorBuild;
@@ -124,6 +126,8 @@ final class SimulationTypeCodes {
 		add(CBehaviorRoot.class, "BehaviorRoot");
 		add(CBehaviorSendOrder.class, "BehaviorSendOrder");
 		add(CBehaviorStop.class, "BehaviorStop");
+		add(CBehaviorRpgApproach.class, "BehaviorRpgApproach");
+		add(CBehaviorRpgIdle.class, "BehaviorRpgIdle");
 		add(CBehaviorStun.class, "BehaviorStun");
 		add(CBehaviorTargetSpellBase.class, "BehaviorTargetSpellBase");
 		add(CBehaviorUndeadBuild.class, "BehaviorUndeadBuild");

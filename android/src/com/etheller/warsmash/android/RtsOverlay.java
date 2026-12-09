@@ -150,6 +150,7 @@ final class RtsOverlay extends FrameLayout {
 	private float ballY;
 	private boolean collapsed;
 	private boolean panelOpen;
+	private int rpgPanelTab;
 	private boolean editing;
 	private boolean draggingBall;
 	private boolean ballMoved;
@@ -1383,6 +1384,8 @@ final class RtsOverlay extends FrameLayout {
 		/** The mark in the middle, which names the scheme running. */
 		private String markName() {
 			switch (RtsOverlay.this.scheme) {
+			case AUTO_LR:
+				return "auto";
 			case RPG:
 				return "rpg";
 			case MOBA:
@@ -1762,77 +1765,8 @@ final class RtsOverlay extends FrameLayout {
 		this.schemeBar = null;
 		this.mouseBar = null;
 		this.panel.removeAllViews();
-		addGroup(group("控制方案", "list", false, schemeBar()), true);
 
-		if (this.scheme == ControlScheme.MOBA) {
-			buildMobaSettings();
-		}
-		else if (this.scheme == ControlScheme.RPG) {
-			buildRpgSettings();
-		}
-		else {
-			addGroup(group("鼠标单击", "mouse", false, mouseRow()), false);
-			this.lockBox = buildLockBox();
-			if (this.lockBox != null) {
-				addGroup(this.lockBox, false);
-			}
-			addGroup(group("原生控件（RTS 专属）", "shield", true,
-					toggleRow("隐藏原生编队条", !this.state.groupBarVisible(), hidden -> {
-						this.state.setGroupBarVisible(!hidden);
-						this.listener.onStateChanged();
-						scheduleSave();
-					}),
-					toggleRow("隐藏原生 Shift 键", !this.state.shiftVisible(), hidden -> {
-						this.state.setShiftVisible(!hidden);
-						this.listener.onStateChanged();
-						scheduleSave();
-					})), false);
-			addGroup(group("自定义按键层", "keyboard", false,
-					toggleRow("显示按键层", this.state.keyLayerVisible(), value -> {
-						this.state.setKeyLayerVisible(value);
-						updateKeyLayerVisibility();
-						scheduleSave();
-					}),
-					layoutRow(),
-					primaryButton("编辑按键布局", v -> enterEditMode())), false);
-		}
-
-		addGroup(group("手感调节", "settings", false,
-				sliderRow("滑屏速度", RtsOverlayState.MIN_PAN_SPEED, RtsOverlayState.MAX_PAN_SPEED,
-						this.state.panSpeed(), 1f, "%.2f×", value -> {
-							this.state.setPanSpeed(value);
-							scheduleSave();
-						}),
-				this.scheme.usesMobileControls() ? null
-						: sliderRow("框选长按", RtsOverlayState.MIN_BOX_HOLD_MS, RtsOverlayState.MAX_BOX_HOLD_MS,
-								this.state.boxHoldMs(), 260f, "%d ms", value -> {
-									this.state.setBoxHoldMs(Math.round(value));
-									scheduleSave();
-								}),
-				sliderRow("视野缩放", RtsOverlayState.MIN_VIEW_ZOOM, RtsOverlayState.MAX_VIEW_ZOOM,
-						this.state.viewZoom(), 1f, "%.2f×", value -> {
-							this.state.setViewZoom(value);
-							scheduleSave();
-						}),
-				note("数值越大镜头拉得越远，看到的地图越多；1.00× 是地图原本的视野")), false);
-
-		addGroup(group("画面", "image", false, choicesRow("画面比例", RtsOverlayState.ASPECT_NAMES,
-				this.state.aspect(), choice -> {
-					this.state.setAspect(choice);
-					scheduleSave();
-				})), false);
-
-		addGroup(group("震动", "menu", false, choicesRow("悬浮球震动", new String[] { "关", "轻", "中", "强" },
-				this.state.hapticLevel(), choice -> {
-					this.state.setHapticLevel(choice);
-					this.haptics.tap(choice);
-					scheduleSave();
-				})), false);
-
-		if (!this.scheme.usesMobileControls()) {
-			addGroup(group("方案导入导出", "up", true, exportRow(),
-					note("导出的文件在 Download/Warsmash/rts，也会复制到剪贴板")), false);
-		}
+		buildUnifiedTabbedPanel();
 		refreshSegments();
 		refreshMouseRow();
 		refreshLocks();
@@ -1916,56 +1850,419 @@ final class RtsOverlay extends FrameLayout {
 						}))), false);
 	}
 
-	private void buildRpgSettings() {
+	private void buildUnifiedTabbedPanel() {
 		final com.etheller.warsmash.viewer5.handlers.w3x.ui.GameOptions options =
 				com.etheller.warsmash.viewer5.handlers.w3x.ui.GameOptions.get();
-		final String[] priorities = { "距离最近", "血量比例最低", "当前血量最低" };
-		addGroup(group("RPG 专用操作", "rpg", false,
-				note(getContext().getString(R.string.options_rpg_note)),
-				sliderRow("轮盘底座大小", RtsOverlayState.MIN_RPG_JOYSTICK_SCALE, RtsOverlayState.MAX_RPG_JOYSTICK_SCALE,
-						this.state.rpgJoystickScale(), RtsOverlayState.DEFAULT_RPG_JOYSTICK_SCALE, "%.2f", value -> {
-							this.state.setRpgJoystickScale(value);
+		final String[] tabNames = { "方案", "镜头", "专属", "显示" };
+		final LinearLayout tabBar = new LinearLayout(getContext());
+		tabBar.setOrientation(LinearLayout.HORIZONTAL);
+		tabBar.setPadding(px(3), px(3), px(3), px(3));
+		tabBar.setBackground(rounded(0x3D000000, 0x38F5C86A, 12, 1));
+		for (int i = 0; i < tabNames.length; i++) {
+			final int idx = i;
+			final boolean active = (this.rpgPanelTab == idx);
+			final TextView tab = chip(tabNames[i], active);
+			tab.setGravity(Gravity.CENTER);
+			tab.setOnClickListener(v -> {
+				if (this.rpgPanelTab != idx) {
+					this.rpgPanelTab = idx;
+					buildPanel();
+					openPanelLayout();
+				}
+			});
+			final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+			if (i > 0) {
+				lp.leftMargin = px(4);
+			}
+			tabBar.addView(tab, lp);
+		}
+		this.panel.addView(tabBar);
+
+		if (this.rpgPanelTab == 0) {
+			addGroup(group("操控方案（2×3 切换）", "list", false, schemeCardGrid()), false);
+			final LinearLayout summary = new LinearLayout(getContext());
+			summary.setOrientation(LinearLayout.HORIZONTAL);
+			summary.addView(rpgStatTile("当前视距", String.format(Locale.ROOT, "%.2f×", this.state.viewZoom())),
+					new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+			final LinearLayout.LayoutParams midLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+			midLp.leftMargin = px(6);
+			midLp.rightMargin = px(6);
+			summary.addView(rpgStatTile("滑屏速度", String.format(Locale.ROOT, "%.2f×", this.state.panSpeed())), midLp);
+			summary.addView(rpgStatTile("当前模式", schemeShortName(this.scheme)),
+					new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+			if (this.scheme == ControlScheme.RPG) {
+				addGroup(group("RPG 快捷控制台", "rpg", false,
+						summary,
+						primaryButton("✎ 编辑 RPG 布局（含键盘钮与视距预设）", v -> enterRpgLayoutEditor()),
+						toggleRow("技能与物品快捷施法", this.state.rpgQuickCast(), value -> {
+							this.state.setRpgQuickCast(value);
 							scheduleSave();
 						}),
-				sliderRow("轮盘死区", RtsOverlayState.MIN_RPG_JOYSTICK_DEADZONE, RtsOverlayState.MAX_RPG_JOYSTICK_DEADZONE,
-						this.state.rpgJoystickDeadzone(), RtsOverlayState.DEFAULT_RPG_JOYSTICK_DEADZONE, "%.2f",
-						value -> {
-							this.state.setRpgJoystickDeadzone(value);
+						toggleRow("隐藏技能栏", this.state.rpgSkillsHidden(), value -> {
+							this.state.setRpgSkillsHidden(value);
 							scheduleSave();
 						}),
-				sliderRow("静止跟随保持", RtsOverlayState.MIN_RPG_FOLLOW_HOLD_SEC, RtsOverlayState.MAX_RPG_FOLLOW_HOLD_SEC,
-						this.state.rpgFollowHoldSec(), RtsOverlayState.DEFAULT_RPG_FOLLOW_HOLD_SEC, "%.1f 秒", value -> {
-							this.state.setRpgFollowHoldSec(value);
+						toggleRow("显示锁定目标血条",
+								this.state.rpgLayout().module(com.etheller.warsmash.input.touch.RpgHudLayout.MOD_TARGET_LOCK).visible,
+								value -> {
+									final com.etheller.warsmash.input.touch.RpgHudLayout curLayout = this.state.rpgLayout();
+									final com.etheller.warsmash.input.touch.RpgHudLayout.ModuleConfig curMod =
+											curLayout.module(com.etheller.warsmash.input.touch.RpgHudLayout.MOD_TARGET_LOCK);
+									this.state.setRpgLayout(curLayout.withModule(
+											com.etheller.warsmash.input.touch.RpgHudLayout.MOD_TARGET_LOCK,
+											new com.etheller.warsmash.input.touch.RpgHudLayout.ModuleConfig(
+													curMod.dx, curMod.dy, curMod.scale, curMod.alpha, value)));
+									scheduleSave();
+								}),
+						toggleRow("隐藏多面板（记分板）", this.state.rpgMultiboardHidden(), value -> {
+							this.state.setRpgMultiboardHidden(value);
+							scheduleSave();
+						})), false);
+			}
+			else if (this.scheme == ControlScheme.RTS) {
+				this.lockBox = buildLockBox();
+				addGroup(group("RTS 快捷控制台", "swords", false,
+						summary,
+						mouseRow(),
+						this.lockBox,
+						primaryButton("✎ 编辑自定义按键层", v -> enterEditMode())), false);
+			}
+			else if (this.scheme == ControlScheme.MOBA) {
+				final String[] priorities = { "距离最近", "血量比例最低", "当前血量最低" };
+				addGroup(group("Moba 快捷控制台", "moba", false,
+						summary,
+						choicesRow("攻击目标", priorities, options.getTargetPriority(), choice ->
+								this.router.postCommand(() -> {
+									options.setTargetPriority(choice);
+									options.save();
+								})),
+						note(getContext().getString(R.string.options_moba_note))), false);
+			}
+			else if (this.scheme == ControlScheme.AUTO_LR) {
+				addGroup(group("智能自动左右键速览", "auto", false,
+						summary,
+						note("空地/敌方/资源自动右键；己方与商店自动左键；短停顿后拖动拉框选；小地图长按跨屏行军；双指轻触取消。")), false);
+			}
+			else {
+				addGroup(group(schemeShortName(this.scheme) + "模式", "mouse", false,
+						summary,
+						note("当前为" + schemeShortName(this.scheme) + "模式，通用镜头缩放与画质设置位于相邻页签。")), false);
+			}
+		}
+		else if (this.rpgPanelTab == 1) {
+			final float[] zoomQuick = { 0.55f, 0.80f, 1.00f, 1.80f, 3.00f, 4.50f };
+			final float[] panQuick = { 0.40f, 1.00f, 2.20f, 3.80f };
+			addGroup(group("视野与滑屏调节（全模式通用）", "settings", false,
+					sliderRow("视野缩放", RtsOverlayState.MIN_VIEW_ZOOM, RtsOverlayState.MAX_VIEW_ZOOM,
+							this.state.viewZoom(), 1f, "%.2f×", value -> {
+								this.state.setViewZoom(value);
+								scheduleSave();
+							}),
+					rpgQuickFloatRow(zoomQuick, this.state.viewZoom(), value -> {
+						this.state.setViewZoom(value);
+						scheduleSave();
+						buildPanel();
+						openPanelLayout();
+					}),
+					sliderRow("滑屏速度", RtsOverlayState.MIN_PAN_SPEED, RtsOverlayState.MAX_PAN_SPEED,
+							this.state.panSpeed(), 1f, "%.2f×", value -> {
+								this.state.setPanSpeed(value);
+								scheduleSave();
+							}),
+					rpgQuickFloatRow(panQuick, this.state.panSpeed(), value -> {
+						this.state.setPanSpeed(value);
+						scheduleSave();
+						buildPanel();
+						openPanelLayout();
+					}),
+					this.scheme.usesMobileControls() ? null
+							: sliderRow("框选长按", RtsOverlayState.MIN_BOX_HOLD_MS, RtsOverlayState.MAX_BOX_HOLD_MS,
+									this.state.boxHoldMs(), 260f, "%d ms", value -> {
+										this.state.setBoxHoldMs(Math.round(value));
+										scheduleSave();
+									}),
+					note("视野缩放越大拉得越远（0.35×~5.00×）；滑屏支持 0.20×~4.00×")), false);
+
+			if (this.scheme == ControlScheme.RPG) {
+				addGroup(group("RPG 轮盘与镜头锁定", "rpg", false,
+						sliderRow("轮盘底座大小", RtsOverlayState.MIN_RPG_JOYSTICK_SCALE, RtsOverlayState.MAX_RPG_JOYSTICK_SCALE,
+								this.state.rpgJoystickScale(), RtsOverlayState.DEFAULT_RPG_JOYSTICK_SCALE, "%.2f", value -> {
+									this.state.setRpgJoystickScale(value);
+									scheduleSave();
+								}),
+						sliderRow("轮盘死区", RtsOverlayState.MIN_RPG_JOYSTICK_DEADZONE, RtsOverlayState.MAX_RPG_JOYSTICK_DEADZONE,
+								this.state.rpgJoystickDeadzone(), RtsOverlayState.DEFAULT_RPG_JOYSTICK_DEADZONE, "%.2f",
+								value -> {
+									this.state.setRpgJoystickDeadzone(value);
+									scheduleSave();
+								}),
+						sliderRow("静止跟随保持", RtsOverlayState.MIN_RPG_FOLLOW_HOLD_SEC, RtsOverlayState.MAX_RPG_FOLLOW_HOLD_SEC,
+								this.state.rpgFollowHoldSec(), RtsOverlayState.DEFAULT_RPG_FOLLOW_HOLD_SEC, "%.1f 秒", value -> {
+									this.state.setRpgFollowHoldSec(value);
+									scheduleSave();
+								}),
+						toggleRow("开局智能锁定跟随", this.state.rpgDefaultCameraLocked(), value -> {
+							this.state.setRpgDefaultCameraLocked(value);
 							scheduleSave();
 						}),
-				toggleRow("技能与物品快捷施法", this.state.rpgQuickCast(), value -> {
-					this.state.setRpgQuickCast(value);
-					scheduleSave();
-				}),
-				toggleRow("英雄包默认折叠", this.state.rpgInventoryCollapsed(), value -> {
-					this.state.setRpgInventoryCollapsed(value);
-					scheduleSave();
-				}),
-				toggleRow("隐藏多面板（记分板）", this.state.rpgMultiboardHidden(), value -> {
-					this.state.setRpgMultiboardHidden(value);
-					scheduleSave();
-				}),
-				primaryButton("编辑布局（含自定义指令）", v -> enterRpgLayoutEditor()),
-				choicesRow("攻击目标", priorities, options.getTargetPriority(), choice ->
-						this.router.postCommand(() -> {
-							options.setTargetPriority(choice);
-							options.save();
-						})),
-				toggleRow("按键震动", options.isMobileHaptics(), value ->
-						this.router.postCommand(() -> {
-							options.setMobileHaptics(value);
-							options.save();
-						})),
-				toggleRow("反转镜头拖动", options.isInvertScreenDrag(), value ->
-						this.router.postCommand(() -> {
-							options.setInvertScreenDrag(value);
-							options.save();
-						}))), false);
+						toggleRow("反转镜头拖动", options.isInvertScreenDrag(), value ->
+								this.router.postCommand(() -> {
+									options.setInvertScreenDrag(value);
+									options.save();
+								}))), false);
+			}
+			else if (this.scheme == ControlScheme.MOBA) {
+				addGroup(group("Moba 镜头偏好", "moba", false,
+						toggleRow("反转镜头拖动", options.isInvertScreenDrag(), value ->
+								this.router.postCommand(() -> {
+									options.setInvertScreenDrag(value);
+									options.save();
+								}))), false);
+			}
+		}
+		else if (this.rpgPanelTab == 2) {
+			if (this.scheme == ControlScheme.RPG) {
+				final String[] priorities = { "距离最近", "血量比例最低", "当前血量最低" };
+				addGroup(group("RPG 战斗与界面设置", "rpg", false,
+						toggleRow("攻击与技能范围圈", this.state.rpgRangeIndicators(), value -> {
+							this.state.setRpgRangeIndicators(value);
+							scheduleSave();
+						}),
+						toggleRow("自动普攻（站定时）", this.state.rpgAutoAttack(), value -> {
+							this.state.setRpgAutoAttack(value);
+							scheduleSave();
+						}),
+						toggleRow("自动追击（射程外靠近）", this.state.rpgAutoChase(), value -> {
+							this.state.setRpgAutoChase(value);
+							scheduleSave();
+						}),
+						choicesRow("攻击目标", priorities, options.getTargetPriority(), choice ->
+								this.router.postCommand(() -> {
+									options.setTargetPriority(choice);
+									options.save();
+								})),
+						toggleRow("技能与物品快捷施法", this.state.rpgQuickCast(), value -> {
+							this.state.setRpgQuickCast(value);
+							scheduleSave();
+						}),
+						toggleRow("英雄包默认折叠", this.state.rpgInventoryCollapsed(), value -> {
+							this.state.setRpgInventoryCollapsed(value);
+							scheduleSave();
+						}),
+						toggleRow("隐藏多面板（记分板）", this.state.rpgMultiboardHidden(), value -> {
+							this.state.setRpgMultiboardHidden(value);
+							scheduleSave();
+						}),
+						toggleRow("隐藏技能栏", this.state.rpgSkillsHidden(), value -> {
+							this.state.setRpgSkillsHidden(value);
+							scheduleSave();
+						}),
+						toggleRow("显示锁定目标血条",
+								this.state.rpgLayout().module(com.etheller.warsmash.input.touch.RpgHudLayout.MOD_TARGET_LOCK).visible,
+								value -> {
+									final com.etheller.warsmash.input.touch.RpgHudLayout curLayout = this.state.rpgLayout();
+									final com.etheller.warsmash.input.touch.RpgHudLayout.ModuleConfig curMod =
+											curLayout.module(com.etheller.warsmash.input.touch.RpgHudLayout.MOD_TARGET_LOCK);
+									this.state.setRpgLayout(curLayout.withModule(
+											com.etheller.warsmash.input.touch.RpgHudLayout.MOD_TARGET_LOCK,
+											new com.etheller.warsmash.input.touch.RpgHudLayout.ModuleConfig(
+													curMod.dx, curMod.dy, curMod.scale, curMod.alpha, value)));
+									scheduleSave();
+								}),
+						toggleRow("按键震动", options.isMobileHaptics(), value ->
+								this.router.postCommand(() -> {
+									options.setMobileHaptics(value);
+									options.save();
+								})),
+						primaryButton("✎ 编辑布局与键盘钮", v -> enterRpgLayoutEditor())), false);
+			}
+			else if (this.scheme == ControlScheme.MOBA) {
+				buildMobaSettings();
+			}
+			else if (this.scheme == ControlScheme.AUTO_LR) {
+				addGroup(group("智能自动左右键规则", "auto", false,
+						note("单指轻点自动识别左右键：空地纯右键移动/设集结点，敌方/资源/物品/可交互目标右键下令，己方单位与商店左键选中。\n"
+								+ "单指滑动移屏；原地短停顿后拖动拉框选，停顿直接松手触发强制左键查看。\n"
+								+ "小地图短按切视角、长按跨屏右键行军；双指轻触取消指令或兜底右键。")), false);
+			}
+			else if (this.scheme == ControlScheme.RTS) {
+				this.lockBox = buildLockBox();
+				addGroup(group("RTS 自定义按键层", "keyboard", false,
+						mouseRow(),
+						this.lockBox,
+						toggleRow("显示按键层", this.state.keyLayerVisible(), value -> {
+							this.state.setKeyLayerVisible(value);
+							updateKeyLayerVisibility();
+							scheduleSave();
+						}),
+						layoutRow(),
+						primaryButton("✎ 编辑按键布局", v -> enterEditMode())), false);
+				addGroup(group("原生界面精简", "shield", false,
+						toggleRow("隐藏原生编队条", !this.state.groupBarVisible(), hidden -> {
+							this.state.setGroupBarVisible(!hidden);
+							this.listener.onStateChanged();
+							scheduleSave();
+						}),
+						toggleRow("隐藏原生 Shift 键", !this.state.shiftVisible(), hidden -> {
+							this.state.setShiftVisible(!hidden);
+							this.listener.onStateChanged();
+							scheduleSave();
+						})), false);
+				addGroup(group("方案导入导出", "up", true, exportRow(),
+						note("导出的文件在 Download/Warsmash/rts，也会复制到剪贴板")), false);
+			}
+			else {
+				addGroup(group(schemeShortName(this.scheme) + "辅助选项", "keyboard", false,
+						toggleRow("显示辅助按键层", this.state.keyLayerVisible(), value -> {
+							this.state.setKeyLayerVisible(value);
+							updateKeyLayerVisibility();
+							scheduleSave();
+						}),
+						toggleRow("隐藏原生编队条", !this.state.groupBarVisible(), hidden -> {
+							this.state.setGroupBarVisible(!hidden);
+							this.listener.onStateChanged();
+							scheduleSave();
+						}),
+						toggleRow("隐藏原生 Shift 键", !this.state.shiftVisible(), hidden -> {
+							this.state.setShiftVisible(!hidden);
+							this.listener.onStateChanged();
+							scheduleSave();
+						})), false);
+			}
+		}
+		else {
+			addGroup(group("画面与震动（全模式通用）", "image", false,
+					choicesRow("画面比例", RtsOverlayState.ASPECT_NAMES,
+							this.state.aspect(), choice -> {
+								this.state.setAspect(choice);
+								scheduleSave();
+							}),
+					choicesRow("悬浮球震动", new String[] { "关", "轻", "中", "强" },
+							this.state.hapticLevel(), choice -> {
+								this.state.setHapticLevel(choice);
+								this.haptics.tap(choice);
+								scheduleSave();
+							}),
+					primaryButton("↺ 恢复默认视野与滑屏手感", v -> resetTuning())), false);
+		}
+	}
+
+	private View schemeCardGrid() {
+		final ControlScheme[] all = ControlScheme.values();
+		final String[] subs = { "外接键鼠直连", "原生经典触控", "拉屏框选+按键", "轮盘扇形技能", "王者风+双包", "智能左右键" };
+		final LinearLayout grid = new LinearLayout(getContext());
+		grid.setOrientation(LinearLayout.VERTICAL);
+		for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+			final LinearLayout row = new LinearLayout(getContext());
+			row.setOrientation(LinearLayout.HORIZONTAL);
+			if (rowIdx > 0) {
+				final LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+						ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+				rlp.topMargin = px(6);
+				grid.addView(row, rlp);
+			}
+			else {
+				grid.addView(row);
+			}
+			for (int col = 0; col < 3; col++) {
+				final int i = (rowIdx * 3) + col;
+				if (i >= all.length) {
+					break;
+				}
+				final ControlScheme sc = all[i];
+				final boolean active = (sc == this.scheme);
+				final LinearLayout card = new LinearLayout(getContext());
+				card.setOrientation(LinearLayout.VERTICAL);
+				card.setPadding(px(8), px(7), px(8), px(7));
+				card.setBackground(rounded(active ? 0x3DF5B841 : 0x26000000, active ? 0xCCF5C86A : 0x2EFFFFFF, 10, 1));
+				final TextView title = textView(schemeShortName(sc) + (active ? " ✓" : ""), active ? 0xFFFDE68A : TEXT, 12);
+				title.setSingleLine(true);
+				final TextView sub = textView(subs[i], active ? 0xFFE6D4A8 : 0xFF8EA4AA, 9);
+				sub.setSingleLine(true);
+				sub.setEllipsize(TextUtils.TruncateAt.END);
+				card.addView(title);
+				card.addView(sub);
+				card.setOnClickListener(v -> chooseScheme(sc));
+				final LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+				if (col > 0) {
+					clp.leftMargin = px(5);
+				}
+				row.addView(card, clp);
+			}
+		}
+		return grid;
+	}
+
+	private static String schemeShortName(final ControlScheme sc) {
+		if (sc == null) {
+			return "";
+		}
+		switch (sc) {
+		case MOUSE_KEYBOARD:
+			return "键鼠";
+		case TOUCH:
+			return "触控";
+		case RTS:
+			return "RTS";
+		case MOBA:
+			return "Moba";
+		case RPG:
+			return "RPG";
+		case AUTO_LR:
+			return "自动";
+		default:
+			return sc.name();
+		}
+	}
+
+	private View rpgStatTile(final String title, final String value) {
+		final LinearLayout tile = new LinearLayout(getContext());
+		tile.setOrientation(LinearLayout.VERTICAL);
+		tile.setGravity(Gravity.CENTER);
+		tile.setPadding(px(6), px(6), px(6), px(6));
+		tile.setBackground(rounded(0x28000000, 0x33FFFFFF, 10, 1));
+		tile.addView(textView(title, 0xFF9FB4BA, 10));
+		tile.addView(textView(value, 0xFFF5D07A, 13));
+		return tile;
+	}
+
+	private View rpgQuickFloatRow(final float[] stops, final float current,
+			final java.util.function.Consumer<Float> onPick) {
+		final int cols = (stops.length > 4) ? 3 : stops.length;
+		final LinearLayout grid = new LinearLayout(getContext());
+		grid.setOrientation(LinearLayout.VERTICAL);
+		grid.setPadding(0, px(2), 0, px(4));
+		LinearLayout row = null;
+		for (int i = 0; i < stops.length; i++) {
+			final int col = i % cols;
+			if (col == 0) {
+				row = new LinearLayout(getContext());
+				row.setOrientation(LinearLayout.HORIZONTAL);
+				final LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+						ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+				if (i > 0) {
+					rlp.topMargin = px(5);
+				}
+				grid.addView(row, rlp);
+			}
+			final float v = stops[i];
+			final boolean active = Math.abs(current - v) < 0.06f;
+			final String text = (Math.abs((v * 10f) - Math.round(v * 10f)) < 0.01f)
+					? String.format(Locale.ROOT, "%.1f×", v) : String.format(Locale.ROOT, "%.2f×", v);
+			final TextView c = chip(text, active);
+			c.setSingleLine(true);
+			c.setTextSize(11);
+			c.setPadding(px(4), px(5), px(4), px(5));
+			c.setGravity(Gravity.CENTER);
+			c.setOnClickListener(btn -> onPick.accept(v));
+			final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+			if (col > 0) {
+				lp.leftMargin = px(5);
+			}
+			row.addView(c, lp);
+		}
+		return grid;
 	}
 
 	private void enterRpgLayoutEditor() {
@@ -2012,7 +2309,8 @@ final class RtsOverlay extends FrameLayout {
 		this.listener.onSchemeChanged(target);
 		applyScheme(target);
 		closePanel();
-		final String name = target == ControlScheme.RPG ? "RPG 模式"
+		final String name = target == ControlScheme.AUTO_LR ? "智能自动模式"
+				: target == ControlScheme.RPG ? "RPG 模式"
 				: target == ControlScheme.MOBA ? "Moba 模式"
 				: target == ControlScheme.RTS ? "RTS 模式"
 				: target == ControlScheme.TOUCH ? "原生触控" : "原生键鼠";
@@ -2463,11 +2761,11 @@ final class RtsOverlay extends FrameLayout {
 		return box;
 	}
 
-	/** The five schemes as one control: an icon and a name for each, with the choice sliding under the one in force. */
+	/** The six schemes as one control: an icon and a name for each, with the choice sliding under the one in force. */
 	private View schemeBar() {
 		final ControlScheme[] all = ControlScheme.values();
-		final String[] names = { "键鼠", "触控", "RTS", "Moba", "RPG" };
-		final String[] icons = { "mouse", "tap", "swords", "moba", "rpg" };
+		final String[] names = { "键鼠", "触控", "RTS", "Moba", "RPG", "自动" };
+		final String[] icons = { "mouse", "tap", "swords", "moba", "rpg", "auto" };
 		this.schemeBar = new SegmentedBar(getContext(), names, icons, false, true,
 				index -> chooseScheme(all[index]));
 		this.schemeBar.setSelected(this.scheme.ordinal(), false);

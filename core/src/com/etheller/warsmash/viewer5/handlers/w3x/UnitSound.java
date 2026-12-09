@@ -351,6 +351,18 @@ public final class UnitSound {
 		this.looping = looping;
 	}
 
+	/** A bundled one-shot still uses world positioning, combat volume, async decoding and voice limits. */
+	static UnitSound combatOneShot(final FileHandle file, final float duration) {
+		final UnitSound sound = new UnitSound(null, 0.8f, 1f, 0.06f, 600f, 3000f, 3000f, false);
+		sound.channel = 5;
+		sound.soundPaths.add(file.path());
+		sound.sounds.add(null);
+		sound.handles.add(file);
+		sound.durations.add(duration);
+		sound.labelPaths.add(file.path());
+		return sound;
+	}
+
 	public boolean playUnitResponse(final AudioContext audioContext, final RenderUnit unit) {
 		return playUnitResponse(audioContext, unit, (int) (Math.random() * fileCount()));
 	}

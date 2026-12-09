@@ -761,6 +761,8 @@
     <string name="options_rpg_note">RPG 专用：针对手机玩魔兽 RPG 地图定制。含 2.63 底座/0.02 死区/3秒跟随缓冲/施法防打断移动轮盘，左上小地图与英雄/仓库秒切，底部属性栏与 hg/qb 快捷文本指令，右侧 2×3 快施物品栏、背包切换、一键物品拾取、多技能翻页及多面板自动避让。</string>
     <string name="options_rpg_quick_cast">RPG：技能与物品快捷施法</string>
     <string name="options_rpg_compact_stats">RPG：底部属性栏紧凑显示</string>
+    <string name="options_scheme_auto_lr">智能自动</string>
+    <string name="options_auto_lr_note">智能自动：单指轻点自动识别左右键（空地纯右键移动/设集结点，敌人/矿树/物品/可交互目标自动右键，己方单位、商店与界面自动左键）。单指滑动移屏，原地短停顿后拖动拉框多选，停顿直接松手触发强制左键查看。小地图短按切视角，长按跨屏右键行军。</string>
     <string name="profile_tab_summary">概览</string>
     <string name="profile_tab_mastery">战役精通</string>
     <string name="profile_tab_matches">对战</string>
@@ -926,4 +928,26 @@
     <string name="import_no_space_line">The game data needs %1$s and %2$s is free. Free %3$s more, then try again.</string>
     <string name="import_originals_title">Delete originals</string>
     <string name="import_play">Play</string>
+    <string name="map_library_all">全部</string>
+    <string name="map_library_favorites">收藏</string>
+    <string name="map_library_search">搜索</string>
+    <string name="map_library_manage">管理</string>
+    <string name="map_library_done">完成</string>
+    <string name="map_library_select_all">全选</string>
+    <string name="map_library_delete">删除</string>
+    <string name="map_library_clear">清除搜索</string>
+    <string name="map_library_working">处理中…</string>
+    <string name="map_library_search_hint">地图名称或文件名</string>
+    <string name="map_library_count">共 %1$d 张地图</string>
+    <string name="map_library_results">%1$d 张 · %2$s</string>
+    <string name="map_library_selected">已选择 %1$d 张</string>
+    <string name="map_library_no_results">没有匹配的地图，清除搜索可查看全部。</string>
+    <string name="map_library_no_favorites">还没有收藏地图，点击地图右侧的 ☆ 即可收藏。</string>
+    <string name="map_library_read_only">这里只能删除自定义目录中的地图文件，内置地图和解包地图文件夹不能删除。</string>
+    <string name="map_library_select_map">选择 %1$s</string>
+    <string name="map_library_favorite">收藏 %1$s</string>
+    <string name="map_library_unfavorite">取消收藏 %1$s</string>
+    <string name="map_library_delete_question">删除 %1$d 张地图（%2$s）？</string>
+    <string name="map_library_delete_warning">将永久删除所选地图文件，无法撤销。存档和录像保留。</string>
+    <string name="map_library_deleted">已删除 %1$d 张，未删除 %2$d 张。</string>
 </resources>

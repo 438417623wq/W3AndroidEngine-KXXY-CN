@@ -497,6 +497,17 @@ final class RtsIcons {
 			canvas.drawLine(12, 6.5f, 12, 16.5f, paint);
 			canvas.drawLine(9, 13, 15, 13, paint);
 			break;
+		case "auto":
+			// Four-point smart spark with a center dot for the Auto-LR scheme.
+			path.moveTo(12, 2.5f);
+			path.quadTo(12.6f, 11.4f, 21.5f, 12);
+			path.quadTo(12.6f, 12.6f, 12, 21.5f);
+			path.quadTo(11.4f, 12.6f, 2.5f, 12);
+			path.quadTo(11.4f, 11.4f, 12, 2.5f);
+			path.close();
+			canvas.drawPath(path, paint);
+			canvas.drawCircle(12, 12, 1.8f, paint);
+			break;
 		case "swords":
 			// Two blades crossing, each ending in a cross-guard: the mark of the RTS scheme on the floating ball.
 			path.moveTo(5, 5);

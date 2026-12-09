@@ -12,6 +12,7 @@ import com.etheller.warsmash.parsers.fdf.frames.GlueTextButtonFrame;
 import com.etheller.warsmash.parsers.fdf.frames.StringFrame;
 import com.etheller.warsmash.parsers.jass.scope.CommonTriggerExecutionScope;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedFormerly;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerJass;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.JassGameEventsWar3;
 
 public class CScriptDialogButton extends AllocatedHandle {
@@ -69,13 +70,13 @@ public class CScriptDialogButton extends AllocatedHandle {
 		this.buttonFrame.setOnClick(onPress);
 	}
 
-	public void click(final CScriptDialog dialog) {
+	public void click(final CScriptDialog dialog, final CPlayerJass player) {
 		for (final Trigger trigger : EventLists.firing(this.eventTriggers)) {
 			final CommonTriggerExecutionScope scope = CommonTriggerExecutionScope
-					.triggerDialogScope(JassGameEventsWar3.EVENT_DIALOG_BUTTON_CLICK, trigger, dialog, this);
+					.triggerDialogScope(JassGameEventsWar3.EVENT_DIALOG_BUTTON_CLICK, trigger, player, dialog, this);
 			dialog.getGlobalScope().queueTrigger(null, null, trigger, scope, scope);
 		}
-		dialog.onButtonClick(this);
+		dialog.onButtonClick(this, player);
 		if (this.afterClick != null) {
 			this.afterClick.run();
 		}

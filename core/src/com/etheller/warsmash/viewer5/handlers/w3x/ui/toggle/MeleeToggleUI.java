@@ -448,6 +448,22 @@ public class MeleeToggleUI implements WarsmashUI {
 	}
 
 	@Override
+	public boolean isOverMinimap(final int screenX, final int screenY) {
+		return this.meleeUI.isOverMinimap(screenX, screenY);
+	}
+
+	@Override
+	public int autoSelectionCapabilities() {
+		return this.meleeUI.autoSelectionCapabilities();
+	}
+
+	@Override
+	public com.etheller.warsmash.input.touch.AutoMouseResolver.TargetKind autoTargetKindAt(final int screenX,
+			final int screenY) {
+		return this.meleeUI.autoTargetKindAt(screenX, screenY);
+	}
+
+	@Override
 	public void attackMoveAt(final int screenX, final int screenY) {
 		this.meleeUI.attackMoveAt(screenX, screenY);
 	}

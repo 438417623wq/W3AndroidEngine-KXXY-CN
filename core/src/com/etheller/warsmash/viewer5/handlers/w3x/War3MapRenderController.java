@@ -62,6 +62,7 @@ public class War3MapRenderController implements SimulationRenderController {
 	private final CasterSoundLoops<War3ID> casterLoops = new CasterSoundLoops<>();
 	private int casterLoopsPruneAt = CASTER_LOOPS_PRUNE_FROM;
 	private final Map<String, UnitSound> keyToCombatSound = new HashMap<>();
+	private final RpgAttackSounds rpgAttackSounds = new RpgAttackSounds();
 
 	public War3MapRenderController(final War3MapViewer viewer) {
 		this.viewer = viewer;
@@ -261,6 +262,16 @@ public class War3MapRenderController implements SimulationRenderController {
 				&& this.viewer.isSoundHeardAt(constructedStructure.getX(), constructedStructure.getY())) {
 			constructingBuilding.playUnitResponse(this.viewer.worldScene.audioContext,
 					this.viewer.unitToRenderPeer.get(constructedStructure));
+		}
+	}
+
+	@Override
+	public void spawnAttackSwingSound(final CUnit source, final String weaponSound,
+			final com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CWeaponType weaponType) {
+		final RenderWidget peer = this.viewer.getRenderPeer(source);
+		if ((peer != null) && this.viewer.isSoundHeardAt(source.getX(), source.getY())) {
+			this.rpgAttackSounds.play(this.viewer.worldScene.audioContext, weaponSound, weaponType,
+					source.getX(), source.getY(), peer.getZ());
 		}
 	}
 

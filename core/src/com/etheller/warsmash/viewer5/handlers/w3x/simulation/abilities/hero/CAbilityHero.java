@@ -499,16 +499,25 @@ public class CAbilityHero extends AbstractCAbility {
 	}
 
 	public void setStrengthBaseRaisingMaximums(final CSimulation game, final CUnit unit, final int strengthBase) {
-		raisingMaximums(game, unit, () -> setStrengthBase(game, unit, strengthBase));
+		if (strengthBase != this.strength.getBase()) {
+			raisingMaximums(game, unit, () -> setStrengthBase(game, unit, strengthBase));
+			unit.internalPublishHeroStatsChanged();
+		}
 	}
 
 	public void setAgilityBaseRaisingMaximums(final CSimulation game, final CUnit unit, final int agilityBase) {
-		raisingMaximums(game, unit, () -> setAgilityBase(game, unit, agilityBase));
+		if (agilityBase != this.agility.getBase()) {
+			raisingMaximums(game, unit, () -> setAgilityBase(game, unit, agilityBase));
+			unit.internalPublishHeroStatsChanged();
+		}
 	}
 
 	public void setIntelligenceBaseRaisingMaximums(final CSimulation game, final CUnit unit,
 			final int intelligenceBase) {
-		raisingMaximums(game, unit, () -> setIntelligenceBase(game, unit, intelligenceBase));
+		if (intelligenceBase != this.intelligence.getBase()) {
+			raisingMaximums(game, unit, () -> setIntelligenceBase(game, unit, intelligenceBase));
+			unit.internalPublishHeroStatsChanged();
+		}
 	}
 
 	private void levelUpHero(final CSimulation simulation, final CUnit unit, final boolean showEffect,

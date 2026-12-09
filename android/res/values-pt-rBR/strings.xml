@@ -761,6 +761,8 @@ O Android não instalará a versão oficial sobre esta cópia, pois ela é assin
     <string name="options_rpg_note">RPG: layout móvel para mapas RPG com joystick 2.63 (zona morta 0.02, seguimento 3s, proteção de conjuração), troca rápida herói/baú, barra de atributos, comandos (hg/qb), inventário 2×3 rápido, troca de bolsa e coleta.</string>
     <string name="options_rpg_quick_cast">RPG: conjuração rápida de habilidades e itens</string>
     <string name="options_rpg_compact_stats">RPG: barra inferior de atributos compacta</string>
+    <string name="options_scheme_auto_lr">Auto E/D</string>
+    <string name="options_auto_lr_note">Auto E/D: um toque escolhe automaticamente clique esquerdo ou direito pelo contexto (mover puro com botão direito no chão, atacar/coletar/ponto de encontro/pegar em alvos, clique esquerdo em unidades próprias, lojas e interface). Arrastar move a câmera; segure e arraste para caixa de seleção, ou segure e solte para forçar clique esquerdo. Segure o minimapa para ordem com botão direito.</string>
     <string name="profile_tab_summary">Resumo</string>
     <string name="profile_tab_mastery">Maestria de campanha</string>
     <string name="profile_tab_matches">Partidas</string>

@@ -35,10 +35,16 @@ final class RtsOverlaySettings {
 	private static final String KEY_RPG_JOY_SCALE = "rpgJoystickScale";
 	private static final String KEY_RPG_JOY_DEADZONE = "rpgJoystickDeadzone";
 	private static final String KEY_RPG_FOLLOW_HOLD = "rpgFollowHoldSec";
+	private static final String KEY_RPG_AUTO_ATTACK = "rpgAutoAttack";
+	private static final String KEY_RPG_AUTO_CHASE = "rpgAutoChase";
+	private static final String KEY_RPG_RANGE_INDICATORS = "rpgRangeIndicators";
 	private static final String KEY_RPG_QUICK_CAST = "rpgQuickCast";
 	private static final String KEY_RPG_COMPACT_STATS = "rpgCompactStats";
 	private static final String KEY_RPG_HIDE_MULTIBOARD = "rpgMultiboardHidden";
 	private static final String KEY_RPG_BAG_COLLAPSED = "rpgBagCollapsed";
+	private static final String KEY_RPG_HIDE_SKILLS = "rpgSkillsHidden";
+	private static final String KEY_RPG_DEFAULT_CAM_LOCK = "rpgDefaultCamLock";
+	private static final String KEY_RPG_ZOOM_PRESETS = "rpgZoomPresets";
 	private static final String KEY_RPG_COMMANDS = "rpgCustomCommands";
 	private static final String KEY_RPG_LAYOUT = "rpgHudLayout";
 
@@ -92,10 +98,16 @@ final class RtsOverlaySettings {
 		state.setRpgJoystickDeadzone(
 				this.prefs.getFloat(KEY_RPG_JOY_DEADZONE, RtsOverlayState.DEFAULT_RPG_JOYSTICK_DEADZONE));
 		state.setRpgFollowHoldSec(this.prefs.getFloat(KEY_RPG_FOLLOW_HOLD, RtsOverlayState.DEFAULT_RPG_FOLLOW_HOLD_SEC));
+		state.setRpgAutoAttack(this.prefs.getBoolean(KEY_RPG_AUTO_ATTACK, true));
+		state.setRpgAutoChase(this.prefs.getBoolean(KEY_RPG_AUTO_CHASE, true));
+		state.setRpgRangeIndicators(this.prefs.getBoolean(KEY_RPG_RANGE_INDICATORS, true));
 		state.setRpgQuickCast(this.prefs.getBoolean(KEY_RPG_QUICK_CAST, true));
 		state.setRpgCompactStats(this.prefs.getBoolean(KEY_RPG_COMPACT_STATS, false));
 		state.setRpgMultiboardHidden(this.prefs.getBoolean(KEY_RPG_HIDE_MULTIBOARD, false));
 		state.setRpgInventoryCollapsed(this.prefs.getBoolean(KEY_RPG_BAG_COLLAPSED, false));
+		state.setRpgSkillsHidden(this.prefs.getBoolean(KEY_RPG_HIDE_SKILLS, false));
+		state.setRpgDefaultCameraLocked(this.prefs.getBoolean(KEY_RPG_DEFAULT_CAM_LOCK, true));
+		state.setRpgZoomPresetsCsv(this.prefs.getString(KEY_RPG_ZOOM_PRESETS, ""));
 		state.setRpgCustomCommands(this.prefs.getString(KEY_RPG_COMMANDS, RtsOverlayState.DEFAULT_RPG_CUSTOM_COMMANDS));
 		final RpgHudLayout savedRpg = RpgHudLayout.read(this.prefs.getString(KEY_RPG_LAYOUT, ""));
 		state.setRpgLayout(savedRpg == null ? RpgHudLayout.defaultLayout() : savedRpg);
@@ -121,10 +133,16 @@ final class RtsOverlaySettings {
 				.putFloat(KEY_RPG_JOY_SCALE, state.rpgJoystickScale())
 				.putFloat(KEY_RPG_JOY_DEADZONE, state.rpgJoystickDeadzone())
 				.putFloat(KEY_RPG_FOLLOW_HOLD, state.rpgFollowHoldSec())
+				.putBoolean(KEY_RPG_AUTO_ATTACK, state.rpgAutoAttack())
+				.putBoolean(KEY_RPG_AUTO_CHASE, state.rpgAutoChase())
+				.putBoolean(KEY_RPG_RANGE_INDICATORS, state.rpgRangeIndicators())
 				.putBoolean(KEY_RPG_QUICK_CAST, state.rpgQuickCast())
 				.putBoolean(KEY_RPG_COMPACT_STATS, state.rpgCompactStats())
 				.putBoolean(KEY_RPG_HIDE_MULTIBOARD, state.rpgMultiboardHidden())
 				.putBoolean(KEY_RPG_BAG_COLLAPSED, state.rpgInventoryCollapsed())
+				.putBoolean(KEY_RPG_HIDE_SKILLS, state.rpgSkillsHidden())
+				.putBoolean(KEY_RPG_DEFAULT_CAM_LOCK, state.rpgDefaultCameraLocked())
+				.putString(KEY_RPG_ZOOM_PRESETS, state.rpgZoomPresetsCsv())
 				.putString(KEY_RPG_COMMANDS, state.rpgCustomCommands())
 				.putString(KEY_RPG_LAYOUT, state.rpgLayout().toJson()).apply();
 	}

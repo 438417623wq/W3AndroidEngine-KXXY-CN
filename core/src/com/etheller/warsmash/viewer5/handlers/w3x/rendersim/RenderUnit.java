@@ -278,7 +278,7 @@ public class RenderUnit implements RenderWidget {
 		final float prevY = this.location[1];
 		final float simulationX = this.simulationUnit.getX();
 		final float simulationY = this.simulationUnit.getY();
-		final float deltaTime = Gdx.graphics.getDeltaTime();
+		final float deltaTime = map.isGamePaused() ? 0 : Gdx.graphics.getDeltaTime();
 		final float simDx = simulationX - this.location[0];
 		final float simDy = simulationY - this.location[1];
 		final float distanceToSimulation = (float) Math.sqrt((simDx * simDx) + (simDy * simDy));
@@ -579,6 +579,8 @@ public class RenderUnit implements RenderWidget {
 					selectionCircleHeight + map.imageWalkableZOffset);
 		}
 		this.unitAnimationListenerImpl.update();
+		this.unitAnimationListenerImpl.updateWalkAnimation(dx, dy,
+				!dead && (deltaTime > 0) && (deltaTime < 1));
 		if (!dead && this.simulationUnit.isConstructingOrUpgrading()) {
 			final War3ID upgradeIdType = this.simulationUnit.getUpgradeIdType();
 			final CUnitType constructedType = upgradeIdType != null
@@ -667,6 +669,10 @@ public class RenderUnit implements RenderWidget {
 	}
 
 	public void repositioned(final War3MapViewer map) {
+		// Teleports and reappearing units have no walking distance. Do not infer speed across the discontinuity.
+		this.instance.clearWalkAnimationTime();
+		this.lastSimTick = -1;
+		this.simRate = 0;
 		final float prevX = this.location[0];
 		final float prevY = this.location[1];
 		final float simulationX = this.simulationUnit.getX();
@@ -959,6 +965,10 @@ public class RenderUnit implements RenderWidget {
 		else {
 			this.unitAnimationListenerImpl.queueAnimationNamed(whichAnimation, primaryTag, secondaryTag, true);
 		}
+	}
+
+	public void setAnimationTimeScale(final float timeScale) {
+		this.unitAnimationListenerImpl.setAnimationTimeScale(timeScale);
 	}
 
 	public void playAnimation(final String whichAnimation) {

@@ -761,6 +761,8 @@ Android installiert die Release-Version nicht über diese Kopie, weil sie mit ei
     <string name="options_rpg_note">RPG: mobiles RPG-Layout mit 2.63-Joystick (0.02 Totzone, 3s Nachlauf, Zauberschutz), Helden-/Lagerwechsel, Statusleiste, Textbefehlen (hg/qb), 2×3-Inventar mit Schnellzauber, Taschenwechsel, Aufheben-Taste und Multiboard-Ausweichen.</string>
     <string name="options_rpg_quick_cast">RPG: Schnellzauber für Fähigkeiten &amp; Gegenstände</string>
     <string name="options_rpg_compact_stats">RPG: Kompakte Statusleiste unten</string>
+    <string name="options_scheme_auto_lr">Auto L/R</string>
+    <string name="options_auto_lr_note">Auto L/R: Ein Tippen wählt automatisch Links- oder Rechtsklick je nach Kontext (reiner Rechtsklick-Bewegungsbefehl auf Boden, Angriff/Sammeln/Sammelpunkt/Aufheben auf Zielen, Linksklick auf eigene Einheiten, Läden und UI). Ziehen schwenkt die Kamera; kurz halten und ziehen für Auswahlrahmen, oder halten und loslassen für erzwungenen Linksklick. Minikarte halten für Rechtsklick-Befehl.</string>
     <string name="profile_tab_summary">Übersicht</string>
     <string name="profile_tab_mastery">Kampagnenmeisterschaft</string>
     <string name="profile_tab_matches">Partien</string>

@@ -238,37 +238,54 @@ public final class CAbilitySellItems extends AbstractCAbility {
 	@Override
 	public CBehavior beginNoTarget(final CSimulation game, final CUnit caster, final int playerIndex, final int orderId,
 			final boolean autoOrder) {
-		final War3ID itemTypeId = new War3ID(orderId);
-		final CAbilityNeutralBuilding neutralBuildingData = caster.getNeutralBuildingData();
-		final SellStockState itemSellState = this.itemToSellState.get(itemTypeId);
-		final CItemType itemType = game.getItemData().getItemType(itemTypeId);
-		if ((itemSellState != null) && (itemSellState.getStock() > 0) && (itemType != null)) {
-			CUnit purchasingHero = neutralBuildingData == null ? null
-					: neutralBuildingData.getSelectedPlayerUnit(playerIndex);
-			if (purchasingHero == null) {
-				purchasingHero = CAbilityNeutralBuilding.patronAt(game, caster, playerIndex, true);
-			}
-			if (purchasingHero != null) {
-				final CAbilityInventory purchasingInventoryData = purchasingHero.getInventoryData();
-				if (purchasingInventoryData != null) {
-					if (game.getPlayer(playerIndex).charge(itemType.getGoldCost(), itemType.getLumberCost())) {
-						itemSellState.chargeStock(1);
-						// Measured on 1.29: the item is made at the buyer and the sell event runs before it is picked up.
-						final CItem newItem = game.createItem(itemTypeId, purchasingHero.getX(), purchasingHero.getY());
-						CShopEvents.fireSellItemEvents(game, caster, newItem, purchasingHero);
-						if ((newItem != null) && (newItem.getContainedInventory() == null)) {
-							purchasingInventoryData.giveItem(game, purchasingHero, newItem, false);
-						}
-					}
-				}
-			}
-			else if ((neutralBuildingData == null) || (playerIndex == caster.getPlayerIndex())) {
-				if (game.getPlayer(playerIndex).charge(itemType.getGoldCost(), itemType.getLumberCost())) {
-					itemSellState.chargeStock(1);
-					final CItem newItem = game.createItem(itemTypeId, caster.getX(), caster.getY());
-					CShopEvents.fireSellItemEvents(game, caster, newItem, null);
-				}
-			}
+		if (getStock(new War3ID(orderId)) <= 0) return null;
+		final CAbilityNeutralBuilding neutral = caster.getNeutralBuildingData();
+		CUnit buyer = neutral == null ? null : neutral.getSelectedPlayerUnit(playerIndex);
+		if (buyer == null) {
+			buyer = CAbilityNeutralBuilding.patronAt(game, caster, playerIndex, true);
+		}
+		// Ordinary RTS shops can sell onto the ground. RPG orders must supply a checked recipient.
+		if ((buyer != null) || (neutral == null) || (playerIndex == caster.getPlayerIndex())) {
+			sell(game, caster, playerIndex, orderId, buyer);
+		}
+		return null;
+	}
+
+	/** Executes the native sale. A null error means SELL_ITEM ran, not that the item still occupies a slot. */
+	public String sell(final CSimulation game, final CUnit shop, final int playerIndex, final int orderId,
+			final CUnit buyer) {
+		final War3ID id = new War3ID(orderId);
+		final SellStockState stock = this.itemToSellState.get(id);
+		if ((stock == null) || (stock.getStock() <= 0)) return CommandStringErrorKeys.OUT_OF_STOCK;
+		final CItemType type = game.getItemData().getItemType(id);
+		if (type == null) return "商品已不可用";
+		final CAbilityInventory inventory = buyer == null ? null : buyer.getInventoryData();
+		if ((buyer != null) && (inventory == null)) return CommandStringErrorKeys.SELECT_A_UNIT_WITH_AN_INVENTORY;
+		final CPlayer wallet = game.getPlayer(playerIndex);
+		final int gold = type.getGoldCost(), lumber = type.getLumberCost();
+		if (wallet.getGold() < gold) return CommandStringErrorKeys.NOT_ENOUGH_GOLD;
+		if (wallet.getLumber() < lumber) return CommandStringErrorKeys.NOT_ENOUGH_LUMBER;
+
+		// Reserve the shared stock before charge(): resource-limit triggers can issue another order synchronously.
+		stock.chargeStock(1);
+		if (!wallet.charge(gold, lumber)) {
+			stock.restoreOne();
+			return wallet.getGold() < gold ? CommandStringErrorKeys.NOT_ENOUGH_GOLD : CommandStringErrorKeys.NOT_ENOUGH_LUMBER;
+		}
+		final CUnit location = buyer == null ? shop : buyer;
+		final CItem item = game.createItem(id, location.getX(), location.getY());
+		if (item == null) {
+			stock.restoreOne();
+			wallet.refund(gold, lumber);
+			return "未能创建商品";
+		}
+		final float saleX = item.getX(), saleY = item.getY();
+		CShopEvents.fireSellItemEvents(game, shop, item, buyer);
+		// SELL runs before PICKUP. A script can consume, give away or move the sold item instead.
+		if ((inventory != null) && !item.isRemoved() && !item.isDead() && !item.isHidden()
+				&& (item.getContainedInventory() == null) && (item.getX() == saleX) && (item.getY() == saleY)
+				&& !buyer.isDead() && !buyer.isHidden() && !buyer.isRemovedFromGame() && (buyer.getInventoryData() == inventory)) {
+			inventory.giveItem(game, buyer, item, false);
 		}
 		return null;
 	}

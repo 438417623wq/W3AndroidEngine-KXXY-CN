@@ -6,7 +6,7 @@ package com.etheller.warsmash.input.touch;
  * fingers and the pen mean on every platform; a real mouse and keyboard keep working the same under every scheme.
  */
 public enum ControlScheme {
-	MOUSE_KEYBOARD("Mouse"), TOUCH("Touch"), RTS("RTS"), MOBA("Moba"), RPG("Rpg");
+	MOUSE_KEYBOARD("Mouse"), TOUCH("Touch"), RTS("RTS"), MOBA("Moba"), RPG("Rpg"), AUTO_LR("AutoLR");
 
 	public final String iniValue;
 
