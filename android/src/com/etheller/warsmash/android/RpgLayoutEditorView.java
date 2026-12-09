@@ -355,7 +355,8 @@ final class RpgLayoutEditorView extends FrameLayout {
 		this.alphaSeek.setProgress(Math.round((cfg.alpha - RpgHudLayout.MIN_ALPHA) * 100f));
 		this.visibleCheck.setChecked(cfg.visible);
 		this.visibleCheck.setEnabled(!RpgHudLayout.MOD_SHOP.equals(moduleId));
-		this.visibleCheck.setText(RpgHudLayout.MOD_SHOP.equals(moduleId) ? "打开商店时显示面板" : "实战中显示此板块");
+		this.visibleCheck.setText(RpgHudLayout.MOD_SHOP.equals(moduleId) ? "商店面板随商店开关显示（不可隐藏）"
+				: "实战中显示此板块");
 		this.shopActionRow.setVisibility(isShopSelection() ? VISIBLE : GONE);
 		this.shopPositionHint.setVisibility(isShopSelection() ? VISIBLE : GONE);
 		this.cmdActionRow.setVisibility(GONE);
@@ -437,7 +438,7 @@ final class RpgLayoutEditorView extends FrameLayout {
 				break;
 			}
 		}
-		this.shopPositionHint.setText(String.format(Locale.ROOT, "中心：横向 %.1f%% · 距顶部 %.1f%%%s",
+		this.shopPositionHint.setText(String.format(Locale.ROOT, "中心：横向 %.1f%% · 距顶部 %.1f%%%s\n拖金色「拖动商店面板」把手或面板内部即可移动",
 				r.centerX() * 100f / this.canvasView.getWidth(), r.centerY() * 100f / this.canvasView.getHeight(), warning));
 	}
 
@@ -835,9 +836,11 @@ final class RpgLayoutEditorView extends FrameLayout {
 		private final Paint gridPaint = new Paint();
 		private final Paint boxFill = new Paint(Paint.ANTI_ALIAS_FLAG);
 		private final Paint boxStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final Paint shopHintStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
 		private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 		private final Map<String, RectF> moduleRects = new LinkedHashMap<>();
 		private final Map<String, RectF> commandRects = new LinkedHashMap<>();
+		private final RectF shopGripRect = new RectF();
 		private final float[] skillGeometry = new float[3];
 
 		private String dragModId;
@@ -854,6 +857,10 @@ final class RpgLayoutEditorView extends FrameLayout {
 			this.boxFill.setStyle(Paint.Style.FILL);
 			this.boxStroke.setStyle(Paint.Style.STROKE);
 			this.boxStroke.setStrokeWidth(px(1.8f));
+			this.shopHintStroke.setStyle(Paint.Style.STROKE);
+			this.shopHintStroke.setStrokeWidth(px(1f));
+			this.shopHintStroke.setColor(0x66F5B841);
+			this.shopHintStroke.setPathEffect(new DashPathEffect(new float[] { px(6), px(4) }, 0));
 			this.textPaint.setTextAlign(Paint.Align.CENTER);
 			this.textPaint.setTypeface(Typeface.DEFAULT_BOLD);
 			this.textPaint.setTextSize(px(11));
@@ -908,6 +915,13 @@ final class RpgLayoutEditorView extends FrameLayout {
 			l.shopGeometry(w, h, shopBounds);
 			this.moduleRects.put(RpgHudLayout.MOD_SHOP, new RectF(shopBounds[0], h - shopBounds[1] - shopBounds[3],
 					shopBounds[0] + shopBounds[2], h - shopBounds[1]));
+			// The shop panel covers most of the screen, so it gets one small, always-visible grab handle instead of
+			// letting its huge rectangle swallow every touch on the workbench.
+			final RectF shop = this.moduleRects.get(RpgHudLayout.MOD_SHOP);
+			final float gripW = s * 0.20f, gripH = s * 0.034f;
+			final float gripCx = Math.max(gripW * 0.5f, Math.min(w - (gripW * 0.5f), shop.centerX()));
+			final float gripTop = Math.max(0f, shop.top - (gripH * 0.5f));
+			this.shopGripRect.set(gripCx - (gripW * 0.5f), gripTop, gripCx + (gripW * 0.5f), gripTop + gripH);
 			for (int i = 0; i < RpgHudLayout.SKILL_SLOT_COUNT; i++) {
 				l.skillGeometry(i, w, h, this.skillGeometry);
 				final float cx = this.skillGeometry[0];
@@ -970,7 +984,13 @@ final class RpgLayoutEditorView extends FrameLayout {
 			final DashPathEffect dash = new DashPathEffect(new float[] { px(6), px(4) }, 0);
 			for (final Map.Entry<String, RectF> entry : this.moduleRects.entrySet()) {
 				final String id = entry.getKey();
-				if (RpgHudLayout.MOD_SHOP.equals(id) && !id.equals(RpgLayoutEditorView.this.selectedModuleId)) continue;
+				if (RpgHudLayout.MOD_SHOP.equals(id) && !id.equals(RpgLayoutEditorView.this.selectedModuleId)) {
+					// Unselected, the shop keeps a thin dashed frame so its extent stays discoverable without its
+					// full box covering every other module on the workbench.
+					final RectF r = entry.getValue();
+					canvas.drawRoundRect(r, px(8), px(8), this.shopHintStroke);
+					continue;
+				}
 				final RectF r = entry.getValue();
 				final RpgHudLayout.ModuleConfig cfg = RpgLayoutEditorView.this.layout.module(id);
 				final boolean sel = id.equals(RpgLayoutEditorView.this.selectedModuleId);
@@ -1001,6 +1021,36 @@ final class RpgLayoutEditorView extends FrameLayout {
 				this.textPaint.setColor(Color.WHITE);
 				canvas.drawText(cb.label, r.centerX(), r.centerY() + px(4), this.textPaint);
 			}
+
+			// Shop grab handle. Always on top: it is the only place where the shop panel can be picked up.
+			final boolean shopSelected = RpgHudLayout.MOD_SHOP.equals(RpgLayoutEditorView.this.selectedModuleId);
+			this.boxFill.setColor(shopSelected ? 0xFFF5B841 : 0xCCF5B841);
+			this.boxStroke.setColor(shopSelected ? Color.WHITE : 0xFF10181C);
+			this.boxStroke.setPathEffect(null);
+			canvas.drawRoundRect(this.shopGripRect, px(15), px(15), this.boxFill);
+			canvas.drawRoundRect(this.shopGripRect, px(15), px(15), this.boxStroke);
+			this.textPaint.setColor(0xFF10181C);
+			this.textPaint.setTextSize(px(11));
+			canvas.drawText("⇕ 拖动商店面板", this.shopGripRect.centerX(), this.shopGripRect.centerY() + px(4),
+					this.textPaint);
+		}
+
+		/**
+		 * Picks the shop panel up by its handle. Unlike the other modules the shop cannot be grabbed by its body: the
+		 * rectangle is nearly the whole screen, so that would eat every other tap on the workbench.
+		 */
+		private boolean startShopDrag(final float x, final float y) {
+			final RectF rect = this.moduleRects.get(RpgHudLayout.MOD_SHOP);
+			if (rect == null) {
+				return false;
+			}
+			selectModule(RpgHudLayout.MOD_SHOP);
+			this.dragModId = RpgHudLayout.MOD_SHOP;
+			this.dragStartX = x;
+			this.dragStartY = y;
+			this.dragBaseDx = rect.centerX() / Math.max(1f, getWidth());
+			this.dragBaseDy = rect.centerY() / Math.max(1f, getHeight());
+			return true;
 		}
 
 		private boolean startModuleDrag(final String id, final float x, final float y) {
@@ -1035,7 +1085,6 @@ final class RpgLayoutEditorView extends FrameLayout {
 				computeRects(w, h);
 				this.dragModId = null;
 				this.dragCmdId = null;
-				if (isShopSelection() && startModuleDrag(RpgLayoutEditorView.this.selectedModuleId, x, y)) return true;
 				// Hit-test custom command buttons first (smaller & above panels).
 				for (final RpgHudLayout.CommandButton cb : RpgLayoutEditorView.this.layout.commands()) {
 					final RectF r = this.commandRects.get(cb.id);
@@ -1048,6 +1097,10 @@ final class RpgLayoutEditorView extends FrameLayout {
 						selectCommand(cb.id);
 						return true;
 					}
+				}
+				// The shop's grab handle works from anywhere, selected or not.
+				if (this.shopGripRect.contains(x, y)) {
+					return startShopDrag(x, y);
 				}
 				// Skills overlap the old combat group, so select their individual handles first.
 				for (int i = 0; i < RpgHudLayout.SKILL_SLOT_COUNT; i++) {
@@ -1063,6 +1116,9 @@ final class RpgLayoutEditorView extends FrameLayout {
 						return true;
 					}
 				}
+				// Last resort: the rest of an already selected shop panel drags it as a whole, so its empty body
+				// still moves it without stealing touches from the NPC list or the skill orbs it overlaps.
+				if (isShopSelection() && startModuleDrag(RpgLayoutEditorView.this.selectedModuleId, x, y)) return true;
 				clearSelection();
 				return true;
 

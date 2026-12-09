@@ -30,6 +30,7 @@ class RpgShopTest {
     }
     private static Rect rect(MeleeUIRpgShop shop, String name) { return (Rect) TestObjects.get(shop, name); }
     private static Rect item(MeleeUIRpgShop shop, int i) { return ((Rect[]) TestObjects.get(shop,"itemRects"))[i]; }
+    private static Rect npcRow(MeleeUIRpgShop shop, int i) { return ((Rect[]) TestObjects.get(shop,"npcRects"))[i]; }
     private static void tap(MeleeUIRpgShop shop, Rect r) {
         assertTrue(shop.pointerDown(7,r.cx(),r.cy()));
         assertTrue(shop.pointerUp(7,r.cx(),r.cy(),false));
@@ -46,28 +47,28 @@ class RpgShopTest {
     @Test void collectionPreservesNativeOrderingAndFormattingAndExcessEntries() {
         MeleeUIRpgShop shop=collector(19);
         assertEquals(19,shop.entries().size());
-        assertEquals(3,MeleeUIRpgShop.lastPage(19,6));
+        assertEquals(1,MeleeUIRpgShop.lastPage(19,MeleeUIRpgShop.PAGE_SIZE));
         assertEquals("介绍\n第二行",shop.selected().body);
         assertEquals(75,shop.selected().gold);
         assertEquals(10,shop.selected().lumber);
         assertEquals(19,shop.entries().stream().map(e->e.title).distinct().count());
     }
-    @Test void tappingSelectsWithoutExecutingAndPagesRemainStableAcrossRefresh() {
-        MeleeUIRpgShop shop=collector(12);
+    @Test void tappingSelectsAndPagesRemainStableAcrossRefresh() {
+        MeleeUIRpgShop shop=collector(20);
         tap(shop,rect(shop,"next"));
-        assertEquals("商品6",shop.selected().title);
+        assertEquals("商品16",shop.selected().title);
         tap(shop,item(shop,2));
-        assertEquals("商品8",shop.selected().title);
+        assertEquals("商品18",shop.selected().title);
         shop.finishRefresh(shop.selected().key);
-        assertEquals("商品8",shop.selected().title);
+        assertEquals("商品18",shop.selected().title);
         assertEquals(1,TestObjects.get(shop,"page"));
     }
     @Test void disabledStockRefreshKeepsSelectionButUpdatesCommand() {
-        MeleeUIRpgShop shop=collector(8);
+        MeleeUIRpgShop shop=collector(20);
         tap(shop,rect(shop,"next"));
         String key=shop.selected().key;
         ((Map<?,?>)TestObjects.get(shop,"slots")).clear();
-        for(int i=0;i<8;i++)entry(shop,i,0,"商品"+i);
+        for(int i=0;i<20;i++)entry(shop,i,0,"商品"+i);
         shop.finishRefresh(key);
         assertEquals(key,shop.selected().key);
         assertEquals(0,shop.selected().order);
@@ -97,33 +98,90 @@ class RpgShopTest {
         assertTrue(shop.pointerUp(7,0,0,false));
         assertFalse(shop.pointerUp(7,0,0,false));
     }
-    @Test void scrollDescriptionAndSwipeGridWithoutSelectingOrPurchasing() {
-        MeleeUIRpgShop shop=collector(12);
-        TestObjects.set(shop,"descriptionMax",200f);
-        Rect d=rect(shop,"description");
-        shop.pointerDown(7,d.cx(),d.cy());
-        shop.pointerMoved(7,d.cx(),d.cy()+40);
-        shop.pointerUp(7,d.cx(),d.cy()+40,false);
-        assertEquals(40f,(Float)TestObjects.get(shop,"descriptionOffset"),0.01f);
-        Rect r=item(shop,1);
-        shop.pointerDown(7,r.cx(),r.cy());
-        shop.pointerUp(7,r.cx()-80,r.cy(),false);
-        assertEquals(1,TestObjects.get(shop,"page"));
+    @Test void sixteenGoodsPerPageAndTheFourthRowFillsTheOldDescriptionSpace() {
+        MeleeUIRpgShop shop=collector(17);
+        assertEquals(16,MeleeUIRpgShop.PAGE_SIZE);
+        assertEquals(1,MeleeUIRpgShop.lastPage(17,MeleeUIRpgShop.PAGE_SIZE));
+        Rect grid=rect(shop,"grid"), status=rect(shop,"status");
+        Rect last=item(shop,15);
+        assertTrue(last.h>0 && last.w>0,"The sixteenth cell has a real box");
+        assertTrue(last.y>=grid.y-0.01f && last.y+last.h<=grid.y+grid.h+0.01f,"The fourth row sits inside the grid");
+        assertEquals(4,Math.round((grid.h+1f)/(last.h+1f)),"Four rows share the grid");
+        Rect first=item(shop,0), second=item(shop,1);
+        assertTrue(Math.abs(first.h-last.h)<0.01f && Math.abs(first.w-second.w)<0.01f,"Cells are evenly sized");
+        assertEquals(4,Math.round((grid.w+1f)/(second.w+1f)),"Four columns share the grid");
+        assertTrue(grid.y>=status.y+status.h-0.01f,"The grid rests on the status strip");
+        // The space the action button used is gone: rows now use it and the strip only carries text.
+        assertTrue(status.y>=shop.panel.y-0.01f && status.y+status.h<=shop.panel.y+shop.panel.h);
+        assertTrue(grid.h/(last.h)>4.0f,"Rows own the whole grid height");
+    }
+    @Test void restingFingerOnGoodsShowsDetailsAndLiftingHidesThem() {
+        Fixture f=new Fixture(); Rect r=item(f.shop,0);
+        f.shop.pointerDown(7,r.cx(),r.cy());
+        f.shop.update(f.hero,0.30f);
+        assertFalse(f.shop.holding(),"Half of the hold time is not enough");
+        f.shop.update(f.hero,0.20f);
+        assertTrue(f.shop.holding());
+        MeleeUIRpg.SkillInfo info=f.shop.holdInfo();
+        assertNotNull(info);
+        assertEquals("商品",info.title);
+        assertTrue(info.body.contains("介绍"),"Goods details come from the native uberTip");
+        assertTrue(info.body.contains("金 75"),"Details carry the price line");
+        assertTrue(Float.isFinite(info.anchorX)&&Float.isFinite(info.anchorY),"Card anchors to the pressed cell");
+        f.shop.pointerUp(7,r.cx(),r.cy(),false);
+        assertFalse(f.shop.holding());
+        assertNull(f.shop.holdInfo(),"Lifting the finger closes the card");
+    }
+    @Test void movingTheFingerCancelsTheDetailsButStillPages() {
+        Fixture f=new Fixture(); Rect r=item(f.shop,0);
+        f.shop.pointerDown(7,r.cx(),r.cy());
+        f.shop.update(f.hero,0.30f);
+        f.shop.pointerMoved(7,r.cx()+120,r.cy());
+        f.shop.update(f.hero,0.40f);
+        assertFalse(f.shop.holding());
+        assertNull(f.shop.holdInfo());
+        f.shop.pointerUp(7,r.cx()+120,r.cy(),false);
+    }
+    @Test void refreshingIntoDifferentGoodsDropsTheOpenCard() {
+        Fixture f=new Fixture(); Rect r=item(f.shop,0);
+        f.shop.pointerDown(7,r.cx(),r.cy());
+        f.shop.update(f.hero,0.30f); f.shop.update(f.hero,0.20f);
+        assertNotNull(f.shop.holdInfo());
+        f.render.name="替换商品";
+        f.shop.update(f.hero,0.20f);
+        assertNull(f.shop.holdInfo(),"A rebuilt row must not keep a stale card");
+    }
+    @Test void restingFingerOnNpcRowDescribesThatShop() {
+        Fixture f=new Fixture(); Rect row=npcRow(f.shop,0);
+        f.shop.pointerDown(7,row.cx(),row.cy());
+        f.shop.update(f.hero,0.30f); f.shop.update(f.hero,0.20f);
+        MeleeUIRpg.SkillInfo info=f.shop.holdInfo();
+        assertNotNull(info);
+        assertTrue(info.body.contains("商店"),"The NPC card names what the NPC does");
+        f.shop.pointerUp(7,row.cx(),row.cy(),false);
+        assertNull(f.shop.holdInfo());
     }
     @Test void landscapeLayoutsKeepAllInteractiveAreasWithinPanel() {
         for(float[] size:List.of(new float[]{2400,1080},new float[]{1920,1080},new float[]{1024,768},new float[]{800,480})) {
             MeleeUIRpgShop shop=collector(12); shop.layout(size[0],size[1]);
             Rect p=shop.panel;
             assertTrue(p.x>=0 && p.y>=0 && p.x+p.w<=size[0] && p.y+p.h<=size[1]);
-            for(String name:List.of("close","buy","description","previous","next","npcPrevious","npcNext")) {
+            for(String name:List.of("close","status","previous","next","npcPrevious","npcNext")) {
                 Rect r=rect(shop,name);
                 assertTrue(r.w>0 && r.h>0 && p.contains(r.x,r.y) && p.contains(r.x+r.w-0.01f,r.y+r.h-0.01f),name);
             }
-            assertTrue(rect(shop,"description").y+rect(shop,"description").h<rect(shop,"grid").y);
+            Rect grid=rect(shop,"grid");
+            assertTrue(grid.y>=rect(shop,"status").y+rect(shop,"status").h-0.01f,"Grid never covers the status strip");
+            assertTrue(grid.y+grid.h<=p.y+p.h+0.01f,"Grid stays inside the panel");
+            for(int i=0;i<MeleeUIRpgShop.PAGE_SIZE;i++) {
+                Rect cell=item(shop,i);
+                assertTrue(cell.w>0 && cell.h>0 && cell.y>=grid.y-0.01f && cell.y+cell.h<=grid.y+grid.h+0.01f,
+                        "cell "+i+" stays inside the grid");
+            }
         }
     }
     @Test void purchaseOnlyOnReleaseAndRepeatedTapIsDebounced() {
-        Fixture f=new Fixture(); Rect b=rect(f.shop,"buy");
+        Fixture f=new Fixture(); Rect b=item(f.shop,0);
         f.shop.pointerDown(7,b.cx(),b.cy()); assertTrue(f.orders.isEmpty());
         f.shop.pointerUp(7,b.cx(),b.cy(),false);
         assertEquals(List.of(900),f.orders);
@@ -132,6 +190,21 @@ class RpgShopTest {
         tap(f.shop,b); assertEquals(1,f.orders.size());
         assertEquals(1,f.ability.checks);
         assertSame(f.heroRender,f.ui.selectedUnit,"Shop never borrows hero selection");
+    }
+    @Test void restingThenLiftingOnlyReadsAndNeverOrders() {
+        Fixture f=new Fixture(); Rect r=item(f.shop,0);
+        f.shop.pointerDown(7,r.cx(),r.cy());
+        f.shop.update(f.hero,0.30f); f.shop.update(f.hero,0.20f);
+        assertNotNull(f.shop.holdInfo(),"The card is up");
+        f.shop.pointerUp(7,r.cx(),r.cy(),false);
+        assertTrue(f.orders.isEmpty(),"Reading the details must not buy the goods");
+        assertEquals(1000,f.ui.localPlayer.getGold());
+    }
+    @Test void tappingAnEmptyCellOrdersNothing() {
+        Fixture f=new Fixture();
+        tap(f.shop,item(f.shop,5));
+        assertTrue(f.orders.isEmpty());
+        assertEquals("商品",f.shop.selected().title);
     }
     @Test void itemButtonOnlyDispatchesAndCannotAnnounceOrChargeBeforeSimulation() throws Exception {
         Fixture f = new Fixture();
@@ -150,19 +223,20 @@ class RpgShopTest {
         CItemData data = TestObjects.allocate(CItemData.class); TestObjects.set(data,"availableItemTypes",Map.of(id,type));
         TestObjects.set(f.game,"itemData",data); sale.addToStock(f.game,id,1,1);
         MeleeUIRpg hud = (MeleeUIRpg)TestObjects.get(f.shop,"hud");
-        tap(f.shop,item(f.shop,0)); assertTrue(f.orders.isEmpty());
-        tap(f.shop,rect(f.shop,"buy")); tap(f.shop,rect(f.shop,"buy"));
-        assertEquals(List.of(900),f.orders); assertNull(TestObjects.get(hud,"toastMessage"));
+        tap(f.shop,item(f.shop,0)); assertEquals(List.of(900),f.orders);
+        tap(f.shop,item(f.shop,0));
+        assertEquals(List.of(900),f.orders,"A second tap inside the debounce window is ignored");
+        assertNull(TestObjects.get(hud,"toastMessage"));
         assertEquals(1000,f.ui.localPlayer.getGold()); assertEquals(10,f.ui.localPlayer.getLumber()); assertEquals(1,sale.getStock(id));
     }
     @Test void purchaseRevalidatesNativeRequirementsAndDoesNotDeductLocally() {
         Fixture f=new Fixture(); f.ability.allowed=false;
-        tap(f.shop,rect(f.shop,"buy"));
+        tap(f.shop,item(f.shop,0));
         assertEquals(1,f.ability.checks); assertTrue(f.orders.isEmpty());
         assertEquals(1000,f.ui.localPlayer.getGold());
     }
     @Test void changedOrderOrRemovedProductDuringPressCannotBuyReplacement() {
-        Fixture f=new Fixture(); Rect b=rect(f.shop,"buy");
+        Fixture f=new Fixture(); Rect b=item(f.shop,0);
         f.shop.pointerDown(7,b.cx(),b.cy()); f.render.order=901;
         f.shop.pointerUp(7,b.cx(),b.cy(),false); assertTrue(f.orders.isEmpty());
         f.shop.pointerDown(7,b.cx(),b.cy()); f.render.name="替换商品";
@@ -174,7 +248,7 @@ class RpgShopTest {
         assertTrue(f.shop.isOpen()); assertFalse(f.shop.inRange(f.npc));
         assertEquals("请靠近商店",f.shop.actionLabel(f.shop.selected()));
         assertEquals(0,f.shop.nearbyCount()); assertNull(f.shop.nearest());
-        tap(f.shop,rect(f.shop,"buy")); assertTrue(f.orders.isEmpty());
+        tap(f.shop,item(f.shop,0)); assertTrue(f.orders.isEmpty());
         f.npc.hidden=true; f.shop.update(f.hero,0.3f); assertFalse(f.shop.isOpen());
     }
     @Test void nearestShopsAreSortedAndSelectedShopDoesNotJumpAfterMovement() {
@@ -194,13 +268,13 @@ class RpgShopTest {
     }
 
     @Test void walkingAwayDuringPressCannotPurchase() {
-        Fixture f=new Fixture(); Rect b=rect(f.shop,"buy");
+        Fixture f=new Fixture(); Rect b=item(f.shop,0);
         f.shop.pointerDown(7,b.cx(),b.cy()); f.hero.px=1000;
         f.shop.pointerUp(7,b.cx(),b.cy(),false);
         assertTrue(f.orders.isEmpty()); assertEquals(1000,f.ui.localPlayer.getGold());
     }
     @Test void changingBuyerDuringPressCancelsPurchase() {
-        Fixture f=new Fixture(); Rect b=rect(f.shop,"buy");
+        Fixture f=new Fixture(); Rect b=item(f.shop,0);
         f.shop.pointerDown(7,b.cx(),b.cy());
         f.shop.update(RpgAttackFixture.makeUnit(9,0),0.3f);
         f.shop.pointerUp(7,b.cx(),b.cy(),false); assertTrue(f.orders.isEmpty());
@@ -212,7 +286,7 @@ class RpgShopTest {
         ((List<CUnit>)TestObjects.get(f.game,"units")).add(other);
         f.npc.px=500; f.shop.update(f.hero,0.3f);
         assertEquals(1,f.shop.nearbyCount()); assertSame(other,f.shop.nearest());
-        tap(f.shop,rect(f.shop,"buy")); assertTrue(f.orders.isEmpty());
+        tap(f.shop,item(f.shop,0)); assertTrue(f.orders.isEmpty());
     }
 
     static class Action extends CAbilityGenericDoNothing {

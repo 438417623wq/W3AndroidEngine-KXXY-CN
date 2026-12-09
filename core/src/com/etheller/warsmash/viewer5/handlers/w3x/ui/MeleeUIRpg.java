@@ -2262,10 +2262,25 @@ final class MeleeUIRpg {
 	static final class SkillInfo {
 		final String title;
 		final String body;
+		/** Optional thumbnail, used by the shop rows; carried items look theirs up instead. */
+		final Texture icon;
+		/** Gold card instead of the teal one, so goods read the same everywhere. */
+		final boolean itemTint;
+		/** Where the card should sit, in y-up screen px. NaN means "use the panel the finger is on". */
+		final float anchorX, anchorY;
 
 		SkillInfo(final String title, final String body) {
+			this(title, body, null, false, Float.NaN, Float.NaN);
+		}
+
+		SkillInfo(final String title, final String body, final Texture icon, final boolean itemTint,
+				final float anchorX, final float anchorY) {
 			this.title = title;
 			this.body = body;
+			this.icon = icon;
+			this.itemTint = itemTint;
+			this.anchorX = anchorX;
+			this.anchorY = anchorY;
 		}
 	}
 
@@ -2342,6 +2357,13 @@ final class MeleeUIRpg {
 		if (this.learningPointer != Integer.MIN_VALUE && this.learningGestureSkill != null
 				&& isSkillInfoHold(now - this.learningDownAt, this.learningDragged)) {
 			return learningInfo(this.learningGestureUnit, this.learningGestureSkill);
+		}
+		// The shop keeps its own finger state; a resting finger there asks for the row's details.
+		if (this.shop.holding()) {
+			final SkillInfo shopInfo = this.shop.holdInfo();
+			if (shopInfo != null) {
+				return shopInfo;
+			}
 		}
 		if ((this.actionPointer == Integer.MIN_VALUE)
 				|| !isSkillInfoHold(now - this.actionDownAt, this.actionDragged)) {
@@ -4107,6 +4129,26 @@ final class MeleeUIRpg {
 		outXY[1] = y;
 	}
 
+	/**
+	 * Places a detail card clear of a finger resting on a shop row: above that row when the screen leaves room, below it
+	 * otherwise, and always inside the screen. Coordinates are bottom-left, y-up screen px, like the other variants.
+	 */
+	void placeInfoCardNear(final float anchorX, final float anchorY, final float boxW, final float boxH,
+			final float[] outXY) {
+		final float margin = this.unit * 0.018f;
+		// A fingertip covers roughly this much height, so the card sits one finger clear of the pressed row.
+		final float clearance = this.unit * 0.10f;
+		final float maxX = Math.max(margin, this.layoutWidth - boxW - margin);
+		final float maxY = Math.max(margin, this.layoutHeight - boxH - margin);
+		final float x = clamp(anchorX - (boxW * 0.5f), margin, maxX);
+		float y = anchorY + clearance;
+		if (y > maxY) {
+			y = anchorY - clearance - boxH;
+		}
+		outXY[0] = x;
+		outXY[1] = clamp(y, margin, maxY);
+	}
+
 	private void renderSkillInfo(final SpriteBatch batch) {
 		if (this.font == null) {
 			return;
@@ -4115,7 +4157,8 @@ final class MeleeUIRpg {
 		if (info == null) {
 			return;
 		}
-		final boolean isItem = (this.actionKind == DragKind.ITEM);
+		final boolean anchored = !Float.isNaN(info.anchorX);
+		final boolean isItem = info.itemTint || (!anchored && (this.actionKind == DragKind.ITEM));
 		final float pad = this.unit * 0.016f;
 		final float boxW = Math.min(this.unit * (isItem ? 0.54f : 0.52f), this.layoutWidth * 0.44f);
 		final float iconSz = isItem ? (this.unit * 0.052f) : 0f;
@@ -4125,7 +4168,7 @@ final class MeleeUIRpg {
 		final float titleSize = this.unit * 0.023f;
 		final float gap = this.unit * 0.012f;
 		final float headerH = Math.max(titleSize, iconSz);
-		final float hintH = isItem ? (this.unit * 0.024f) : 0f;
+		final float hintH = (isItem || anchored) ? (this.unit * 0.024f) : 0f;
 		final float maxBodyH = (this.layoutHeight * 0.55f) - (2f * pad) - headerH - gap - hintH;
 		final float oldScaleX = this.font.getData().scaleX;
 		final float oldScaleY = this.font.getData().scaleY;
@@ -4156,7 +4199,13 @@ final class MeleeUIRpg {
 			}
 			final float bodyHeight = body.isEmpty() ? 0f : (this.skillInfoBody.height + gap);
 			final float boxH = (2f * pad) + headerH + bodyHeight + hintH;
-			computeInfoCardPosition(this.actionKind, this.actionIndex, boxW, boxH, this.screenHeap);
+			if (anchored) {
+				// Shop rows: sit clear of the finger, above it when the screen leaves room.
+				placeInfoCardNear(info.anchorX, info.anchorY, boxW, boxH, this.screenHeap);
+			}
+			else {
+				computeInfoCardPosition(this.actionKind, this.actionIndex, boxW, boxH, this.screenHeap);
+			}
 			final float x = this.screenHeap[0];
 			final float y = this.screenHeap[1];
 
@@ -4166,13 +4215,16 @@ final class MeleeUIRpg {
 			strokeRoundRect(batch, x, y, boxW, boxH, this.unit * 0.018f, Math.max(1.5f, this.unit * 0.0032f),
 					borderTint[0], borderTint[1], borderTint[2], 0.96f);
 
-			// Optional item thumbnail on top-left of item card.
+			// Optional thumbnail on top-left of the card: the shop row's own icon, or the carried item's.
 			final float headerTop = y + boxH - pad;
 			if (isItem) {
-				final CUnit owner = inventoryOwnerUnit();
-				final CAbilityInventory inv = owner == null ? null : owner.getInventoryData();
-				final CItem item = (inv == null) ? null : inv.getItemInSlot(this.actionIndex);
-				final Texture tex = (item == null) ? null : itemIconTexture(item);
+				Texture tex = info.icon;
+				if ((tex == null) && !anchored) {
+					final CUnit owner = inventoryOwnerUnit();
+					final CAbilityInventory inv = owner == null ? null : owner.getInventoryData();
+					final CItem item = (inv == null) ? null : inv.getItemInSlot(this.actionIndex);
+					tex = (item == null) ? null : itemIconTexture(item);
+				}
 				if (tex != null) {
 					batch.setColor(Color.WHITE);
 					batch.draw(tex, x + pad, headerTop - iconSz, iconSz, iconSz);
@@ -4192,9 +4244,9 @@ final class MeleeUIRpg {
 				this.font.getData().setScale(bodySize / this.fontCapHeight);
 				this.font.draw(batch, this.skillInfoBody, x + pad, headerTop - headerH - gap);
 			}
-			if (isItem) {
-				drawCenteredText(batch, "松手关闭 · 拖出交换/丢弃", x + (boxW * 0.5f), y + (pad * 0.85f) + (hintH * 0.32f),
-						this.unit * 0.013f, textW, 0.65f, 0.72f, 0.80f, 0.92f);
+			if (isItem || anchored) {
+				drawCenteredText(batch, anchored ? "松手关闭" : "松手关闭 · 拖出交换/丢弃", x + (boxW * 0.5f),
+						y + (pad * 0.85f) + (hintH * 0.32f), this.unit * 0.013f, textW, 0.65f, 0.72f, 0.80f, 0.92f);
 			}
 		}
 		finally {
