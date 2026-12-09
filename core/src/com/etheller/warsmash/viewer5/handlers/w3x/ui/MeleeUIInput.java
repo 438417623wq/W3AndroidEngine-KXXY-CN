@@ -1834,7 +1834,10 @@ final class MeleeUIInput {
 	}
 
 	static boolean isControlDown() {
-		return Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT);
+		// The on-screen Ctrl of the custom key layer never reaches libGDX's keyboard state, so it is asked first:
+		// Ctrl+1 has to overwrite a control group from the layer exactly as it does from a keyboard.
+		return VirtualModifiers.isControlDown() || Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
+				|| Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT);
 	}
 
 	public boolean touchDragged(final int screenX, final int screenY, final float worldScreenY, final int pointer) {

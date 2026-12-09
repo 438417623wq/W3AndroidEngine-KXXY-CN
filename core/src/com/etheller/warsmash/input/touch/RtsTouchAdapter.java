@@ -186,8 +186,18 @@ public final class RtsTouchAdapter implements GestureListener {
 			return;
 		}
 		if (slot >= 0) {
-			target.selectControlGroupSlot(slot);
-			log("select group slot " + slot);
+			// A group button taps out the same three things a keyboard does with the digits: a bare tap selects the
+			// group, Shift stores the selection into it, Ctrl overwrites it. Ctrl wins when both are held, as it does
+			// in the engine's own digit handling.
+			final boolean add = VirtualModifiers.isShiftDown();
+			if (add || VirtualModifiers.isControlDown()) {
+				target.assignControlGroupSlot(slot, add);
+				log("assign group slot " + slot + (add ? " (add)" : " (overwrite)"));
+			}
+			else {
+				target.selectControlGroupSlot(slot);
+				log("select group slot " + slot);
+			}
 			return;
 		}
 		if ((processor != null) && (target != null) && target.isPlacingBuilding()

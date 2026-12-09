@@ -719,7 +719,7 @@ final class RtsOverlay extends FrameLayout {
 			refreshKeyLabels();
 			return;
 		}
-		switch (binding.trigger) {
+		switch (binding.effectiveTrigger()) {
 		case LONG_PRESS:
 			// The key goes out only once the ring closes, so a finger passing over the button sends nothing.
 			view.armLongPress(binding.holdMs, this.router.bindToCurrentMode(() -> tap(binding)));
@@ -745,7 +745,7 @@ final class RtsOverlay extends FrameLayout {
 
 	void releaseKey(final RtsKeyView view) {
 		final RtsKeyBinding binding = view.binding();
-		if (binding.trigger == RtsKeyBinding.Trigger.LONG_PRESS) {
+		if (binding.effectiveTrigger() == RtsKeyBinding.Trigger.LONG_PRESS) {
 			view.disarmLongPress();
 		}
 	}

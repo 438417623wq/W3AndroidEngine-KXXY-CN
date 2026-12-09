@@ -62,6 +62,37 @@ class RtsKeyComboTest {
 	}
 
 	@Test
+	void aGroupKeyFiresItsDigitOnceAndCannotStayDown() {
+		// The original's digit is an event, not a state: holding it down does nothing a second time, so a lock on a
+		// group key would only leave the light on and confuse the next tap.
+		final RtsKeyBinding group = new RtsKeyBinding("g1", "1", RtsKeyBinding.GROUP_PREFIX + "1", null,
+				RtsKeyBinding.Trigger.LATCH, 400, 0.9f, 0.5f, 42);
+		assertTrue(RtsKeyBinding.isGroupAction(group.action));
+		assertFalse(group.canLock(group.action));
+		assertFalse(RtsKeyBinding.triggerAllowed(group.action, RtsKeyBinding.Trigger.LATCH));
+		assertTrue(RtsKeyBinding.triggerAllowed(group.action, RtsKeyBinding.Trigger.LONG_PRESS));
+		assertEquals(RtsKeyBinding.Trigger.TAP, group.effectiveTrigger(),
+				"a layout written by an older build locks its digits; it must still fire once");
+	}
+
+	@Test
+	void aModifierKeyOnlyMeansAnythingWhileHeld() {
+		// Pressed and lifted inside one gesture a modifier is invisible to the game, so a tap or a delay on Shift,
+		// Ctrl or Alt sends nothing at all; only the latch leaves the key down.
+		assertTrue(RtsKeyBinding.triggerAllowed(RtsKeyBinding.SHIFT, RtsKeyBinding.Trigger.LATCH));
+		assertFalse(RtsKeyBinding.triggerAllowed(RtsKeyBinding.SHIFT, RtsKeyBinding.Trigger.TAP));
+		assertFalse(RtsKeyBinding.triggerAllowed(RtsKeyBinding.SHIFT, RtsKeyBinding.Trigger.LONG_PRESS));
+		assertFalse(RtsKeyBinding.triggerAllowed(RtsKeyBinding.CTRL, RtsKeyBinding.Trigger.TAP));
+		assertFalse(RtsKeyBinding.triggerAllowed(RtsKeyBinding.ALT, RtsKeyBinding.Trigger.LONG_PRESS));
+		assertEquals(RtsKeyBinding.Trigger.LATCH, RtsKeyBinding.defaultTrigger(RtsKeyBinding.CTRL));
+		assertEquals(RtsKeyBinding.Trigger.TAP, RtsKeyBinding.defaultTrigger(RtsKeyBinding.KEY_PREFIX + "Q"));
+		assertTrue(RtsKeyBinding.triggerAllowed(RtsKeyBinding.KEY_PREFIX + "Q", RtsKeyBinding.Trigger.LONG_PRESS));
+
+		final RtsKeyBinding shift = new RtsKeyBinding("s", "Shift", RtsKeyBinding.SHIFT, 0.9f, 0.5f, 46, false);
+		assertEquals(RtsKeyBinding.Trigger.LATCH, shift.effectiveTrigger());
+	}
+
+	@Test
 	void thePanKeysAreTheBrowserKeysTheCameraListensFor() {
 		assertTrue(RtsKeyBinding.isPanKey(Input.Keys.UP));
 		assertTrue(RtsKeyBinding.isPanKey(Input.Keys.DOWN));

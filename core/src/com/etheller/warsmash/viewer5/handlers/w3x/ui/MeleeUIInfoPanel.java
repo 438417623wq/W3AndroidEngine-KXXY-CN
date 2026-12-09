@@ -414,6 +414,16 @@ final class MeleeUIInfoPanel {
 					else if (!MeleeUIInfoPanel.this.ui.war3MapViewer.scriptUiState.isSelectionEnabled()) {
 						return;
 					}
+					else if (MeleeUIInput.isShiftDown() && (MeleeUIInfoPanel.this.ui.selectedUnits.size() > 1)
+							&& MeleeUIInfoPanel.this.ui.selectedUnits.contains(clickUnit)) {
+						// Measured on the original: Shift and a portrait add or remove that unit from the group on
+						// screen, which is how a unit is taken out of a control group on a phone, where the unit
+						// itself is often too small to hit.
+						final List<RenderWidget> newSelection = new ArrayList<>(MeleeUIInfoPanel.this.ui.selectedUnits);
+						newSelection.remove(clickUnit);
+						MeleeUIInfoPanel.this.ui.input.selectWidgets(newSelection);
+						MeleeUIInfoPanel.this.ui.war3MapViewer.doSelectUnit(newSelection);
+					}
 					else if (clickUnit == MeleeUIInfoPanel.this.ui.selectedUnit) {
 						final List<RenderWidget> newSelection = Arrays.asList(MeleeUIInfoPanel.this.ui.selectedUnit);
 						MeleeUIInfoPanel.this.ui.input.selectWidgets(newSelection);

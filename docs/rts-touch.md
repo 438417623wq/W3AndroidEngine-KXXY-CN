@@ -53,6 +53,8 @@ Everything below is in `core/src/com/etheller/warsmash/input/touch/` (shared log
 | One finger tap | Left click (or right click when the layer is switched to `R`). |
 | Two taps on the same spot | Right click, for the common "move, then attack" and "buy, then use" pairs. |
 | Two fingers | Pan and pinch zoom, as in the native touch scheme. |
+| Tap a group button | Selects that control group; with Ctrl held it overwrites the group with the current selection, with Shift held it adds them; a hold on the button stores the selection too. |
+| Shift and a unit or its portrait | Adds the unit to the selection, or takes it out again — the original's way of editing a group, finished with `Ctrl` and the group's digit. |
 
 Building placement needs **one** tap: the tap places the building foundation and confirms it in the same frame. If the
 spot is illegal the ghost stays on the cursor, so you can tap again somewhere else instead of starting over.
@@ -63,8 +65,13 @@ Each key on the layer is a binding: an action, optional modifiers, and a trigger
 
 - **Actions** — about 110 of them, in nine groups: common, letters, digits, function keys, arrow keys, symbols,
   numpad, mouse buttons and control groups. Control groups send `Ctrl+1`…`Ctrl+0` style actions, not the digit alone.
+  A bare group key selects the group, the same key with Ctrl overwrites it and with Shift adds to it, exactly as the
+  keyboard does; the group can also be reached from the engine's own group bar, where a bare tap selects, a tap with
+  Ctrl held overwrites and a tap with Shift held adds.
 - **Modifiers** — Shift, Ctrl and Alt can be attached to any key, so `Ctrl+1` (bind a group), `Shift+1` (add to a
-  group) and `Alt` (health bars) are single keys instead of two-finger chords.
+  group) and `Alt` (health bars) are single keys instead of two-finger chords. A key that is nothing but a modifier is
+  a latch by nature — a tap and a release in one gesture is invisible to the game — and a group key fires once, so it
+  cannot be locked.
 - **Trigger** — how the key behaves when you touch it:
 
 | Trigger | Behaviour | For |
@@ -74,7 +81,8 @@ Each key on the layer is a binding: an action, optional modifiers, and a trigger
 | **Delay** | Fires only after the finger has rested for the set time (150–600 ms, step 50). | Keys that must not fire on a graze. |
 
 Mouse buttons and the `L`/`R` switch cannot latch — a latched mouse button would click forever — so the editor greys
-those triggers out for them.
+those triggers out for them. It greys the latch out for a group key too, because its digit is an event rather than a
+state, and greys the tap and the delay out for a lone modifier, which only means anything while it is held.
 
 ### Latches are always visible and always undoable
 
