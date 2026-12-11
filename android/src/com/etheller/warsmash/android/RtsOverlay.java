@@ -1925,7 +1925,8 @@ final class RtsOverlay extends FrameLayout {
 									this.state.setRpgLayout(curLayout.withModule(
 											com.etheller.warsmash.input.touch.RpgHudLayout.MOD_TARGET_LOCK,
 											new com.etheller.warsmash.input.touch.RpgHudLayout.ModuleConfig(
-													curMod.dx, curMod.dy, curMod.scale, curMod.alpha, value)));
+													curMod.dx, curMod.dy, curMod.scale, curMod.alpha, value,
+													curMod.widthScale, curMod.heightScale)));
 									scheduleSave();
 								}),
 						toggleRow("隐藏多面板（记分板）", this.state.rpgMultiboardHidden(), value -> {

@@ -1138,6 +1138,9 @@ public class LauncherActivity extends AndroidApplication {
 		else if (requestCode == CustomContentActions.REQUEST_MAP) {
 			this.customContent.mapChosen(data.getData());
 		}
+		else if (requestCode == CustomContentActions.REQUEST_MOD) {
+			this.customContent.modChosen(data.getData());
+		}
 	}
 
 	@Override

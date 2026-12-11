@@ -27,7 +27,7 @@ final class RpgHealthBarEditor {
 	private static final int ACCENT = 0xFF2FD8CB;
 	private static final int[] SWATCHES = { 0xFFE53935, 0xFFFF8F00, 0xFFFFD600, 0xFF43A047, 0xFF00ACC1,
 			0xFF1E88E5, 0xFF8E24AA, 0xFFE91E63, 0xFFFFFFFF, 0xFF202124, 0xFF8D6E63, 0xFF90A4AE };
-	private static final String[] GROUP_NAMES = { "己方", "敌方", "中立" };
+	private static final String[] GROUP_NAMES = { "己方", "敌方", "中立", "敌方面板" };
 	private static final String[] STOP_NAMES = { "低血量", "半血", "高血量" };
 	private final Context context;
 	private final RtsOverlayState state;
@@ -49,8 +49,15 @@ final class RpgHealthBarEditor {
 	private Dialog dialog;
 
 	RpgHealthBarEditor(final Context context, final RtsOverlayState state, final Runnable onChanged) {
+		this(context, state, RpgHealthBarPalette.OWN, onChanged);
+	}
+
+	RpgHealthBarEditor(final Context context, final RtsOverlayState state, final int initialGroup,
+			final Runnable onChanged) {
 		this.context = context;
 		this.state = state;
+		this.group = (initialGroup >= 0 && initialGroup < RpgHealthBarPalette.GROUP_COUNT) ? initialGroup
+				: RpgHealthBarPalette.OWN;
 		this.onChanged = onChanged;
 	}
 
@@ -153,6 +160,7 @@ final class RpgHealthBarEditor {
 		});
 		final LinearLayout actions = new LinearLayout(this.context);
 		actions.setOrientation(LinearLayout.HORIZONTAL);
+		button(actions, "猩红", () -> preset(new int[] { 0xFFB81E24, 0xFFD92B38, 0xFFEE4A54 }));
 		button(actions, "绿黄红", () -> preset(new int[] { 0xFFE4473C, 0xFFFFD43B, 0xFF39C96B }));
 		button(actions, "蓝青白", () -> preset(new int[] { 0xFF2557C7, 0xFF39D4E8, 0xFFF0FBFF }));
 		button(actions, "默认", () -> preset(RpgHealthBarPalette.DEFAULTS[this.group]));

@@ -8,6 +8,11 @@ import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MISSION;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 import android.Manifest;
 import android.content.Intent;
@@ -29,6 +34,7 @@ import android.util.Log;
 
 import com.etheller.warsmash.launcher.CustomCampaigns;
 import com.etheller.warsmash.launcher.CustomContent;
+import com.etheller.warsmash.launcher.CustomMods;
 import com.etheller.warsmash.launcher.StorageTree;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.menu.CampaignCatalog;
 
@@ -42,6 +48,7 @@ final class CustomContentActions {
 	static final int REQUEST_FOLDER = 7301;
 	static final int REQUEST_MAP = 7302;
 	static final int REQUEST_STORAGE = 7303;
+	static final int REQUEST_MOD = 7304;
 	private static final String TAG = LauncherActivity.TAG;
 	private static final String KEY_TREE = "customContentTree";
 
@@ -191,6 +198,223 @@ final class CustomContentActions {
 		// Maps have no media type of their own; file managers call them anything.
 		intent.setType("*/*");
 		this.activity.startActivityForResult(intent, REQUEST_MAP);
+	}
+
+	/** Opens the system file picker to import an external .mpq or .mix mod pack into Mods/. */
+	void chooseMod() {
+		final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+		intent.addCategory(Intent.CATEGORY_OPENABLE);
+		intent.setType("*/*");
+		this.activity.startActivityForResult(intent, REQUEST_MOD);
+	}
+
+	/** Whether external MPQ/MIX mod mounting is enabled. */
+	boolean modsEnabled() {
+		return new EngineSettings(this.activity).modsEnabled();
+	}
+
+	/** Toggles the master external mod switch and reloads content. */
+	void setModsEnabled(final boolean enabled) {
+		new EngineSettings(this.activity).setModsEnabled(enabled);
+		this.activity.reloadContent();
+	}
+
+	/** Lists all .mpq and .mix packs in the Mods folder in configured load order. */
+	List<CustomMods.ModEntry> listMods() {
+		final File root = folder();
+		final EngineSettings engine = new EngineSettings(this.activity);
+		return CustomMods.listEntries(root, engine.modsOrder(), new LinkedHashSet<>(engine.modsActive()),
+				new LinkedHashSet<>(engine.modsOverrideMap()));
+	}
+
+	/** Toggles whether a single mod pack is enabled. */
+	void toggleMod(final String name) {
+		final EngineSettings engine = new EngineSettings(this.activity);
+		final List<CustomMods.ModEntry> entries = listMods();
+		final List<String> order = new ArrayList<>();
+		final List<String> active = new ArrayList<>();
+		for (final CustomMods.ModEntry entry : entries) {
+			order.add(entry.name);
+			final boolean isTarget = entry.name.equalsIgnoreCase(name);
+			if (isTarget ? !entry.enabled : entry.enabled) {
+				active.add(entry.name);
+			}
+		}
+		engine.setModsOrder(order);
+		engine.setModsActive(active);
+		this.activity.reloadContent();
+	}
+
+	/** Switches a single mod pack between Standard (P10) and Override Map (P42). */
+	void toggleModOverride(final String name) {
+		final EngineSettings engine = new EngineSettings(this.activity);
+		final List<CustomMods.ModEntry> entries = listMods();
+		final List<String> order = new ArrayList<>();
+		final List<String> overrides = new ArrayList<>();
+		for (final CustomMods.ModEntry entry : entries) {
+			order.add(entry.name);
+			final boolean isTarget = entry.name.equalsIgnoreCase(name);
+			if (isTarget ? !entry.overrideMap : entry.overrideMap) {
+				overrides.add(entry.name);
+			}
+		}
+		engine.setModsOrder(order);
+		engine.setModsOverrideMap(overrides);
+		this.activity.reloadContent();
+	}
+
+	/** Moves a mod pack up (delta = -1) or down (delta = +1) in load priority order. */
+	void moveMod(final String name, final int delta) {
+		final List<CustomMods.ModEntry> entries = listMods();
+		final List<String> order = new ArrayList<>(entries.size());
+		int index = -1;
+		for (int i = 0; i < entries.size(); i++) {
+			final String entryName = entries.get(i).name;
+			order.add(entryName);
+			if (entryName.equalsIgnoreCase(name)) {
+				index = i;
+			}
+		}
+		final int target = index + delta;
+		if ((index < 0) || (target < 0) || (target >= order.size())) {
+			return;
+		}
+		final String moved = order.remove(index);
+		order.add(target, moved);
+		new EngineSettings(this.activity).setModsOrder(order);
+		this.activity.reloadContent();
+	}
+
+	/** Deletes a single mod pack from Mods/ and updates warsmash.ini. */
+	boolean deleteModNow(final String name) {
+		final File root = folder();
+		final boolean deleted = CustomMods.deleteMod(root, name);
+		if (deleted) {
+			final EngineSettings engine = new EngineSettings(this.activity);
+			engine.setModsOrder(removeName(engine.modsOrder(), name));
+			engine.setModsActive(removeName(engine.modsActive(), name));
+			engine.setModsOverrideMap(removeName(engine.modsOverrideMap(), name));
+			this.activity.reloadContent();
+		}
+		return deleted;
+	}
+
+	private static List<String> removeName(final List<String> names, final String target) {
+		final List<String> kept = new ArrayList<>(names.size());
+		for (final String n : names) {
+			if (!n.equalsIgnoreCase(target)) {
+				kept.add(n);
+			}
+		}
+		return kept;
+	}
+
+	/** The file picker answered for an external .mpq / .mix mod pack. */
+	void modChosen(final Uri uri) {
+		final String name = displayName(uri);
+		if (CustomMods.modFileName(name) == null) {
+			this.activity.dialogs.showMessage(getString(R.string.mod_import_title),
+					getString(R.string.mod_import_not_mod, name == null ? "" : name));
+			return;
+		}
+		final File chosen = folder();
+		final File root = chosen != null ? chosen : new File(EngineResources.appFolder(this.activity), "custom");
+		if (chosen == null) {
+			root.mkdirs();
+		}
+		if (CustomMods.wouldReplace(root, name)) {
+			this.activity.dialogs.showQuestion(getString(R.string.mod_import_replace_question, name), null,
+					new CharSequence[] { this.activity.customPage.glueLabel("NO", getString(R.string.game_no)),
+						this.activity.customPage.glueLabel("YES", getString(R.string.game_yes)) },
+					new Runnable[] { null, () -> copyMod(uri, name, chosen, root) });
+			return;
+		}
+		copyMod(uri, name, chosen, root);
+	}
+
+	private void copyMod(final Uri uri, final String name, final File chosen, final File root) {
+		final long size = size(uri);
+		new Thread(() -> {
+			String message;
+			File imported = null;
+			boolean suggestedOverride = false;
+			try (InputStream in = this.activity.getContentResolver().openInputStream(uri)) {
+				if (in == null) {
+					throw new IOException("No data for " + uri);
+				}
+				imported = CustomMods.importMod(root, name, in, size);
+				suggestedOverride = CustomMods.suggestsOverrideMap(imported);
+				message = getString(suggestedOverride ? R.string.mod_import_done_override : R.string.mod_import_done,
+						imported.getName());
+			}
+			catch (final CustomContent.ImportException e) {
+				message = e.problem == CustomContent.Problem.NO_SPACE ? noSpaceText(name, e)
+						: getString(modImportMessage(e.problem), name);
+				Log.w(TAG, "The mod pack was not imported: " + name, e);
+			}
+			catch (final IOException | RuntimeException e) {
+				message = getString(R.string.game_import_failed, name);
+				Log.w(TAG, "The mod pack could not be copied: " + name, e);
+			}
+			final File mod = imported;
+			final boolean overrideMap = suggestedOverride;
+			final String shown = message;
+			this.activity.runOnUiThread(() -> {
+				final boolean gone = this.activity.isDestroyed();
+				if (mod != null) {
+					final EngineSettings engine = new EngineSettings(this.activity);
+					if (chosen == null) {
+						engine.setCustomFolder(root);
+					}
+					final String modName = mod.getName();
+					final List<String> order = new ArrayList<>(engine.modsOrder());
+					if (!containsIgnoreCase(order, modName)) {
+						order.add(modName);
+					}
+					final List<String> active = new ArrayList<>(engine.modsActive());
+					if (!containsIgnoreCase(active, modName)) {
+						active.add(modName);
+					}
+					final List<String> overrides = new ArrayList<>(engine.modsOverrideMap());
+					if (overrideMap && !containsIgnoreCase(overrides, modName)) {
+						overrides.add(modName);
+					}
+					engine.setModsOrder(order);
+					engine.setModsActive(active);
+					engine.setModsOverrideMap(overrides);
+					engine.setModsEnabled(true);
+					if (!gone) {
+						this.activity.reloadContent();
+						this.activity.optionsPage.showOptions(OptionsPage.TAB_GAME_DATA);
+					}
+				}
+				if (!gone) {
+					this.activity.dialogs.showMessage(getString(R.string.mod_import_title), shown);
+				}
+			});
+		}, "ModImport").start();
+	}
+
+	private static boolean containsIgnoreCase(final List<String> list, final String target) {
+		for (final String item : list) {
+			if (item.equalsIgnoreCase(target)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static int modImportMessage(final CustomContent.Problem problem) {
+		switch (problem) {
+		case NOT_A_MAP_NAME:
+			return R.string.mod_import_not_mod;
+		case UNREADABLE:
+			return R.string.mod_import_unreadable;
+		case NO_FOLDER:
+			return R.string.game_import_no_folder;
+		default:
+			return R.string.game_import_failed;
+		}
 	}
 
 	/**

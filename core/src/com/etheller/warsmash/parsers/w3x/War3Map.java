@@ -7,9 +7,12 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.SeekableByteChannel;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.zip.Checksum;
@@ -18,6 +21,7 @@ import com.etheller.warsmash.util.FileReadChannel;
 import com.etheller.warsmash.util.Log;
 import org.apache.commons.compress.utils.SeekableInMemoryByteChannel;
 
+import com.etheller.warsmash.datasources.BorrowedDataSource;
 import com.etheller.warsmash.datasources.CompoundDataSource;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.datasources.FolderDataSource;
@@ -181,12 +185,25 @@ public class War3Map implements DataSource {
 
 	/**
 	 * The game data, then the files of the custom campaign being played (its object data and imports), then the map's
-	 * own files, each over the ones before.
+	 * own files, and finally any high-priority map-overriding external mod archives, each over the ones before.
 	 */
 	static CompoundDataSource layered(final DataSource game, final DataSource campaign,
 			final DataSource map) {
-		return new CompoundDataSource(
-				campaign == null ? Arrays.asList(game, map) : Arrays.asList(game, campaign, map));
+		final List<DataSource> overrides = game == null ? Collections.emptyList() : game.mapOverrides();
+		if (overrides.isEmpty()) {
+			return new CompoundDataSource(
+					campaign == null ? Arrays.asList(game, map) : Arrays.asList(game, campaign, map));
+		}
+		final List<DataSource> layers = new ArrayList<>((campaign == null ? 2 : 3) + overrides.size());
+		layers.add(game);
+		if (campaign != null) {
+			layers.add(campaign);
+		}
+		layers.add(map);
+		for (final DataSource override : overrides) {
+			layers.add(new BorrowedDataSource(override));
+		}
+		return new CompoundDataSource(layers);
 	}
 
 	/**

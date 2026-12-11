@@ -5,15 +5,17 @@ public final class RpgHealthBarPalette {
 	public static final int OWN = 0;
 	public static final int ENEMY = 1;
 	public static final int NEUTRAL = 2;
+	public static final int TARGET_PANEL = 3;
 	public static final int LOW = 0;
 	public static final int MID = 1;
 	public static final int HIGH = 2;
-	public static final int GROUP_COUNT = 3;
+	public static final int GROUP_COUNT = 4;
 	public static final int STOP_COUNT = 3;
 	public static final int[][] DEFAULTS = {
 			{ 0xFFE34D43, 0xFFFFD34D, 0xFF43D17A },
 			{ 0xFFB92F3A, 0xFFFFC247, 0xFFFF5964 },
-			{ 0xFFB94731, 0xFFFFBD4A, 0xFFFF982E } };
+			{ 0xFFB94731, 0xFFFFBD4A, 0xFFFF982E },
+			{ 0xFFB81E24, 0xFFD92B38, 0xFFEE4A54 } };
 
 	private RpgHealthBarPalette() {
 	}

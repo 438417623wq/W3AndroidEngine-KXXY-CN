@@ -36,7 +36,7 @@ public class EngineSettings {
 	private static final String TOUCH = "Touch";
 	/** The sections the launcher writes, which a new configuration for other game data keeps. */
 	private static final String[] OWN_SECTIONS = { TOUCH, GraphicsSettings.SECTION, CustomContent.SECTION,
-			GameLanguage.SECTION };
+			CustomMods.SECTION, GameLanguage.SECTION };
 
 	private final File options;
 	private final File ini;
@@ -266,6 +266,43 @@ public class EngineSettings {
 	/** Names the content folder in warsmash.ini; null leaves none. */
 	public void setCustomFolder(final File folder) {
 		setIniValue(CustomContent.SECTION, CustomContent.KEY_FOLDER, folder == null ? "" : folder.getAbsolutePath());
+	}
+
+	/** Whether external MPQ/MIX mod packs are enabled in warsmash.ini [Mods]. */
+	public boolean modsEnabled() {
+		final String raw = iniValue(CustomMods.SECTION, CustomMods.KEY_ENABLED, "0").trim();
+		return "1".equals(raw) || "true".equalsIgnoreCase(raw);
+	}
+
+	public void setModsEnabled(final boolean enabled) {
+		setIniValue(CustomMods.SECTION, CustomMods.KEY_ENABLED, enabled ? "1" : "0");
+	}
+
+	/** Load order of external mod pack filenames. */
+	public List<String> modsOrder() {
+		return CustomMods.parseNameList(iniValue(CustomMods.SECTION, CustomMods.KEY_ORDER, ""));
+	}
+
+	public void setModsOrder(final List<String> names) {
+		setIniValue(CustomMods.SECTION, CustomMods.KEY_ORDER, CustomMods.joinNameList(names));
+	}
+
+	/** Enabled external mod pack filenames. */
+	public List<String> modsActive() {
+		return CustomMods.parseNameList(iniValue(CustomMods.SECTION, CustomMods.KEY_ACTIVE, ""));
+	}
+
+	public void setModsActive(final List<String> names) {
+		setIniValue(CustomMods.SECTION, CustomMods.KEY_ACTIVE, CustomMods.joinNameList(names));
+	}
+
+	/** External mod pack filenames configured to override map-imported resources (priority > 16). */
+	public List<String> modsOverrideMap() {
+		return CustomMods.parseNameList(iniValue(CustomMods.SECTION, CustomMods.KEY_OVERRIDE, ""));
+	}
+
+	public void setModsOverrideMap(final List<String> names) {
+		setIniValue(CustomMods.SECTION, CustomMods.KEY_OVERRIDE, CustomMods.joinNameList(names));
 	}
 
 	private String iniValue(final String name, final String key, final String fallback) {

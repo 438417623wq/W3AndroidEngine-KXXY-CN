@@ -21,6 +21,7 @@ import com.etheller.warsmash.util.Log;
 
 public class CompoundDataSource implements DataSource {
 	private final List<DataSource> mpqList = new CopyOnWriteArrayList<>();
+	private final List<DataSource> mapOverrideSources = new CopyOnWriteArrayList<>();
 
 	public CompoundDataSource(final List<DataSource> dataSources) {
 		if (dataSources != null) {
@@ -62,6 +63,29 @@ public class CompoundDataSource implements DataSource {
 		return total;
 	}
 
+	/** Registers high-priority external mod sources that should also layer above map archives. */
+	public void addMapOverrides(final Collection<? extends DataSource> overrides) {
+		if ((overrides != null) && !overrides.isEmpty()) {
+			this.mapOverrideSources.addAll(overrides);
+			this.graphicsIndependent = null;
+		}
+	}
+
+	@Override
+	public List<DataSource> mapOverrides() {
+		final List<DataSource> result = new ArrayList<>();
+		for (final DataSource source : this.mpqList) {
+			final List<DataSource> childOverrides = source.mapOverrides();
+			if (!childOverrides.isEmpty()) {
+				result.addAll(childOverrides);
+			}
+		}
+		if (!this.mapOverrideSources.isEmpty()) {
+			result.addAll(this.mapOverrideSources);
+		}
+		return result.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(result);
+	}
+
 	/** The sources without graphics packages, kept until the sources change; this when none has one. */
 	@Override
 	public DataSource graphicsIndependent() {
@@ -74,7 +98,14 @@ public class CompoundDataSource implements DataSource {
 				changed |= independent != source;
 				sources.add(independent);
 			}
-			view = changed ? new CompoundDataSource(sources) : this;
+			if (changed) {
+				final CompoundDataSource compound = new CompoundDataSource(sources);
+				compound.addMapOverrides(this.mapOverrideSources);
+				view = compound;
+			}
+			else {
+				view = this;
+			}
 			this.graphicsIndependent = view;
 		}
 		return view;

@@ -5,14 +5,12 @@ import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MUSIC;
 
 import java.io.File;
 
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -22,7 +20,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.etheller.warsmash.BuildInfo;
-import com.etheller.warsmash.launcher.BuildOrigin;
 import com.etheller.warsmash.launcher.DataFolderCheck;
 import com.etheller.warsmash.launcher.LauncherBoard;
 import com.etheller.warsmash.launcher.LauncherKeys;
@@ -132,7 +129,6 @@ final class HomePage extends LauncherViews {
 			addProfile(view);
 		}
 		if (home) {
-			addBuildBadge(view);
 			if (!b.tablet) {
 				addEditionIcons(view, roc);
 			}
@@ -508,7 +504,7 @@ final class HomePage extends LauncherViews {
 		final TextView version = text(buildLine() + dataVersion(), 24, LauncherKit.CAPTION);
 		version.setPadding(px(20), 0, 0, 0);
 		version.setShadowLayer(0, 0, 0, 0);
-		place(parent, version, 24, showsBuildBadge() ? 1766 : 1730, 592, 48);
+		place(parent, version, 24, 1730, 592, 48);
 	}
 
 	private View indicator(final String label, final boolean present) {
@@ -529,54 +525,10 @@ final class HomePage extends LauncherViews {
 		return item;
 	}
 
-	/** Such as "v0.3.12 (abc1234)", with a marker when the build is not an official one. */
+	/** The compact version label shown on the home screen. */
 	String buildLine() {
-		final String origin = WarsmashApplication.originLabel(this.activity);
-		if (!origin.isEmpty()) {
-			return BuildInfo.current().displayVersion() + " - " + BuildOrigin.text(origin);
-		}
-		return BuildInfo.current().displayVersion()
-				+ (BuildInfo.current().isOfficial() ? "" : " - " + getString(R.string.build_unofficial));
-	}
-
-	private boolean showsBuildBadge() {
-		final String origin = WarsmashApplication.originLabel(this.activity);
-		return !origin.isEmpty() && !BuildOrigin.DEBUG.equals(origin);
-	}
-
-	/**
-	 * A small label on Home for a build that is not signed with the project's key; the About page says it too. A debug
-	 * build is named in the version line already, so the label would only say it twice.
-	 */
-	private static final float BADGE_W = 380;
-
-	private void addBuildBadge(final FrameLayout parent) {
-		if (!showsBuildBadge()) {
-			return;
-		}
-		final String origin = WarsmashApplication.originLabel(this.activity);
-		final LauncherBoard b = this.activity.board;
-		final String notice = BuildOrigin.notice(origin);
-		final TextView badge = text(notice, b.tablet ? 24 : 18, LauncherKit.GOLD);
-		badge.setSingleLine(false);
-		badge.setMaxLines(2);
-		onTap(badge, false, v -> {
-			try {
-				this.activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ProjectLink.url())));
-			}
-			catch (final RuntimeException e) {
-				// No browser on the device; the address stays readable on Home.
-			}
-		});
-		if (b.tablet) {
-			place(parent, badge, 48, 1694, 560, 68);
-		}
-		else {
-			// Under the profile, which stands at the right edge; the address needs a width of its own.
-			badge.setGravity(Gravity.END);
-			final float left = b.chipRight() - BADGE_W;
-			place(parent, badge, left, b.chipY + b.chipH + 6, b.chipRight() - left, 52);
-		}
+		// Keep the main menu version line compact; build provenance remains available in About and diagnostics.
+		return BuildInfo.current().displayVersion();
 	}
 
 	String versionName() {

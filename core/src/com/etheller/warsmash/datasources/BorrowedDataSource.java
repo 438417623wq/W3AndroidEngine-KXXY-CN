@@ -21,6 +21,11 @@ public final class BorrowedDataSource implements DataSource {
 	}
 
 	@Override
+	public java.util.List<DataSource> mapOverrides() {
+		return this.data.mapOverrides();
+	}
+
+	@Override
 	public InputStream getResourceAsStream(final String filepath) throws IOException {
 		return this.data.getResourceAsStream(filepath);
 	}

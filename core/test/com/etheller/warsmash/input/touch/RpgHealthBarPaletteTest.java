@@ -32,4 +32,16 @@ class RpgHealthBarPaletteTest {
 		assertEquals(RpgHealthBarPalette.ENEMY,
 				RpgHealthBarPalette.groupForOwner(5, 2, false, false, false, false));
 	}
+
+	@Test
+	void targetPanelGroupHasDefaultCrimsonPaletteAndInterpolates() {
+		assertEquals(4, RpgHealthBarPalette.GROUP_COUNT);
+		final int[] defaults = RpgHealthBarPalette.DEFAULTS[RpgHealthBarPalette.TARGET_PANEL];
+		assertEquals(defaults[RpgHealthBarPalette.LOW],
+				RpgHealthBarPalette.colorAt(defaults[0], defaults[1], defaults[2], 0f));
+		assertEquals(defaults[RpgHealthBarPalette.MID],
+				RpgHealthBarPalette.colorAt(defaults[0], defaults[1], defaults[2], 0.5f));
+		assertEquals(defaults[RpgHealthBarPalette.HIGH],
+				RpgHealthBarPalette.colorAt(defaults[0], defaults[1], defaults[2], 1f));
+	}
 }

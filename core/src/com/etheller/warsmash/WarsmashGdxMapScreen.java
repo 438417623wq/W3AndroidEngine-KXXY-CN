@@ -622,7 +622,11 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 			subdirDataSourcesList.add(new SubdirDataSource(baseCompoundDataSource, prefix + "\\"));
 		}
 		subdirDataSourcesList.add(baseCompoundDataSource);
-		return new CompoundDataSource(subdirDataSourcesList);
+		final List<DataSource> mapOverrides = new ArrayList<>();
+		com.etheller.warsmash.launcher.CustomMods.mount(warsmashIni, subdirDataSourcesList, mapOverrides);
+		final CompoundDataSource compound = new CompoundDataSource(subdirDataSourcesList);
+		compound.addMapOverrides(mapOverrides);
+		return compound;
 	}
 
 	public static void parseDataSourceDescriptors(final DataTable warsmashIni,

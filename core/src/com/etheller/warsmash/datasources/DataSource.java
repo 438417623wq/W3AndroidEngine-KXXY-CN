@@ -102,6 +102,14 @@ public interface DataSource {
 	}
 
 	/**
+	 * External high-priority mod archives (e.g. .mix / .mpq with priority &gt; 16) that override even map-imported
+	 * assets when a map is layered over this game data source.
+	 */
+	default List<DataSource> mapOverrides() {
+		return Collections.emptyList();
+	}
+
+	/**
 	 * @return a list of data source contents, or null if no list is provided
 	 */
 	Collection<String> getListfile();

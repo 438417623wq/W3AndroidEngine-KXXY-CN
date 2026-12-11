@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RPG 敌方属性面板美化方案对比</title>
+<style>
+:root{
+  --bg:#090c11; --panel:#11161f; --panel2:#151c27; --line:#222c3c;
+  --ink:#eef2f8; --dim:#8c98ab; --gold:#e2bb62; --crimson:#d9414a;
+  --teal:#46d3d8; --green:#52df85; --blue:#4ca3ff;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",system-ui,sans-serif}
+.wrap{max-width:1360px;margin:0 auto;padding:24px 22px 84px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:16px}
+h1{font-size:23px;margin:0 0 6px;letter-spacing:.4px}
+.sub{color:var(--dim);font-size:13px;line-height:1.65;margin:0;max-width:860px}
+.sub code{background:#19212e;color:#f3d286;padding:1px 6px;border-radius:4px;font-size:12px}
+
+/* 控制条 */
+.controls{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;
+  display:flex;flex-direction:column;gap:11px;margin-bottom:18px}
+.ctrl-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctrl-label{font-size:12px;color:var(--dim);min-width:64px;font-weight:600}
+.seg{display:inline-flex;background:#0b0f16;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
+.seg button{appearance:none;border:0;background:transparent;color:var(--dim);padding:6px 13px;
+  border-radius:999px;font-size:12.5px;cursor:pointer;font-family:inherit;transition:.15s}
+.seg button:hover{color:var(--ink)}
+.seg button.on{background:var(--gold);color:#171107;font-weight:700}
+.btn{appearance:none;border:1px solid var(--line);background:#171f2c;color:var(--ink);
+  padding:6px 13px;border-radius:999px;font-size:12.5px;cursor:pointer;font-family:inherit;transition:.15s}
+.btn:hover{border-color:#44546d;background:#1e2839}
+.btn.danger{border-color:rgba(217,65,74,.55);background:rgba(156,30,38,.28);color:#ffd5d8}
+.btn.danger:hover{background:rgba(195,40,50,.45)}
+.btn.heal{border-color:rgba(82,223,133,.45);background:rgba(26,120,68,.26);color:#c7ffe0}
+.btn.heal:hover{background:rgba(36,150,86,.42)}
+.chk{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#cdd6e3;
+  background:#0d121a;border:1px solid var(--line);padding:6px 12px;border-radius:999px;cursor:pointer;user-select:none}
+.chk input{accent-color:var(--gold);margin:0}
+.slider-wrap{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--dim);
+  background:#0d121a;border:1px solid var(--line);padding:5px 12px;border-radius:999px}
+.slider-wrap input{width:76px;accent-color:var(--gold)}
+.slider-wrap b{color:var(--ink);min-width:34px;text-align:right;font-weight:600}
+
+/* 视图模式切换 */
+.view-tabs{display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+.vtab{appearance:none;border:1px solid var(--line);background:var(--panel);color:var(--ink);
+  padding:9px 18px;border-radius:10px;font-size:13.5px;cursor:pointer;font-family:inherit;font-weight:600}
+.vtab.on{background:linear-gradient(180deg,#e9c671,#c89c42);color:#1a1205;border-color:#f0d285}
+.vtab-note{margin-left:auto;font-size:12px;color:var(--dim)}
+
+/* 背景主题 */
+.bg-forest{
+  background:
+    radial-gradient(460px 260px at 20% 25%, rgba(68,108,58,.75), transparent 72%),
+    radial-gradient(420px 260px at 78% 72%, rgba(110,90,48,.65), transparent 72%),
+    linear-gradient(135deg,#1d2b1c 0%,#2d3822 50%,#3c3322 100%);
+}
+.bg-snow{
+  background:
+    radial-gradient(460px 280px at 28% 30%, rgba(220,234,248,.92), transparent 74%),
+    radial-gradient(420px 260px at 78% 68%, rgba(155,186,214,.85), transparent 74%),
+    linear-gradient(135deg,#b5c9dc 0%,#d7e4ef 52%,#9bb2c9 100%);
+}
+.bg-chaos{
+  background:
+    radial-gradient(240px 180px at 30% 45%, rgba(255,112,48,.68), transparent 70%),
+    radial-gradient(280px 180px at 66% 52%, rgba(92,164,255,.62), transparent 70%),
+    radial-gradient(220px 160px at 50% 35%, rgba(182,78,255,.56), transparent 70%),
+    linear-gradient(135deg,#1d1424 0%,#301b1e 50%,#172033 100%);
+}
+
+/* 同屏四方案放大对比网格 */
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+@media (max-width:980px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;
+  display:flex;flex-direction:column}
+.card.featured{border-color:rgba(226,187,98,.62);box-shadow:0 0 0 1px rgba(226,187,98,.18)}
+.card-head{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.card-title{font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px}
+.badge{font-size:11px;padding:2px 8px;border-radius:999px;font-weight:700}
+.badge.cur{background:#2a2f3a;color:#b8c2d0}
+.badge.rec{background:rgba(226,187,98,.2);color:#f4d37f;border:1px solid rgba(226,187,98,.48)}
+.badge.lite{background:rgba(70,211,216,.15);color:#7ceae8;border:1px solid rgba(70,211,216,.38)}
+.badge.retro{background:rgba(196,138,72,.18);color:#e7ba81;border:1px solid rgba(196,138,72,.42)}
+.card-sub{font-size:12px;color:var(--dim)}
+.canvas-box{position:relative;height:212px;display:flex;align-items:center;justify-content:center;
+  padding:16px;overflow:hidden}
+.canvas-box::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.22;
+  background-image:radial-gradient(rgba(255,255,255,.14) 1px,transparent 1px);background-size:20px 20px}
+.card-foot{padding:11px 16px;border-top:1px solid var(--line);background:#0d121a;
+  font-size:12.5px;color:#b8c2d2;line-height:1.65}
+.card-foot ul{margin:0;padding-left:17px}
+.card-foot li{margin:2px 0}
+.card-foot b{color:var(--ink)}
+
+/* 全屏 HUD 实战场景 (2400x1080 等比缩放) */
+.hud-shell{display:none}
+.hud-shell.on{display:block}
+.grid-shell.off{display:none}
+.hud-pick{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center}
+.stage-view{position:relative;width:100%;aspect-ratio:2400/1080;overflow:hidden;
+  border-radius:14px;border:1px solid var(--line);background:#000}
+.stage{position:absolute;left:0;top:0;width:2400px;height:1080px;transform-origin:0 0;overflow:hidden}
+.stage .river{position:absolute;left:540px;top:-80px;width:260px;height:1300px;
+  background:linear-gradient(90deg,transparent,#3b6c84 22%,#4f8fa8 50%,#3b6c84 78%,transparent);
+  transform:rotate(24deg);opacity:.5;filter:blur(6px)}
+.stage .hero-dot{position:absolute;left:1100px;top:520px;width:72px;height:72px;border-radius:50%;
+  background:radial-gradient(circle at 38% 34%,#ffecb2,#c58b28);border:4px solid #281b07;
+  box-shadow:0 0 28px rgba(255,204,92,.58)}
+.stage .enemy-dot{position:absolute;left:1340px;top:470px;width:76px;height:76px;border-radius:50%;
+  background:radial-gradient(circle at 38% 34%,#ff8878,#a61f26);border:4px solid #2c090c;
+  box-shadow:0 0 0 8px rgba(242,74,84,.28),0 0 28px rgba(242,74,84,.72)}
+.hud-pn{position:absolute;background:rgba(16,22,30,.88);border:3px solid rgba(226,187,98,.8);
+  border-radius:14px;display:flex;align-items:center;justify-content:center;color:#f4e6be;
+  font-size:23px;font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+.hud-pn.pill{border-radius:999px}
+.hud-pn.teal{border-color:rgba(74,212,218,.82)}
+.hud-pn.slate{border-color:rgba(148,162,178,.72)}
+.hud-orb{position:absolute;border-radius:50%;background:radial-gradient(circle at 35% 28%,#34475e,#141d28 65%,#0b1017);
+  border:4px solid #d9b55c;display:flex;align-items:center;justify-content:center;color:#f5e7bf;
+  font-size:26px;font-weight:700;box-shadow:0 6px 16px rgba(0,0,0,.5)}
+.hud-orb.atk{background:radial-gradient(circle at 35% 28%,#ff8c69,#c42a22 52%,#5c100d);border-color:#ffd76e;border-width:5px}
+.hud-ball{position:absolute;border-radius:50%;background:rgba(13,18,26,.92);border:3px solid #598fd8;
+  display:flex;align-items:center;justify-content:center;color:#cfe4ff;font-size:24px;font-weight:700}
+
+/* ================== 敌方属性面板绘制层 ================== */
+.ep-wrap{position:relative;z-index:2;user-select:none}
+.ep-hit-flash{animation:hitFlash .22s ease-out}
+@keyframes hitFlash{0%{filter:brightness(1.38)}100%{filter:brightness(1)}}
+
+/* 通用头像绘制 */
+.portrait-art{width:100%;height:100%;position:relative;overflow:hidden;background:#191f2a}
+.portrait-art svg{width:100%;height:100%;display:block}
+
+/* -------- 0. 现状：忠实还原 MeleeUIRpg.renderTargetLockHud -------- */
+.ep-cur{
+  position:relative;display:flex;align-items:stretch;
+  background:rgba(19,17,19,.96);
+  border:2.4px solid rgba(242,97,107,.88);
+  border-radius:999px; /* 现状用 drawPill，导致左右两端全半圆 */
+  box-shadow:0 3px 8px rgba(0,0,0,.35);
+}
+.ep-cur .cur-body{flex:1;position:relative;min-width:0}
+.ep-cur .cur-hp-bg{position:absolute;background:rgba(31,18,20,.98);overflow:hidden}
+.ep-cur .cur-hp-fill{position:absolute;left:1px;top:1px;bottom:1px;border-radius:2px;background:#c71f29;transition:width .16s linear}
+.ep-cur .cur-hp-txt{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  color:#fff8f0;font-weight:600;white-space:nowrap}
+.ep-cur .cur-stats{position:absolute;display:grid;grid-template-columns:repeat(4,1fr);align-items:center}
+.ep-cur .cur-stat{display:flex;align-items:center;justify-content:center;gap:3px;white-space:nowrap;overflow:hidden}
+.ep-cur .cur-portrait{position:absolute;background:#1a1c22} /* 现状直角贴图，无圆角裁切 */
+.ep-cur .cur-unlock{position:absolute;border-radius:50%;background:rgba(66,26,31,.92);
+  color:#ffe0e0;display:flex;align-items:center;justify-content:center;cursor:pointer;font-weight:700}
+
+/* -------- 1. 方案 A：黑金猩红战牌（推荐） -------- */
+.ep-a-shell{position:relative;display:flex;flex-direction:column;align-items:stretch}
+.ep-a{
+  position:relative;display:flex;align-items:center;gap:10px;padding:7px 10px;
+  border-radius:14px;
+  background:linear-gradient(180deg,rgba(31,26,34,.95) 0%,rgba(14,13,18,.96) 100%);
+  border:2px solid rgba(226,187,98,.72);
+  box-shadow:0 8px 22px rgba(0,0,0,.58), inset 0 1px 0 rgba(255,236,186,.22), inset 0 -10px 18px rgba(0,0,0,.35);
+}
+.ep-a.locked{
+  border-color:rgba(242,92,98,.94);
+  box-shadow:0 0 0 1px rgba(242,92,98,.35),0 8px 24px rgba(170,22,32,.36),0 8px 22px rgba(0,0,0,.6),
+    inset 0 1px 0 rgba(255,190,190,.24);
+}
+.ep-a.pos-left{flex-direction:row-reverse}
+.ep-a .a-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4.5px}
+.ep-a .a-top{display:flex;align-items:center;gap:6px;min-height:18px}
+.ep-a .a-tag{font-size:10px;font-weight:800;padding:1px 6px;border-radius:4px;letter-spacing:.4px;flex:none}
+.ep-a .a-tag.hero{background:linear-gradient(180deg,#f0c55b,#c48824);color:#201303}
+.ep-a .a-tag.boss{background:linear-gradient(180deg,#e7464e,#9e1520);color:#fff2f2}
+.ep-a .a-tag.creep{background:rgba(130,145,166,.26);color:#d0dae8;border:1px solid rgba(160,175,196,.32)}
+.ep-a .a-name{font-size:13.5px;font-weight:700;color:#fff4dc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  text-shadow:0 1px 2px rgba(0,0,0,.9)}
+.ep-a .a-lock-pill{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:4px;
+  font-size:10.5px;font-weight:700;color:#ffd5d8;padding:1.5px 7px;border-radius:999px;
+  background:rgba(182,36,46,.42);border:1px solid rgba(248,108,116,.75);cursor:pointer}
+.ep-a .a-lock-pill:hover{background:rgba(218,46,58,.65)}
+.ep-a .a-auto-pill{margin-left:auto;flex:none;font-size:10px;color:#b8c4d4;padding:1px 6px;border-radius:999px;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14)}
+
+/* 血条 + 掉血残影 */
+.hp-track{position:relative;height:20px;border-radius:6px;overflow:hidden;
+  background:#170a0d;border:1px solid rgba(255,255,255,.14);
+  box-shadow:inset 0 2px 5px rgba(0,0,0,.78)}
+.hp-trail{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(180deg,#ffe09a,#f0a43b);
+  transition:width .55s cubic-bezier(.22,.9,.32,1);border-radius:5px}
+.hp-fill{position:absolute;left:0;top:0;bottom:0;border-radius:5px;
+  background:linear-gradient(180deg,#ee4a54 0%,#c71f2c 52%,#96121d 100%);
+  transition:width .12s ease-out}
+.hp-fill.low{background:linear-gradient(180deg,#ff6a47 0%,#dc2822 55%,#9c1111 100%);animation:lowPulse 1.1s infinite}
+@keyframes lowPulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.24)}}
+.hp-fill.invul{background:linear-gradient(180deg,#ffe594 0%,#d7a338 55%,#9b6d16 100%)}
+.hp-sheen{position:absolute;left:2px;right:2px;top:1px;height:40%;border-radius:4px;
+  background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0));pointer-events:none}
+.hp-ticks{position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(90deg,transparent 0 calc(25% - 1px),rgba(0,0,0,.22) calc(25% - 1px) 25%)}
+.hp-txt{position:absolute;inset:0;padding:0 8px;display:flex;align-items:center;justify-content:space-between;
+  font-size:12px;font-weight:700;color:#fffaf3;text-shadow:0 1px 2px rgba(0,0,0,.95)}
+.hp-pct{font-size:10.5px;opacity:.88;font-weight:600}
+
+/* 蓝条 */
+.mp-track{position:relative;height:7px;border-radius:999px;overflow:hidden;
+  background:#091322;border:1px solid rgba(110,175,255,.22)}
+.mp-fill{position:absolute;left:0;top:0;bottom:0;border-radius:999px;
+  background:linear-gradient(180deg,#67b7ff 0%,#267ae0 100%);transition:width .2s}
+.mp-txt{position:absolute;right:5px;top:50%;transform:translateY(-50%);font-size:8.5px;line-height:1;
+  color:#e4f2ff;font-weight:700;text-shadow:0 1px 2px #000}
+
+/* 属性芯片行 */
+.chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.chip{display:flex;align-items:center;justify-content:center;gap:4px;padding:2.5px 5px;
+  border-radius:6px;background:rgba(8,11,16,.76);border:1px solid rgba(255,255,255,.09);
+  font-size:11.5px;white-space:nowrap;overflow:hidden}
+.chip .k{font-size:10px;font-weight:700;padding:0.5px 4px;border-radius:3px;flex:none}
+.chip .k.atk{background:rgba(240,170,74,.2);color:#ffd27d}
+.chip .k.def{background:rgba(116,192,255,.18);color:#8fd0ff}
+.chip .k.spd{background:rgba(88,220,160,.16);color:#82f0be}
+.chip .k.typ{background:rgba(196,144,255,.18);color:#d7b4ff}
+.chip .v{color:#eef3f9;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.chip .b-pos{color:#58ea8e;font-weight:700}
+.chip .b-neg{color:#ff6c75;font-weight:700}
+.chip .v-invul{color:#ffd966;font-weight:800}
+
+/* 圆形外凸金属头像框 */
+.a-port-box{position:relative;flex:none;width:66px;height:66px}
+.a-port-ring{width:66px;height:66px;border-radius:50%;padding:3px;
+  background:linear-gradient(145deg,#f5d682,#8c6322 52%,#e4ba5d);
+  box-shadow:0 4px 12px rgba(0,0,0,.65)}
+.ep-a.locked .a-port-ring{background:linear-gradient(145deg,#ff8c8c,#9f1c25 50%,#f5c96e)}
+.a-port-inner{width:100%;height:100%;border-radius:50%;overflow:hidden;border:2px solid #16110e;background:#121620}
+.a-lv{position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);
+  padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:800;white-space:nowrap;
+  background:linear-gradient(180deg,#291e12,#120d08);color:#ffd874;
+  border:1.5px solid #d9af52;box-shadow:0 2px 6px rgba(0,0,0,.75)}
+
+/* Buff 排 */
+.buff-row{display:flex;gap:5px;padding:5px 10px 0;align-items:center}
+.buff-row.pos-left{padding-left:82px}
+.buff-ic{width:22px;height:22px;border-radius:5px;display:flex;align-items:center;justify-content:center;
+  font-size:11px;font-weight:800;color:#fff;box-shadow:0 2px 6px rgba(0,0,0,.55);position:relative}
+.buff-ic.pos{border:1.5px solid #59df8e;background:linear-gradient(135deg,#1d5c3a,#0e2d1e)}
+.buff-ic.neg{border:1.5px solid #f25964;background:linear-gradient(135deg,#6e1e26,#330c11)}
+
+/* -------- 2. 方案 B：紧凑精简战条 -------- */
+.ep-b{
+  position:relative;display:flex;align-items:center;gap:9px;padding:5px 9px;
+  border-radius:12px;
+  background:linear-gradient(180deg,rgba(20,22,28,.91),rgba(10,12,16,.93));
+  border:1.5px solid rgba(196,174,126,.46);
+  box-shadow:0 6px 16px rgba(0,0,0,.48), inset 0 1px 0 rgba(255,255,255,.12);
+}
+.ep-b.locked{
+  border-color:rgba(244,92,98,.92);
+  box-shadow:0 0 16px rgba(244,82,92,.3),0 6px 16px rgba(0,0,0,.55);
+}
+.ep-b.pos-left{flex-direction:row-reverse}
+.ep-b .b-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.ep-b .hp-track{height:21px;border-radius:999px}
+.ep-b .hp-fill,.ep-b .hp-trail{border-radius:999px}
+.ep-b .b-hp-name{font-size:11.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:48%}
+.ep-b .b-hp-num{font-size:11.5px;font-weight:700;white-space:nowrap}
+.ep-b .b-bottom{display:flex;align-items:center;gap:5px}
+.ep-b .b-chips{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.ep-b .chip{border-radius:999px;padding:2px 6px;font-size:11px;background:rgba(255,255,255,.06)}
+.ep-b .b-unlock{flex:none;font-size:10.5px;font-weight:700;color:#ffd0d4;padding:2px 7px;border-radius:999px;
+  background:rgba(196,38,48,.52);border:1px solid rgba(248,108,116,.78);cursor:pointer}
+.ep-b .b-port{position:relative;flex:none;width:48px;height:48px}
+.ep-b .b-port-ring{width:48px;height:48px;border-radius:50%;padding:2.5px;
+  background:linear-gradient(145deg,#e2be6c,#78561e)}
+.ep-b.locked .b-port-ring{background:linear-gradient(145deg,#ff7d82,#a81d26)}
+.ep-b .b-port-in{width:100%;height:100%;border-radius:50%;overflow:hidden;background:#10141c}
+.ep-b .b-lv{position:absolute;right:-3px;bottom:-3px;padding:0.5px 5px;border-radius:999px;
+  font-size:9.5px;font-weight:800;background:#1a130b;color:#ffd874;border:1.2px solid #d4aa4c}
+
+/* -------- 3. 方案 C：War3 符文暗铜风 -------- */
+.ep-c-shell{position:relative;display:flex;flex-direction:column;align-items:stretch}
+.ep-c{
+  position:relative;display:flex;align-items:stretch;gap:10px;padding:7px 9px;
+  border-radius:5px;
+  background:linear-gradient(180deg,#2a2117 0%,#14100b 100%);
+  border:2px solid #b99248;
+  box-shadow:0 7px 18px rgba(0,0,0,.64), inset 0 0 0 2px rgba(8,6,4,.84), inset 0 1px 0 rgba(255,224,148,.24);
+}
+.ep-c.locked{border-color:#de5a52;box-shadow:0 0 14px rgba(222,74,66,.32),0 7px 18px rgba(0,0,0,.66), inset 0 0 0 2px rgba(28,8,8,.84)}
+.ep-c.pos-left{flex-direction:row-reverse}
+.ep-c .rivet{position:absolute;width:5px;height:5px;border-radius:50%;background:#e4be6c;
+  box-shadow:0 0 0 1px #1d150b;pointer-events:none}
+.ep-c .r1{left:4px;top:4px}.ep-c .r2{right:4px;top:4px}.ep-c .r3{left:4px;bottom:4px}.ep-c .r4{right:4px;bottom:4px}
+.ep-c .c-port{position:relative;flex:none;width:64px;border-radius:4px;padding:2px;
+  background:linear-gradient(145deg,#e2bc68,#7c5b22);box-shadow:inset 0 0 0 1px #0f0b07}
+.ep-c .c-port-in{width:100%;height:100%;border-radius:2px;overflow:hidden;border:1.5px solid #16100a}
+.ep-c .c-lv{position:absolute;right:2px;bottom:2px;padding:1px 5px;border-radius:2px;
+  font-size:10px;font-weight:800;background:rgba(14,10,6,.92);color:#ffd978;border:1px solid #b58d40}
+.ep-c .c-main{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:4px}
+.ep-c .c-top{display:flex;align-items:center;gap:6px}
+.ep-c .c-name{font-size:13.5px;font-weight:700;color:#f4e6c2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ep-c .c-type{font-size:10px;color:#d6bc84;background:rgba(185,146,72,.16);border:1px solid rgba(185,146,72,.38);
+  padding:0.5px 5px;border-radius:3px;flex:none}
+.ep-c .c-lock{margin-left:auto;font-size:10px;font-weight:700;color:#ffd7d2;padding:1px 6px;border-radius:3px;
+  background:rgba(166,34,34,.55);border:1px solid #e66b63;cursor:pointer;flex:none}
+.ep-c .hp-track{height:19px;border-radius:3px;border-color:#6e562b;background:#160c0a}
+.ep-c .hp-fill,.ep-c .hp-trail{border-radius:2px}
+.ep-c .mp-track{height:6px;border-radius:2px;border-color:#445e82}
+.ep-c .mp-fill{border-radius:1px}
+.ep-c .c-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.ep-c .c-cell{background:rgba(9,7,5,.78);border:1px solid rgba(185,146,72,.34);border-radius:3px;
+  padding:2px 4px;font-size:11px;display:flex;align-items:center;justify-content:center;gap:3px;white-space:nowrap;overflow:hidden}
+.ep-c .c-cell span.k{color:#d8b364;font-weight:700;font-size:10px}
+.ep-c .c-cell span.v{color:#f5ebd4;font-weight:600}
+
+/* 对比总结表 */
+.summary{margin-top:24px;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.summary h2{font-size:15px;margin:0;padding:13px 16px;border-bottom:1px solid var(--line);background:#141a24}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{padding:10px 14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:#cbd5e4;background:#0e131b;font-weight:700}
+td{color:#aeb9ca}
+tr:last-child td{border-bottom:0}
+.ok{color:#62e896;font-weight:700}
+.warn{color:#f3c35c;font-weight:700}
+.bad{color:#f36f79;font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>RPG 悬浮球 · 敌方属性面板美化方案预览</h1>
+      <p class="sub">
+        严格基于 <code>MeleeUIRpg.renderTargetLockHud()</code> 与 <code>RpgHudLayout.targetLockGeometry()</code> 的真实数据与 LibGDX 绘制能力构建。
+        可自由切换目标类型、头像左右位、手动锁定态、蓝条/Buff 开关，并点击「模拟受击」体验掉血缓冲条。
+      </p>
+    </div>
+  </header>
+
+  <section class="controls">
+    <div class="ctrl-row">
+      <span class="ctrl-label">目标样例</span>
+      <div class="seg" id="segUnit">
+        <button class="on" data-u="hero">敌方英雄 (有蓝/有加成)</button>
+        <button data-u="boss">副本 BOSS (大血量)</button>
+        <button data-u="creep">普通野怪 (无蓝条)</button>
+        <button data-u="invul">无敌状态</button>
+      </div>
+      <span class="ctrl-label" style="margin-left:8px">测试受击</span>
+      <button class="btn danger" id="btnHit">💥 普攻 -12%</button>
+      <button class="btn danger" id="btnCrit">🔥 暴击 -32%</button>
+      <button class="btn heal" id="btnHeal">💚 回满血</button>
+    </div>
+
+    <div class="ctrl-row">
+      <span class="ctrl-label">偏好微调</span>
+      <div class="seg" id="segSide">
+        <button class="on" data-side="right">头像在右（现位置）</button>
+        <button data-side="left">头像在左（主流阅读顺序）</button>
+      </div>
+      <div class="seg" id="segLock">
+        <button class="on" data-lock="1">手动锁定</button>
+        <button data-lock="0">自动攻击目标</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="chkMp" checked>显示蓝条 (MP)</label>
+      <label class="chk"><input type="checkbox" id="chkBuff" checked>显示敌方 Buff 排</label>
+    </div>
+
+    <div class="ctrl-row">
+      <span class="ctrl-label">地图底色</span>
+      <div class="seg" id="segBg">
+        <button class="on" data-bg="bg-forest">暗色林地</button>
+        <button data-bg="bg-snow">明亮雪地</button>
+        <button data-bg="bg-chaos">混战技能特效</button>
+      </div>
+      <label class="slider-wrap">宽度比例 <input type="range" id="rngW" min="75" max="130" value="100"><b id="valW">100%</b></label>
+      <label class="slider-wrap">高度比例 <input type="range" id="rngH" min="85" max="135" value="100"><b id="valH">100%</b></label>
+    </div>
+  </section>
+
+  <div class="view-tabs">
+    <button class="vtab on" data-view="grid">四方案近距对比（推荐先看）</button>
+    <button class="vtab" data-view="hud">2400×1080 全屏 HUD 实战位置预览</button>
+    <span class="vtab-note">注：下方「现状」卡片已 1:1 复现当前代码中的胶囊裁切方图、无名无蓝、符号占位等现象</span>
+  </div>
+
+  <!-- 模式 1：四方案放大对比 -->
+  <div class="grid-shell" id="gridShell">
+    <div class="grid">
+      <article class="card">
+        <div class="card-head">
+          <div class="card-title">现状（当前代码） <span class="badge cur">对照组</span></div>
+          <span class="card-sub">MeleeUIRpg.java:3714</span>
+        </div>
+        <div class="canvas-box bg-forest" id="boxCur"></div>
+        <div class="card-foot">
+          <ul>
+            <li><b>形状冲突</b>：半圆胶囊外框里塞直角方头像与直角血条，边角顶框。</li>
+            <li><b>信息空缺</b>：无名称、无蓝条、无 Buff；切到「普通野怪」时第 3/4 格均是 <code>—</code>。</li>
+            <li><b>交互瑕疵</b>：右上角 <code>×</code> 解锁钮直接压在头像上；编辑器预览上下颠倒。</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="card featured">
+        <div class="card-head">
+          <div class="card-title">方案 A · 黑金猩红战牌 <span class="badge rec">推荐</span></div>
+          <span class="card-sub">信息完整 · 层次清晰</span>
+        </div>
+        <div class="canvas-box bg-forest" id="boxA"></div>
+        <div class="card-foot">
+          <ul>
+            <li><b>结构升级</b>：黑金微圆角战牌 + 圆形双环金属头像框 + 底部等级徽章。</li>
+            <li><b>战斗信息全</b>：名称 + 分类角标 + 独立锁定胶囊 + 掉血缓冲条 + 纤细蓝条 + 下挂 Buff 排。</li>
+            <li><b>属性芯片化</b>：中文短标 <code>攻 / 甲 / 速 / 型</code>，支持绿/红临时加成与金色「无敌」高亮。</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <div class="card-title">方案 B · 紧凑精简战条 <span class="badge lite">轻遮挡</span></div>
+          <span class="card-sub">极低高度 · 视野优先</span>
+        </div>
+        <div class="canvas-box bg-forest" id="boxB"></div>
+        <div class="card-foot">
+          <ul>
+            <li><b>高度克制</b>：几乎维持原高度（不占顶部视野），适合小屏或技能满屏地图。</li>
+            <li><b>名称内嵌</b>：名称与血量分列血条左右，下方仅留 3 枚精简胶囊（攻 / 甲 / 速）。</li>
+            <li><b>状态区分明显</b>：自动目标用柔和暗金细边，手动锁定亮起红金呼吸边与独立解锁钮。</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <div class="card-title">方案 C · War3 符文暗铜风 <span class="badge retro">复古对称</span></div>
+          <span class="card-sub">呼应底部经典属性栏</span>
+        </div>
+        <div class="card-head" style="display:none"></div>
+        <div class="canvas-box bg-forest" id="boxC"></div>
+        <div class="card-foot">
+          <ul>
+            <li><b>视觉统一</b>：暗铜双线框 + 四角金属铆钉 + 方形金边镶框头像，与底部己方属性栏上下对称。</li>
+            <li><b>硬朗质感</b>：低圆角（4-5px）配沉稳暖金文字，最贴近魔兽争霸原版美术气质。</li>
+            <li><b>信息同等完整</b>：完整包含名称、护甲类型、掉血缓冲条、蓝条、属性格与 Buff 排。</li>
+          </ul>
+        </div>
+      </article>
+    </div>
+  </div>
+
+  <!-- 模式 2：2400x1080 全屏实战预览 -->
+  <div class="hud-shell" id="hudShell">
+    <div class="hud-pick">
+      <span class="ctrl-label">场景展示</span>
+      <div class="seg" id="segHudScheme">
+        <button data-s="cur">现状</button>
+        <button class="on" data-s="A">方案 A · 黑金猩红战牌</button>
+        <button data-s="B">方案 B · 紧凑精简战条</button>
+        <button data-s="C">方案 C · War3 符文暗铜</button>
+      </div>
+      <span style="font-size:12px;color:var(--dim)">顶部居中即 <code>targetLockGeometry()</code> 的实际位置，可观察与顶栏按钮/小地图/英雄属性栏的整体协调度</span>
+    </div>
+    <div class="stage-view">
+      <div class="stage bg-forest" id="stage"></div>
+    </div>
+  </div>
+
+  <!-- 方案对比速查表 -->
+  <section class="summary">
+    <h2>落地维度对比（均兼容 RpgHudLayout 位置/缩放/宽高比编辑 + 同步修复布局编辑器预览）</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:15%">方案</th>
+          <th style="width:16%">默认占比 (unit)</th>
+          <th style="width:24%">信息内容</th>
+          <th style="width:22%">核心亮点</th>
+          <th style="width:23%">适用场景</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><b>现状</b></td>
+          <td>0.68 × 0.115</td>
+          <td>血条、攻1、甲、攻2、英雄Lv</td>
+          <td><span class="bad">方图破圆框、无名无蓝、符号易乱码</span></td>
+          <td>当前线上版本</td>
+        </tr>
+        <tr>
+          <td><b>方案 A · 黑金猩红</b></td>
+          <td>0.68 × 0.132<br>(+Buff排 0.030)</td>
+          <td>名称、分类、血条+残影、蓝条、攻/甲(含加成/无敌)/速/护甲型、等级、Buff排</td>
+          <td><span class="ok">信息最全、圆形金属头像框、锁定/自动一眼分明</span></td>
+          <td>绝大多数 RPG 地图与 BOSS 战（默认推荐）</td>
+        </tr>
+        <tr>
+          <td><b>方案 B · 紧凑精简</b></td>
+          <td>0.64 × 0.105</td>
+          <td>名称(嵌血条)、血条+残影、攻/甲/速、等级</td>
+          <td><span class="ok">最省顶部空间</span>，保留清晰层次与掉血反馈</td>
+          <td>小屏手机、不喜欢顶部占面积的玩家</td>
+        </tr>
+        <tr>
+          <td><b>方案 C · 符文暗铜</b></td>
+          <td>0.68 × 0.132<br>(+Buff排 0.030)</td>
+          <td>同方案 A</td>
+          <td><span class="warn">与底部己方属性栏 100% 风格对称</span>，魔兽原味最浓</td>
+          <td>偏好经典 War3 暗金/硬派风格的玩家</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<script>
+const UNITS = {
+  hero: {
+    name: '恶魔猎手 · 伊利丹',
+    kind: 'hero', kindLabel: '英雄',
+    level: 12, isHero: true,
+    hp: 2170, maxHp: 2772, mp: 420, maxMp: 690,
+    atk1: '120-145', atkBonus: 24, atk2: null,
+    def: 18, defBonus: -4, invul: false,
+    speed: 350, armorType: '英雄甲',
+    avatar: 'demon',
+    buffs: [
+      {t:'火', pos:true, title:'献祭'},
+      {t:'闪', pos:true, title:'闪避光环'},
+      {t:'破', pos:false, title:'护甲削弱 -4'},
+      {t:'缓', pos:false, title:'冰霜减速'}
+    ]
+  },
+  boss: {
+    name: '深渊领主 · 玛诺洛斯',
+    kind: 'boss', kindLabel: '首领',
+    level: 25, isHero: false,
+    hp: 162400, maxHp: 240000, mp: 1850, maxMp: 2400,
+    atk1: '860-1040', atkBonus: 120, atk2: '720-810',
+    def: 65, defBonus: 10, invul: false,
+    speed: 310, armorType: '神圣甲',
+    avatar: 'boss',
+    buffs: [
+      {t:'狂', pos:true, title:'嗜血狂暴'},
+      {t:'盾', pos:true, title:'反伤外壳'},
+      {t:'毒', pos:false, title:'剧毒侵蚀'},
+      {t:'灼', pos:false, title:'烈焰灼烧'},
+      {t:'晕', pos:false, title:'重击眩晕'}
+    ]
+  },
+  creep: {
+    name: '森林巨魔狂战士',
+    kind: 'creep', kindLabel: '野怪',
+    level: 5, isHero: false,
+    hp: 540, maxHp: 820, mp: 0, maxMp: 0,
+    atk1: '34-42', atkBonus: 0, atk2: null,
+    def: 4, defBonus: 0, invul: false,
+    speed: 270, armorType: '中甲',
+    avatar: 'troll',
+    buffs: [
+      {t:'缓', pos:false, title:'冰霜减速'}
+    ]
+  },
+  invul: {
+    name: '圣骑士 · 乌瑟尔',
+    kind: 'hero', kindLabel: '英雄',
+    level: 10, isHero: true,
+    hp: 1480, maxHp: 1850, mp: 310, maxMp: 540,
+    atk1: '68-82', atkBonus: 12, atk2: null,
+    def: 14, defBonus: 6, invul: true,
+    speed: 320, armorType: '英雄甲',
+    avatar: 'paladin',
+    buffs: [
+      {t:'圣', pos:true, title:'圣盾无敌'},
+      {t:'光', pos:true, title:'专注光环'}
+    ]
+  }
+};
+
+const AVATAR_SVG = {
+  demon: `<svg viewBox="0 0 80 80"><defs><radialGradient id="gd" cx="50%" cy="35%" r="68%"><stop offset="0%" stop-color="#4e3170"/><stop offset="100%" stop-color="#140c1f"/></radialGradient></defs><rect width="80" height="80" fill="url(#gd)"/><path d="M14 28 C10 12 24 6 28 22 M66 28 C70 12 56 6 52 22" stroke="#2d2038" stroke-width="7" fill="none" stroke-linecap="round"/><ellipse cx="40" cy="44" rx="20" ry="23" fill="#c9a5d4"/><rect x="20" y="34" width="40" height="10" rx="4" fill="#18121f"/><ellipse cx="32" cy="39" rx="5" ry="2.6" fill="#52ff8f"/><ellipse cx="48" cy="39" rx="5" ry="2.6" fill="#52ff8f"/><path d="M16 78 C18 62 28 58 40 58 C52 58 62 62 64 78Z" fill="#2c1d3d"/></svg>`,
+  boss: `<svg viewBox="0 0 80 80"><defs><radialGradient id="gb" cx="50%" cy="32%" r="70%"><stop offset="0%" stop-color="#7c201d"/><stop offset="100%" stop-color="#190809"/></radialGradient></defs><rect width="80" height="80" fill="url(#gb)"/><path d="M12 18 L26 30 L18 38Z M68 18 L54 30 L62 38Z" fill="#d8b67b"/><ellipse cx="40" cy="45" rx="22" ry="22" fill="#4f6c3e"/><path d="M25 36 L36 40 L27 43Z M55 36 L44 40 L53 43Z" fill="#ff5e2b"/><path d="M29 56 Q40 49 51 56 L48 62 Q40 57 32 62Z" fill="#1a0909"/><path d="M31 58 L33 53 L36 58 M44 58 L47 53 L49 58" fill="#f7eed8"/></svg>`,
+  troll: `<svg viewBox="0 0 80 80"><defs><radialGradient id="gt" cx="50%" cy="35%" r="70%"><stop offset="0%" stop-color="#2e5a44"/><stop offset="100%" stop-color="#102018"/></radialGradient></defs><rect width="80" height="80" fill="url(#gt)"/><path d="M28 14 Q40 4 52 14 L50 28 L30 28Z" fill="#c9362e"/><ellipse cx="40" cy="45" rx="19" ry="21" fill="#4e8f65"/><circle cx="33" cy="41" r="3.5" fill="#ffe162"/><circle cx="47" cy="41" r="3.5" fill="#ffe162"/><path d="M29 53 L24 44 L33 50Z M51 53 L56 44 L47 50Z" fill="#f4ecd4"/><path d="M18 78 C20 64 28 60 40 60 C52 60 60 64 62 78Z" fill="#5e3e24"/></svg>`,
+  paladin: `<svg viewBox="0 0 80 80"><defs><radialGradient id="gp" cx="50%" cy="32%" r="70%"><stop offset="0%" stop-color="#8b6e32"/><stop offset="100%" stop-color="#1d1810"/></radialGradient></defs><rect width="80" height="80" fill="url(#gp)"/><ellipse cx="40" cy="42" rx="18" ry="21" fill="#ecc9a4"/><path d="M22 36 Q40 20 58 36 L55 24 Q40 12 25 24Z" fill="#d9dfe8"/><path d="M25 50 Q40 69 55 50 L50 66 Q40 73 30 66Z" fill="#dce2eb"/><circle cx="33" cy="40" r="2.8" fill="#2d4c7a"/><circle cx="47" cy="40" r="2.8" fill="#2d4c7a"/><path d="M14 78 C16 61 27 57 40 57 C53 57 64 61 66 78Z" fill="#d6ad4e"/></svg>`
+};
+
+const state = {
+  unitKey: 'hero',
+  hpFrac: 2170 / 2772,
+  trailFrac: 2170 / 2772,
+  side: 'right',
+  locked: true,
+  showMp: true,
+  showBuff: true,
+  bg: 'bg-forest',
+  wScale: 1,
+  hScale: 1,
+  view: 'grid',
+  hudScheme: 'A'
+};
+
+function curUnit(){ return UNITS[state.unitKey]; }
+function curHp(){ return Math.max(0, Math.round(curUnit().maxHp * state.hpFrac)); }
+
+function fmtBonus(val){
+  if (!val) return '';
+  return val > 0
+    ? `<span class="b-pos">+${val}</span>`
+    : `<span class="b-neg">${val}</span>`;
+}
+function fmtHp(n){ return n >= 100000 ? (n/10000).toFixed(1)+'万' : String(n); }
+
+function renderBuffs(u, cls){
+  if (!state.showBuff || !u.buffs.length) return '';
+  return `<div class="buff-row ${cls||''}">` +
+    u.buffs.map(b => `<div class="buff-ic ${b.pos?'pos':'neg'}" title="${b.title}">${b.t}</div>`).join('') +
+    `</div>`;
+}
+
+/* 0. 现状：1:1 还原 MeleeUIRpg.renderTargetLockHud */
+function buildCur(scale=1){
+  const u = curUnit();
+  const w = Math.round(456 * state.wScale * scale);
+  const h = Math.round(77 * state.hScale * scale);
+  const pad = Math.max(3, h * 0.10);
+  const port = Math.max(10, h - pad * 2);
+  const mainX = pad;
+  const mainW = Math.max(20, w - port - pad * 3);
+  const hpTop = h - (h * 0.55) - Math.max(9, h * 0.35);
+  const hpH = Math.max(9, h * 0.35);
+  const statTop = h - (h * 0.27) - (h * 0.14);
+  const unlockSz = Math.max(18 * scale, h * 0.28);
+  const vals = [
+    u.atk1,
+    String(u.def),
+    u.atk2 || '—',
+    u.isHero ? ('Lv' + u.level) : '—'
+  ];
+  const glyphs = ['⚔','⬟','✦','◈'];
+  const gColors = ['#ffbdbd','#f0d1bd','#c77aff','#c7d1ff'];
+
+  return `<div class="ep-wrap">
+    <div class="ep-cur" style="width:${w}px;height:${h}px">
+      <div class="cur-body">
+        <div class="cur-hp-bg" style="left:${mainX}px;top:${hpTop}px;width:${mainW}px;height:${hpH}px">
+          <div class="cur-hp-fill" style="width:calc(${(state.hpFrac*100).toFixed(2)}% - 2px)"></div>
+          <div class="cur-hp-txt" style="font-size:${Math.max(11, 13*scale)}px">${curHp()} / ${u.maxHp}</div>
+        </div>
+        <div class="cur-stats" style="left:${mainX}px;top:${statTop}px;width:${mainW}px;height:${h*0.26}px;font-size:${Math.max(10, 11.5*scale)}px">
+          ${vals.map((v,i)=>`<div class="cur-stat"><span style="color:${gColors[i]}">${glyphs[i]}</span><span style="color:#edf2f0">${v}</span></div>`).join('')}
+        </div>
+      </div>
+      <div class="cur-portrait" style="right:${pad}px;top:${pad}px;width:${port}px;height:${port}px">
+        <div class="portrait-art">${AVATAR_SVG[u.avatar]}</div>
+      </div>
+      ${state.locked ? `<div class="cur-unlock" data-unlock="1" title="取消目标锁定" style="right:${6*scale}px;top:${5*scale}px;width:${unlockSz}px;height:${unlockSz}px;font-size:${12*scale}px">×</div>` : ''}
+    </div>
+  </div>`;
+}
+
+/* 1. 方案 A：黑金猩红战牌 */
+function buildA(scale=1){
+  const u = curUnit();
+  const w = Math.round(466 * state.wScale * scale);
+  const hScale = state.hScale;
+  const pct = Math.round(state.hpFrac * 100);
+  const low = !u.invul && state.hpFrac <= 0.28;
+  const hasMp = state.showMp && u.maxMp > 0;
+  const mpPct = hasMp ? Math.round((u.mp / u.maxMp) * 100) : 0;
+
+  return `<div class="ep-wrap" style="transform:scale(${scale});transform-origin:top center">
+    <div class="ep-a-shell" style="width:${Math.round(466 * state.wScale)}px">
+      <div class="ep-a ${state.locked?'locked':''} ${state.side==='left'?'pos-left':''}" style="padding:${Math.round(7*hScale)}px 10px">
+        <div class="a-main" style="gap:${Math.max(3, Math.round(4.5*hScale))}px">
+          <div class="a-top">
+            <span class="a-tag ${u.kind}">${u.kindLabel}</span>
+            <span class="a-name">${u.name}</span>
+            ${state.locked
+              ? `<span class="a-lock-pill" data-unlock="1" title="点击取消锁定">锁定 ×</span>`
+              : `<span class="a-auto-pill">当前目标</span>`}
+          </div>
+
+          <div class="hp-track" style="height:${Math.round(20*hScale)}px">
+            <div class="hp-trail" style="width:${(state.trailFrac*100).toFixed(2)}%"></div>
+            <div class="hp-fill ${u.invul?'invul':(low?'low':'')}" style="width:${(state.hpFrac*100).toFixed(2)}%"></div>
+            <div class="hp-ticks"></div>
+            <div class="hp-sheen"></div>
+            <div class="hp-txt">
+              <span>${fmtHp(curHp())} / ${fmtHp(u.maxHp)}</span>
+              <span class="hp-pct">${u.invul ? '无敌' : pct + '%'}</span>
+            </div>
+          </div>
+
+          ${hasMp ? `<div class="mp-track">
+            <div class="mp-fill" style="width:${mpPct}%"></div>
+            <div class="mp-txt">${u.mp}/${u.maxMp}</div>
+          </div>` : ''}
+
+          <div class="chips">
+            <div class="chip"><span class="k atk">攻</span><span class="v">${u.atk1}${fmtBonus(u.atkBonus)}</span></div>
+            <div class="chip"><span class="k def">甲</span>${u.invul ? `<span class="v-invul">无敌</span>` : `<span class="v">${u.def}${fmtBonus(u.defBonus)}</span>`}</div>
+            <div class="chip"><span class="k spd">速</span><span class="v">${u.speed}</span></div>
+            <div class="chip"><span class="k typ">型</span><span class="v">${u.armorType}</span></div>
+          </div>
+        </div>
+
+        <div class="a-port-box" style="width:${Math.round(66*Math.min(1.18,hScale))}px;height:${Math.round(66*Math.min(1.18,hScale))}px">
+          <div class="a-port-ring" style="width:100%;height:100%">
+            <div class="a-port-inner"><div class="portrait-art">${AVATAR_SVG[u.avatar]}</div></div>
+          </div>
+          <div class="a-lv">Lv.${u.level}</div>
+        </div>
+      </div>
+      ${renderBuffs(u, state.side==='left'?'pos-left':'')}
+    </div>
+  </div>`;
+}
+
+/* 2. 方案 B：紧凑精简战条 */
+function buildB(scale=1){
+  const u = curUnit();
+  const hScale = state.hScale;
+  const low = !u.invul && state.hpFrac <= 0.28;
+
+  return `<div class="ep-wrap" style="transform:scale(${scale});transform-origin:top center">
+    <div style="width:${Math.round(442 * state.wScale)}px">
+      <div class="ep-b ${state.locked?'locked':''} ${state.side==='left'?'pos-left':''}" style="padding:${Math.round(5*hScale)}px 9px">
+        <div class="b-main">
+          <div class="hp-track" style="height:${Math.round(21*hScale)}px">
+            <div class="hp-trail" style="width:${(state.trailFrac*100).toFixed(2)}%"></div>
+            <div class="hp-fill ${u.invul?'invul':(low?'low':'')}" style="width:${(state.hpFrac*100).toFixed(2)}%"></div>
+            <div class="hp-sheen"></div>
+            <div class="hp-txt">
+              <span class="b-hp-name">${u.name}</span>
+              <span class="b-hp-num">${fmtHp(curHp())}/${fmtHp(u.maxHp)}</span>
+            </div>
+          </div>
+          <div class="b-bottom">
+            <div class="b-chips">
+              <div class="chip"><span class="k atk">攻</span><span class="v">${u.atk1}${fmtBonus(u.atkBonus)}</span></div>
+              <div class="chip"><span class="k def">甲</span>${u.invul ? `<span class="v-invul">无敌</span>` : `<span class="v">${u.def}${fmtBonus(u.defBonus)}</span>`}</div>
+              <div class="chip"><span class="k spd">速</span><span class="v">${u.speed}</span></div>
+            </div>
+            ${state.locked ? `<span class="b-unlock" data-unlock="1" title="取消锁定">解锁 ×</span>` : ''}
+          </div>
+        </div>
+
+        <div class="b-port" style="width:${Math.round(48*Math.min(1.18,hScale))}px;height:${Math.round(48*Math.min(1.18,hScale))}px">
+          <div class="b-port-ring" style="width:100%;height:100%">
+            <div class="b-port-in"><div class="portrait-art">${AVATAR_SVG[u.avatar]}</div></div>
+          </div>
+          <div class="b-lv">${u.level}</div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* 3. 方案 C：War3 符文暗铜风 */
+function buildC(scale=1){
+  const u = curUnit();
+  const hScale = state.hScale;
+  const pct = Math.round(state.hpFrac * 100);
+  const low = !u.invul && state.hpFrac <= 0.28;
+  const hasMp = state.showMp && u.maxMp > 0;
+  const mpPct = hasMp ? Math.round((u.mp / u.maxMp) * 100) : 0;
+
+  return `<div class="ep-wrap" style="transform:scale(${scale});transform-origin:top center">
+    <div class="ep-c-shell" style="width:${Math.round(466 * state.wScale)}px">
+      <div class="ep-c ${state.locked?'locked':''} ${state.side==='left'?'pos-left':''}" style="padding:${Math.round(7*hScale)}px 10px">
+        <i class="rivet r1"></i><i class="rivet r2"></i><i class="rivet r3"></i><i class="rivet r4"></i>
+        <div class="c-main">
+          <div class="c-top">
+            <span class="c-name">${u.name}</span>
+            <span class="c-type">${u.kindLabel} · ${u.armorType}</span>
+            ${state.locked ? `<span class="c-lock" data-unlock="1">锁定 ×</span>` : ''}
+          </div>
+          <div class="hp-track" style="height:${Math.round(19*hScale)}px">
+            <div class="hp-trail" style="width:${(state.trailFrac*100).toFixed(2)}%"></div>
+            <div class="hp-fill ${u.invul?'invul':(low?'low':'')}" style="width:${(state.hpFrac*100).toFixed(2)}%"></div>
+            <div class="hp-ticks"></div>
+            <div class="hp-sheen"></div>
+            <div class="hp-txt">
+              <span>HP ${fmtHp(curHp())} / ${fmtHp(u.maxHp)}</span>
+              <span class="hp-pct">${u.invul ? '无敌' : pct + '%'}</span>
+            </div>
+          </div>
+          ${hasMp ? `<div class="mp-track"><div class="mp-fill" style="width:${mpPct}%"></div></div>` : ''}
+          <div class="c-stats">
+            <div class="c-cell"><span class="k">攻</span><span class="v">${u.atk1}${fmtBonus(u.atkBonus)}</span></div>
+            <div class="c-cell"><span class="k">护</span>${u.invul ? `<span class="v-invul">无敌</span>` : `<span class="v">${u.def}${fmtBonus(u.defBonus)}</span>`}</div>
+            <div class="c-cell"><span class="k">速</span><span class="v">${u.speed}</span></div>
+            <div class="c-cell"><span class="k">等</span><span class="v">Lv.${u.level}</span></div>
+          </div>
+        </div>
+
+        <div class="c-port" style="width:${Math.round(64*Math.min(1.18,hScale))}px">
+          <div class="c-port-in"><div class="portrait-art">${AVATAR_SVG[u.avatar]}</div></div>
+          <div class="c-lv">Lv${u.level}</div>
+        </div>
+      </div>
+      ${renderBuffs(u, state.side==='left'?'pos-left':'')}
+    </div>
+  </div>`;
+}
+
+function renderGrid(flash){
+  const boxes = [
+    ['boxCur', buildCur(1)],
+    ['boxA', buildA(1)],
+    ['boxB', buildB(1)],
+    ['boxC', buildC(1)]
+  ];
+  boxes.forEach(([id, html]) => {
+    const el = document.getElementById(id);
+    el.className = 'canvas-box ' + state.bg;
+    el.innerHTML = html;
+    if (flash) {
+      const w = el.querySelector('.ep-wrap');
+      if (w) w.classList.add('ep-hit-flash');
+    }
+  });
+}
+
+function renderHud(flash){
+  const st = document.getElementById('stage');
+  st.className = 'stage ' + state.bg;
+  const W = 2400, H = 1080, s = 1080;
+  const b = (x,y,w,h) => `left:${x}px;top:${H-y-h}px;width:${w}px;height:${h}px`;
+  const c = (cx,cy,r) => `left:${cx-r}px;top:${H-cy-r}px;width:${r*2}px;height:${r*2}px`;
+
+  // 真实 targetLockGeometry 顶部居中位置
+  const lockScale = 1.60;
+  const panelHtml = state.hudScheme === 'cur' ? buildCur(lockScale)
+    : state.hudScheme === 'A' ? buildA(lockScale)
+    : state.hudScheme === 'B' ? buildB(lockScale)
+    : buildC(lockScale);
+
+  st.innerHTML = `
+    <div class="river"></div>
+    <div class="hero-dot"></div>
+    <div class="enemy-dot"></div>
+
+    <!-- 小地图 -->
+    <div class="hud-pn" style="${b(W*0.014, H-H*0.022-s*0.315, Math.min(W*0.155,s*0.32), s*0.315)};background:linear-gradient(135deg,#1d2e1b,#3b3320)">小地图</div>
+
+    <!-- 顶栏左右 -->
+    <div class="hud-pn pill" style="${b(W*0.178, H-H*0.022-s*0.068, s*0.088, s*0.068)}">任务</div>
+    <div class="hud-pn pill slate" style="${b(W*0.178+s*0.097, H-H*0.022-s*0.068, s*0.082, s*0.068)}">盟友</div>
+    <div class="hud-pn pill teal" style="${b(W*0.178+s*0.188, H-H*0.022-s*0.068, s*0.102, s*0.068)}">视距1.0</div>
+
+    <div class="hud-pn pill slate" style="${b(W-W*0.014-s*0.60, H-H*0.022-s*0.068, s*0.132, s*0.068)};color:#ffd35e">金:1250</div>
+    <div class="hud-pn pill slate" style="${b(W-W*0.014-s*0.46, H-H*0.022-s*0.068, s*0.108, s*0.068)};color:#74e08a">木:340</div>
+    <div class="hud-pn pill teal" style="${b(W-W*0.014-s*0.23, H-H*0.022-s*0.068, s*0.098, s*0.068)}">藏面板</div>
+    <div class="hud-pn pill" style="${b(W-W*0.014-s*0.122, H-H*0.022-s*0.068, s*0.122, s*0.068)}">菜单</div>
+
+    <!-- 敌方属性面板（顶部居中真实位置） -->
+    <div style="position:absolute;left:50%;top:32px;transform:translateX(-50%);z-index:20">${panelHtml}</div>
+
+    <!-- 悬浮球 -->
+    <div class="hud-ball" style="${c(0.055*W, 0.56*H, 62)}">RPG</div>
+
+    <!-- 左下摇杆 -->
+    <div style="position:absolute;${c(W*0.112, H*0.225, s*0.13)};border-radius:50%;border:3px solid rgba(226,187,98,.62);background:rgba(12,18,26,.36)"></div>
+    <div style="position:absolute;${c(W*0.112+42, H*0.225+36, s*0.046)};border-radius:50%;background:radial-gradient(circle at 35% 30%,#f5da92,#bf8e32);border:2px solid #fff0be"></div>
+
+    <!-- 底部己方属性栏（用来看上下风格呼应） -->
+    <div class="hud-pn" style="${b(W*0.375-s*0.33, s*0.018, s*0.66, s*0.185)};justify-content:flex-start;padding:12px;gap:16px;align-items:stretch">
+      <div style="width:146px;border:3px solid #d9b55c;border-radius:8px;overflow:hidden;flex:none">${AVATAR_SVG.paladin}</div>
+      <div style="flex:1;display:flex;flex-direction:column;justify-content:space-between;padding:4px 6px">
+        <div style="font-size:26px;color:#ffe6a0;text-align:center">阿尔萨斯 Lv12</div>
+        <div style="height:24px;border-radius:999px;background:#0a140f;overflow:hidden;position:relative">
+          <div style="width:86%;height:100%;background:linear-gradient(90deg,#1ea85a,#3ad67c)"></div>
+          <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:17px;color:#fff">HP 1850 / 2150</div>
+        </div>
+        <div style="height:20px;border-radius:999px;background:#09111e;overflow:hidden;position:relative">
+          <div style="width:72%;height:100%;background:linear-gradient(90deg,#2572d6,#4ca8ff)"></div>
+          <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:15px;color:#e6f4ff">MP 540 / 750</div>
+        </div>
+        <div style="display:flex;justify-content:space-around;font-size:21px;color:#f5e5ba">
+          <span>攻 78-92+14</span><span>护 12+4</span><span style="color:#ffd84d">主·力42</span><span>敏24</span><span>智26</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右下战斗球 -->
+    <div class="hud-orb atk" style="${c(W-s*0.195, s*0.182, s*0.098)}">攻击</div>
+    <div class="hud-orb" style="${c(W-s*0.195-s*0.30, s*0.182-s*0.03, s*0.058)}">Q</div>
+    <div class="hud-orb" style="${c(W-s*0.195-s*0.27, s*0.182+s*0.13, s*0.058)}">W</div>
+    <div class="hud-orb" style="${c(W-s*0.195-s*0.16, s*0.182+s*0.25, s*0.058)}">E</div>
+    <div class="hud-orb" style="${c(W-s*0.195+s*0.01, s*0.182+s*0.30, s*0.065)}">R</div>
+  `;
+  if (flash) {
+    const w = st.querySelector('.ep-wrap');
+    if (w) w.classList.add('ep-hit-flash');
+  }
+  fitStage();
+}
+
+function fitStage(){
+  const v = document.querySelector('.stage-view');
+  const st = document.getElementById('stage');
+  if (v && st && v.clientWidth > 0) {
+    st.style.transform = `scale(${v.clientWidth / 2400})`;
+  }
+}
+
+function renderAll(flash=false){
+  renderGrid(flash);
+  if (state.view === 'hud') renderHud(flash);
+}
+
+let trailTimer = null;
+function applyDamage(deltaFrac){
+  if (curUnit().invul) {
+    renderAll(true);
+    return;
+  }
+  const prev = state.hpFrac;
+  state.hpFrac = Math.max(0.03, state.hpFrac - deltaFrac);
+  state.trailFrac = Math.max(state.trailFrac, prev);
+  renderAll(true);
+  clearTimeout(trailTimer);
+  trailTimer = setTimeout(() => {
+    state.trailFrac = state.hpFrac;
+    document.querySelectorAll('.hp-trail').forEach(el => {
+      el.style.width = (state.trailFrac * 100).toFixed(2) + '%';
+    });
+  }, 240);
+}
+
+/* 事件绑定 */
+document.getElementById('segUnit').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#segUnit button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');
+  state.unitKey = b.dataset.u;
+  const u = curUnit();
+  state.hpFrac = u.hp / u.maxHp;
+  state.trailFrac = state.hpFrac;
+  renderAll();
+});
+
+document.getElementById('segSide').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#segSide button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');
+  state.side = b.dataset.side;
+  renderAll();
+});
+
+document.getElementById('segLock').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#segLock button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');
+  state.locked = b.dataset.lock === '1';
+  renderAll();
+});
+
+document.getElementById('segBg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#segBg button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');
+  state.bg = b.dataset.bg;
+  renderAll();
+});
+
+document.getElementById('chkMp').addEventListener('change', e => { state.showMp = e.target.checked; renderAll(); });
+document.getElementById('chkBuff').addEventListener('change', e => { state.showBuff = e.target.checked; renderAll(); });
+
+document.getElementById('rngW').addEventListener('input', e => {
+  state.wScale = Number(e.target.value) / 100;
+  document.getElementById('valW').textContent = e.target.value + '%';
+  renderAll();
+});
+document.getElementById('rngH').addEventListener('input', e => {
+  state.hScale = Number(e.target.value) / 100;
+  document.getElementById('valH').textContent = e.target.value + '%';
+  renderAll();
+});
+
+document.getElementById('btnHit').addEventListener('click', () => applyDamage(0.12));
+document.getElementById('btnCrit').addEventListener('click', () => applyDamage(0.32));
+document.getElementById('btnHeal').addEventListener('click', () => {
+  state.hpFrac = 1; state.trailFrac = 1; renderAll();
+});
+
+document.querySelectorAll('.vtab').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.vtab').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');
+  state.view = b.dataset.view;
+  document.getElementById('gridShell').classList.toggle('off', state.view !== 'grid');
+  document.getElementById('hudShell').classList.toggle('on', state.view === 'hud');
+  if (state.view === 'hud') renderHud();
+}));
+
+document.getElementById('segHudScheme').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#segHudScheme button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');
+  state.hudScheme = b.dataset.s;
+  renderHud();
+});
+
+// 点击面板里的解锁按钮直接切换为自动目标，体验交互
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-unlock]')) {
+    state.locked = false;
+    document.querySelectorAll('#segLock button').forEach(x => x.classList.toggle('on', x.dataset.lock === '0'));
+    renderAll();
+  }
+});
+
+window.addEventListener('resize', fitStage);
+renderAll();
+</script>
+</body>
+</html>

@@ -123,6 +123,11 @@ public final class LayeredDataSource implements DataSource {
 		return this.data.graphicsIndependent();
 	}
 
+	@Override
+	public List<DataSource> mapOverrides() {
+		return this.data.mapOverrides();
+	}
+
 	/** The graphics a data source shows: its own when it is layered, else Classic. */
 	public static GraphicsSet graphicsOf(final DataSource data) {
 		return data instanceof LayeredDataSource ? ((LayeredDataSource) data).graphics : GraphicsSet.CLASSIC;

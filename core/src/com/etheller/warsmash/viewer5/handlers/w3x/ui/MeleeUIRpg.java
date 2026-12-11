@@ -43,6 +43,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CGameplayConstants;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CItem;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitClassification;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityCategory;
@@ -72,6 +73,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorRpgApproach;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorRpgIdle;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorCategory;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CDefenseType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.CUnitAttack;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceType;
@@ -403,6 +405,9 @@ final class MeleeUIRpg {
 	private final float lookReturnLerp = 7.5f;
 	private RenderUnit followedRender;
 	private CUnit manualLockedEnemy;
+	private CUnit targetTrailUnit;
+	private float targetHpTrailFrac = 1f;
+	private float targetTrailHoldSec;
 	private boolean viewingWarehouseBag;
 	private int skillPage;
 	private boolean lootDrawerOpen;
@@ -630,6 +635,9 @@ final class MeleeUIRpg {
 		resetAutoChase();
 		this.automaticSwing = false;
 		this.manualLockedEnemy = null;
+		this.targetTrailUnit = null;
+		this.targetHpTrailFrac = 1f;
+		this.targetTrailHoldSec = 0f;
 		this.nextAutoScanTick = 0;
 		this.autoAttackTarget = null;
 		this.pendingAttackAbility = null;
@@ -811,9 +819,14 @@ final class MeleeUIRpg {
 		final float lockW = this.targetLockGeometry[2];
 		final float lockH = this.targetLockGeometry[3];
 		this.targetLockRect.set(this.targetLockGeometry[0], this.targetLockGeometry[1], lockW, lockH);
-			final float unlockSz = Math.max(s * 0.026f, lockH * 0.28f);
-			this.targetUnlockBtn.set((this.targetLockRect.x + lockW) - unlockSz - (s * 0.010f * lockSc),
-					(this.targetLockRect.y + lockH) - unlockSz - (s * 0.009f), unlockSz, unlockSz);
+		final float lockPad = Math.max(3f, lockH * 0.085f);
+		final float lockPortSz = Math.max(1f, lockH - (lockPad * 2f));
+		final float lockMainW = Math.max(1f, lockW - lockPortSz - (lockPad * 3.2f));
+		final float lockRowH = Math.max(10f, (lockH - (lockPad * 2f)) * 0.24f);
+		final float unlockW = Math.min(lockMainW * 0.32f, Math.max(lockRowH * 2.5f, s * 0.068f * lockSc));
+		final float unlockH = Math.max(lockRowH * 0.92f, s * 0.022f * lockSc);
+		this.targetUnlockBtn.set((this.targetLockRect.x + lockPad + lockMainW) - unlockW,
+				(this.targetLockRect.y + lockH) - lockPad - unlockH, unlockW, unlockH);
 		final float recW = s * 0.21f;
 		final float recH = s * 0.052f;
 		this.recenterCamBtn.set((w * 0.5f) - (recW * 0.5f), h - (s * 0.230f), recW, recH);
@@ -1091,12 +1104,16 @@ final class MeleeUIRpg {
 			this.attackPending = false;
 			this.spellPending = false;
 			this.manualLockedEnemy = null;
+		this.targetTrailUnit = null;
+		this.targetHpTrailFrac = 1f;
+		this.targetTrailHoldSec = 0f;
 			this.lastAttackTarget = null;
 			this.autoAttackTarget = null;
 			this.pendingAttackAbility = null;
 			this.nextAutoScanTick = 0;
 		}
 		validateManualLockedEnemy(unit);
+		updateTargetHpTrail(Math.min(0.1f, Math.max(0f, deltaTime)));
 		final long now = System.nanoTime();
 		trackPendingOrders(unit, now);
 		if (!this.shop.isOpen()) {
@@ -1397,6 +1414,9 @@ final class MeleeUIRpg {
 				&& this.targetLockRect.contains(x, y)) {
 			if (this.targetUnlockBtn.contains(x, y)) {
 				this.manualLockedEnemy = null;
+		this.targetTrailUnit = null;
+		this.targetHpTrailFrac = 1f;
+		this.targetTrailHoldSec = 0f;
 				cancelApproach();
 				showToast("已取消目标锁定");
 				hapticTap();
@@ -3168,6 +3188,38 @@ final class MeleeUIRpg {
 		}
 	}
 
+	private void updateTargetHpTrail(final float dt) {
+		final CUnit locked = targetLockDisplayUnit();
+		if (locked == null) {
+			this.targetTrailUnit = null;
+			this.targetHpTrailFrac = 1f;
+			this.targetTrailHoldSec = 0f;
+			return;
+		}
+		final float hpFrac = clamp(locked.getLife() / Math.max(1f, locked.getMaximumLife()), 0f, 1f);
+		if (locked != this.targetTrailUnit) {
+			this.targetTrailUnit = locked;
+			this.targetHpTrailFrac = hpFrac;
+			this.targetTrailHoldSec = 0.22f;
+			return;
+		}
+		if (hpFrac > this.targetHpTrailFrac) {
+			this.targetHpTrailFrac = hpFrac;
+			this.targetTrailHoldSec = 0.22f;
+		}
+		else if (hpFrac < this.targetHpTrailFrac) {
+			if (this.targetTrailHoldSec > 0f) {
+				this.targetTrailHoldSec = Math.max(0f, this.targetTrailHoldSec - dt);
+			}
+			else {
+				this.targetHpTrailFrac = Math.max(hpFrac, this.targetHpTrailFrac - (dt * 0.65f));
+			}
+		}
+		else {
+			this.targetTrailHoldSec = 0.22f;
+		}
+	}
+
 	private CUnit resolveActiveAttackTarget(final CUnit caster) {
 		if ((caster == null) || caster.isDead() || caster.isHidden()) {
 			return null;
@@ -3717,47 +3769,339 @@ final class MeleeUIRpg {
 			return;
 		}
 		final Rect r = this.targetLockRect;
-		drawPill(batch, r, 0.075f, 0.065f, 0.075f, 0.96f * a, TINT_DANGER[0], TINT_DANGER[1], TINT_DANGER[2], 0.88f * a);
-		final float pad = Math.max(3f, r.h * 0.10f);
-		final float portraitSz = Math.max(1f, r.h - (pad * 2f));
+		final boolean isManual = (locked == this.manualLockedEnemy);
+		final float radius = Math.min(r.h * 0.24f, Math.max(6f, this.unit * 0.015f));
+
+		// Scheme A · Black-Gold & Crimson War Card: dark obsidian-plum surface with gold or crimson-locked border.
+		if (isManual) {
+			final float glow = Math.max(2f, this.unit * 0.0035f);
+			fillRoundRect(batch, r.x - glow, r.y - glow, r.w + (glow * 2f), r.h + (glow * 2f), radius + glow,
+					TINT_DANGER[0], TINT_DANGER[1], TINT_DANGER[2], 0.24f * a);
+		}
+		drawTintedPanel(batch, r, radius, 0.095f, 0.085f, 0.115f, 0.95f * a,
+				isManual ? TINT_DANGER[0] : TINT_GOLD[0],
+				isManual ? TINT_DANGER[1] : TINT_GOLD[1],
+				isManual ? TINT_DANGER[2] : TINT_GOLD[2],
+				(isManual ? 0.94f : 0.78f) * a);
+
+		final float pad = Math.max(3f, r.h * 0.085f);
+		final float innerH = Math.max(8f, r.h - (pad * 2f));
+		final float portraitSz = Math.max(1f, innerH);
+		final float portR = portraitSz * 0.5f;
+		final float portCx = (r.x + r.w) - pad - portR;
+		final float portCy = r.y + (r.h * 0.5f);
+
+		// Right circular metallic portrait with double ring & bottom level badge.
+		drawCircle(batch, this.disc, portCx, portCy - (this.unit * 0.002f), portR * 1.05f, 0f, 0f, 0f, 0.42f * a);
+		drawCircle(batch, this.disc, portCx, portCy, portR,
+				isManual ? TINT_DANGER[0] : TINT_GOLD[0],
+				isManual ? TINT_DANGER[1] : TINT_GOLD[1],
+				isManual ? TINT_DANGER[2] : TINT_GOLD[2], 0.95f * a);
+		drawCircle(batch, this.disc, portCx, portCy, portR * 0.90f, 0.08f, 0.06f, 0.05f, 0.98f * a);
 		final Texture icon = unitIconTexture(locked);
 		if (icon != null) {
-			batch.setColor(1f, 1f, 1f, a);
-			batch.draw(icon, r.x + r.w - pad - portraitSz, r.y + pad, portraitSz, portraitSz);
+			drawRoundIcon(batch, icon, portCx, portCy, portR * 0.85f, 0f, 1f, 1f, 1f, a);
 		}
+		drawCircle(batch, this.ring, portCx, portCy, portR * 0.92f,
+				isManual ? 1f : TINT_GOLD[0], isManual ? 0.72f : TINT_GOLD[1], isManual ? 0.56f : TINT_GOLD[2],
+				0.92f * a);
+
+		final int unitLevel = targetUnitLevel(locked);
+		if (unitLevel > 0) {
+			final String lvText = "Lv." + unitLevel;
+			final float lvH = Math.max(8f, portraitSz * 0.24f);
+			final float lvW = Math.min(portraitSz * 1.04f, Math.max(lvH * 2.1f, textWidth(lvText, lvH * 0.72f) + (lvH * 0.7f)));
+			final float lvX = portCx - (lvW * 0.5f);
+			final float lvY = (portCy - portR) - (lvH * 0.12f);
+			fillRoundRect(batch, lvX - 1f, lvY - 1f, lvW + 2f, lvH + 2f, (lvH + 2f) * 0.5f,
+					TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], 0.94f * a);
+			fillRoundRect(batch, lvX, lvY, lvW, lvH, lvH * 0.5f, 0.12f, 0.09f, 0.06f, 0.96f * a);
+			drawCenteredText(batch, lvText, portCx, lvY + (lvH * 0.5f), lvH * 0.72f, lvW - 4f,
+					1f, 0.86f, 0.46f, a);
+		}
+
+		// Left main area: 3 crisp rows (Title + Lock Pill | HP + Optional MP | 4 Stat Chips).
 		final float mainX = r.x + pad;
-		final float mainW = Math.max(1f, r.w - portraitSz - (pad * 3f));
-		final float hpY = r.y + (r.h * 0.55f);
-		final float hpH = Math.max(9f, r.h * 0.35f);
-		final float hpFrac = clamp(locked.getLife() / Math.max(1f, locked.getMaximumLife()), 0f, 1f);
-		drawRect(batch, mainX, hpY, mainW, hpH, 0.12f, 0.07f, 0.08f, 0.98f * a);
-		fillRoundRect(batch, mainX + 1f, hpY + 1f, Math.max(0f, (mainW - 2f) * hpFrac), hpH - 2f, hpH * 0.12f,
-				0.78f, 0.12f, 0.16f, 1f * a);
-		drawCenteredText(batch, Math.round(locked.getLife()) + " / " + locked.getMaximumLife(), mainX + (mainW * 0.5f),
-				hpY + (hpH * 0.52f), this.unit * 0.016f, mainW * 0.96f, 1f, 0.97f, 0.94f, a);
-		final float statsY = r.y + (r.h * 0.27f);
-		final float statW = mainW * 0.25f;
-		final List<CUnitAttack> attacks = locked.getCurrentAttacks();
-		final String[] values = new String[4];
-		values[0] = attacks.isEmpty() ? "—" : attacks.get(0).getMinDamageDisplay() + "-" + attacks.get(0).getMaxDamageDisplay();
-		values[1] = Integer.toString(locked.getCurrentDefenseDisplay());
-		values[2] = attacks.size() < 2 ? "—" : attacks.get(1).getMinDamageDisplay() + "-" + attacks.get(1).getMaxDamageDisplay();
-		values[3] = locked.isHero() && (locked.getHeroData() != null)
-				? "Lv" + locked.getHeroData().getHeroLevel() : "—";
-		final String[] glyphs = { "⚔", "⬟", "✦", "◈" };
-		for (int i = 0; i < values.length; i++) {
-			final float cx = mainX + (statW * (i + 0.5f));
-			drawCenteredText(batch, glyphs[i], cx - (statW * 0.28f), statsY, this.unit * 0.014f, statW * 0.30f,
-					(i == 0) ? 1f : (i == 1) ? 0.94f : 0.78f, (i == 2) ? 0.48f : 0.82f,
-					(i > 1) ? 1f : 0.74f, a);
-			drawCenteredText(batch, values[i], cx + (statW * 0.12f), statsY, this.unit * 0.0125f, statW * 0.72f,
-					0.93f, 0.95f, 0.94f, a);
+		final float mainW = Math.max(1f, r.w - portraitSz - (pad * 3.2f));
+		final float rowGap = Math.max(2f, innerH * 0.045f);
+		final float topH = innerH * 0.24f;
+		final float topY = (r.y + r.h) - pad - topH;
+		final float chipH = innerH * 0.26f;
+		final float chipY = r.y + pad;
+		final float midBottom = chipY + chipH + rowGap;
+		final float midTop = topY - rowGap;
+		final float midH = Math.max(8f, midTop - midBottom);
+
+		// 1) Top Row: Classification tag + Target Name + Independent Lock / Auto pill.
+		final boolean isHero = locked.isHero() && (locked.getHeroData() != null);
+		final boolean isBoss = !isHero && ((unitLevel >= 10)
+				|| ((locked.getClassifications() != null)
+						&& (locked.getClassifications().contains(CUnitClassification.GIANT)
+								|| locked.getClassifications().contains(CUnitClassification.ANCIENT))));
+		final String tagLabel = isHero ? "英雄" : (isBoss ? "首领" : (locked.isBuilding() ? "建筑" : "敌方"));
+		final float tagW = Math.min(mainW * 0.18f, Math.max(topH * 1.7f, this.unit * 0.042f));
+		final float tagR = topH * 0.26f;
+		if (isHero) {
+			fillRoundRect(batch, mainX, topY, tagW, topH, tagR, 0.86f, 0.66f, 0.22f, 0.96f * a);
+			drawCenteredText(batch, tagLabel, mainX + (tagW * 0.5f), topY + (topH * 0.5f), topH * 0.66f, tagW - 3f,
+					0.13f, 0.08f, 0.02f, a);
 		}
-		if (locked == this.manualLockedEnemy) {
-			drawCircle(batch, this.disc, this.targetUnlockBtn.cx(), this.targetUnlockBtn.cy(), this.targetUnlockBtn.w * 0.5f,
-					0.26f, 0.10f, 0.12f, 0.92f * a);
-			drawCenteredText(batch, "×", this.targetUnlockBtn.cx(), this.targetUnlockBtn.cy(), this.unit * 0.015f,
-					this.targetUnlockBtn.w * 0.8f, 1f, 0.88f, 0.88f, a);
+		else if (isBoss) {
+			fillRoundRect(batch, mainX, topY, tagW, topH, tagR, 0.78f, 0.18f, 0.22f, 0.96f * a);
+			drawCenteredText(batch, tagLabel, mainX + (tagW * 0.5f), topY + (topH * 0.5f), topH * 0.66f, tagW - 3f,
+					1f, 0.95f, 0.95f, a);
+		}
+		else {
+			fillRoundRect(batch, mainX, topY, tagW, topH, tagR, 0.22f, 0.26f, 0.32f, 0.90f * a);
+			drawCenteredText(batch, tagLabel, mainX + (tagW * 0.5f), topY + (topH * 0.5f), topH * 0.66f, tagW - 3f,
+					0.84f, 0.89f, 0.94f, a);
+		}
+
+		final float pillW = this.targetUnlockBtn.w;
+		final float pillH = topH;
+		final float pillX = (mainX + mainW) - pillW;
+		if (isManual) {
+			fillRoundRect(batch, pillX - 1f, topY - 1f, pillW + 2f, pillH + 2f, (pillH + 2f) * 0.5f,
+					TINT_DANGER[0], TINT_DANGER[1], TINT_DANGER[2], 0.88f * a);
+			fillRoundRect(batch, pillX, topY, pillW, pillH, pillH * 0.5f, 0.44f, 0.11f, 0.14f, 0.95f * a);
+			drawCenteredText(batch, "锁定 ×", pillX + (pillW * 0.5f), topY + (pillH * 0.5f), pillH * 0.64f, pillW - 4f,
+					1f, 0.86f, 0.88f, a);
+		}
+		else {
+			fillRoundRect(batch, pillX, topY, pillW, pillH, pillH * 0.5f, 0.16f, 0.18f, 0.22f, 0.72f * a);
+			drawCenteredText(batch, "当前目标", pillX + (pillW * 0.5f), topY + (pillH * 0.5f), pillH * 0.58f, pillW - 4f,
+					0.74f, 0.80f, 0.86f, 0.92f * a);
+		}
+
+		final float namePad = Math.max(4f, pad * 0.7f);
+		final float nameX = mainX + tagW + namePad;
+		final float nameMaxW = Math.max(12f, (pillX - namePad) - nameX);
+		final String rawName = isHero && (locked.getHeroData().getProperName() != null)
+				&& !locked.getHeroData().getProperName().isEmpty()
+						? locked.getHeroData().getProperName() : locked.getName();
+		final String displayName = (rawName == null || rawName.isEmpty()) ? "敌方目标" : rawName;
+		drawCenteredText(batch, displayName, nameX + (nameMaxW * 0.5f), topY + (topH * 0.5f), topH * 0.78f, nameMaxW,
+				1f, 0.95f, 0.86f, a);
+
+		// 2) Middle Row: Custom-Colored HP Bar (with smooth damage trail & sheen) + optional thin MP bar.
+		final boolean hasMp = locked.getMaximumMana() > 0;
+		final float mpH = hasMp ? Math.max(3.5f, midH * 0.24f) : 0f;
+		final float mpGap = hasMp ? Math.max(1.5f, innerH * 0.028f) : 0f;
+		final float hpY = hasMp ? (midBottom + mpH + mpGap) : midBottom;
+		final float hpH = Math.max(6f, midTop - hpY);
+		final float hpRad = Math.min(hpH * 0.32f, 6f);
+		final float hpFrac = clamp(locked.getLife() / Math.max(1f, locked.getMaximumLife()), 0f, 1f);
+		final float trailFrac = clamp(Math.max(hpFrac, this.targetHpTrailFrac), 0f, 1f);
+
+		// Recessed HP track.
+		fillRoundRect(batch, mainX - 1f, hpY - 1f, mainW + 2f, hpH + 2f, hpRad + 1f,
+				0.28f, 0.22f, 0.24f, 0.55f * a);
+		fillRoundRect(batch, mainX, hpY, mainW, hpH, hpRad, 0.09f, 0.04f, 0.05f, 0.98f * a);
+
+		// Smooth gold-amber trailing damage ghost bar.
+		final float innerBarW = Math.max(0f, mainW - 2f);
+		if (trailFrac > hpFrac + 0.004f) {
+			fillRoundRect(batch, mainX + 1f, hpY + 1f, innerBarW * trailFrac, Math.max(1f, hpH - 2f),
+					Math.max(0f, hpRad - 1f), 0.96f, 0.76f, 0.34f, 0.92f * a);
+		}
+
+		// Custom HP bar color from RpgHealthBarPalette.TARGET_PANEL (golden override when invulnerable).
+		final boolean invul = locked.isInvulnerable();
+		final RtsOverlayState state = RtsOverlayState.get();
+		final int hpRgb = invul ? 0xFFE8BA3C
+				: RpgHealthBarPalette.colorAt(
+						state.rpgHealthBarColor(RpgHealthBarPalette.TARGET_PANEL, RpgHealthBarPalette.LOW),
+						state.rpgHealthBarColor(RpgHealthBarPalette.TARGET_PANEL, RpgHealthBarPalette.MID),
+						state.rpgHealthBarColor(RpgHealthBarPalette.TARGET_PANEL, RpgHealthBarPalette.HIGH),
+						hpFrac);
+		float hpR = ((hpRgb >>> 16) & 0xFF) / 255f;
+		float hpG = ((hpRgb >>> 8) & 0xFF) / 255f;
+		float hpB = (hpRgb & 0xFF) / 255f;
+		if (!invul && (hpFrac <= 0.28f)) {
+			final float pulse = 0.5f + (0.5f * (float) Math.sin(this.hudAnimTime * 5.8f));
+			hpR = Math.min(1f, hpR + (0.14f * pulse));
+			hpG = Math.min(1f, hpG + (0.08f * pulse));
+			hpB = Math.min(1f, hpB + (0.05f * pulse));
+		}
+		final float fillW = innerBarW * hpFrac;
+		if (fillW > 0.5f) {
+			fillRoundRect(batch, mainX + 1f, hpY + 1f, fillW, Math.max(1f, hpH - 2f),
+					Math.max(0f, hpRad - 1f), hpR, hpG, hpB, a);
+			// Subtle top specular highlight strip.
+			drawRect(batch, mainX + 2f, (hpY + hpH) - Math.max(2f, hpH * 0.34f), Math.max(0f, fillW - 2f),
+					Math.max(1f, hpH * 0.24f), 1f, 1f, 1f, 0.18f * a);
+		}
+		// Subtle quarter divider ticks.
+		for (int q = 1; q <= 3; q++) {
+			drawRect(batch, mainX + (mainW * (q * 0.25f)), hpY + 1f, 1f, Math.max(1f, hpH - 2f), 0f, 0f, 0f, 0.20f * a);
+		}
+
+		final String hpLabel = formatCompactHp(Math.round(locked.getLife())) + " / "
+				+ formatCompactHp(locked.getMaximumLife()) + (invul ? "  无敌" : ("  " + Math.round(hpFrac * 100f) + "%"));
+		drawCenteredText(batch, hpLabel, mainX + (mainW * 0.5f), hpY + (hpH * 0.5f),
+				Math.min(this.unit * 0.0145f, hpH * 0.68f), mainW * 0.94f, 1f, 0.98f, 0.95f, a);
+
+		// Thin MP bar directly under HP bar when target has mana.
+		if (hasMp) {
+			final float mpFrac = clamp(locked.getMana() / Math.max(1f, locked.getMaximumMana()), 0f, 1f);
+			final float mpRad = mpH * 0.5f;
+			fillRoundRect(batch, mainX, midBottom, mainW, mpH, mpRad, 0.05f, 0.09f, 0.16f, 0.95f * a);
+			if (mpFrac > 0.005f) {
+				fillRoundRect(batch, mainX + 1f, midBottom + 1f, Math.max(mpH - 2f, (mainW - 2f) * mpFrac),
+						Math.max(1f, mpH - 2f), Math.max(0f, mpRad - 1f), 0.24f, 0.58f, 0.96f, 0.96f * a);
+			}
+		}
+
+		// 3) Bottom Row: 4 compact dark micro-chips (攻 / 甲 / 速 / 型).
+		final float chipGap = Math.max(3f, mainW * 0.015f);
+		final float chipW = (mainW - (chipGap * 3f)) * 0.25f;
+		final float chipRad = Math.min(chipH * 0.30f, 5f);
+		final List<CUnitAttack> attacks = locked.getCurrentAttacks();
+		final StringBuilder atkSb = new StringBuilder();
+		int atkBonus = 0;
+		if (!attacks.isEmpty()) {
+			final CUnitAttack primary = attacks.get(0);
+			atkSb.append(primary.getMinDamageDisplay()).append('-').append(primary.getMaxDamageDisplay());
+			atkBonus = primary.getTotalTemporaryDamageBonus();
+			if (atkBonus != 0) {
+				atkSb.append(atkBonus > 0 ? "+" : "").append(atkBonus);
+			}
+		}
+		else {
+			atkSb.append("--");
+		}
+		final StringBuilder defSb = new StringBuilder();
+		final float defBonus = locked.getTotalTemporaryDefenseBonus();
+		if (invul) {
+			defSb.append("无敌");
+		}
+		else {
+			defSb.append(locked.getCurrentDefenseDisplay());
+			if (Math.abs(defBonus) >= 0.5f) {
+				defSb.append(defBonus > 0 ? "+" : "").append(Math.round(defBonus));
+			}
+		}
+		final int moveSpeed = Math.max(0, locked.getSpeed() + locked.getSpeedBonus());
+		final String[] chipKeys = { "攻", "甲", "速", "型" };
+		final String[] chipVals = {
+				atkSb.toString(),
+				defSb.toString(),
+				Integer.toString(moveSpeed),
+				defenseTypeShortLabel(locked.getDefenseType())
+		};
+		final float[][] keyColors = {
+				{ 1f, 0.82f, 0.48f },
+				{ 0.56f, 0.82f, 1f },
+				{ 0.52f, 0.94f, 0.74f },
+				{ 0.84f, 0.70f, 1f }
+		};
+		for (int i = 0; i < 4; i++) {
+			final float cx0 = mainX + (i * (chipW + chipGap));
+			fillRoundRect(batch, cx0, chipY, chipW, chipH, chipRad, 0.05f, 0.06f, 0.09f, 0.86f * a);
+			final float keyW = Math.min(chipW * 0.28f, chipH * 0.95f);
+			drawCenteredText(batch, chipKeys[i], cx0 + (keyW * 0.55f), chipY + (chipH * 0.5f), chipH * 0.62f,
+					keyW, keyColors[i][0], keyColors[i][1], keyColors[i][2], a);
+			float vr = 0.93f, vg = 0.95f, vb = 0.97f;
+			if (i == 0 && atkBonus != 0) {
+				vr = atkBonus > 0 ? 0.55f : 1f;
+				vg = atkBonus > 0 ? 0.95f : 0.52f;
+				vb = atkBonus > 0 ? 0.65f : 0.55f;
+			}
+			else if (i == 1) {
+				if (invul) {
+					vr = 1f;
+					vg = 0.85f;
+					vb = 0.36f;
+				}
+				else if (Math.abs(defBonus) >= 0.5f) {
+					vr = defBonus > 0 ? 0.55f : 1f;
+					vg = defBonus > 0 ? 0.95f : 0.52f;
+					vb = defBonus > 0 ? 0.65f : 0.55f;
+				}
+			}
+			final float valX = cx0 + keyW;
+			final float valW = Math.max(8f, chipW - keyW - 3f);
+			drawCenteredText(batch, chipVals[i], valX + (valW * 0.5f), chipY + (chipH * 0.5f), chipH * 0.62f,
+					valW, vr, vg, vb, a);
+		}
+
+		// 4) Hanging Enemy Buff / Debuff icon strip cleanly below the card.
+		renderTargetBuffs(batch, locked, r, mainX, a);
+	}
+
+	private int targetUnitLevel(final CUnit unit) {
+		if (unit == null) {
+			return 0;
+		}
+		if (unit.isHero() && (unit.getHeroData() != null)) {
+			return Math.max(1, unit.getHeroData().getHeroLevel());
+		}
+		return (unit.getUnitType() != null) ? Math.max(0, unit.getUnitType().getLevel()) : 0;
+	}
+
+	private static String formatCompactHp(final long value) {
+		if (value >= 100_000L) {
+			return String.format(Locale.ROOT, "%.1f万", value / 10000f);
+		}
+		return Long.toString(value);
+	}
+
+	private static String defenseTypeShortLabel(final CDefenseType type) {
+		if (type == null) {
+			return "无甲";
+		}
+		switch (type) {
+		case SMALL:
+			return "轻甲";
+		case MEDIUM:
+			return "中甲";
+		case LARGE:
+			return "重甲";
+		case FORT:
+			return "城甲";
+		case NORMAL:
+			return "普通";
+		case HERO:
+			return "英雄";
+		case DIVINE:
+			return "神圣";
+		case NONE:
+		default:
+			return "无甲";
+		}
+	}
+
+	private void renderTargetBuffs(final SpriteBatch batch, final CUnit unit, final Rect r, final float startX,
+			final float a) {
+		final float iconSize = Math.max(14f, Math.min(this.unit * 0.030f, r.h * 0.28f));
+		final float gap = Math.max(3f, iconSize * 0.20f);
+		float bx = startX;
+		final float by = r.y - iconSize - Math.max(3f, this.unit * 0.005f);
+		if (by < 2f) {
+			return;
+		}
+		int shownCount = 0;
+		for (final CAbility ability : unit.getAbilities()) {
+			if (!(ability instanceof CBuff)) {
+				continue;
+			}
+			final CBuff buff = (CBuff) ability;
+			if (!buff.isTimedLifeBar()) {
+				final BuffUI buffUI = this.ui.war3MapViewer.getAbilityDataUI().getBuffUI(buff.getAlias());
+				final IconUI iconUI = (buffUI == null) ? null : buffUI.getOnIconUI();
+				final Texture tex = (iconUI == null) ? null : iconUI.getIcon();
+				if (tex != null) {
+					drawRect(batch, bx - 1.5f, by - 1.5f, iconSize + 3f, iconSize + 3f,
+							TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], 0.85f * a);
+					drawRect(batch, bx - 0.5f, by - 0.5f, iconSize + 1f, iconSize + 1f, 0.06f, 0.05f, 0.07f, 0.95f * a);
+					batch.setColor(1f, 1f, 1f, a);
+					batch.draw(tex, bx, by, iconSize, iconSize);
+					bx += iconSize + gap;
+					if (++shownCount >= 6) {
+						break;
+					}
+				}
+			}
 		}
 	}
 
@@ -5047,6 +5391,9 @@ final class MeleeUIRpg {
 		this.attackPending = false;
 		this.automaticSwing = false;
 		this.manualLockedEnemy = null;
+		this.targetTrailUnit = null;
+		this.targetHpTrailFrac = 1f;
+		this.targetTrailHoldSec = 0f;
 		cancelApproach();
 		resetAutoChase();
 		if (orderId == OrderIds.stop) {

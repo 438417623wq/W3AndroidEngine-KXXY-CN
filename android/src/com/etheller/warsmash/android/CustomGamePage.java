@@ -36,6 +36,8 @@ final class CustomGamePage extends LauncherViews {
 	private GameCatalog.MapDetails mapDetails;
 	/** The custom game's choices for the shown map. */
 	private final CustomGame lobby = new CustomGame();
+	/** Search, favorites, and bulk manage state kept across refreshes. */
+	private final MapLibraryPanel.State libraryState = new MapLibraryPanel.State();
 
 	private FrameLayout customRight;
 	/** The tablet's Start game; on the phone Play stands in the map's frame and is made with it. */
@@ -81,45 +83,12 @@ final class CustomGamePage extends LauncherViews {
 		final float frame = b.pageInset;
 		final FrameLayout listPanel = framed(content, 0, 0, listW, fullH);
 		final float rowW = listW - (2 * frame);
-		final LinearLayout rows = scrollList(listPanel, frame, frame, rowW, fullH - (2 * frame));
 		final String chosen = chosenMap();
-		rows.addView(importRow(rowW, rowH), new LinearLayout.LayoutParams(MATCH, px(rowH)));
-		final List<MapListCache.Skipped> skipped = this.activity.catalog.skippedMaps();
-		final List<View> mapRows = new ArrayList<>();
-		View chosenRow = null;
-		// As in the engine menu: a heading for every folder, its maps, then the files of it that are not maps.
-		for (final MapSections.Line line : MapSections.lines(this.maps, skipped)) {
-			if (line.heading != null) {
-				rows.addView(headingRow(line.heading, rowH), new LinearLayout.LayoutParams(MATCH, px(rowH * 0.6f)));
-			}
-			else if (line.skipped != null) {
-				rows.addView(skippedRow(line.skipped, rowW, rowH), new LinearLayout.LayoutParams(MATCH, px(rowH)));
-			}
-			else {
-				final GameCatalog.MapEntry entry = line.map;
-				final View row = mapRow(entry, rowW, rowH);
-				onTap(row, false, v -> {
-					for (final View other : mapRows) {
-						markRow(other, other == v);
-					}
-					this.activity.preferences.edit().putString(KEY_MAP, entry.path).apply();
-					loadMapDetails(entry.path);
+		new MapLibraryPanel(this, this.libraryState, listPanel, rowW, fullH, frame, rowH, this.maps, chosen,
+				path -> {
+					this.activity.preferences.edit().putString(KEY_MAP, path).apply();
+					loadMapDetails(path);
 				});
-				markRow(row, entry.path.equals(chosen));
-				if (entry.path.equals(chosen)) {
-					chosenRow = row;
-				}
-				mapRows.add(row);
-				rows.addView(row, new LinearLayout.LayoutParams(MATCH, px(rowH)));
-			}
-		}
-		if (chosenRow != null) {
-			reveal(chosenRow);
-		}
-		else if (this.maps.isEmpty() && skipped.isEmpty()) {
-			place(listPanel, text(getString(R.string.game_no_maps), b.body, this.activity.art.text2()), frame, frame,
-					rowW, -1);
-		}
 		final float rightX = t ? 656 : 430;
 		this.customRight = new FrameLayout(this.activity);
 		place(content, this.customRight, rightX, 0, b.contentW - rightX, t ? b.contentH : fullH);

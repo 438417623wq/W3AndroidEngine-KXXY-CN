@@ -28,6 +28,7 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import com.etheller.warsmash.input.touch.RpgHealthBarPalette;
 import com.etheller.warsmash.input.touch.RpgHudLayout;
 import com.etheller.warsmash.input.touch.RtsOverlayState;
 
@@ -179,6 +180,15 @@ final class RpgLayoutEditorView extends FrameLayout {
 		this.heightSeek = new SeekBar(context);
 		this.heightSeek.setMax(150);
 		this.targetSizeRows.addView(sliderRow("高度", this.heightSeek, this.heightVal));
+		final TextView targetColorBtn = toolbarChip("🎨 自定义血条颜色", GOLD, 0xFF10181C, v ->
+				new RpgHealthBarEditor(getContext(), RtsOverlayState.get(), RpgHealthBarPalette.TARGET_PANEL, () -> {
+					this.canvasView.invalidate();
+					this.callback.onLayoutChanged(this.layout);
+				}).show());
+		final LinearLayout.LayoutParams colorLp = new LinearLayout.LayoutParams(
+				ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		colorLp.topMargin = px(6);
+		this.targetSizeRows.addView(targetColorBtn, colorLp);
 		this.targetSizeRows.setVisibility(GONE);
 		this.propCard.addView(this.targetSizeRows);
 
@@ -1050,35 +1060,141 @@ final class RpgLayoutEditorView extends FrameLayout {
 				canvas.drawRoundRect(r, px(8), px(8), this.boxFill);
 				canvas.drawRoundRect(r, px(8), px(8), this.boxStroke);
 				if (RpgHudLayout.MOD_TARGET_LOCK.equals(id)) {
-					final float pad = Math.max(px(3), r.height() * 0.10f);
-					final float portrait = Math.max(px(10), r.height() - (pad * 2));
-					final float bodyLeft = r.left + pad;
-					final float bodyRight = r.right - portrait - (pad * 2);
-					final float portraitCx = r.right - pad - (portrait * 0.5f);
-					this.boxFill.setColor(0xFF2A171A);
-					canvas.drawCircle(portraitCx, r.centerY(), portrait * 0.5f, this.boxFill);
-					this.boxFill.setColor(0xFFE0AE54);
-					canvas.drawCircle(portraitCx, r.centerY(), portrait * 0.39f, this.boxFill);
-					final RectF hpBg = new RectF(bodyLeft, r.top + r.height() * 0.55f, bodyRight,
-							r.top + r.height() * 0.90f);
-					this.boxFill.setColor(0xFF301D20);
-					canvas.drawRoundRect(hpBg, px(3), px(3), this.boxFill);
-					final RectF hpFill = new RectF(hpBg.left, hpBg.top, hpBg.left + hpBg.width() * 0.78f, hpBg.bottom);
-					this.boxFill.setColor(0xFFB83236);
-					canvas.drawRoundRect(hpFill, px(3), px(3), this.boxFill);
-					this.textPaint.setColor(Color.WHITE);
-					this.textPaint.setTextSize(Math.max(px(8), r.height() * 0.18f));
+					final float pad = Math.max(px(3), r.height() * 0.085f);
+					final float innerH = Math.max(px(8), r.height() - (pad * 2f));
+					final float portrait = innerH;
+					final float portR = portrait * 0.5f;
+					final float portCx = r.right - pad - portR;
+					final float portCy = r.centerY();
+					final float cardRad = Math.min(r.height() * 0.24f, px(12));
+
+					// Scheme A dark obsidian-plum card + crimson-gold border.
+					this.boxFill.setColor(0xF218151D);
+					canvas.drawRoundRect(r, cardRad, cardRad, this.boxFill);
+					this.boxStroke.setColor(sel ? ACCENT : 0xF0F25C62);
+					this.boxStroke.setPathEffect(sel ? null : dash);
+					canvas.drawRoundRect(r, cardRad, cardRad, this.boxStroke);
+
+					// Right circular metallic portrait + bottom Lv.12 pill.
+					this.boxFill.setColor(0xFFE8B85B);
+					canvas.drawCircle(portCx, portCy, portR, this.boxFill);
+					this.boxFill.setColor(0xFF1A1412);
+					canvas.drawCircle(portCx, portCy, portR * 0.90f, this.boxFill);
+					this.boxFill.setColor(0xFF4E3170);
+					canvas.drawCircle(portCx, portCy, portR * 0.83f, this.boxFill);
+					this.boxFill.setColor(0xFFD6B5E0);
+					canvas.drawCircle(portCx, portCy - portR * 0.05f, portR * 0.44f, this.boxFill);
+					final float lvH = Math.max(px(8), portrait * 0.24f);
+					final float lvW = Math.min(portrait * 1.04f, Math.max(lvH * 2.2f, px(28)));
+					final RectF lvRect = new RectF(portCx - lvW * 0.5f, portCy + portR - lvH * 0.88f,
+							portCx + lvW * 0.5f, portCy + portR + lvH * 0.12f);
+					this.boxFill.setColor(0xFFD9AF52);
+					canvas.drawRoundRect(lvRect, lvH * 0.5f, lvH * 0.5f, this.boxFill);
+					final RectF lvIn = new RectF(lvRect.left + 1.5f, lvRect.top + 1.5f, lvRect.right - 1.5f, lvRect.bottom - 1.5f);
+					this.boxFill.setColor(0xFF1F1710);
+					canvas.drawRoundRect(lvIn, lvH * 0.5f, lvH * 0.5f, this.boxFill);
+					this.textPaint.setColor(0xFFFFD874);
+					this.textPaint.setTextSize(Math.max(px(6), lvH * 0.68f));
 					this.textPaint.setTextAlign(Paint.Align.CENTER);
-					canvas.drawText("2170 / 2772", hpBg.centerX(), hpBg.centerY() + this.textPaint.getTextSize() * 0.34f,
-							this.textPaint);
-					final String[] statLabels = { "⚔ 120-145", "⬟ 18", "✦ 52-68", "◈ Lv.12" };
-					final float statW = (bodyRight - bodyLeft) / statLabels.length;
-					this.textPaint.setTextSize(Math.max(px(7), r.height() * 0.14f));
-					for (int i = 0; i < statLabels.length; i++) {
-						canvas.drawText(statLabels[i], bodyLeft + statW * (i + 0.5f),
-								r.top + r.height() * 0.31f + this.textPaint.getTextSize() * 0.34f, this.textPaint);
+					canvas.drawText("Lv.12", lvRect.centerX(), lvRect.centerY() + this.textPaint.getTextSize() * 0.34f, this.textPaint);
+
+					// Left main area (top-down in Android Y-down coords, matching game Y-up layout).
+					final float mainLeft = r.left + pad;
+					final float mainW = Math.max(px(20), r.width() - portrait - (pad * 3.2f));
+					final float rowGap = Math.max(px(2), innerH * 0.045f);
+					final float topH = innerH * 0.24f;
+					final float topRowTop = r.top + pad;
+					final float chipH = innerH * 0.26f;
+					final float chipTop = r.bottom - pad - chipH;
+					final float midTop = topRowTop + topH + rowGap;
+					final float midBottom = chipTop - rowGap;
+					final float midH = Math.max(px(8), midBottom - midTop);
+
+					// 1) Top Row: 英雄 tag + Target Name + 锁定 × pill.
+					final float tagW = Math.min(mainW * 0.18f, Math.max(topH * 1.7f, px(26)));
+					final RectF tagRect = new RectF(mainLeft, topRowTop, mainLeft + tagW, topRowTop + topH);
+					this.boxFill.setColor(0xFFDBA838);
+					canvas.drawRoundRect(tagRect, topH * 0.26f, topH * 0.26f, this.boxFill);
+					this.textPaint.setColor(0xFF211405);
+					this.textPaint.setTextSize(Math.max(px(6), topH * 0.64f));
+					canvas.drawText("英雄", tagRect.centerX(), tagRect.centerY() + this.textPaint.getTextSize() * 0.34f, this.textPaint);
+
+					final float pillW = Math.min(mainW * 0.32f, Math.max(topH * 2.5f, px(42)));
+					final RectF lockPill = new RectF(mainLeft + mainW - pillW, topRowTop, mainLeft + mainW, topRowTop + topH);
+					this.boxFill.setColor(0xFF701C24);
+					canvas.drawRoundRect(lockPill, topH * 0.5f, topH * 0.5f, this.boxFill);
+					this.textPaint.setColor(0xFFFFD8DC);
+					this.textPaint.setTextSize(Math.max(px(6), topH * 0.62f));
+					canvas.drawText("锁定 ×", lockPill.centerX(), lockPill.centerY() + this.textPaint.getTextSize() * 0.34f, this.textPaint);
+
+					this.textPaint.setColor(0xFFFFF4DC);
+					this.textPaint.setTextSize(Math.max(px(7), topH * 0.74f));
+					canvas.drawText("恶魔猎手 · 伊利丹", (tagRect.right + lockPill.left) * 0.5f,
+							topRowTop + topH * 0.5f + this.textPaint.getTextSize() * 0.34f, this.textPaint);
+
+					// 2) Middle Row: Live Custom-Colored HP Bar + thin MP bar underneath.
+					final float mpH = Math.max(px(3), midH * 0.24f);
+					final float mpGap = Math.max(px(1.5f), innerH * 0.028f);
+					final float hpH = Math.max(px(6), midH - mpH - mpGap);
+					final RectF hpBg = new RectF(mainLeft, midTop, mainLeft + mainW, midTop + hpH);
+					final float hpRad = Math.min(hpH * 0.32f, px(5));
+					this.boxFill.setColor(0xFF170A0D);
+					canvas.drawRoundRect(hpBg, hpRad, hpRad, this.boxFill);
+
+					final RtsOverlayState st = RtsOverlayState.get();
+					final float sampleFrac = 0.78f;
+					final int customHpColor = RpgHealthBarPalette.colorAt(
+							st.rpgHealthBarColor(RpgHealthBarPalette.TARGET_PANEL, RpgHealthBarPalette.LOW),
+							st.rpgHealthBarColor(RpgHealthBarPalette.TARGET_PANEL, RpgHealthBarPalette.MID),
+							st.rpgHealthBarColor(RpgHealthBarPalette.TARGET_PANEL, RpgHealthBarPalette.HIGH),
+							sampleFrac);
+					final RectF hpFill = new RectF(hpBg.left + 1f, hpBg.top + 1f,
+							hpBg.left + 1f + Math.max(0f, (hpBg.width() - 2f) * sampleFrac), hpBg.bottom - 1f);
+					this.boxFill.setColor(customHpColor);
+					canvas.drawRoundRect(hpFill, Math.max(1f, hpRad - 1f), Math.max(1f, hpRad - 1f), this.boxFill);
+					this.boxFill.setColor(0x30FFFFFF);
+					canvas.drawRect(hpFill.left + 1f, hpFill.top, Math.max(hpFill.left + 1f, hpFill.right - 1f),
+							hpFill.top + Math.max(1.5f, hpFill.height() * 0.28f), this.boxFill);
+					this.textPaint.setColor(Color.WHITE);
+					this.textPaint.setTextSize(Math.max(px(7), hpH * 0.64f));
+					canvas.drawText("2170 / 2772  78%", hpBg.centerX(),
+							hpBg.centerY() + this.textPaint.getTextSize() * 0.34f, this.textPaint);
+
+					final RectF mpBg = new RectF(mainLeft, midBottom - mpH, mainLeft + mainW, midBottom);
+					this.boxFill.setColor(0xFF0D1728);
+					canvas.drawRoundRect(mpBg, mpH * 0.5f, mpH * 0.5f, this.boxFill);
+					final RectF mpFill = new RectF(mpBg.left, mpBg.top, mpBg.left + mpBg.width() * 0.62f, mpBg.bottom);
+					this.boxFill.setColor(0xFF3D94F5);
+					canvas.drawRoundRect(mpFill, mpH * 0.5f, mpH * 0.5f, this.boxFill);
+
+					// 3) Bottom Row: 4 dark micro-chips (攻 / 甲 / 速 / 型).
+					final String[] chipLabels = { "攻 120-145+24", "甲 18-4", "速 350", "型 英雄" };
+					final float chipGap = Math.max(px(2), mainW * 0.015f);
+					final float chipW = (mainW - (chipGap * 3f)) * 0.25f;
+					final float chipRad = Math.min(chipH * 0.30f, px(4));
+					this.textPaint.setTextSize(Math.max(px(6), chipH * 0.56f));
+					for (int i = 0; i < chipLabels.length; i++) {
+						final float cx0 = mainLeft + i * (chipW + chipGap);
+						final RectF cRect = new RectF(cx0, chipTop, cx0 + chipW, chipTop + chipH);
+						this.boxFill.setColor(0xDB0D1017);
+						canvas.drawRoundRect(cRect, chipRad, chipRad, this.boxFill);
+						this.textPaint.setColor(0xFFEDF2F7);
+						canvas.drawText(chipLabels[i], cRect.centerX(),
+								cRect.centerY() + this.textPaint.getTextSize() * 0.34f, this.textPaint);
 					}
-					this.textPaint.setTextAlign(Paint.Align.LEFT);
+
+					// 4) Mini buff strip preview below card.
+					final float buffSz = Math.max(px(10), Math.min(px(16), r.height() * 0.24f));
+					final float buffGap = Math.max(px(2.5f), buffSz * 0.22f);
+					final float buffTop = r.bottom + px(3);
+					for (int i = 0; i < 4; i++) {
+						final float bx = mainLeft + i * (buffSz + buffGap);
+						final RectF bRect = new RectF(bx, buffTop, bx + buffSz, buffTop + buffSz);
+						this.boxFill.setColor(i < 2 ? 0xFF1F5E3B : 0xFF702028);
+						canvas.drawRoundRect(bRect, px(3), px(3), this.boxFill);
+					}
+					this.textPaint.setTextAlign(Paint.Align.CENTER);
+					this.textPaint.setTextSize(px(11));
 				}
 				else {
 					this.textPaint.setColor(cfg.visible ? TEXT : 0xFFFF9A9A);
