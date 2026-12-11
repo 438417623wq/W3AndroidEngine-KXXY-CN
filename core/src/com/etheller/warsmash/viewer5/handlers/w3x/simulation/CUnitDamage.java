@@ -342,6 +342,9 @@ final class CUnitDamage {
 			listener.onDamage(simulation, source, self, flags, damageType, damage, bonusDamage, trueDamage);
 		}
 		simulation.unitDamageEvent(self, weaponSoundType, self.unitType.getArmorType());
+		if (trueDamage >= 1f) {
+			simulation.unitFloatingDamageEvent(source, self, trueDamage, !flags.isAttack());
+		}
 		if ((source != null) && (trueDamage > 0)) {
 			simulation.unitAttackedEvent(self, source);
 		}

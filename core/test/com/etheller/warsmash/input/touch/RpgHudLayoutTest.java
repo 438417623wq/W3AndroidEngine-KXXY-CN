@@ -30,7 +30,7 @@ class RpgHudLayoutTest {
 		assertNotNull(roundTrip);
 		assertEquals(4, RpgHudLayout.SKILL_SLOT_COUNT);
 		for (final RpgHudLayout layout : new RpgHudLayout[] { migrated, roundTrip }) {
-			assertEquals(22, layout.modules().size());
+			assertEquals(23, layout.modules().size());
 			assertConfig(layout, RpgHudLayout.MOD_COMBAT, LEGACY_COMBAT);
 			for (int slot = 0; slot < SKILLS.length; slot++) {
 				assertEquals(SKILLS[slot], RpgHudLayout.skillModuleId(slot));
@@ -186,6 +186,38 @@ class RpgHudLayoutTest {
 		assertEquals(false, restored.learning().autoOpen);
 	}
 
+	@Test
+	void targetLockAspectRatioRoundTripsAndLegacyLayoutsDefaultToNaturalSize() {
+		final RpgHudLayout legacy = RpgHudLayout.read(LEGACY_JSON);
+		assertNotNull(legacy);
+		final RpgHudLayout.ModuleConfig legacyTarget = legacy.module(RpgHudLayout.MOD_TARGET_LOCK);
+		assertEquals(1f, legacyTarget.widthScale, EPSILON);
+		assertEquals(1f, legacyTarget.heightScale, EPSILON);
+
+		final RpgHudLayout.ModuleConfig resized = new RpgHudLayout.ModuleConfig(0.12f, -0.08f, 1.1f, 0.9f, true,
+				1.75f, 0.65f);
+		final RpgHudLayout restored = RpgHudLayout.read(legacy
+				.withModule(RpgHudLayout.MOD_TARGET_LOCK, resized).toJson());
+		assertNotNull(restored);
+		assertConfig(restored, RpgHudLayout.MOD_TARGET_LOCK, resized);
+	}
+
+	@Test
+	void targetLockGeometryUsesIndependentWidthAndHeightScalesWithinScreen() {
+		final RpgHudLayout layout = RpgHudLayout.defaultLayout().withModule(RpgHudLayout.MOD_TARGET_LOCK,
+				new RpgHudLayout.ModuleConfig(0.4f, -0.3f, 1f, 1f, true, 1.8f, 0.6f));
+		final float[][] screens = { { 1280f, 720f }, { 720f, 1280f }, { 720f, 720f } };
+		final float[] bounds = new float[4];
+		for (final float[] screen : screens) {
+			layout.targetLockGeometry(screen[0], screen[1], bounds);
+			assertEquals(Math.min(screen[0], Math.min(screen[0], screen[1]) * 0.68f * 1.8f), bounds[2], EPSILON);
+			assertEquals(Math.min(screen[1], Math.min(screen[0], screen[1]) * 0.115f * 0.6f), bounds[3], EPSILON);
+			assertTrue(bounds[0] >= 0f && bounds[1] >= 0f);
+			assertTrue(bounds[0] + bounds[2] <= screen[0] + EPSILON);
+			assertTrue(bounds[1] + bounds[3] <= screen[1] + EPSILON);
+		}
+	}
+
 	private static void assertConfig(final RpgHudLayout layout, final String id,
 			final RpgHudLayout.ModuleConfig expected) {
 		assertTrue(layout.modules().containsKey(id), id + " must be stored, not supplied by fallback");
@@ -193,6 +225,8 @@ class RpgHudLayoutTest {
 		assertEquals(expected.dx, actual.dx, EPSILON, id + ".dx");
 		assertEquals(expected.dy, actual.dy, EPSILON, id + ".dy");
 		assertEquals(expected.scale, actual.scale, EPSILON, id + ".scale");
+		assertEquals(expected.widthScale, actual.widthScale, EPSILON, id + ".widthScale");
+		assertEquals(expected.heightScale, actual.heightScale, EPSILON, id + ".heightScale");
 		assertEquals(expected.alpha, actual.alpha, EPSILON, id + ".alpha");
 		assertEquals(expected.visible, actual.visible, id + ".visible");
 	}

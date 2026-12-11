@@ -19,6 +19,8 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.input.touch.VirtualCursor;
+import com.etheller.warsmash.input.touch.RpgHealthBarPalette;
+import com.etheller.warsmash.input.touch.RtsOverlayState;
 import com.etheller.warsmash.parsers.fdf.GameUI;
 import com.etheller.warsmash.parsers.fdf.datamodel.AnchorDefinition;
 import com.etheller.warsmash.parsers.fdf.datamodel.FramePoint;
@@ -337,6 +339,11 @@ final class MeleeUITooltips {
 	 * Returns the health bar.
 	 */
 	SimpleStatusBarFrame positionUnitBars(final RenderUnit unit) {
+		if ((this.ui.rpg != null) && this.ui.rpg.isRpgTargetLockUnit(unit.getSimulationUnit())) {
+			final SimpleStatusBarFrame hidden = getHpBar();
+			hidden.setVisible(false);
+			return hidden;
+		}
 		final UnitFrameView view = this.ui.unitView;
 		if (view.unit(unit) && composedHero(view)) {
 			return positionHeroBar(unit);
@@ -544,6 +551,14 @@ final class MeleeUITooltips {
 		final float lifeRatioRemaining = this.ui.unitView.lifeRatio();
 		positionStatusBar(simpleStatusBarFrame, unit, alpha, lifeRatioRemaining,
 				Math.min(1.0f, 2.0f - (lifeRatioRemaining * 2)), Math.min(1.0f, lifeRatioRemaining * 2), 0, 0);
+		if ((unit instanceof RenderUnit) && (this.ui.rpg != null)) {
+			final Integer color = this.ui.rpg.rpgHealthBarColor(((RenderUnit) unit).getSimulationUnit(),
+					lifeRatioRemaining);
+			if (color != null) {
+				simpleStatusBarFrame.getBarFrame().setColor(((color >>> 16) & 0xFF) / 255f,
+						((color >>> 8) & 0xFF) / 255f, (color & 0xFF) / 255f, alpha);
+			}
+		}
 	}
 
 	void positionManaBar(final SimpleStatusBarFrame simpleStatusBarFrame, final RenderUnit unit,

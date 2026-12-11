@@ -35,6 +35,7 @@ public final class RpgHudLayout {
 	public static final String MOD_LEARN_BUTTON = "learnButton";
 	public static final String MOD_LEARN_BAR = "learnBar";
 	public static final String MOD_LEARN_BADGE = "learnBadge";
+	public static final String MOD_PASSIVE_BAR = "passiveBar";
 
 	public static final class LearningConfig {
 		/** Skills per row (or per column when opening upwards). Kept as pageSize in saved layouts. */
@@ -56,13 +57,18 @@ public final class RpgHudLayout {
 	public static final String MOD_SKILL_3 = "skill3";
 	public static final String MOD_SKILL_4 = "skill4";
 	public static final int SKILL_SLOT_COUNT = 4;
+	public static final int EXTRA_SKILL_SLOT_COUNT = 3;
+	public static final int TOTAL_ACTIVE_SLOTS = SKILL_SLOT_COUNT + EXTRA_SKILL_SLOT_COUNT;
 	private static final String[] SKILL_MODULES = { MOD_SKILL_1, MOD_SKILL_2, MOD_SKILL_3, MOD_SKILL_4 };
 	private static final float[] SKILL_ANGLES = { 186f, 154f, 122f, 88f };
+	private static final float[] EXTRA_SKILL_ANGLES = { 170f, 138f, 106f };
 
 	public static final String CMD_ESCAPE = "__ESC__";
 	public static final String KEY_PREFIX = "__KEY__:";
 	public static final float MIN_SCALE = 0.65f;
 	public static final float MAX_SCALE = 1.45f;
+	public static final float MIN_DIMENSION_SCALE = 0.50f;
+	public static final float MAX_DIMENSION_SCALE = 2.00f;
 	public static final float MIN_ALPHA = 0.25f;
 	public static final float MAX_ALPHA = 1.00f;
 
@@ -70,16 +76,25 @@ public final class RpgHudLayout {
 		public final float dx;
 		public final float dy;
 		public final float scale;
+		public final float widthScale;
+		public final float heightScale;
 		public final float alpha;
 		public final boolean visible;
 
 		public ModuleConfig(final float dx, final float dy, final float scale, final float alpha,
 				final boolean visible) {
+			this(dx, dy, scale, alpha, visible, 1f, 1f);
+		}
+
+		public ModuleConfig(final float dx, final float dy, final float scale, final float alpha,
+				final boolean visible, final float widthScale, final float heightScale) {
 			this.dx = clamp(dx, -0.85f, 0.85f);
 			this.dy = clamp(dy, -0.85f, 0.85f);
 			this.scale = clamp(scale, MIN_SCALE, MAX_SCALE);
 			this.alpha = clamp(alpha, MIN_ALPHA, MAX_ALPHA);
 			this.visible = visible;
+			this.widthScale = clamp(widthScale, MIN_DIMENSION_SCALE, MAX_DIMENSION_SCALE);
+			this.heightScale = clamp(heightScale, MIN_DIMENSION_SCALE, MAX_DIMENSION_SCALE);
 		}
 
 		public static ModuleConfig defaults() {
@@ -157,6 +172,7 @@ public final class RpgHudLayout {
 		ids.add(MOD_LEARN_BUTTON);
 		ids.add(MOD_LEARN_BAR);
 		ids.add(MOD_LEARN_BADGE);
+		ids.add(MOD_PASSIVE_BAR);
 		Collections.addAll(ids, SKILL_MODULES);
 		return ids;
 	}
@@ -246,6 +262,91 @@ public final class RpgHudLayout {
 		out[3] = size;
 	}
 
+	/**
+	 * Single-row horizontal learning bar that pops ALL hero skills out in one clean row to the left of the learning orb,
+	 * automatically scaling cell size for any skill count (e.g., 5, 8, 10+ skills) so nothing wraps or clips offscreen.
+	 */
+	public void learningSingleRowCellGeometry(final int slot, final int skillCount, final float width,
+			final float height, final float[] out) {
+		final int count = Math.max(1, skillCount);
+		final float s = Math.min(width, height);
+		final float[] btn = new float[4];
+		learningGeometry(MOD_LEARN_BUTTON, width, height, btn);
+		final ModuleConfig barCfg = module(MOD_LEARN_BAR);
+		final float gapRatio = 0.11f;
+		final float leftMargin = s * 0.03f;
+		final float orbGap = s * 0.018f;
+		final float rightEdge = Math.max(leftMargin + s * 0.08f, btn[0] - orbGap + (barCfg.dx * width));
+		final float availW = Math.max(s * 0.12f, rightEdge - leftMargin);
+		final float preferredSize = s * 0.098f * barCfg.scale;
+		final float maxFitSize = availW / (count + ((count - 1) * gapRatio));
+		final float size = Math.max(s * 0.044f, Math.min(preferredSize, maxFitSize));
+		final float step = size * (1f + gapRatio);
+		final float totalW = (count * size) + ((count - 1) * size * gapRatio);
+		final float startX = clamp(rightEdge - totalW, leftMargin, Math.max(leftMargin, width - totalW));
+		final float y = clamp(btn[1] + ((btn[3] - size) * 0.5f) + (barCfg.dy * height), 0f,
+				Math.max(0f, height - size));
+		out[0] = startX + (slot * step);
+		out[1] = y;
+		out[2] = size;
+		out[3] = size;
+	}
+
+	/** Center X, center Y (y-up) and radius for the 3 outer-arc extra active skill slots (slots 4..6). */
+	public void extraSkillGeometry(final int extraIndex, final float width, final float height, final float[] out) {
+		final ModuleConfig combat = module(MOD_COMBAT);
+		final float s = Math.min(width, height) * combat.scale;
+		final float atkCx = (width - (s * 0.195f)) + (combat.dx * width);
+		final float atkCy = (s * 0.182f) + (combat.dy * height);
+		final double angle = Math.toRadians(EXTRA_SKILL_ANGLES[Math.max(0, Math.min(EXTRA_SKILL_SLOT_COUNT - 1, extraIndex))]);
+		final float ringR = s * 0.435f;
+		final float radius = s * 0.047f;
+		final float margin = radius * 1.15f;
+		out[0] = clamp(atkCx + ((float) Math.cos(angle) * ringR), margin, Math.max(margin, width - margin));
+		out[1] = clamp(atkCy + ((float) Math.sin(angle) * ringR), margin, Math.max(margin, height - margin));
+		out[2] = radius;
+	}
+
+	/** Bottom-left bounds of the dedicated passive skill bar sitting above the bottom-center hero stats bar. */
+	public void passiveBarGeometry(final int count, final float width, final float height, final float[] out) {
+		final int n = Math.max(1, count);
+		final float s = Math.min(width, height);
+		final ModuleConfig cfg = module(MOD_PASSIVE_BAR);
+		final float maxBarW = Math.min(width * 0.44f, s * 0.62f * cfg.scale);
+		final float gapRatio = 0.14f;
+		final float preferredCell = s * 0.062f * cfg.scale;
+		final float padX = s * 0.016f;
+		final float padY = s * 0.010f;
+		final float cell = Math.max(s * 0.036f,
+				Math.min(preferredCell, (maxBarW - (padX * 2f)) / (n + ((n - 1) * gapRatio))));
+		final float w = (n * cell) + ((n - 1) * cell * gapRatio) + (padX * 2f);
+		final float h = cell + (padY * 2f);
+		final float cx = (width * 0.43f) + (cfg.dx * width);
+		final float y = (s * 0.148f) + (cfg.dy * height);
+		out[0] = clamp(cx - (w * 0.5f), s * 0.02f, Math.max(s * 0.02f, width - w - (s * 0.02f)));
+		out[1] = clamp(y, s * 0.02f, Math.max(s * 0.02f, height - h - (s * 0.02f)));
+		out[2] = w;
+		out[3] = h;
+	}
+
+	/** Bottom-left bounds of a single passive badge cell inside the passive skill bar. */
+	public void passiveCellGeometry(final int index, final int count, final float width, final float height,
+			final float[] out) {
+		final int n = Math.max(1, count);
+		final float[] bar = new float[4];
+		passiveBarGeometry(n, width, height, bar);
+		final float s = Math.min(width, height);
+		final float padX = s * 0.016f;
+		final float padY = s * 0.010f;
+		final float gapRatio = 0.14f;
+		final float cell = bar[3] - (padY * 2f);
+		final float step = cell * (1f + gapRatio);
+		out[0] = bar[0] + padX + (index * step);
+		out[1] = bar[1] + padY;
+		out[2] = cell;
+		out[3] = cell;
+	}
+
 	/** Bottom-left X/Y, width/height, shared by the game and layout editor. */
 	public void npcGeometry(final float width, final float height, final float[] out) {
 		final ModuleConfig cfg = module(MOD_NPC);
@@ -269,6 +370,18 @@ public final class RpgHudLayout {
 		out[1] = clamp(height * (0.225f + cfg.dy), 0, Math.max(0, height - out[3]));
 	}
 
+	/** Bottom-left X/Y, width/height for the RPG target card; shared by the game and layout editor. */
+	public void targetLockGeometry(final float width, final float height, final float[] out) {
+		final ModuleConfig cfg = module(MOD_TARGET_LOCK);
+		final float unit = Math.min(width, height);
+		out[2] = Math.min(width, unit * 0.68f * cfg.scale * cfg.widthScale);
+		out[3] = Math.min(height, unit * 0.115f * cfg.scale * cfg.heightScale);
+		out[0] = clamp((width * 0.5f - out[2] * 0.5f) + cfg.dx * width, 0f,
+				Math.max(0f, width - out[2]));
+		out[1] = clamp((height - unit * 0.165f) + cfg.dy * height, 0f,
+				Math.max(0f, height - out[3]));
+	}
+
 	/** Position by center, with Android-style Y measured from the top. */
 	public RpgHudLayout withShopCenter(final String id, final float width, final float height,
 			final float centerX, final float centerY) {
@@ -281,7 +394,7 @@ public final class RpgHudLayout {
 		final float x = clamp(centerX * width - bounds[2] * 0.5f, 0, width - bounds[2]);
 		final float y = clamp((1f - centerY) * height - bounds[3] * 0.5f, 0, height - bounds[3]);
 		return withModule(id, new ModuleConfig(x / width - baseX, y / height - baseY,
-				cfg.scale, cfg.alpha, cfg.visible));
+				cfg.scale, cfg.alpha, cfg.visible, cfg.widthScale, cfg.heightScale));
 	}
 
 	public static boolean isSkillModule(final String id) {
@@ -459,6 +572,7 @@ public final class RpgHudLayout {
 		if (MOD_LEARN_BUTTON.equals(id)) return "学习技能按钮";
 		if (MOD_LEARN_BAR.equals(id)) return "展开学习条";
 		if (MOD_LEARN_BADGE.equals(id)) return "技能加点角标";
+		if (MOD_PASSIVE_BAR.equals(id)) return "被动技能常显带";
 		if (MOD_MINIMAP.equals(id)) {
 			return "小地图";
 		}
@@ -556,6 +670,8 @@ public final class RpgHudLayout {
 					.append("\"dx\":").append(m.dx)
 					.append(",\"dy\":").append(m.dy)
 					.append(",\"s\":").append(m.scale)
+					.append(",\"w\":").append(m.widthScale)
+					.append(",\"h\":").append(m.heightScale)
 					.append(",\"a\":").append(m.alpha)
 					.append(",\"v\":").append(m.visible).append('}');
 		}
@@ -599,7 +715,9 @@ public final class RpgHudLayout {
 							child.getFloat("dy", 0f),
 							child.getFloat("s", 1f),
 							child.getFloat("a", 1f),
-							child.getBoolean("v", true)));
+							child.getBoolean("v", true),
+							child.getFloat("w", 1f),
+							child.getFloat("h", 1f)));
 				}
 			}
 			final List<CommandButton> cmds = new ArrayList<>();

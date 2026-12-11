@@ -3,7 +3,7 @@ package com.etheller.warsmash.viewer5.handlers.w3x.simulation.util;
 public enum TextTagConfigType {
 	GOLD("Gold"), LUMBER("Lumber"), GOLD_BOUNTY("Bounty"), LUMBER_BOUNTY("LumberBounty"), XP("XP"),
 	MISS_TEXT("Miss"), CRITICAL_STRIKE("CriticalStrike"), SHADOW_STRIKE("ShadowStrike"), MANA_BURN("ManaBurn"),
-	BASH("Bash");
+	BASH("Bash"), DAMAGE("Damage");
 
 	private final String key;
 

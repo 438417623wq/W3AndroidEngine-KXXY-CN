@@ -1,0 +1,11 @@
+// Keep test workers out of a different Windows account's temporary directory.
+gradle.projectsEvaluated {
+    allprojects {
+        tasks.withType(Test).configureEach {
+            def testTemp = rootProject.file('.cache/build-tmp/tests/' + project.path.replace(':', '_') + '/' + name)
+            doFirst { testTemp.mkdirs() }
+            systemProperty 'java.io.tmpdir', testTemp.absolutePath
+            systemProperty 'junit.jupiter.tempdir.basedir', testTemp.absolutePath
+        }
+    }
+}

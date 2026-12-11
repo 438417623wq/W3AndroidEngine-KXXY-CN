@@ -9,6 +9,8 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.TextTagConfigType;
+import com.etheller.warsmash.input.touch.ControlScheme;
+import com.etheller.warsmash.viewer5.handlers.w3x.ui.MeleeUI;
 
 class TextTagVisibilityTest {
 	private static TextTag tag() {
@@ -39,5 +41,21 @@ class TextTagVisibilityTest {
 		assertFalse(TextTagConfigType.CRITICAL_STRIKE.isShownToReceiverOnly());
 		assertFalse(TextTagConfigType.MANA_BURN.isShownToReceiverOnly());
 		assertFalse(TextTagConfigType.MISS_TEXT.isShownToReceiverOnly());
+	}
+
+	@Test
+	void rpgDamageToggleOnlyFiltersRpgDamageTags() {
+		final TextTag damage = tag();
+		damage.setConfigType(TextTagConfigType.DAMAGE);
+		damage.setRpgOnly(true);
+		assertFalse(MeleeUI.shouldRenderTextTag(damage, ControlScheme.RPG, false));
+		assertTrue(MeleeUI.shouldRenderTextTag(damage, ControlScheme.RPG, true));
+		assertFalse(MeleeUI.shouldRenderTextTag(damage, ControlScheme.RTS, false));
+
+		final TextTag normal = tag();
+		normal.setConfigType(TextTagConfigType.DAMAGE);
+		assertTrue(MeleeUI.shouldRenderTextTag(normal, ControlScheme.RTS, false));
+		assertTrue(MeleeUI.shouldRenderTextTag(normal, ControlScheme.RPG, false));
+		assertTrue(MeleeUI.shouldRenderTextTag(normal, ControlScheme.RPG, true));
 	}
 }

@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 
 import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.input.touch.RpgHudLayout;
+import com.etheller.warsmash.input.touch.RpgHealthBarPalette;
 import com.etheller.warsmash.input.touch.RtsKeyLayout;
 import com.etheller.warsmash.input.touch.RtsLayoutBook;
 import com.etheller.warsmash.input.touch.RtsOverlayState;
@@ -44,6 +45,11 @@ final class RtsOverlaySettings {
 	private static final String KEY_RPG_BAG_COLLAPSED = "rpgBagCollapsed";
 	private static final String KEY_RPG_HIDE_SKILLS = "rpgSkillsHidden";
 	private static final String KEY_RPG_DEFAULT_CAM_LOCK = "rpgDefaultCamLock";
+	private static final String KEY_RPG_DAMAGE_FLOAT = "rpgDamageFloatText";
+	private static final String KEY_RPG_HEALTH_BARS = "rpgHealthBars";
+	private static final String KEY_RPG_HEALTH_BAR_COLOR_PREFIX = "rpgHealthBarColor";
+	private static final String KEY_RPG_MINIMAP_ENEMIES = "rpgMinimapEnemies";
+	private static final String KEY_RPG_PRECISE_ATTACK = "rpgPreciseAttack";
 	private static final String KEY_RPG_ZOOM_PRESETS = "rpgZoomPresets";
 	private static final String KEY_RPG_COMMANDS = "rpgCustomCommands";
 	private static final String KEY_RPG_LAYOUT = "rpgHudLayout";
@@ -107,6 +113,17 @@ final class RtsOverlaySettings {
 		state.setRpgInventoryCollapsed(this.prefs.getBoolean(KEY_RPG_BAG_COLLAPSED, false));
 		state.setRpgSkillsHidden(this.prefs.getBoolean(KEY_RPG_HIDE_SKILLS, false));
 		state.setRpgDefaultCameraLocked(this.prefs.getBoolean(KEY_RPG_DEFAULT_CAM_LOCK, true));
+		state.setRpgDamageFloatText(this.prefs.getBoolean(KEY_RPG_DAMAGE_FLOAT, true));
+		state.setRpgHealthBars(this.prefs.getBoolean(KEY_RPG_HEALTH_BARS, true));
+		for (int group = 0; group < RpgHealthBarPalette.GROUP_COUNT; group++) {
+			for (int stop = 0; stop < RpgHealthBarPalette.STOP_COUNT; stop++) {
+				final String key = KEY_RPG_HEALTH_BAR_COLOR_PREFIX + group + "_" + stop;
+				state.setRpgHealthBarColor(group, stop, this.prefs.getInt(key,
+						RpgHealthBarPalette.DEFAULTS[group][stop]));
+			}
+		}
+		state.setRpgMinimapEnemies(this.prefs.getBoolean(KEY_RPG_MINIMAP_ENEMIES, true));
+		state.setRpgPreciseAttack(this.prefs.getBoolean(KEY_RPG_PRECISE_ATTACK, true));
 		state.setRpgZoomPresetsCsv(this.prefs.getString(KEY_RPG_ZOOM_PRESETS, ""));
 		state.setRpgCustomCommands(this.prefs.getString(KEY_RPG_COMMANDS, RtsOverlayState.DEFAULT_RPG_CUSTOM_COMMANDS));
 		final RpgHudLayout savedRpg = RpgHudLayout.read(this.prefs.getString(KEY_RPG_LAYOUT, ""));
@@ -124,7 +141,7 @@ final class RtsOverlaySettings {
 	}
 
 	void saveFrom(final RtsOverlayState state) {
-		this.prefs.edit().putFloat(KEY_PAN, state.panSpeed()).putLong(KEY_BOX, state.boxHoldMs())
+		final SharedPreferences.Editor edit = this.prefs.edit().putFloat(KEY_PAN, state.panSpeed()).putLong(KEY_BOX, state.boxHoldMs())
 				.putFloat(KEY_VIEW_ZOOM, state.viewZoom()).putInt(KEY_ASPECT, state.aspect())
 				.putInt(KEY_RENDER_SCALE, state.renderScalePercent()).putInt(KEY_HAPTIC, state.hapticLevel())
 				.putBoolean(KEY_GROUP_BAR, state.groupBarVisible())
@@ -142,9 +159,20 @@ final class RtsOverlaySettings {
 				.putBoolean(KEY_RPG_BAG_COLLAPSED, state.rpgInventoryCollapsed())
 				.putBoolean(KEY_RPG_HIDE_SKILLS, state.rpgSkillsHidden())
 				.putBoolean(KEY_RPG_DEFAULT_CAM_LOCK, state.rpgDefaultCameraLocked())
+				.putBoolean(KEY_RPG_DAMAGE_FLOAT, state.rpgDamageFloatText())
+				.putBoolean(KEY_RPG_HEALTH_BARS, state.rpgHealthBars())
+				.putBoolean(KEY_RPG_MINIMAP_ENEMIES, state.rpgMinimapEnemies())
+				.putBoolean(KEY_RPG_PRECISE_ATTACK, state.rpgPreciseAttack())
 				.putString(KEY_RPG_ZOOM_PRESETS, state.rpgZoomPresetsCsv())
 				.putString(KEY_RPG_COMMANDS, state.rpgCustomCommands())
-				.putString(KEY_RPG_LAYOUT, state.rpgLayout().toJson()).apply();
+				.putString(KEY_RPG_LAYOUT, state.rpgLayout().toJson());
+		for (int group = 0; group < RpgHealthBarPalette.GROUP_COUNT; group++) {
+			for (int stop = 0; stop < RpgHealthBarPalette.STOP_COUNT; stop++) {
+				edit.putInt(KEY_RPG_HEALTH_BAR_COLOR_PREFIX + group + "_" + stop,
+						state.rpgHealthBarColor(group, stop));
+			}
+		}
+		edit.apply();
 	}
 
 	/** Saves the active layout, which is part of the book, together with the book itself. */

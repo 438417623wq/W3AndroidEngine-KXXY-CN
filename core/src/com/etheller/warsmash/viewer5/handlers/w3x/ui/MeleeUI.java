@@ -1184,7 +1184,12 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 			this.dragSelectPreviewUnits = this.dragSelectPreviewUnitsUpcoming;
 			this.dragSelectPreviewUnitsUpcoming = temp;
 		}
-		if (this.consoleUI.isVisible() && !scoreScreenShown && !mobileControlsActive()) {
+		if (!scoreScreenShown && (currentControlScheme() == com.etheller.warsmash.input.touch.ControlScheme.RPG)) {
+			if ((this.rpg != null) && this.rpg.isActive() && RtsOverlayState.get().rpgHealthBars()) {
+				this.tooltips.showStatusBars(true);
+			}
+		}
+		else if (this.consoleUI.isVisible() && !scoreScreenShown && !mobileControlsActive()) {
 			// Alt shows every bar, or hides them when the option shows them always; the heroes' stay either way.
 			this.tooltips.showStatusBars(GameOptions.get().isAlwaysShowStatusBars() != MeleeUIInput.isAltDown());
 		}
@@ -1484,7 +1489,9 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		this.timeIndicator.setFrameByRatio(this.war3MapViewer.simulation.getGameTimeOfDay()
 				/ this.war3MapViewer.simulation.getGameplayConstants().getGameDayHours());
 		for (final TextTag textTag : this.war3MapViewer.textTags) {
-			if (textTag.isVisible() && textTag.isShownTo(this.war3MapViewer.getLocalPlayerIndex())) {
+			if (textTag.isVisible() && textTag.isShownTo(this.war3MapViewer.getLocalPlayerIndex())
+					&& shouldRenderTextTag(textTag, currentControlScheme(),
+							com.etheller.warsmash.input.touch.RtsOverlayState.get().rpgDamageFloatText())) {
 				this.war3MapViewer.worldScene.camera.worldToScreen(screenCoordsVector, textTag.getPosition());
 				if (this.war3MapViewer.worldScene.camera.rect.contains(screenCoordsVector.x,
 						(Gdx.graphics.getHeight() - screenCoordsVector.y))) {
@@ -1524,6 +1531,21 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 				}
 			}
 		}
+	}
+
+	private com.etheller.warsmash.input.touch.ControlScheme currentControlScheme() {
+		final TouchInputRouter router = TouchInputRouter.installedRouter();
+		return router == null ? com.etheller.warsmash.input.touch.ControlScheme.MOUSE_KEYBOARD : router.scheme();
+	}
+
+	public static boolean shouldRenderTextTag(final TextTag textTag,
+			final com.etheller.warsmash.input.touch.ControlScheme scheme, final boolean rpgDamageEnabled) {
+		if (!textTag.isRpgOnly()) {
+			return true;
+		}
+		return (scheme == com.etheller.warsmash.input.touch.ControlScheme.RPG)
+				&& ((textTag.getConfigType() != com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.TextTagConfigType.DAMAGE)
+						|| rpgDamageEnabled);
 	}
 
 	private int upperLayerStart() {

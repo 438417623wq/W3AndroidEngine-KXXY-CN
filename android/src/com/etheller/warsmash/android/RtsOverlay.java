@@ -26,12 +26,15 @@ import android.util.SparseBooleanArray;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.Interpolator;
 import android.view.animation.OvershootInterpolator;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -42,6 +45,7 @@ import com.etheller.warsmash.input.touch.RtsKeyBinding;
 import com.etheller.warsmash.input.touch.RtsKeyLayout;
 import com.etheller.warsmash.input.touch.RtsLayoutBook;
 import com.etheller.warsmash.input.touch.RtsOverlayState;
+import com.etheller.warsmash.input.touch.RpgHealthBarPalette;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.input.touch.VirtualModifiers;
 
@@ -217,7 +221,9 @@ final class RtsOverlay extends FrameLayout {
 
 		final FrameLayout scrollWrap = new FrameLayout(context);
 		this.panelScroll = new MaxHeightScrollView(context);
-		this.panelScroll.setVerticalScrollBarEnabled(false);
+		this.panelScroll.setVerticalScrollBarEnabled(true);
+		this.panelScroll.setScrollbarFadingEnabled(true);
+		this.panelScroll.setSmoothScrollingEnabled(true);
 		this.panelScroll.setOnScroll(this::updatePanelFades);
 		scrollWrap.addView(this.panelScroll,
 				new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
@@ -1626,15 +1632,22 @@ final class RtsOverlay extends FrameLayout {
 			}
 		}
 		boolean handled = false;
-		final MotionEvent overlayEvent = subset(event, overlay, overlayCount);
-		if (overlayEvent != null) {
-			handled = super.dispatchTouchEvent(overlayEvent) || handled;
-			overlayEvent.recycle();
+		if (gameCount == 0) {
+			// Pass the original event untouched when all pointers belong to the overlay so ScrollView's
+			// VelocityTracker keeps every batched MotionEvent history sample for smooth, fast flings.
+			handled = super.dispatchTouchEvent(event);
 		}
-		final MotionEvent gameEvent = subset(event, game, gameCount);
-		if (gameEvent != null) {
-			handled = ((sink != null) && sink.dispatch(gameEvent)) || handled;
-			gameEvent.recycle();
+		else {
+			final MotionEvent overlayEvent = subset(event, overlay, overlayCount);
+			if (overlayEvent != null) {
+				handled = super.dispatchTouchEvent(overlayEvent) || handled;
+				overlayEvent.recycle();
+			}
+			final MotionEvent gameEvent = subset(event, game, gameCount);
+			if (gameEvent != null) {
+				handled = ((sink != null) && sink.dispatch(gameEvent)) || handled;
+				gameEvent.recycle();
+			}
 		}
 		if ((action == MotionEvent.ACTION_UP) || (action == MotionEvent.ACTION_CANCEL)) {
 			this.overlayPointers.clear();
@@ -1951,131 +1964,144 @@ final class RtsOverlay extends FrameLayout {
 			}
 		}
 		else if (this.rpgPanelTab == 1) {
-			final float[] zoomQuick = { 0.55f, 0.80f, 1.00f, 1.80f, 3.00f, 4.50f };
-			final float[] panQuick = { 0.40f, 1.00f, 2.20f, 3.80f };
-			addGroup(group("视野与滑屏调节（全模式通用）", "settings", false,
-					sliderRow("视野缩放", RtsOverlayState.MIN_VIEW_ZOOM, RtsOverlayState.MAX_VIEW_ZOOM,
-							this.state.viewZoom(), 1f, "%.2f×", value -> {
-								this.state.setViewZoom(value);
-								scheduleSave();
-							}),
-					rpgQuickFloatRow(zoomQuick, this.state.viewZoom(), value -> {
-						this.state.setViewZoom(value);
-						scheduleSave();
-						buildPanel();
-						openPanelLayout();
-					}),
-					sliderRow("滑屏速度", RtsOverlayState.MIN_PAN_SPEED, RtsOverlayState.MAX_PAN_SPEED,
-							this.state.panSpeed(), 1f, "%.2f×", value -> {
-								this.state.setPanSpeed(value);
-								scheduleSave();
-							}),
-					rpgQuickFloatRow(panQuick, this.state.panSpeed(), value -> {
-						this.state.setPanSpeed(value);
-						scheduleSave();
-						buildPanel();
-						openPanelLayout();
-					}),
-					this.scheme.usesMobileControls() ? null
-							: sliderRow("框选长按", RtsOverlayState.MIN_BOX_HOLD_MS, RtsOverlayState.MAX_BOX_HOLD_MS,
-									this.state.boxHoldMs(), 260f, "%d ms", value -> {
-										this.state.setBoxHoldMs(Math.round(value));
-										scheduleSave();
-									}),
-					note("视野缩放越大拉得越远（0.35×~5.00×）；滑屏支持 0.20×~4.00×")), false);
-
 			if (this.scheme == ControlScheme.RPG) {
-				addGroup(group("RPG 轮盘与镜头锁定", "rpg", false,
-						sliderRow("轮盘底座大小", RtsOverlayState.MIN_RPG_JOYSTICK_SCALE, RtsOverlayState.MAX_RPG_JOYSTICK_SCALE,
+				addGroup(group("镜头与轮盘调节（滑块合并）", "settings", false,
+						compactSliderRow("视野缩放", RtsOverlayState.MIN_VIEW_ZOOM, RtsOverlayState.MAX_VIEW_ZOOM,
+								this.state.viewZoom(), 1f, "%.2f×", value -> {
+									this.state.setViewZoom(value);
+									scheduleSave();
+								}),
+						compactSliderRow("滑屏速度", RtsOverlayState.MIN_PAN_SPEED, RtsOverlayState.MAX_PAN_SPEED,
+								this.state.panSpeed(), 1f, "%.2f×", value -> {
+									this.state.setPanSpeed(value);
+									scheduleSave();
+								}),
+						compactSliderRow("轮盘底座大小", RtsOverlayState.MIN_RPG_JOYSTICK_SCALE, RtsOverlayState.MAX_RPG_JOYSTICK_SCALE,
 								this.state.rpgJoystickScale(), RtsOverlayState.DEFAULT_RPG_JOYSTICK_SCALE, "%.2f", value -> {
 									this.state.setRpgJoystickScale(value);
 									scheduleSave();
 								}),
-						sliderRow("轮盘死区", RtsOverlayState.MIN_RPG_JOYSTICK_DEADZONE, RtsOverlayState.MAX_RPG_JOYSTICK_DEADZONE,
+						compactSliderRow("轮盘死区", RtsOverlayState.MIN_RPG_JOYSTICK_DEADZONE, RtsOverlayState.MAX_RPG_JOYSTICK_DEADZONE,
 								this.state.rpgJoystickDeadzone(), RtsOverlayState.DEFAULT_RPG_JOYSTICK_DEADZONE, "%.2f",
 								value -> {
 									this.state.setRpgJoystickDeadzone(value);
 									scheduleSave();
 								}),
-						sliderRow("静止跟随保持", RtsOverlayState.MIN_RPG_FOLLOW_HOLD_SEC, RtsOverlayState.MAX_RPG_FOLLOW_HOLD_SEC,
+						compactSliderRow("静止跟随保持", RtsOverlayState.MIN_RPG_FOLLOW_HOLD_SEC, RtsOverlayState.MAX_RPG_FOLLOW_HOLD_SEC,
 								this.state.rpgFollowHoldSec(), RtsOverlayState.DEFAULT_RPG_FOLLOW_HOLD_SEC, "%.1f 秒", value -> {
 									this.state.setRpgFollowHoldSec(value);
 									scheduleSave();
 								}),
-						toggleRow("开局智能锁定跟随", this.state.rpgDefaultCameraLocked(), value -> {
-							this.state.setRpgDefaultCameraLocked(value);
-							scheduleSave();
-						}),
-						toggleRow("反转镜头拖动", options.isInvertScreenDrag(), value ->
-								this.router.postCommand(() -> {
-									options.setInvertScreenDrag(value);
-									options.save();
-								}))), false);
+						twoColRow(
+								compactToggleTile("开局锁定跟随", this.state.rpgDefaultCameraLocked(), value -> {
+									this.state.setRpgDefaultCameraLocked(value);
+									scheduleSave();
+								}),
+								compactToggleTile("反转镜头拖动", options.isInvertScreenDrag(), value ->
+										this.router.postCommand(() -> {
+											options.setInvertScreenDrag(value);
+											options.save();
+										})))), false);
 			}
-			else if (this.scheme == ControlScheme.MOBA) {
-				addGroup(group("Moba 镜头偏好", "moba", false,
-						toggleRow("反转镜头拖动", options.isInvertScreenDrag(), value ->
-								this.router.postCommand(() -> {
-									options.setInvertScreenDrag(value);
-									options.save();
-								}))), false);
+			else {
+				addGroup(group("视野与滑屏调节（全模式通用）", "settings", false,
+						compactSliderRow("视野缩放", RtsOverlayState.MIN_VIEW_ZOOM, RtsOverlayState.MAX_VIEW_ZOOM,
+								this.state.viewZoom(), 1f, "%.2f×", value -> {
+									this.state.setViewZoom(value);
+									scheduleSave();
+								}),
+						compactSliderRow("滑屏速度", RtsOverlayState.MIN_PAN_SPEED, RtsOverlayState.MAX_PAN_SPEED,
+								this.state.panSpeed(), 1f, "%.2f×", value -> {
+									this.state.setPanSpeed(value);
+									scheduleSave();
+								}),
+						this.scheme.usesMobileControls() ? null
+								: compactSliderRow("框选长按", RtsOverlayState.MIN_BOX_HOLD_MS, RtsOverlayState.MAX_BOX_HOLD_MS,
+										this.state.boxHoldMs(), 260f, "%d ms", value -> {
+											this.state.setBoxHoldMs(Math.round(value));
+											scheduleSave();
+										}),
+						note("视野缩放 0.35×~5.00×；滑屏速度 0.20×~4.00×")), false);
+				if (this.scheme == ControlScheme.MOBA) {
+					addGroup(group("Moba 镜头偏好", "moba", false,
+							toggleRow("反转镜头拖动", options.isInvertScreenDrag(), value ->
+									this.router.postCommand(() -> {
+										options.setInvertScreenDrag(value);
+										options.save();
+									}))), false);
+				}
 			}
 		}
 		else if (this.rpgPanelTab == 2) {
 			if (this.scheme == ControlScheme.RPG) {
-				final String[] priorities = { "距离最近", "血量比例最低", "当前血量最低" };
-				addGroup(group("RPG 战斗与界面设置", "rpg", false,
-						toggleRow("攻击与技能范围圈", this.state.rpgRangeIndicators(), value -> {
-							this.state.setRpgRangeIndicators(value);
-							scheduleSave();
-						}),
-						toggleRow("自动普攻（站定时）", this.state.rpgAutoAttack(), value -> {
-							this.state.setRpgAutoAttack(value);
-							scheduleSave();
-						}),
-						toggleRow("自动追击（射程外靠近）", this.state.rpgAutoChase(), value -> {
-							this.state.setRpgAutoChase(value);
-							scheduleSave();
-						}),
-						choicesRow("攻击目标", priorities, options.getTargetPriority(), choice ->
+				final String[] priorities = { "距离最近", "残血比例", "血量最低" };
+				addGroup(group("战斗与索敌", "rpg", false,
+						compactSegmentChoicesRow("攻击优先级", priorities, options.getTargetPriority(), choice ->
 								this.router.postCommand(() -> {
 									options.setTargetPriority(choice);
 									options.save();
 								})),
-						toggleRow("技能与物品快捷施法", this.state.rpgQuickCast(), value -> {
-							this.state.setRpgQuickCast(value);
-							scheduleSave();
-						}),
-						toggleRow("英雄包默认折叠", this.state.rpgInventoryCollapsed(), value -> {
-							this.state.setRpgInventoryCollapsed(value);
-							scheduleSave();
-						}),
-						toggleRow("隐藏多面板（记分板）", this.state.rpgMultiboardHidden(), value -> {
-							this.state.setRpgMultiboardHidden(value);
-							scheduleSave();
-						}),
-						toggleRow("隐藏技能栏", this.state.rpgSkillsHidden(), value -> {
-							this.state.setRpgSkillsHidden(value);
-							scheduleSave();
-						}),
-						toggleRow("显示锁定目标血条",
-								this.state.rpgLayout().module(com.etheller.warsmash.input.touch.RpgHudLayout.MOD_TARGET_LOCK).visible,
-								value -> {
-									final com.etheller.warsmash.input.touch.RpgHudLayout curLayout = this.state.rpgLayout();
-									final com.etheller.warsmash.input.touch.RpgHudLayout.ModuleConfig curMod =
-											curLayout.module(com.etheller.warsmash.input.touch.RpgHudLayout.MOD_TARGET_LOCK);
-									this.state.setRpgLayout(curLayout.withModule(
-											com.etheller.warsmash.input.touch.RpgHudLayout.MOD_TARGET_LOCK,
-											new com.etheller.warsmash.input.touch.RpgHudLayout.ModuleConfig(
-													curMod.dx, curMod.dy, curMod.scale, curMod.alpha, value)));
+						twoColRow(
+								compactToggleTile("精准攻击", this.state.rpgPreciseAttack(), value -> {
+									this.state.setRpgPreciseAttack(value);
 									scheduleSave();
 								}),
-						toggleRow("按键震动", options.isMobileHaptics(), value ->
-								this.router.postCommand(() -> {
-									options.setMobileHaptics(value);
-									options.save();
+								compactToggleTile("自动普攻", this.state.rpgAutoAttack(), value -> {
+									this.state.setRpgAutoAttack(value);
+									scheduleSave();
 								})),
-						primaryButton("✎ 编辑布局与键盘钮", v -> enterRpgLayoutEditor())), false);
+						twoColRow(
+								compactToggleTile("自动追击", this.state.rpgAutoChase(), value -> {
+									this.state.setRpgAutoChase(value);
+									scheduleSave();
+								}),
+								compactToggleTile("快捷施法", this.state.rpgQuickCast(), value -> {
+									this.state.setRpgQuickCast(value);
+									scheduleSave();
+								})),
+						twoColRow(
+								compactToggleTile("范围指示圈", this.state.rpgRangeIndicators(), value -> {
+									this.state.setRpgRangeIndicators(value);
+									scheduleSave();
+								}),
+								compactToggleTile("按键震动", options.isMobileHaptics(), value ->
+										this.router.postCommand(() -> {
+											options.setMobileHaptics(value);
+											options.save();
+										})))), false);
+
+				addGroup(group("战场信息显示", "image", false,
+						twoColRow(
+								compactToggleTile("全部单位血条", this.state.rpgHealthBars(), value -> {
+										this.state.setRpgHealthBars(value);
+										scheduleSave();
+									}),
+								compactToggleTile("伤害飘字", this.state.rpgDamageFloatText(), value -> {
+									this.state.setRpgDamageFloatText(value);
+									scheduleSave();
+								})),
+						twoColRow(
+								compactToggleTile("小地图敌人", this.state.rpgMinimapEnemies(), value -> {
+									this.state.setRpgMinimapEnemies(value);
+									scheduleSave();
+									this.router.postCommand(() -> {
+										options.setMinimapCreeps(value);
+										options.save();
+									});
+								}),
+
+								compactToggleTile("隐藏多面板", this.state.rpgMultiboardHidden(), value -> {
+									this.state.setRpgMultiboardHidden(value);
+									scheduleSave();
+								})),
+						twoColRow(
+								compactToggleTile("隐藏技能栏", this.state.rpgSkillsHidden(), value -> {
+									this.state.setRpgSkillsHidden(value);
+									scheduleSave();
+								}),
+								compactActionTile("✎ 编辑布局与键位", v -> enterRpgLayoutEditor())),
+						twoColRow(
+								compactActionTile("血条颜色设置 · 实时预览", v -> showRpgHealthBarColors()), null)), false);
 			}
 			else if (this.scheme == ControlScheme.MOBA) {
 				buildMobaSettings();
@@ -2691,6 +2717,118 @@ final class RtsOverlay extends FrameLayout {
 		return row;
 	}
 
+	private LinearLayout compactSliderRow(final String label, final float min, final float max, final float value,
+			final float defValue, final String format, final FloatSink sink) {
+		final LinearLayout group = new LinearLayout(getContext());
+		group.setOrientation(LinearLayout.VERTICAL);
+		group.setPadding(0, px(3), 0, px(1));
+
+		final LinearLayout top = new LinearLayout(getContext());
+		top.setOrientation(LinearLayout.HORIZONTAL);
+		top.setGravity(Gravity.CENTER_VERTICAL);
+		top.setMinimumHeight(px(20));
+		top.addView(textView(label, TEXT, 12),
+				new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		final TextView readout = textView(formatValue(value, format), ACCENT, 12);
+		readout.setTypeface(Typeface.DEFAULT_BOLD);
+		top.addView(readout);
+		group.addView(top);
+
+		final SliderView bar = new SliderView(getContext(), min, max, value, defValue,
+				formatValue(defValue, format), next -> {
+					readout.setText(formatValue(next, format));
+					sink.accept(next);
+				}, () -> removeCallbacks(this.saveSettings), this::scheduleSave);
+		group.addView(bar, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, px(26)));
+		return group;
+	}
+
+	private LinearLayout twoColRow(final View left, final View right) {
+		final LinearLayout row = new LinearLayout(getContext());
+		row.setOrientation(LinearLayout.HORIZONTAL);
+		row.setPadding(0, px(5), 0, 0);
+		final LinearLayout.LayoutParams lpL = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+		final LinearLayout.LayoutParams lpR = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+		lpR.leftMargin = px(6);
+		row.addView(left, lpL);
+		if (right != null) {
+			row.addView(right, lpR);
+		}
+		return row;
+	}
+
+	private LinearLayout compactToggleTile(final String label, final boolean on, final BoolSink sink) {
+		final LinearLayout tile = new LinearLayout(getContext());
+		tile.setOrientation(LinearLayout.HORIZONTAL);
+		tile.setGravity(Gravity.CENTER_VERTICAL);
+		tile.setPadding(px(8), px(6), px(6), px(6));
+		tile.setBackground(rounded(on ? 0x1A2FD8CB : 0x0AFFFFFF, on ? 0x592FD8CB : LINE, 10, 1));
+		final TextView tv = textView(label, on ? TEXT : TEXT_DIM, 11);
+		tv.setSingleLine(true);
+		tv.setEllipsize(TextUtils.TruncateAt.END);
+		tile.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		final SwitchView sw = new SwitchView(getContext(), on, next -> {
+			tile.setBackground(rounded(next ? 0x1A2FD8CB : 0x0AFFFFFF, next ? 0x592FD8CB : LINE, 10, 1));
+			tv.setTextColor(next ? TEXT : TEXT_DIM);
+			sink.accept(next);
+		});
+		tile.addView(sw, new LinearLayout.LayoutParams(px(42), px(26)));
+		tile.setOnClickListener(v -> sw.toggle());
+		return tile;
+	}
+
+	private TextView compactActionTile(final String label, final OnClickListener click) {
+		final TextView btn = textView(label, 0xFF06181A, 11);
+		btn.setTypeface(Typeface.DEFAULT_BOLD);
+		btn.setGravity(Gravity.CENTER);
+		btn.setSingleLine(true);
+		btn.setPadding(px(8), px(9), px(8), px(9));
+		btn.setBackground(rounded(ACCENT, 0, 10, 1));
+		btn.setOnClickListener(click);
+		return btn;
+	}
+
+	private void showRpgHealthBarColors() {
+		new RpgHealthBarEditor(getContext(), this.state, this::scheduleSave).show();
+	}
+	private LinearLayout compactSegmentChoicesRow(final String label, final String[] names, final int selected,
+			final IntSink sink) {
+		final LinearLayout wrap = new LinearLayout(getContext());
+		wrap.setOrientation(LinearLayout.VERTICAL);
+		wrap.setPadding(0, px(5), 0, px(2));
+		wrap.addView(textView(label, TEXT, 12));
+		final LinearLayout bar = new LinearLayout(getContext());
+		bar.setOrientation(LinearLayout.HORIZONTAL);
+		bar.setPadding(px(2), px(2), px(2), px(2));
+		bar.setBackground(rounded(0x33000000, LINE, 9, 1));
+		final LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.WRAP_CONTENT);
+		barLp.topMargin = px(4);
+		for (int i = 0; i < names.length; i++) {
+			final int choice = i;
+			final TextView chip = new TextView(getContext());
+			chip.setText(names[i]);
+			chip.setTextSize(11);
+			chip.setSingleLine(true);
+			chip.setGravity(Gravity.CENTER);
+			chip.setPadding(px(4), px(6), px(4), px(6));
+			styleChoiceChip(chip, i == selected);
+			chip.setOnClickListener(v -> {
+				for (int j = 0; j < bar.getChildCount(); j++) {
+					styleChoiceChip((TextView) bar.getChildAt(j), j == choice);
+				}
+				sink.accept(choice);
+			});
+			final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+			if (i > 0) {
+				lp.leftMargin = px(3);
+			}
+			bar.addView(chip, lp);
+		}
+		wrap.addView(bar, barLp);
+		return wrap;
+	}
+
 	/**
 	 * A slider with the value it was shipped with marked on the track, so the player can see how far they have moved
 	 * from it without having to remember what the default was.
@@ -2959,8 +3097,12 @@ final class RtsOverlay extends FrameLayout {
 	private final class SwitchView extends View {
 		private final BoolSink sink;
 		private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final int touchSlop;
 		private boolean value;
 		private float pos;
+		private float downX;
+		private float downY;
+		private boolean moved;
 		private ValueAnimator animator;
 
 		SwitchView(final Context context, final boolean value, final BoolSink sink) {
@@ -2968,13 +3110,20 @@ final class RtsOverlay extends FrameLayout {
 			this.value = value;
 			this.pos = value ? 1f : 0f;
 			this.sink = sink;
+			this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
 			setClickable(true);
+		}
+
+		void toggle() {
+			this.value = !this.value;
+			animateTo(this.value ? 1f : 0f);
+			this.sink.accept(this.value);
 		}
 
 		@Override
 		protected void onDraw(final Canvas canvas) {
-			final float w = px(40);
-			final float h = px(22);
+			final float w = Math.min(px(36), Math.max(px(28), getWidth() - px(4)));
+			final float h = Math.min(px(20), Math.max(px(16), getHeight() - px(4)));
 			final float left = (getWidth() - w) / 2f;
 			final float top = (getHeight() - h) / 2f;
 			final float radius = h / 2f;
@@ -2988,12 +3137,28 @@ final class RtsOverlay extends FrameLayout {
 
 		@Override
 		public boolean onTouchEvent(final MotionEvent event) {
-			if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-				this.value = !this.value;
-				animateTo(this.value ? 1f : 0f);
-				this.sink.accept(this.value);
+			switch (event.getActionMasked()) {
+			case MotionEvent.ACTION_DOWN:
+				this.downX = event.getX();
+				this.downY = event.getY();
+				this.moved = false;
+				return true;
+			case MotionEvent.ACTION_MOVE:
+				if (Math.hypot(event.getX() - this.downX, event.getY() - this.downY) > this.touchSlop) {
+					this.moved = true;
+				}
+				return true;
+			case MotionEvent.ACTION_UP:
+				if (!this.moved) {
+					toggle();
+				}
+				return true;
+			case MotionEvent.ACTION_CANCEL:
+				this.moved = true;
+				return true;
+			default:
+				return super.onTouchEvent(event);
 			}
-			return true;
 		}
 
 		private void animateTo(final float target) {
@@ -3390,11 +3555,17 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	private static final class MaxHeightScrollView extends ScrollView {
+		private static final float FLING_BOOST = 1.45f;
 		private int maxHeight;
 		private Runnable onScroll;
 
 		MaxHeightScrollView(final Context context) {
 			super(context);
+		}
+
+		@Override
+		public void fling(final int velocityY) {
+			super.fling(Math.round(velocityY * FLING_BOOST));
 		}
 
 		void setMaxHeight(final int maxHeight) {

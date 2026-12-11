@@ -257,6 +257,14 @@ class RpgSkillInfoTest {
 	}
 
 	@Test
+	void passiveClassificationUsesAbilityCategory() {
+		final CAbilityBlight passive = new CAbilityBlight(203, SKILL_A, SKILL_A, true, 0f, 0f, 1f);
+		assertTrue(MeleeUIRpg.isPassiveAbility(passive));
+		final CAbilityColdArrows active = new CAbilityColdArrows(SKILL_B, SKILL_B, 204);
+		assertFalse(MeleeUIRpg.isPassiveAbility(active));
+	}
+
+	@Test
 	void failedQuickCastCancelsLingeringActiveCommandSoCommandCardIsNotLocked() throws ReflectiveOperationException {
 		withActiveRpgInput(() -> {
 			final Fixture fixture = new Fixture(SKILL_A);

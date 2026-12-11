@@ -69,6 +69,11 @@ public final class RtsOverlayState {
 	private volatile boolean rpgInventoryCollapsed = false;
 	private volatile boolean rpgSkillsHidden = false;
 	private volatile boolean rpgDefaultCameraLocked = true;
+	private volatile boolean rpgDamageFloatText = true;
+	private volatile boolean rpgHealthBars = true;
+	private final int[][] rpgHealthBarColors = copyRpgHealthBarDefaults();
+	private volatile boolean rpgMinimapEnemies = true;
+	private volatile boolean rpgPreciseAttack = true;
 	private volatile float[] rpgZoomPresets = DEFAULT_RPG_ZOOM_PRESETS.clone();
 	private volatile String rpgCustomCommands = DEFAULT_RPG_CUSTOM_COMMANDS;
 	private volatile RpgHudLayout rpgLayout = RpgHudLayout.defaultLayout();
@@ -311,6 +316,61 @@ public final class RtsOverlayState {
 
 	public void setRpgDefaultCameraLocked(final boolean locked) {
 		this.rpgDefaultCameraLocked = locked;
+	}
+
+	public boolean rpgDamageFloatText() {
+		return this.rpgDamageFloatText;
+	}
+
+	public void setRpgDamageFloatText(final boolean enabled) {
+		this.rpgDamageFloatText = enabled;
+	}
+
+	public boolean rpgHealthBars() {
+		return this.rpgHealthBars;
+	}
+
+	public void setRpgHealthBars(final boolean enabled) {
+		this.rpgHealthBars = enabled;
+	}
+
+	public int rpgHealthBarColor(final int group, final int stop) {
+		if ((group < 0) || (group >= RpgHealthBarPalette.GROUP_COUNT) || (stop < 0)
+				|| (stop >= RpgHealthBarPalette.STOP_COUNT)) {
+			return 0xFFFFFFFF;
+		}
+		return this.rpgHealthBarColors[group][stop];
+	}
+
+	public synchronized void setRpgHealthBarColor(final int group, final int stop, final int color) {
+		if ((group >= 0) && (group < RpgHealthBarPalette.GROUP_COUNT) && (stop >= 0)
+				&& (stop < RpgHealthBarPalette.STOP_COUNT)) {
+			this.rpgHealthBarColors[group][stop] = color | 0xFF000000;
+		}
+	}
+
+	private static int[][] copyRpgHealthBarDefaults() {
+		final int[][] copy = new int[RpgHealthBarPalette.GROUP_COUNT][RpgHealthBarPalette.STOP_COUNT];
+		for (int group = 0; group < copy.length; group++) {
+			System.arraycopy(RpgHealthBarPalette.DEFAULTS[group], 0, copy[group], 0, copy[group].length);
+		}
+		return copy;
+	}
+
+	public boolean rpgMinimapEnemies() {
+		return this.rpgMinimapEnemies;
+	}
+
+	public void setRpgMinimapEnemies(final boolean enabled) {
+		this.rpgMinimapEnemies = enabled;
+	}
+
+	public boolean rpgPreciseAttack() {
+		return this.rpgPreciseAttack;
+	}
+
+	public void setRpgPreciseAttack(final boolean enabled) {
+		this.rpgPreciseAttack = enabled;
 	}
 
 	public float[] rpgZoomPresets() {

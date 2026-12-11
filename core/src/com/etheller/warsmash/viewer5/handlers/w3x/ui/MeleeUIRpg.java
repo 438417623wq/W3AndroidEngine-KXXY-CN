@@ -23,13 +23,12 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import com.etheller.warsmash.input.touch.RpgHudLayout;
+import com.etheller.warsmash.input.touch.RpgHealthBarPalette;
 import com.etheller.warsmash.input.touch.RtsOverlayState;
 import com.etheller.warsmash.launcher.ButtonFlash;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.util.WarsmashConstants;
-import com.etheller.warsmash.viewer5.Bounds;
 import com.etheller.warsmash.viewer5.handlers.w3x.camera.GameCameraManager;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderWidget;
@@ -46,6 +45,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityCategory;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityAttack;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityMove;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.COrderButton;
@@ -96,13 +96,14 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.CWidgetAbility
  * </ul>
  */
 final class MeleeUIRpg {
-	private static final int SKILL_SLOTS = RpgHudLayout.SKILL_SLOT_COUNT;
+	private static final int SKILL_SLOTS = RpgHudLayout.TOTAL_ACTIVE_SLOTS;
 	private static final int ATTACK_ALL = 0;
 	private static final int ATTACK_MINION = 1;
 	private static final int ATTACK_GATE = 2;
 	private static final int ITEM_SLOTS = 6;
 	private static final int MAX_SHOWN_BUFFS = 10;
 	private static final int MAX_NEARBY_LOOT = 6;
+	private static final int LOOT_PICKUP = -1;
 	private static final float ICON_CROP = 0.08f;
 
 	private static final float REORDER_ANGLE_COS = (float) Math.cos(Math.toRadians(12));
@@ -172,7 +173,7 @@ final class MeleeUIRpg {
 			+ "}\n";
 
 	private enum DragKind {
-		NONE, JOYSTICK, MINIMAP, WORLD_PAN, ATTACK, SKILL, ITEM, KEY
+		NONE, JOYSTICK, MINIMAP, WORLD_PAN, ATTACK, SKILL, ITEM, LOOT, KEY
 	}
 
 	static final class Rect {
@@ -297,6 +298,7 @@ final class MeleeUIRpg {
 	// Top-center Target Lock HUD & Camera Recenter pill.
 	private final Rect targetLockRect = new Rect();
 	private final Rect targetUnlockBtn = new Rect();
+	private final float[] targetLockGeometry = new float[4];
 	private final Rect recenterCamBtn = new Rect();
 	private final Rect skillShowPill = new Rect();
 
@@ -327,6 +329,12 @@ final class MeleeUIRpg {
 	private final Circle cancelCircle = new Circle();
 	private final Rect learnButtonRect = new Rect();
 	private final List<Rect> learnCellRects = new ArrayList<>();
+	private final List<Rect> passiveCellRects = new ArrayList<>();
+	private final Rect passiveBarRect = new Rect();
+	private final float[] passiveGeometry = new float[4];
+	private int passivePointer = Integer.MIN_VALUE;
+	private CUnit passiveInfoUnit;
+	private War3ID passiveInfoSkill;
 	private final float[] learningGeometry = new float[4];
 	private final Map<CAbilityHero, LearningState> learningStates = new IdentityHashMap<>();
 	private CAbilityHero learningOwner;
@@ -341,7 +349,26 @@ final class MeleeUIRpg {
 		int points;
 		boolean open;
 		boolean pending;
+		float openAnim;
+		War3ID flashSkill;
+		float flashTimer;
 		final Set<War3ID> eligibleSkills = new HashSet<>();
+
+		void tick(final float dt) {
+			final float target = this.open ? 1f : 0f;
+			if (this.openAnim < target) {
+				this.openAnim = Math.min(1f, this.openAnim + (dt * 4.4f));
+			}
+			else if (this.openAnim > target) {
+				this.openAnim = Math.max(0f, this.openAnim - (dt * 6.2f));
+			}
+			if (this.flashTimer > 0f) {
+				this.flashTimer = Math.max(0f, this.flashTimer - dt);
+				if (this.flashTimer <= 0f) {
+					this.flashSkill = null;
+				}
+			}
+		}
 
 		void update(final int nextPoints, final Set<War3ID> nextEligibleSkills, final boolean busy,
 				final boolean autoOpen) {
@@ -366,6 +393,9 @@ final class MeleeUIRpg {
 
 	// Runtime state.
 	private boolean cameraLocked = true;
+	private float hudAnimTime;
+	private float lootDrawerAnim;
+	private long lastAttackHitNanos;
 	private float followHoldRemainingSec;
 	private float peekHoldRemainingSec;
 	private float lookOffsetX;
@@ -376,6 +406,20 @@ final class MeleeUIRpg {
 	private boolean viewingWarehouseBag;
 	private int skillPage;
 	private boolean lootDrawerOpen;
+	private final Set<Integer> lootCapturedPointers = new HashSet<>();
+	private int lootPointer = Integer.MIN_VALUE;
+	private int lootGestureIndex = -1;
+	private float lootDownX;
+	private float lootDownY;
+	private long lootDownAt;
+	private boolean lootDragged;
+	private boolean lootCancelled;
+	private boolean lootInfoHapticSent;
+	private CItem lootGestureItem;
+	private CUnit lootGestureUnit;
+	private RenderUnit lootGestureSelection;
+	private RpgHudLayout lootGestureLayout;
+	private int lootGestureWidth, lootGestureHeight;
 	private int zoomIndex = 2;
 	private final float[] zoomPresets = { 0.55f, 0.80f, 1.0f, 1.55f, 2.5f, 3.8f };
 	private float toastTimer;
@@ -472,6 +516,34 @@ final class MeleeUIRpg {
 		return RpgControlAdapter.isEnabled() && RpgControlAdapter.inputAllowed(this.ui);
 	}
 
+	CUnit targetLockDisplayUnit() {
+		final CUnit caster = controlledUnit();
+		if ((this.manualLockedEnemy != null) && isManualLockedEnemyValid(caster, ATTACK_SEARCH_RANGE * 1.8f)) {
+			return this.manualLockedEnemy;
+		}
+		return resolveActiveAttackTarget(caster);
+	}
+
+	boolean isRpgTargetLockUnit(final CUnit unit) {
+		return isActive() && (unit != null) && (targetLockDisplayUnit() == unit);
+	}
+
+	Integer rpgHealthBarColor(final CUnit unit, final float healthFraction) {
+		final RtsOverlayState state = RtsOverlayState.get();
+		if (!isActive() || !state.rpgHealthBars() || (unit == null) || (this.ui.localPlayer == null)) {
+			return null;
+		}
+		final CSimulation game = this.ui.war3MapViewer.simulation;
+		final int owner = unit.getPlayerIndex();
+		final int localIndex = this.ui.localPlayer.getId();
+		final int group = RpgHealthBarPalette.groupForOwner(owner, localIndex, unit == controlledUnit(),
+				game.isNeutralPlayer(owner), game.isNeutralAggressive(owner),
+				game.getPlayer(localIndex).hasAlliance(owner, CAllianceType.PASSIVE));
+		return RpgHealthBarPalette.colorAt(state.rpgHealthBarColor(group, RpgHealthBarPalette.LOW),
+				state.rpgHealthBarColor(group, RpgHealthBarPalette.MID),
+				state.rpgHealthBarColor(group, RpgHealthBarPalette.HIGH), healthFraction);
+	}
+
 	boolean showsMinimap() {
 		return isActive() && hidesConsole() && RtsOverlayState.get().rpgLayout().module(RpgHudLayout.MOD_MINIMAP).visible;
 	}
@@ -551,6 +623,9 @@ final class MeleeUIRpg {
 		this.learningPointer = Integer.MIN_VALUE;
 		this.learningGestureUnit = null;
 		this.learningGestureSkill = null;
+		this.passivePointer = Integer.MIN_VALUE;
+		this.passiveInfoUnit = null;
+		this.passiveInfoSkill = null;
 		cancelApproach();
 		resetAutoChase();
 		this.automaticSwing = false;
@@ -569,6 +644,8 @@ final class MeleeUIRpg {
 		this.actionIndex = -1;
 		this.actionDragged = false;
 		this.actionCarryingItem = false;
+		clearLootGesture();
+		this.lootCapturedPointers.clear();
 		this.aimWorldValid = false;
 		this.aimLockedEnemy = null;
 		this.worldPanCandidate = Integer.MIN_VALUE;
@@ -730,14 +807,13 @@ final class MeleeUIRpg {
 		// Editable Target Lock HUD (MOD_TARGET_LOCK) & Camera Recenter pill.
 		final RpgHudLayout.ModuleConfig mLock = layout.module(RpgHudLayout.MOD_TARGET_LOCK);
 		final float lockSc = mLock.scale;
-		final float lockW = s * 0.34f * lockSc;
-		final float lockH = s * 0.062f * lockSc;
-		final float lockX = clamp(((w * 0.5f) - (lockW * 0.5f)) + (mLock.dx * w), 0f, Math.max(0f, w - lockW));
-		final float lockY = clamp((h - (s * 0.165f)) + (mLock.dy * h), 0f, Math.max(0f, h - lockH));
-		this.targetLockRect.set(lockX, lockY, lockW, lockH);
-		final float unlockSz = lockH * 0.72f;
-		this.targetUnlockBtn.set((this.targetLockRect.x + lockW) - unlockSz - (s * 0.008f * lockSc),
-				this.targetLockRect.cy() - (unlockSz * 0.5f), unlockSz, unlockSz);
+		layout.targetLockGeometry(w, h, this.targetLockGeometry);
+		final float lockW = this.targetLockGeometry[2];
+		final float lockH = this.targetLockGeometry[3];
+		this.targetLockRect.set(this.targetLockGeometry[0], this.targetLockGeometry[1], lockW, lockH);
+			final float unlockSz = Math.max(s * 0.026f, lockH * 0.28f);
+			this.targetUnlockBtn.set((this.targetLockRect.x + lockW) - unlockSz - (s * 0.010f * lockSc),
+					(this.targetLockRect.y + lockH) - unlockSz - (s * 0.009f), unlockSz, unlockSz);
 		final float recW = s * 0.21f;
 		final float recH = s * 0.052f;
 		this.recenterCamBtn.set((w * 0.5f) - (recW * 0.5f), h - (s * 0.230f), recW, recH);
@@ -754,7 +830,12 @@ final class MeleeUIRpg {
 				this.learningGeometry[2], this.learningGeometry[3]);
 
 		for (int i = 0; i < SKILL_SLOTS; i++) {
-			layout.skillGeometry(i, w, h, this.skillGeometry);
+			if (i < RpgHudLayout.SKILL_SLOT_COUNT) {
+				layout.skillGeometry(i, w, h, this.skillGeometry);
+			}
+			else {
+				layout.extraSkillGeometry(i - RpgHudLayout.SKILL_SLOT_COUNT, w, h, this.skillGeometry);
+			}
 			final float cx = this.skillGeometry[0];
 			final float cy = this.skillGeometry[1];
 			final float r = this.skillGeometry[2];
@@ -956,6 +1037,15 @@ final class MeleeUIRpg {
 		}
 		ensureLayout();
 
+		this.hudAnimTime += Math.min(0.1f, Math.max(0f, deltaTime));
+		final float lootTarget = this.lootDrawerOpen ? 1f : 0f;
+		if (this.lootDrawerAnim < lootTarget) {
+			this.lootDrawerAnim = Math.min(1f, this.lootDrawerAnim + (deltaTime * 5.6f));
+		}
+		else if (this.lootDrawerAnim > lootTarget) {
+			this.lootDrawerAnim = Math.max(0f, this.lootDrawerAnim - (deltaTime * 6.8f));
+		}
+
 		if (this.toastTimer > 0f) {
 			this.toastTimer = Math.max(0f, this.toastTimer - deltaTime);
 			if (this.toastTimer <= 0f) {
@@ -977,6 +1067,12 @@ final class MeleeUIRpg {
 		final CUnit unit = controlledUnit();
 		this.shop.update(unit, deltaTime);
 		updateLearningState(unit);
+		if (this.learningOwner != null) {
+			final LearningState ls = this.learningStates.get(this.learningOwner);
+			if (ls != null) {
+				ls.tick(Math.min(0.1f, Math.max(0f, deltaTime)));
+			}
+		}
 		if ((unit != null) && (this.ui.selectedUnit != null)) {
 			final CUnit selected = this.ui.selectedUnit.getSimulationUnit();
 			if ((selected != unit) && MeleeUIRpgShop.supported(selected, this.ui.war3MapViewer.simulation)
@@ -1010,6 +1106,7 @@ final class MeleeUIRpg {
 		updateAutoAttack(unit);
 		updateCameraFollow(deltaTime);
 		scanNearbyLoot(unit);
+		updateLootHold(now);
 		this.nearbyShopOrGate = findNearbyInteractable(unit);
 		if (this.shop.nearest() != null) this.nearbyShopOrGate = this.shop.nearest();
 
@@ -1206,6 +1303,10 @@ final class MeleeUIRpg {
 		final RtsOverlayState state = RtsOverlayState.get();
 		final RpgHudLayout layout = state.rpgLayout();
 
+		// Any additional DOWN cancels the pending pickup, while its original UP stays captured.
+		if (this.lootPointer != Integer.MIN_VALUE) {
+			this.lootCancelled = true;
+		}
 		if (this.shop.pointerDown(pointerId, x, y)) return true;
 		// ④ Joystick: strictly non-penetrating capture.
 		if (layout.module(RpgHudLayout.MOD_JOYSTICK).visible
@@ -1237,7 +1338,7 @@ final class MeleeUIRpg {
 		}
 
 		if (this.lootDrawerOpen) {
-			if (handleLootDrawerTap(x, y)) {
+			if (beginLootDrawerGesture(pointerId, x, y)) {
 				return true;
 			}
 			this.lootDrawerOpen = false;
@@ -1442,8 +1543,7 @@ final class MeleeUIRpg {
 		// 【新增·修复】Item Pickup & Loot List.
 		if (layout.module(RpgHudLayout.MOD_PICKUP).visible) {
 			if (this.pickupBtn.contains(x, y, 1.12f)) {
-				pickupNearestItem(controlledUnit());
-				hapticTap();
+				beginLootGesture(pointerId, x, y, LOOT_PICKUP);
 				return true;
 			}
 			if (this.lootListBtn.contains(x, y)) {
@@ -1482,9 +1582,15 @@ final class MeleeUIRpg {
 		}
 
 		final CUnit driven = controlledUnit();
+		if (!skillsHidden && layout.module(RpgHudLayout.MOD_PASSIVE_BAR).visible
+				&& handlePassiveDown(pointerId, x, y, layout, driven)) {
+			return true;
+		}
 		if (!skillsHidden) {
 			for (int i = 0; i < SKILL_SLOTS; i++) {
-				if (!layout.module(RpgHudLayout.skillModuleId(i)).visible) {
+				final String modId = (i < RpgHudLayout.SKILL_SLOT_COUNT)
+						? RpgHudLayout.skillModuleId(i) : RpgHudLayout.MOD_COMBAT;
+				if (!layout.module(modId).visible) {
 					continue;
 				}
 				final int learnIndex = learningIndexForSlot(driven, i);
@@ -1558,6 +1664,13 @@ final class MeleeUIRpg {
 	}
 
 	boolean pointerMoved(final int pointerId, final float screenX, final float screenYDown) {
+		if (this.lootCapturedPointers.contains(pointerId)) {
+			if (pointerId == this.lootPointer) {
+				this.lootDragged |= Math.hypot(screenX - this.lootDownX,
+						this.layoutHeight - screenYDown - this.lootDownY) > this.unit * 0.024f;
+			}
+			return true;
+		}
 		if (pointerId == this.learningPointer) {
 			this.learningDragged |= Math.hypot(screenX - this.learningDownX,
 					this.layoutHeight - screenYDown - this.learningDownY) > this.unit * 0.024f;
@@ -1607,6 +1720,18 @@ final class MeleeUIRpg {
 	}
 
 	boolean pointerUp(final int pointerId, final float screenX, final float screenYDown, final boolean cancel) {
+		if (pointerId == this.passivePointer) {
+			this.passivePointer = Integer.MIN_VALUE;
+			this.passiveInfoSkill = null;
+			this.passiveInfoUnit = null;
+			return true;
+		}
+		if (this.lootCapturedPointers.remove(pointerId)) {
+			if (pointerId == this.lootPointer) {
+				finishLootGesture(cancel, screenX, this.layoutHeight - screenYDown);
+			}
+			return true;
+		}
 		if (pointerId == this.learningPointer) {
 			this.learningPointer = Integer.MIN_VALUE;
 			final long held = System.nanoTime() - this.learningDownAt;
@@ -1614,7 +1739,15 @@ final class MeleeUIRpg {
 					this.layoutHeight - screenYDown - this.learningDownY) > this.unit * 0.024f;
 			if (!cancel && !moved && !isSkillInfoHold(held, false) && isActive()
 					&& controlledUnit() == this.learningGestureUnit && this.learningGestureSkill != null) {
-				learnHeroSkill(this.learningGestureUnit, this.learningGestureSkill);
+				final War3ID learnedId = this.learningGestureSkill;
+				learnHeroSkill(this.learningGestureUnit, learnedId);
+				if (this.learningOwner != null) {
+					final LearningState ls = this.learningStates.get(this.learningOwner);
+					if (ls != null) {
+						ls.flashSkill = learnedId;
+						ls.flashTimer = 0.36f;
+					}
+				}
 			}
 			this.learningGestureSkill = null;
 			this.learningGestureUnit = null;
@@ -1888,6 +2021,7 @@ final class MeleeUIRpg {
 		this.approachOwner = unit;
 		this.lastAttackUnit = unit;
 		this.lastAttackTarget = target;
+		this.lastAttackHitNanos = System.nanoTime();
 	}
 
 	private static boolean isRpgApproaching(final CUnit unit) {
@@ -1931,7 +2065,7 @@ final class MeleeUIRpg {
 		if (dragged && this.cancelCircle.contains(x, y, 1.30f)) {
 			return;
 		}
-		if (dragged && (lockedEnemy != null)) {
+		if (dragged && (lockedEnemy != null) && RtsOverlayState.get().rpgPreciseAttack()) {
 			this.manualLockedEnemy = lockedEnemy;
 			final CUnit unit = controlledUnit();
 			if (RtsOverlayState.get().rpgAutoAttack() && unit != null && !canRpgAttack(unit, lockedEnemy, ATTACK_ALL)) {
@@ -2018,6 +2152,7 @@ final class MeleeUIRpg {
 		this.autoChaseWalking = false;
 		this.lastAttackUnit = unit;
 		this.lastAttackTarget = target;
+		this.lastAttackHitNanos = System.nanoTime();
 		return true;
 	}
 
@@ -2338,7 +2473,14 @@ final class MeleeUIRpg {
 		if (inv == null) {
 			return null;
 		}
-		final CItem item = inv.getItemInSlot(slot);
+		return itemInfoText(inv.getItemInSlot(slot), false);
+	}
+
+	SkillInfo itemInfo(final CItem item) {
+		return itemInfoText(item, true);
+	}
+
+	private SkillInfo itemInfoText(final CItem item, final boolean groundItem) {
 		if (item == null) {
 			return null;
 		}
@@ -2348,12 +2490,22 @@ final class MeleeUIRpg {
 		final IconUI iconUI = itemUI == null ? null : itemUI.getIconUI();
 		final String title = firstNonBlank(item.getNameOverride(), itemUI == null ? null : itemUI.getName(),
 				iconUI == null ? null : iconUI.getToolTip());
-		final String body = firstNonBlank(iconUI == null ? null : iconUI.getUberTip(), item.getDescriptionOverride(),
-				itemUI == null ? null : itemUI.getDescription());
-		return infoText(title, body, "物品");
+		final String body = firstNonBlank(groundItem ? item.getDescriptionOverride() : null,
+				iconUI == null ? null : iconUI.getUberTip(), item.getDescriptionOverride(),
+				itemUI == null ? null : itemUI.getDescription(), groundItem ? "暂无物品描述" : null);
+		final SkillInfo base = infoText(title, body, "物品");
+		return !groundItem || base == null ? base : new SkillInfo(base.title, base.body,
+				iconUI == null ? null : iconUI.getIcon(), true, Float.NaN, Float.NaN);
 	}
 
 	SkillInfo activeInfo(final long now) {
+		if (this.lootPointer != Integer.MIN_VALUE) {
+			return validLootGesture() && !this.lootDragged && isSkillInfoHold(now - this.lootDownAt, false)
+					? itemInfo(this.lootGestureItem) : null;
+		}
+		if (this.passivePointer != Integer.MIN_VALUE && this.passiveInfoSkill != null) {
+			return learningInfo(this.passiveInfoUnit, this.passiveInfoSkill);
+		}
 		if (this.learningPointer != Integer.MIN_VALUE && this.learningGestureSkill != null
 				&& isSkillInfoHold(now - this.learningDownAt, this.learningDragged)) {
 			return learningInfo(this.learningGestureUnit, this.learningGestureSkill);
@@ -2743,35 +2895,142 @@ final class MeleeUIRpg {
 		}
 	}
 
-	private boolean handleLootDrawerTap(final float x, final float y) {
+	private void beginLootGesture(final int pointerId, final float x, final float y, final int index) {
+		this.lootCapturedPointers.add(pointerId);
+		if (this.lootPointer != Integer.MIN_VALUE) {
+			return;
+		}
+		this.lootPointer = pointerId;
+		this.lootGestureIndex = index;
+		this.lootDownX = x;
+		this.lootDownY = y;
+		this.lootDownAt = System.nanoTime();
+		this.lootDragged = false;
+		this.lootCancelled = false;
+		this.lootInfoHapticSent = false;
+		this.lootGestureUnit = controlledUnit();
+		this.lootGestureSelection = this.ui.selectedUnit;
+		this.lootGestureLayout = RtsOverlayState.get().rpgLayout();
+		this.lootGestureWidth = this.layoutWidth;
+		this.lootGestureHeight = this.layoutHeight;
+		if (index == LOOT_PICKUP) {
+			scanNearbyLoot(this.lootGestureUnit);
+			this.lootGestureItem = this.nearbyLoot.isEmpty() ? null : this.nearbyLoot.get(0);
+		}
+		else if ((index >= 0) && (index < this.nearbyLoot.size())) {
+			this.lootGestureItem = this.nearbyLoot.get(index);
+		}
+		else {
+			this.lootGestureItem = null;
+		}
+	}
+
+	private boolean beginLootDrawerGesture(final int pointerId, final float x, final float y) {
 		if (!this.lootDrawerRect.contains(x, y)) {
 			return false;
 		}
+		this.lootCapturedPointers.add(pointerId);
 		if (this.lootPetBtn.contains(x, y)) {
-			final CUnit wh = findWarehouse();
-			if (wh == null) {
-				showToast("未找到仓库助手");
+			if (this.lootPointer == Integer.MIN_VALUE) {
+				pickupNearestItemWithWarehouse();
+				hapticTap();
 			}
-			else if (!this.nearbyLoot.isEmpty() && issueSmartOrder(wh, this.nearbyLoot.get(0))) {
-				showToast("已派仓库拾取：" + itemName(this.nearbyLoot.get(0)));
-			}
-			this.lootDrawerOpen = false;
-			hapticTap();
 			return true;
 		}
 		final int count = Math.min(MAX_NEARBY_LOOT, this.nearbyLoot.size());
 		for (int i = 0; i < count; i++) {
 			if (this.lootRowRects[i].contains(x, y)) {
-				final CUnit picker = controlledUnit();
-				if ((picker != null) && issueSmartOrder(picker, this.nearbyLoot.get(i))) {
-					showToast("拾取：" + itemName(this.nearbyLoot.get(i)));
-				}
-				this.lootDrawerOpen = false;
-				hapticTap();
+				beginLootGesture(pointerId, x, y, i);
 				return true;
 			}
 		}
 		return true;
+	}
+
+	private void updateLootHold(final long now) {
+		if (validLootGesture() && this.lootGestureItem != null && !this.lootDragged && !this.lootInfoHapticSent
+				&& isSkillInfoHold(now - this.lootDownAt, false)) {
+			this.lootInfoHapticSent = true;
+			hapticTap();
+		}
+	}
+
+	/** Invalidated gestures keep their pointer until UP/CANCEL so that release cannot reach the world. */
+	private boolean validLootGesture() {
+		if (this.lootPointer == Integer.MIN_VALUE || this.lootCancelled) return false;
+		final CUnit unit = this.lootGestureUnit;
+		final RpgHudLayout layout = RtsOverlayState.get().rpgLayout();
+		if (!isActive() || !hidesConsole() || this.shop.isOpen() || unit == null || unit.isDead()
+				|| unit.isRemovedFromGame() || controlledUnit() != unit || this.ui.selectedUnit != this.lootGestureSelection
+				|| layout != this.lootGestureLayout || !layout.module(RpgHudLayout.MOD_PICKUP).visible
+				|| this.layoutWidth != this.lootGestureWidth || this.layoutHeight != this.lootGestureHeight
+				|| (this.lootGestureIndex >= 0 && !this.lootDrawerOpen)
+				|| (this.lootGestureIndex >= 0 && (this.lootGestureIndex >= this.nearbyLoot.size()
+						|| this.nearbyLoot.get(this.lootGestureIndex) != this.lootGestureItem))
+				|| (this.lootGestureItem != null && !validGroundLoot(this.lootGestureItem, unit))) {
+			this.lootCancelled = true;
+		}
+		return !this.lootCancelled;
+	}
+
+	private boolean validGroundLoot(final CItem item, final CUnit unit) {
+		return item != null && unit != null && !item.isRemoved() && !item.isDead() && !item.isHidden()
+				&& item.getContainedInventory() == null && distSq(item, unit) <= PICKUP_RANGE * PICKUP_RANGE
+				&& this.ui.war3MapViewer != null && this.ui.war3MapViewer.simulation != null
+				&& this.ui.war3MapViewer.simulation.getItems().contains(item);
+	}
+
+	private void clearLootGesture() {
+		this.lootPointer = Integer.MIN_VALUE;
+		this.lootGestureIndex = LOOT_PICKUP;
+		this.lootDragged = false;
+		this.lootCancelled = false;
+		this.lootInfoHapticSent = false;
+		this.lootGestureItem = null;
+		this.lootGestureUnit = null;
+		this.lootGestureSelection = null;
+		this.lootGestureLayout = null;
+	}
+
+	private void finishLootGesture(final boolean cancel, final float x, final float y) {
+		final long heldNanos = System.nanoTime() - this.lootDownAt;
+		// Check UP coordinates too: some devices send no intermediate MOVE before release.
+		final boolean dragged = this.lootDragged
+				|| Math.hypot(x - this.lootDownX, y - this.lootDownY) > this.unit * 0.024f;
+		final boolean valid = validLootGesture();
+		final int index = this.lootGestureIndex;
+		final CItem item = this.lootGestureItem;
+		final CUnit picker = this.lootGestureUnit;
+		final boolean inside = index == LOOT_PICKUP ? this.pickupBtn.contains(x, y, 1.12f)
+				: index >= 0 && index < MAX_NEARBY_LOOT && this.lootRowRects[index].contains(x, y);
+		clearLootGesture();
+		if (cancel || !valid || dragged || !inside || isSkillInfoHold(heldNanos, false)) {
+			return;
+		}
+		if (item == null) {
+			showToast("周围没有可拾取的地面物品");
+			return;
+		}
+		if (issueSmartOrder(picker, item)) {
+			yieldJoystickToItemOrder(picker);
+			showToast("拾取：" + itemName(item));
+		}
+		else {
+			showToast("背包已满或无法拾取");
+		}
+		hapticTap();
+		if (index >= 0) this.lootDrawerOpen = false;
+	}
+
+	private void pickupNearestItemWithWarehouse() {
+		final CUnit wh = findWarehouse();
+		if (wh == null) {
+			showToast("未找到仓库助手");
+		}
+		else if (!this.nearbyLoot.isEmpty() && issueSmartOrder(wh, this.nearbyLoot.get(0))) {
+			showToast("已派仓库拾取：" + itemName(this.nearbyLoot.get(0)));
+		}
+		this.lootDrawerOpen = false;
 	}
 
 	private void releaseHeldCustomKey() {
@@ -2877,51 +3136,6 @@ final class MeleeUIRpg {
 		ensureAtlas();
 		beginScreenOverlay(batch);
 		try {
-			final CSimulation game = this.ui.war3MapViewer.simulation;
-			final int localIndex = this.ui.localPlayer.getId();
-			for (final RenderUnit ru : this.ui.war3MapViewer.units) {
-				final CUnit u = ru.getSimulationUnit();
-				if (u.isDead() || u.isHidden() || !RpgControlAdapter.isShown(this.ui, ru)
-						|| (u.getMaximumLife() <= 0) || !ru.isSelectable(game, localIndex)
-						|| (u.isInvulnerable() && game.isNeutralPlayer(u.getPlayerIndex()))) {
-					continue;
-				}
-				float top = ru.getZ();
-				final Bounds bounds = ru.getInstance().getBounds();
-				final BoundingBox box = bounds == null ? null : bounds.getBoundingBox();
-				if (box != null) {
-					top += box.max.z;
-				}
-				this.worldHeap[0] = ru.getX();
-				this.worldHeap[1] = ru.getY();
-				this.worldHeap[2] = top;
-				this.ui.worldToScreen(this.worldHeap, this.screenHeap);
-				final float sx = this.screenHeap[0];
-				final float sy = (this.layoutHeight - this.screenHeap[1]) + (this.unit * 0.012f);
-				if ((sx < -80f) || (sx > (this.layoutWidth + 80f)) || (sy < 0f) || (sy > (this.layoutHeight + 40f))) {
-					continue;
-				}
-				final int owner = u.getPlayerIndex();
-				final boolean own = owner == localIndex;
-				final boolean ally = own || this.ui.localPlayer.hasAlliance(owner, CAllianceType.PASSIVE);
-				final boolean neutral = !ally && game.isNeutralPlayer(owner);
-				final float r = own ? 0.35f : ally ? 0.22f : neutral ? 0.92f : 0.92f;
-				final float g = own ? 0.92f : ally ? 0.72f : neutral ? 0.62f : 0.22f;
-				final float b = own ? 0.35f : ally ? 0.30f : neutral ? 0.20f : 0.22f;
-				final float frac = clamp(u.getLife() / Math.max(1f, u.getMaximumLife()), 0f, 1f);
-				final float barW = u.isHero() ? (this.unit * 0.115f)
-						: u.isBuilding() ? (this.unit * 0.095f) : (this.unit * 0.056f);
-				final float barH = u.isHero() ? (this.unit * 0.013f) : (this.unit * 0.008f);
-				drawRect(batch, sx - (barW * 0.5f) - 1f, sy - 1f, barW + 2f, barH + 2f, 0f, 0f, 0f, 0.75f);
-				drawRect(batch, sx - (barW * 0.5f), sy, barW * frac, barH, r, g, b, 0.95f);
-				if (u.isHero() && (u.getMaximumMana() > 0)) {
-					final float mpFrac = clamp(u.getMana() / u.getMaximumMana(), 0f, 1f);
-					final float mpH = this.unit * 0.0055f;
-					drawRect(batch, sx - (barW * 0.5f) - 1f, sy - mpH - 2f, barW + 2f, mpH + 1f, 0f, 0f, 0f, 0.75f);
-					drawRect(batch, sx - (barW * 0.5f), sy - mpH - 1f, barW * mpFrac, mpH, 0.22f, 0.62f, 0.96f, 0.95f);
-				}
-			}
-
 			// Floating world pickup badge above nearest ground item (rendered circular!).
 			if (!this.nearbyLoot.isEmpty()) {
 				final CItem nearest = this.nearbyLoot.get(0);
@@ -2948,8 +3162,76 @@ final class MeleeUIRpg {
 	}
 
 	private void validateManualLockedEnemy(final CUnit unit) {
-		if (!isManualLockedEnemyValid(unit, ATTACK_SEARCH_RANGE * 1.8f)) {
+		if (!RtsOverlayState.get().rpgPreciseAttack()
+				|| !isManualLockedEnemyValid(unit, ATTACK_SEARCH_RANGE * 1.8f)) {
 			this.manualLockedEnemy = null;
+		}
+	}
+
+	private CUnit resolveActiveAttackTarget(final CUnit caster) {
+		if ((caster == null) || caster.isDead() || caster.isHidden()) {
+			return null;
+		}
+		final CBehavior behavior = caster.getCurrentBehavior();
+		if (behavior instanceof CBehaviorAttack) {
+			final Object t = ((CBehaviorAttack) behavior).getTarget();
+			if ((t instanceof CUnit) && isManualLockedEnemyValidUnit(caster, (CUnit) t, ATTACK_SEARCH_RANGE * 2.0f)) {
+				return (CUnit) t;
+			}
+		}
+		if (isManualLockedEnemyValid(caster, ATTACK_SEARCH_RANGE * 1.8f)) {
+			return this.manualLockedEnemy;
+		}
+		if ((this.lastAttackUnit == caster) && (this.lastAttackTarget instanceof CUnit)
+				&& ((System.nanoTime() - this.lastAttackHitNanos) < 1_200_000_000L)) {
+			final CUnit recent = (CUnit) this.lastAttackTarget;
+			if (isManualLockedEnemyValidUnit(caster, recent, ATTACK_SEARCH_RANGE * 1.8f)) {
+				return recent;
+			}
+		}
+		return null;
+	}
+
+	private boolean isManualLockedEnemyValidUnit(final CUnit unit, final CUnit candidate, final float maxRange) {
+		if ((unit == null) || (candidate == null) || candidate.isDead() || candidate.isHidden() || candidate.isInvulnerable()) {
+			return false;
+		}
+		if (!candidate.isVisible(this.ui.war3MapViewer.simulation, this.ui.war3MapViewer.getLocalPlayerIndex())) {
+			return false;
+		}
+		return unit.distance(candidate) <= maxRange;
+	}
+
+	private void renderActiveTargetYellowRing(final SpriteBatch batch, final CUnit caster) {
+		final CUnit target = resolveActiveAttackTarget(caster);
+		if (target == null) {
+			return;
+		}
+		final float coll = target.getUnitType() != null ? target.getUnitType().getCollisionSize() : 32f;
+		final float baseRadius = clamp(coll * 2.1f, 54f, 155f);
+		final float pulse = 1f + (0.055f * (float) Math.sin(this.hudAnimTime * 4.2f));
+		final float radius = baseRadius * pulse;
+		final float thick = Math.max(2.4f, this.unit * 0.0044f);
+		final float thin = Math.max(1.3f, this.unit * 0.0024f);
+		final float tx = target.getX();
+		final float ty = target.getY();
+		// Outer soft golden halo + crisp bright yellow inner ring.
+		drawGroundRing(batch, tx, ty, radius * 1.07f, thick * 1.4f, 1f, 0.80f, 0.18f, 0.36f);
+		drawGroundRing(batch, tx, ty, radius, thick * 1.15f, 1f, 0.87f, 0.26f, 0.96f);
+		drawGroundRing(batch, tx, ty, radius * 0.86f, thin, 1f, 0.96f, 0.62f, 0.58f);
+		// Four slowly rotating cardinal lock ticks around the target's feet.
+		final float spin = this.hudAnimTime * 1.35f;
+		for (int k = 0; k < 4; k++) {
+			final double ang = spin + (k * (Math.PI * 0.5));
+			final float cos = (float) Math.cos(ang);
+			final float sin = (float) Math.sin(ang);
+			drawGroundSegment(batch, tx + (cos * radius * 0.95f), ty + (sin * radius * 0.95f),
+					tx + (cos * radius * 1.22f), ty + (sin * radius * 1.22f),
+					thick * 1.1f, 1f, 0.92f, 0.36f, 0.95f);
+		}
+		// Subtle golden tether when manually precision-locked.
+		if (target == this.manualLockedEnemy) {
+			drawGroundSegment(batch, caster.getX(), caster.getY(), tx, ty, thin, 1f, 0.86f, 0.28f, 0.48f);
 		}
 	}
 
@@ -2975,8 +3257,12 @@ final class MeleeUIRpg {
 
 	private void renderWorldAimOverlay(final SpriteBatch batch) {
 		final CUnit caster = controlledUnit();
-		if (caster == null || caster.isDead() || caster.isHidden() || this.shop.isOpen() || !hidesConsole()
-				|| !RtsOverlayState.get().rpgRangeIndicators()) {
+		if (caster == null || caster.isDead() || caster.isHidden() || this.shop.isOpen() || !hidesConsole()) {
+			return;
+		}
+		// Always render the golden-yellow ground ring under the current attack target, even if range circles are off.
+		renderActiveTargetYellowRing(batch, caster);
+		if (!RtsOverlayState.get().rpgRangeIndicators()) {
 			return;
 		}
 		final float thin = Math.max(1.2f, this.unit * 0.0025f);
@@ -2996,12 +3282,6 @@ final class MeleeUIRpg {
 		if (skill) {
 			renderSkillRange(batch, caster, thin, thick);
 			return;
-		}
-		if (isManualLockedEnemyValid(caster, ATTACK_SEARCH_RANGE * 1.8f)) {
-			drawGroundSegment(batch, caster.getX(), caster.getY(), this.manualLockedEnemy.getX(),
-					this.manualLockedEnemy.getY(), thin, TINT_DANGER[0], TINT_DANGER[1], TINT_DANGER[2], 0.45f);
-			drawGroundRing(batch, this.manualLockedEnemy.getX(), this.manualLockedEnemy.getY(), 78f, thick * 1.1f,
-					TINT_DANGER[0], TINT_DANGER[1], TINT_DANGER[2], 0.92f);
 		}
 		final boolean aiming = this.actionPointer != Integer.MIN_VALUE && !this.actionCarryingItem
 				&& this.actionKind == DragKind.ATTACK
@@ -3136,6 +3416,7 @@ final class MeleeUIRpg {
 				}
 				if (!skillsHidden) {
 					renderSkills(batch, layout);
+					renderPassiveBar(batch, layout);
 					renderLearningBar(batch, layout);
 				}
 				else {
@@ -3156,7 +3437,7 @@ final class MeleeUIRpg {
 				renderJoystick(batch, layout.module(RpgHudLayout.MOD_JOYSTICK).alpha);
 			}
 			if (fullHud) {
-				if (this.lootDrawerOpen) {
+				if (this.lootDrawerOpen || (this.lootDrawerAnim > 0.01f)) {
 					renderLootDrawer(batch);
 				}
 				renderDragFeedback(batch);
@@ -3431,34 +3712,53 @@ final class MeleeUIRpg {
 	}
 
 	private void renderTargetLockHud(final SpriteBatch batch, final float a) {
-		final CUnit locked = this.manualLockedEnemy;
+		final CUnit locked = targetLockDisplayUnit();
 		if (locked == null) {
 			return;
 		}
 		final Rect r = this.targetLockRect;
-		drawPill(batch, r, 0.14f, 0.06f, 0.08f, 0.90f * a, TINT_DANGER[0], TINT_DANGER[1], TINT_DANGER[2], 0.92f * a);
-		final float pad = r.h * 0.16f;
-		final float iconSz = r.h - (pad * 2f);
+		drawPill(batch, r, 0.075f, 0.065f, 0.075f, 0.96f * a, TINT_DANGER[0], TINT_DANGER[1], TINT_DANGER[2], 0.88f * a);
+		final float pad = Math.max(3f, r.h * 0.10f);
+		final float portraitSz = Math.max(1f, r.h - (pad * 2f));
 		final Texture icon = unitIconTexture(locked);
 		if (icon != null) {
 			batch.setColor(1f, 1f, 1f, a);
-			batch.draw(icon, r.x + pad, r.y + pad, iconSz, iconSz);
+			batch.draw(icon, r.x + r.w - pad - portraitSz, r.y + pad, portraitSz, portraitSz);
 		}
-		final float barX = r.x + pad + iconSz + (pad * 0.9f);
-		final float barW = Math.max(20f, this.targetUnlockBtn.x - barX - (pad * 0.8f));
-		final String name = (locked.getName() == null || locked.getName().isEmpty()) ? "锁定目标" : locked.getName();
-		drawCenteredText(batch, name, barX + (barW * 0.5f), r.y + (r.h * 0.66f), this.unit * 0.0155f, barW, 1f, 0.82f,
-				0.84f, a);
-		final float barH = r.h * 0.22f;
-		final float barY = r.y + (r.h * 0.18f);
-		drawRect(batch, barX, barY, barW, barH, 0.05f, 0.04f, 0.05f, 0.92f * a);
+		final float mainX = r.x + pad;
+		final float mainW = Math.max(1f, r.w - portraitSz - (pad * 3f));
+		final float hpY = r.y + (r.h * 0.55f);
+		final float hpH = Math.max(9f, r.h * 0.35f);
 		final float hpFrac = clamp(locked.getLife() / Math.max(1f, locked.getMaximumLife()), 0f, 1f);
-		fillRoundRect(batch, barX + 1f, barY + 1f, Math.max(0f, (barW - 2f) * hpFrac), barH - 2f, barH * 0.5f, 0.94f,
-				0.26f, 0.34f, 0.98f * a);
-		drawCircle(batch, this.disc, this.targetUnlockBtn.cx(), this.targetUnlockBtn.cy(), this.targetUnlockBtn.w * 0.5f,
-				0.26f, 0.10f, 0.12f, 0.92f * a);
-		drawCenteredText(batch, "X", this.targetUnlockBtn.cx(), this.targetUnlockBtn.cy(), this.unit * 0.015f,
-				this.targetUnlockBtn.w * 0.8f, 1f, 0.88f, 0.88f, a);
+		drawRect(batch, mainX, hpY, mainW, hpH, 0.12f, 0.07f, 0.08f, 0.98f * a);
+		fillRoundRect(batch, mainX + 1f, hpY + 1f, Math.max(0f, (mainW - 2f) * hpFrac), hpH - 2f, hpH * 0.12f,
+				0.78f, 0.12f, 0.16f, 1f * a);
+		drawCenteredText(batch, Math.round(locked.getLife()) + " / " + locked.getMaximumLife(), mainX + (mainW * 0.5f),
+				hpY + (hpH * 0.52f), this.unit * 0.016f, mainW * 0.96f, 1f, 0.97f, 0.94f, a);
+		final float statsY = r.y + (r.h * 0.27f);
+		final float statW = mainW * 0.25f;
+		final List<CUnitAttack> attacks = locked.getCurrentAttacks();
+		final String[] values = new String[4];
+		values[0] = attacks.isEmpty() ? "—" : attacks.get(0).getMinDamageDisplay() + "-" + attacks.get(0).getMaxDamageDisplay();
+		values[1] = Integer.toString(locked.getCurrentDefenseDisplay());
+		values[2] = attacks.size() < 2 ? "—" : attacks.get(1).getMinDamageDisplay() + "-" + attacks.get(1).getMaxDamageDisplay();
+		values[3] = locked.isHero() && (locked.getHeroData() != null)
+				? "Lv" + locked.getHeroData().getHeroLevel() : "—";
+		final String[] glyphs = { "⚔", "⬟", "✦", "◈" };
+		for (int i = 0; i < values.length; i++) {
+			final float cx = mainX + (statW * (i + 0.5f));
+			drawCenteredText(batch, glyphs[i], cx - (statW * 0.28f), statsY, this.unit * 0.014f, statW * 0.30f,
+					(i == 0) ? 1f : (i == 1) ? 0.94f : 0.78f, (i == 2) ? 0.48f : 0.82f,
+					(i > 1) ? 1f : 0.74f, a);
+			drawCenteredText(batch, values[i], cx + (statW * 0.12f), statsY, this.unit * 0.0125f, statW * 0.72f,
+					0.93f, 0.95f, 0.94f, a);
+		}
+		if (locked == this.manualLockedEnemy) {
+			drawCircle(batch, this.disc, this.targetUnlockBtn.cx(), this.targetUnlockBtn.cy(), this.targetUnlockBtn.w * 0.5f,
+					0.26f, 0.10f, 0.12f, 0.92f * a);
+			drawCenteredText(batch, "×", this.targetUnlockBtn.cx(), this.targetUnlockBtn.cy(), this.unit * 0.015f,
+					this.targetUnlockBtn.w * 0.8f, 1f, 0.88f, 0.88f, a);
+		}
 	}
 
 	private void renderRecenterButton(final SpriteBatch batch) {
@@ -3481,26 +3781,52 @@ final class MeleeUIRpg {
 
 	private void renderPickupControls(final SpriteBatch batch, final float a) {
 		final boolean hasLoot = !this.nearbyLoot.isEmpty();
-		final float[] tint = hasLoot ? TINT_TEAL : TINT_SLATE;
-		drawCircle(batch, this.disc, this.pickupBtn.cx, this.pickupBtn.cy, this.pickupBtn.r,
-				hasLoot ? 0.08f : 0.07f, hasLoot ? 0.20f : 0.10f, hasLoot ? 0.16f : 0.14f, 0.90f * a);
-		if (hasLoot) {
-			drawRoundIcon(batch, itemIconTexture(this.nearbyLoot.get(0)), this.pickupBtn.cx, this.pickupBtn.cy,
-					this.pickupBtn.r * 0.86f, 0f, 1f, 1f, 1f, 0.95f * a);
-		}
-		drawCircle(batch, this.ring, this.pickupBtn.cx, this.pickupBtn.cy, this.pickupBtn.r, tint[0], tint[1], tint[2],
-				(hasLoot ? 0.95f : 0.72f) * a);
-		// With loot on the ground the label shares the button with the item icon, so it moves down onto a plate.
-		drawPlatedText(batch, hasLoot ? ("拾取(" + this.nearbyLoot.size() + ")") : "拾取", this.pickupBtn.cx,
-				this.pickupBtn.cy - (hasLoot ? (this.pickupBtn.r * 0.52f) : 0f), this.unit * 0.0155f, 0.95f, 0.98f,
-				0.85f, a);
+		final boolean pickupHeld = this.lootPointer != Integer.MIN_VALUE && this.lootGestureIndex == LOOT_PICKUP
+				&& !this.lootDragged && !this.lootCancelled;
+		final float pulse = 0.5f + (0.5f * (float) Math.sin(this.hudAnimTime * 3.4f));
+		final float cx = this.pickupBtn.cx;
+		final float cy = this.pickupBtn.cy;
+		final float r = this.pickupBtn.r;
 
-		drawPanel(batch, this.lootListBtn, 0.07f, 0.12f, 0.14f, 0.86f * a, TINT_TEAL[0], TINT_TEAL[1], TINT_TEAL[2],
-				0.78f * a);
+		// Soft warm-gold breathing aura when loot is nearby; subtle dark-slate when empty.
+		if (hasLoot) {
+			drawCircle(batch, this.disc, cx, cy, r * (1.14f + (0.06f * pulse)),
+					TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], (0.16f + (0.12f * pulse)) * a);
+		}
+		drawCircle(batch, this.disc, cx, cy - (this.unit * 0.003f), r * 1.06f, 0f, 0f, 0f, 0.45f * a);
+		drawCircle(batch, this.disc, cx, cy, r,
+				hasLoot ? 0.09f : 0.06f, hasLoot ? 0.13f : 0.09f, hasLoot ? 0.18f : 0.12f, (hasLoot ? 0.95f : 0.72f) * a);
+		if (hasLoot) {
+			drawRoundIcon(batch, itemIconTexture(this.nearbyLoot.get(0)), cx, cy,
+					r * 0.84f, 0f, 1f, 1f, 1f, 0.96f * a);
+		}
+		final float[] ringTint = hasLoot ? TINT_GOLD : TINT_SLATE;
+		drawCircle(batch, this.ring, cx, cy, r, ringTint[0], ringTint[1], ringTint[2],
+				(pickupHeld ? 1f : (hasLoot ? 0.96f : 0.58f)) * a);
+		// Subtle bottom label pill so the item icon stays clean and unobstructed.
+		drawPlatedText(batch, "拾取", cx, cy - (hasLoot ? (r * 0.72f) : 0f),
+				this.unit * 0.0138f, 0.98f, 0.92f, 0.74f, (hasLoot ? 1f : 0.78f) * a);
+
+		// Top-right golden count badge (replaces old black bar "拾取(N)").
+		if (hasLoot) {
+			final float br = r * 0.34f;
+			final float bx = cx + (r * 0.68f);
+			final float by = cy + (r * 0.68f);
+			drawCircle(batch, this.disc, bx, by, br * 1.15f, 0.12f, 0.07f, 0.02f, 0.95f * a);
+			drawCircle(batch, this.disc, bx, by, br, 0.96f, 0.76f, 0.24f, a);
+			drawCenteredText(batch, Integer.toString(this.nearbyLoot.size()), bx, by,
+					br * 1.05f, br * 1.7f, 0.10f, 0.06f, 0.02f, a);
+		}
+
+		// Integrated dark-gold rounded capsule toggle below the pickup orb.
+		final float[] pillTint = this.lootDrawerOpen ? TINT_GOLD : (hasLoot ? TINT_GOLD : TINT_SLATE);
+		drawPill(batch, this.lootListBtn, this.lootDrawerOpen ? 0.16f : 0.08f,
+				this.lootDrawerOpen ? 0.14f : 0.11f, this.lootDrawerOpen ? 0.10f : 0.15f, 0.92f * a,
+				pillTint[0], pillTint[1], pillTint[2], (this.lootDrawerOpen ? 0.95f : 0.68f) * a);
 		drawCenteredText(batch, "掉落", this.lootListBtn.cx() - (this.unit * 0.010f), this.lootListBtn.cy(),
-				this.unit * 0.0145f, this.lootListBtn.w - (this.unit * 0.034f), 0.76f, 0.98f, 0.88f, a);
-		drawChevron(batch, (this.lootListBtn.x + this.lootListBtn.w) - (this.unit * 0.016f), this.lootListBtn.cy(),
-				this.unit * 0.0065f, !this.lootDrawerOpen, 0.76f, 0.98f, 0.88f, a);
+				this.unit * 0.014f, this.lootListBtn.w - (this.unit * 0.032f), 0.96f, 0.90f, 0.74f, a);
+		drawChevron(batch, (this.lootListBtn.x + this.lootListBtn.w) - (this.unit * 0.015f), this.lootListBtn.cy(),
+				this.unit * 0.0062f, !this.lootDrawerOpen, TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], a);
 	}
 
 	private void renderNearbyNpcButton(final SpriteBatch batch, final float a) {
@@ -3770,35 +4096,115 @@ final class MeleeUIRpg {
 		}
 	}
 
-	private void renderLootDrawer(final SpriteBatch batch) {
-		drawPanel(batch, this.lootDrawerRect, 0.06f, 0.10f, 0.13f, 0.94f, TINT_TEAL[0], TINT_TEAL[1], TINT_TEAL[2],
-				0.92f);
-		drawCenteredText(batch, "附近掉落", this.lootDrawerRect.x + (this.unit * 0.075f),
-				(this.lootDrawerRect.y + this.lootDrawerRect.h) - (this.unit * 0.026f), this.unit * 0.0165f,
-				this.unit * 0.140f, 0.78f, 1f, 0.88f, 1f);
-		drawPanel(batch, this.lootPetBtn, 0.08f, 0.22f, 0.28f, 0.95f, TINT_TEAL[0], TINT_TEAL[1], TINT_TEAL[2], 0.90f);
-		drawRectText(batch, this.lootPetBtn, "仓库捡", this.unit * 0.0145f, this.unit * 0.005f, 0.82f, 0.98f, 1f, 1f);
-		final int count = Math.min(MAX_NEARBY_LOOT, this.nearbyLoot.size());
-		if (count == 0) {
-			drawRectText(batch, this.lootDrawerRect, "周围暂无掉落物品", this.unit * 0.0155f, this.unit * 0.012f, 0.65f,
-					0.72f, 0.78f, 1f);
+	private static void parseItemQualityColor(final String rawName, final float[] outRgb) {
+		outRgb[0] = 0.92f;
+		outRgb[1] = 0.78f;
+		outRgb[2] = 0.44f;
+		if (rawName == null) {
 			return;
 		}
+		final int idx = rawName.indexOf("|c");
+		if ((idx < 0) || ((idx + 10) > rawName.length())) {
+			return;
+		}
+		try {
+			final int r = Integer.parseInt(rawName.substring(idx + 4, idx + 6), 16);
+			final int g = Integer.parseInt(rawName.substring(idx + 6, idx + 8), 16);
+			final int b = Integer.parseInt(rawName.substring(idx + 8, idx + 10), 16);
+			outRgb[0] = Math.max(0.25f, r / 255f);
+			outRgb[1] = Math.max(0.25f, g / 255f);
+			outRgb[2] = Math.max(0.25f, b / 255f);
+		}
+		catch (final NumberFormatException ignored) {
+			// keep warm gold fallback
+		}
+	}
+
+	private void renderLootDrawer(final SpriteBatch batch) {
+		final float anim = clamp(this.lootDrawerAnim, 0f, 1f);
+		if (anim <= 0.01f) {
+			return;
+		}
+		final float ease = 1f - ((1f - anim) * (1f - anim) * (1f - anim));
+		final float slideX = (1f - ease) * (this.unit * 0.032f);
+		final float a = ease;
+		final int count = Math.min(MAX_NEARBY_LOOT, this.nearbyLoot.size());
+
+		// Dark-gold frosted loot drawer card.
+		final Rect drawer = new Rect();
+		final float drawerH = (count == 0) ? (this.unit * 0.135f) : this.lootDrawerRect.h;
+		final float drawerY = (this.lootDrawerRect.y + this.lootDrawerRect.h) - drawerH;
+		drawer.set(this.lootDrawerRect.x + slideX, drawerY, this.lootDrawerRect.w, drawerH);
+		drawPill(batch, drawer, 0.07f, 0.10f, 0.14f, 0.94f * a, TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], 0.65f * a);
+
+		// Header separator line + title with item count pill.
+		final float headerY = drawer.y + drawer.h - (this.unit * 0.026f);
+		final float sepY = drawer.y + drawer.h - (this.unit * 0.052f);
+		drawSegment(batch, drawer.x + (this.unit * 0.012f), sepY,
+				drawer.x + drawer.w - (this.unit * 0.012f), sepY,
+				Math.max(1f, this.unit * 0.0018f), TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], 0.30f * a);
+		drawCircle(batch, this.disc, drawer.x + (this.unit * 0.022f), headerY, this.unit * 0.0055f,
+				TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], a);
+		final String title = count > 0 ? ("附近掉落 · " + count + "件") : "附近掉落";
+		drawCenteredText(batch, title, drawer.x + (this.unit * 0.102f), headerY, this.unit * 0.016f,
+				this.unit * 0.165f, 0.97f, 0.91f, 0.75f, a);
+
+		// Sleek rounded "仓库捡" pill button.
+		final Rect petBtn = new Rect();
+		petBtn.set(this.lootPetBtn.x + slideX, this.lootPetBtn.y, this.lootPetBtn.w, this.lootPetBtn.h);
+		drawPill(batch, petBtn, 0.12f, 0.22f, 0.28f, 0.95f * a, TINT_TEAL[0], TINT_TEAL[1], TINT_TEAL[2], 0.85f * a);
+		drawRectText(batch, petBtn, "仓库捡", this.unit * 0.014f, this.unit * 0.005f, 0.80f, 0.98f, 0.98f, a);
+
+		if (count == 0) {
+			drawCenteredText(batch, "附近暂无可拾取掉落物品", drawer.cx(), drawer.y + (this.unit * 0.042f),
+					this.unit * 0.0145f, drawer.w - (this.unit * 0.024f), 0.65f, 0.72f, 0.78f, a);
+			return;
+		}
+		final float[] qColor = new float[3];
+		final Rect row = new Rect();
+		final Rect accentBar = new Rect();
+		final Rect iconFrame = new Rect();
 		for (int i = 0; i < count; i++) {
-			final Rect row = this.lootRowRects[i];
+			final Rect baseRow = this.lootRowRects[i];
+			row.set(baseRow.x + slideX, baseRow.y + 1.5f, baseRow.w, Math.max(8f, baseRow.h - 3f));
 			final CItem item = this.nearbyLoot.get(i);
-			drawPanel(batch, row, 0.09f, 0.13f, 0.17f, 0.92f, TINT_SLATE[0], TINT_SLATE[1], TINT_SLATE[2], 0.55f);
+			final boolean held = this.lootPointer != Integer.MIN_VALUE && this.lootGestureItem == item
+					&& !this.lootDragged && !this.lootCancelled;
+			final String rawTitle = item.getNameOverride() != null ? item.getNameOverride() : itemName(item);
+			parseItemQualityColor(rawTitle, qColor);
+
+			drawPill(batch, row, held ? 0.16f : 0.10f, held ? 0.20f : 0.13f, held ? 0.22f : 0.18f,
+					0.92f * a, held ? TINT_GOLD[0] : qColor[0], held ? TINT_GOLD[1] : qColor[1],
+					held ? TINT_GOLD[2] : qColor[2], (held ? 0.95f : 0.42f) * a);
+
+			// Left 3px quality glow bar.
+			accentBar.set(row.x + 2f, row.y + (row.h * 0.16f), Math.max(2.5f, this.unit * 0.0045f), row.h * 0.68f);
+			drawPanel(batch, accentBar, qColor[0], qColor[1], qColor[2], 0.95f * a,
+					qColor[0], qColor[1], qColor[2], 0f);
+
+			// Framed square item icon with optional charge count.
+			final float isz = row.h - 6f;
+			final float ix = row.x + accentBar.w + 6f;
+			final float iy = row.y + 3f;
+			iconFrame.set(ix - 1.5f, iy - 1.5f, isz + 3f, isz + 3f);
+			drawPanel(batch, iconFrame, 0.06f, 0.08f, 0.10f, 0.95f * a, qColor[0], qColor[1], qColor[2], 0.80f * a);
 			final Texture icon = itemIconTexture(item);
 			if (icon != null) {
-				final float isz = row.h - 4f;
+				batch.setColor(1f, 1f, 1f, a);
+				batch.draw(icon, ix, iy, isz, isz);
 				batch.setColor(1f, 1f, 1f, 1f);
-				batch.draw(icon, row.x + 3f, row.y + 2f, isz, isz);
 			}
-			// The icon owns the left edge, so the name is fitted into the remainder of the row.
-			final float nameLeft = row.x + row.h + (this.unit * 0.006f);
-			final float nameCx = (nameLeft + ((row.x + row.w) - (this.unit * 0.006f))) * 0.5f;
-			drawCenteredText(batch, itemName(item), nameCx, row.cy(), this.unit * 0.015f,
-					(row.x + row.w) - (this.unit * 0.006f) - nameLeft, 0.96f, 0.96f, 0.92f, 1f);
+			if (item.getCharges() > 0) {
+				drawPlatedText(batch, "×" + item.getCharges(), ix + (isz * 0.72f), iy + (isz * 0.22f),
+						isz * 0.30f, 1f, 1f, 1f, a);
+			}
+
+			// Item name in quality color (left-aligned with clean right margin).
+			final float nameLeft = ix + isz + (this.unit * 0.010f);
+			final float nameRight = (row.x + row.w) - (this.unit * 0.010f);
+			final float nameW = Math.max(12f, nameRight - nameLeft);
+			drawCenteredText(batch, itemName(item), nameLeft + (nameW * 0.5f), row.cy(),
+					this.unit * 0.0148f, nameW, qColor[0], qColor[1], qColor[2], a);
 		}
 	}
 
@@ -3879,7 +4285,9 @@ final class MeleeUIRpg {
 		final CUnit unit = controlledUnit();
 		this.skillPage = Math.min(this.skillPage, skillPageCount(unit) - 1);
 		for (int i = 0; i < SKILL_SLOTS; i++) {
-			final RpgHudLayout.ModuleConfig cfg = layout.module(RpgHudLayout.skillModuleId(i));
+			final String modId = (i < RpgHudLayout.SKILL_SLOT_COUNT)
+					? RpgHudLayout.skillModuleId(i) : RpgHudLayout.MOD_COMBAT;
+			final RpgHudLayout.ModuleConfig cfg = layout.module(modId);
 			if (!cfg.visible) {
 				continue;
 			}
@@ -3893,9 +4301,10 @@ final class MeleeUIRpg {
 			final Texture icon = ((btn != null) && (btn.getIconTexture() != null)) ? btn.getIconTexture()
 					: ((unit != null) && unit.isHero() && !skillSubMenuOpen()
 							? skillIconTexture(unit, (this.skillPage * SKILL_SLOTS) + i) : null);
+			final CAbility heroAb = ((unit != null) && unit.isHero() && !skillSubMenuOpen())
+					? resolveHeroSkillAbility(unit, i) : null;
 			if (icon != null) {
-				final CAbility learned = ((btn == null) && (unit != null) && unit.isHero() && !skillSubMenuOpen())
-						? resolveHeroSkillAbility(unit, i) : null;
+				final CAbility learned = (btn == null) ? heroAb : null;
 				final float cd = (btn == null) ? 0f : btn.getCooldownFraction();
 				final boolean manaShort = (btn != null) ? btn.isManaShort()
 						: ((learned instanceof GenericSingleIconActiveAbility) && (unit != null)
@@ -3905,8 +4314,15 @@ final class MeleeUIRpg {
 						manaShort ? 0.40f : shade, manaShort ? 0.55f : shade, shade, a);
 			}
 			final boolean autoOn = (btn != null) && btn.isAutoCastActive();
-			final float[] ringTint = autoOn ? TINT_TEAL : TINT_GOLD;
+			final float[] ringTint = autoOn ? TINT_TEAL : ((i >= RpgHudLayout.SKILL_SLOT_COUNT) ? TINT_TEAL : TINT_GOLD);
 			drawCircle(batch, this.ring, c.cx, c.cy, c.r, ringTint[0], ringTint[1], ringTint[2], 0.94f * a);
+			if (heroAb instanceof CLevelingAbility) {
+				final int lv = ((CLevelingAbility) heroAb).getLevel();
+				if (lv > 0) {
+					drawPlatedText(batch, "Lv." + lv, c.cx - (c.r * 0.36f), c.cy + (c.r * 0.62f),
+							c.r * 0.30f, 1f, 0.96f, 0.80f, a);
+				}
+			}
 			if ((btn != null) && (btn.getCooldownFraction() > 0f)) {
 				final float rem = btn.getCooldownRemainingSeconds();
 				if (rem > 0.1f) {
@@ -3925,6 +4341,94 @@ final class MeleeUIRpg {
 				drawCircle(batch, this.disc, lc.cx, lc.cy, lc.r, TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], a);
 				drawCenteredText(batch, "+", lc.cx, lc.cy, lc.r * 0.86f, lc.r * 1.6f, 0.08f, 0.08f, 0.08f, a);
 			}
+		}
+	}
+
+	private List<War3ID> orderedPassiveSkills(final CUnit unit) {
+		final List<War3ID> out = new ArrayList<>();
+		if (unit == null) {
+			return out;
+		}
+		final CAbilityHero data = unit.getHeroData();
+		if (data != null) {
+			for (final CAbility ability : data.getLearnedHeroAbilities()) {
+				if (isPassiveAbility(ability) && !out.contains(ability.getAlias())) {
+					out.add(ability.getAlias());
+				}
+			}
+		}
+		return out;
+	}
+
+	private boolean handlePassiveDown(final int pointerId, final float x, final float y,
+			final RpgHudLayout layout, final CUnit unit) {
+		final List<War3ID> passives = orderedPassiveSkills(unit);
+		if (passives.isEmpty()) {
+			return false;
+		}
+		final int count = passives.size();
+		while (this.passiveCellRects.size() < count) this.passiveCellRects.add(new Rect());
+		for (int i = 0; i < count; i++) {
+			layout.passiveCellGeometry(i, count, this.layoutWidth, this.layoutHeight, this.passiveGeometry);
+			this.passiveCellRects.get(i).set(this.passiveGeometry[0], this.passiveGeometry[1],
+					this.passiveGeometry[2], this.passiveGeometry[3]);
+			if (this.passiveCellRects.get(i).contains(x, y)) {
+				this.passivePointer = pointerId;
+				this.passiveInfoUnit = unit;
+				this.passiveInfoSkill = passives.get(i);
+				hapticTap();
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private void renderPassiveBar(final SpriteBatch batch, final RpgHudLayout layout) {
+		final RpgHudLayout.ModuleConfig cfg = layout.module(RpgHudLayout.MOD_PASSIVE_BAR);
+		if (!cfg.visible) {
+			return;
+		}
+		final CUnit unit = controlledUnit();
+		final List<War3ID> passives = orderedPassiveSkills(unit);
+		if (passives.isEmpty()) {
+			return;
+		}
+		final int count = passives.size();
+		layout.passiveBarGeometry(count, this.layoutWidth, this.layoutHeight, this.passiveGeometry);
+		this.passiveBarRect.set(this.passiveGeometry[0], this.passiveGeometry[1],
+				this.passiveGeometry[2], this.passiveGeometry[3]);
+		final float a = cfg.alpha;
+		drawPill(batch, this.passiveBarRect, 0.05f, 0.08f, 0.11f, 0.84f * a,
+				0.92f, 0.38f, 0.48f, 0.45f * a);
+
+		while (this.passiveCellRects.size() < count) this.passiveCellRects.add(new Rect());
+		for (int i = 0; i < count; i++) {
+			layout.passiveCellGeometry(i, count, this.layoutWidth, this.layoutHeight, this.passiveGeometry);
+			final Rect cell = this.passiveCellRects.get(i);
+			cell.set(this.passiveGeometry[0], this.passiveGeometry[1],
+					this.passiveGeometry[2], this.passiveGeometry[3]);
+			final War3ID skill = passives.get(i);
+			final boolean pressed = (this.passivePointer != Integer.MIN_VALUE) && skill.equals(this.passiveInfoSkill);
+			drawPanel(batch, cell, 0.08f, 0.06f, 0.09f, 0.94f * a,
+					pressed ? TINT_GOLD[0] : 0.95f, pressed ? TINT_GOLD[1] : 0.42f,
+					pressed ? TINT_GOLD[2] : 0.50f, (pressed ? 1f : 0.82f) * a);
+
+			final AbilityUI abilityUI = this.ui.war3MapViewer.getAbilityDataUI().getUI(skill);
+			final int level = learnedSkillLevel(unit, skill);
+			IconUI icon = abilityUI == null ? null : (level > 0 ? abilityUI.getOnIconUI(level - 1) : abilityUI.getLearnIconUI());
+			if ((icon == null) && (abilityUI != null)) icon = abilityUI.getOnIconUI(0);
+			final float pad = Math.max(1.5f, cell.w * 0.07f);
+			if ((icon != null) && (icon.getIcon() != null)) {
+				batch.setColor(1f, 1f, 1f, a);
+				batch.draw(icon.getIcon(), cell.x + pad, cell.y + pad, cell.w - (pad * 2f), cell.h - (pad * 2f));
+				batch.setColor(1f, 1f, 1f, 1f);
+			}
+			if (level > 0) {
+				drawPlatedText(batch, "Lv." + level, cell.x + (cell.w * 0.34f), cell.y + (cell.h * 0.80f),
+						cell.h * 0.21f, 1f, 1f, 1f, a);
+			}
+			drawPlatedText(batch, "被", cell.x + (cell.w * 0.80f), cell.y + (cell.h * 0.20f),
+					cell.h * 0.22f, 1f, 0.40f, 0.48f, a);
 		}
 	}
 
@@ -3952,7 +4456,7 @@ final class MeleeUIRpg {
 	private void updateLearningGeometry(final RpgHudLayout layout, final int count) {
 		while (this.learnCellRects.size() < count) this.learnCellRects.add(new Rect());
 		for (int i = 0; i < count; i++) {
-			layout.learningCellGeometry(i, count, this.layoutWidth, this.layoutHeight, this.learningGeometry);
+			layout.learningSingleRowCellGeometry(i, count, this.layoutWidth, this.layoutHeight, this.learningGeometry);
 			this.learnCellRects.get(i).set(this.learningGeometry[0], this.learningGeometry[1],
 					this.learningGeometry[2], this.learningGeometry[3]);
 		}
@@ -4000,60 +4504,155 @@ final class MeleeUIRpg {
 		final CAbilityHero data = hero == null ? null : hero.getHeroData();
 		final LearningState state = data == null ? null : this.learningStates.get(data);
 		final RpgHudLayout.ModuleConfig buttonCfg = layout.module(RpgHudLayout.MOD_LEARN_BUTTON);
-		drawCircle(batch, this.disc, this.learnButtonRect.cx(), this.learnButtonRect.cy(),
-				this.learnButtonRect.w * 0.52f, 0.02f, 0.04f, 0.07f, 0.92f * buttonCfg.alpha);
-		drawCircle(batch, this.ring, this.learnButtonRect.cx(), this.learnButtonRect.cy(),
-				this.learnButtonRect.w * 0.48f, TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], buttonCfg.alpha);
+		final boolean hasPoints = (data != null) && (data.getSkillPoints() > 0);
+		final float pulse = 0.5f + (0.5f * (float) Math.sin(this.hudAnimTime * 3.8f));
+		final float orbCx = this.learnButtonRect.cx();
+		final float orbCy = this.learnButtonRect.cy();
+		final float orbW = this.learnButtonRect.w;
+		final float orbH = this.learnButtonRect.h;
+
+		// Breathing golden aura behind the dark-gold octagonal learning orb when skill points are available.
+		if (hasPoints) {
+			drawCircle(batch, this.disc, orbCx, orbCy, orbW * (0.56f + (0.05f * pulse)),
+					1f, 0.80f, 0.30f, (0.18f + (0.14f * pulse)) * buttonCfg.alpha);
+		}
+		// Outer dark metallic bevel + inner rich amber-gold badge.
+		drawPanel(batch, this.learnButtonRect, 0.08f, 0.06f, 0.04f, 0.96f * buttonCfg.alpha,
+				0.92f, 0.75f, 0.36f, 0.95f * buttonCfg.alpha);
+		final float inset = Math.max(2f, orbW * 0.08f);
+		final Rect innerOrb = new Rect();
+		innerOrb.set(this.learnButtonRect.x + inset, this.learnButtonRect.y + inset,
+				orbW - (inset * 2f), orbH - (inset * 2f));
+		drawPanel(batch, innerOrb, 0.38f, 0.25f, 0.05f, 0.95f * buttonCfg.alpha,
+				1f, 0.86f, 0.45f, 0.72f * buttonCfg.alpha);
+
+		final float stroke = Math.max(1.8f, this.unit * 0.0032f);
 		if (state != null && state.open) {
-			drawCenteredText(batch, "返回", this.learnButtonRect.cx(), this.learnButtonRect.cy(),
-					this.learnButtonRect.w * 0.22f, this.learnButtonRect.w * 0.86f, 1f, 0.91f, 0.69f, buttonCfg.alpha);
+			// Bold golden curved return arrow + bright yellow "返回".
+			final float ay = orbCy + (orbH * 0.10f);
+			final float aw = orbW * 0.22f;
+			drawSegment(batch, orbCx - aw, ay, orbCx + (aw * 0.55f), ay, stroke * 1.4f, 1f, 0.88f, 0.42f, buttonCfg.alpha);
+			drawSegment(batch, orbCx - aw, ay, orbCx - (aw * 0.22f), ay + (aw * 0.55f), stroke * 1.4f, 1f, 0.88f, 0.42f, buttonCfg.alpha);
+			drawSegment(batch, orbCx - aw, ay, orbCx - (aw * 0.22f), ay - (aw * 0.55f), stroke * 1.4f, 1f, 0.88f, 0.42f, buttonCfg.alpha);
+			drawSegment(batch, orbCx + (aw * 0.55f), ay, orbCx + (aw * 0.85f), ay - (aw * 0.45f), stroke * 1.3f, 0.92f, 0.70f, 0.24f, buttonCfg.alpha);
+			drawCenteredText(batch, "返回", orbCx, this.learnButtonRect.y + (orbH * 0.24f),
+					orbW * 0.21f, orbW * 0.84f, 1f, 0.92f, 0.45f, buttonCfg.alpha);
 		}
 		else {
-			final float cx = this.learnButtonRect.cx(), cy = this.learnButtonRect.cy() + this.learnButtonRect.h * 0.08f;
-			final float half = this.learnButtonRect.w * 0.24f;
-			final float stroke = Math.max(1f, this.unit * 0.002f);
+			final float cy = orbCy + (orbH * 0.11f);
+			final float half = orbW * 0.22f;
 			for (int side = -1; side <= 1; side += 2) {
-				drawSegment(batch, cx, cy - half * 0.6f, cx + side * half, cy - half * 0.4f, stroke, 1f, 0.84f, 0.46f, buttonCfg.alpha);
-				drawSegment(batch, cx, cy + half * 0.6f, cx + side * half, cy + half * 0.8f, stroke, 1f, 0.84f, 0.46f, buttonCfg.alpha);
-				drawSegment(batch, cx + side * half, cy - half * 0.4f, cx + side * half, cy + half * 0.8f, stroke, 1f, 0.84f, 0.46f, buttonCfg.alpha);
+				drawSegment(batch, orbCx, cy - half * 0.55f, orbCx + side * half, cy - half * 0.35f, stroke, 1f, 0.88f, 0.46f, buttonCfg.alpha);
+				drawSegment(batch, orbCx, cy + half * 0.55f, orbCx + side * half, cy + half * 0.75f, stroke, 1f, 0.88f, 0.46f, buttonCfg.alpha);
+				drawSegment(batch, orbCx + side * half, cy - half * 0.35f, orbCx + side * half, cy + half * 0.75f, stroke, 1f, 0.88f, 0.46f, buttonCfg.alpha);
 			}
-			drawSegment(batch, cx, cy - half * 0.6f, cx, cy + half * 0.6f, stroke, 1f, 0.84f, 0.46f, buttonCfg.alpha);
-			drawCenteredText(batch, "学习", cx, this.learnButtonRect.y + this.learnButtonRect.h * 0.22f,
-					this.learnButtonRect.w * 0.15f, this.learnButtonRect.w * 0.8f, 1f, 0.91f, 0.69f, buttonCfg.alpha);
+			drawSegment(batch, orbCx, cy - half * 0.55f, orbCx, cy + half * 0.55f, stroke, 1f, 0.88f, 0.46f, buttonCfg.alpha);
+			drawCenteredText(batch, "学习", orbCx, this.learnButtonRect.y + (orbH * 0.24f),
+					orbW * 0.20f, orbW * 0.84f, 1f, 0.92f, 0.45f, buttonCfg.alpha);
 		}
+
+		// Top-right bold red remaining skill points badge.
 		final RpgHudLayout.ModuleConfig badge = layout.module(RpgHudLayout.MOD_LEARN_BADGE);
-		if (data != null && data.getSkillPoints() > 0 && badge.visible) {
+		if (hasPoints && badge.visible) {
 			layout.learningGeometry(RpgHudLayout.MOD_LEARN_BADGE, this.layoutWidth, this.layoutHeight, this.learningGeometry);
-			final float r = this.learningGeometry[2] * 0.5f;
-			drawCircle(batch, this.disc, this.learningGeometry[0] + r, this.learningGeometry[1] + r, r,
-				0.86f, 0.12f, 0.10f, badge.alpha);
-			drawCenteredText(batch, Integer.toString(data.getSkillPoints()), this.learningGeometry[0] + r,
-					this.learningGeometry[1] + r, r * 0.95f, r * 1.6f, 1f, 1f, 1f, badge.alpha);
+			final float r = this.learningGeometry[2] * 0.56f;
+			final float bx = this.learningGeometry[0] + (this.learningGeometry[2] * 0.5f);
+			final float by = this.learningGeometry[1] + (this.learningGeometry[3] * 0.5f);
+			drawCircle(batch, this.disc, bx, by, r * 1.15f, 0.12f, 0.02f, 0.02f, 0.95f * badge.alpha);
+			drawCircle(batch, this.disc, bx, by, r, 0.92f, 0.16f, 0.14f, badge.alpha);
+			drawCenteredText(batch, Integer.toString(data.getSkillPoints()), bx, by,
+					r * 1.05f, r * 1.7f, 1f, 1f, 1f, badge.alpha);
 		}
-		if (state == null || !state.open || !layout.module(RpgHudLayout.MOD_LEARN_BAR).visible) return;
+
+		if (state == null || state.openAnim <= 0.01f || !layout.module(RpgHudLayout.MOD_LEARN_BAR).visible) return;
 		final List<War3ID> skills = orderedHeroSkills(data);
-		updateLearningGeometry(layout, skills.size());
-		for (int index = 0; index < skills.size(); index++) {
-			final Rect rect = this.learnCellRects.get(index);
-			final float alpha = layout.module(RpgHudLayout.MOD_LEARN_BAR).alpha;
-			drawPill(batch, rect, 0.04f, 0.07f, 0.11f, 0.96f * alpha,
-				TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], alpha);
+		final int count = skills.size();
+		if (count == 0) return;
+		updateLearningGeometry(layout, count);
+		final float baseAlpha = layout.module(RpgHudLayout.MOD_LEARN_BAR).alpha;
+		final Rect animRect = new Rect();
+		final Rect innerIcon = new Rect();
+
+		for (int index = 0; index < count; index++) {
+			final Rect target = this.learnCellRects.get(index);
+			// Rightmost slot (closest to learning orb) pops out first, cascading smoothly leftward.
+			final int distFromOrb = count - 1 - index;
+			final float stagger = Math.min(0.42f, distFromOrb * 0.065f);
+			final float rawT = clamp((state.openAnim - stagger) / Math.max(0.25f, 1f - stagger), 0f, 1f);
+			if (rawT <= 0.01f) continue;
+			// Smooth overshoot spring curve (0.60 -> 1.04 -> 1.00).
+			final float ease = 1f - ((1f - rawT) * (1f - rawT) * (1f - rawT));
+			final float springScale = 0.62f + (0.38f * ease) + ((float) Math.sin(rawT * Math.PI) * 0.06f);
 			final War3ID skill = skills.get(index);
+			final float flashBoost = (skill.equals(state.flashSkill) && state.flashTimer > 0f)
+					? (0.14f * (float) Math.sin((state.flashTimer / 0.36f) * Math.PI)) : 0f;
+			final float drawW = target.w * (springScale + flashBoost);
+			final float drawH = target.h * (springScale + flashBoost);
+			final float cx = orbCx + ((target.cx() - orbCx) * ease);
+			final float cy = orbCy + ((target.cy() - orbCy) * ease);
+			animRect.set(cx - (drawW * 0.5f), cy - (drawH * 0.5f), drawW, drawH);
+			final float alpha = baseAlpha * clamp(rawT * 1.45f, 0f, 1f);
+
 			final AbilityUI ability = this.ui.war3MapViewer.getAbilityDataUI().getUI(skill);
 			final int level = learnedSkillLevel(hero, skill);
+			final CAbilityType<?> abType = this.ui.war3MapViewer.simulation.getAbilityData().getAbilityType(skill);
+			final boolean maxed = (abType != null) && (level >= abType.getLevelCount());
+			final boolean learnable = canLearnSkill(hero, index);
+
+			// Three-state square frame matching reference image:
+			// Learnable = glowing icy-blue chamfered frame; Maxed = dark gold; Locked = dark slate double border.
+			if (learnable) {
+				final float glowAlpha = (0.22f + (0.18f * pulse)) * alpha;
+				final Rect glowBox = new Rect();
+				final float gPad = drawW * 0.06f;
+				glowBox.set(animRect.x - gPad, animRect.y - gPad, drawW + (gPad * 2f), drawH + (gPad * 2f));
+				drawPanel(batch, glowBox, 0.20f, 0.62f, 1f, glowAlpha, 0.68f, 0.92f, 1f, 0.85f * alpha);
+				drawPanel(batch, animRect, 0.05f, 0.14f, 0.24f, 0.96f * alpha, 0.52f, 0.86f, 1f, alpha);
+			}
+			else if (maxed) {
+				drawPanel(batch, animRect, 0.10f, 0.09f, 0.05f, 0.95f * alpha, TINT_GOLD[0], TINT_GOLD[1], TINT_GOLD[2], 0.90f * alpha);
+			}
+			else {
+				drawPanel(batch, animRect, 0.05f, 0.06f, 0.07f, 0.94f * alpha, 0.26f, 0.28f, 0.32f, 0.85f * alpha);
+			}
+
+			// Full-bleed square skill icon inside crisp border.
 			IconUI icon = ability == null ? null : (level > 0 ? ability.getOnIconUI(level - 1) : ability.getLearnIconUI());
 			if (icon == null && ability != null) icon = ability.getOnIconUI(0);
-			final float r = Math.min(rect.w, rect.h) * 0.37f;
-			final boolean learnable = canLearnSkill(hero, index);
-			if (icon != null && icon.getIcon() != null) drawRoundIcon(batch, icon.getIcon(), rect.cx(), rect.cy(), r,
-					0f, learnable ? 1f : 0.42f, learnable ? 1f : 0.42f, learnable ? 1f : 0.42f, alpha);
-			drawCenteredText(batch, Integer.toString(level), rect.x + rect.w * 0.82f,
-					rect.y + rect.h * 0.18f, rect.h * 0.16f, rect.h * 0.38f, 1f, 0.9f, 0.48f, alpha);
-			if (learnable) drawCenteredText(batch, "+", rect.cx(), rect.y + rect.h * 0.12f,
-					rect.h * 0.2f, rect.h * 0.44f, 0.28f, 1f, 0.55f, alpha);
+			final float pad = Math.max(2f, drawW * 0.065f);
+			innerIcon.set(animRect.x + pad, animRect.y + pad, drawW - (pad * 2f), drawH - (pad * 2f));
+			if (icon != null && icon.getIcon() != null) {
+				final float shade = (learnable || maxed) ? 1f : 0.48f;
+				batch.setColor(shade, shade, shade, alpha);
+				batch.draw(icon.getIcon(), innerIcon.x, innerIcon.y, innerIcon.w, innerIcon.h);
+				batch.setColor(1f, 1f, 1f, 1f);
+			}
+
+			// Subtle chamfered corner highlight ticks + floating light sparks for learnable skills.
+			if (learnable) {
+				final float tick = drawW * 0.16f;
+				final float tStroke = Math.max(1.5f, drawW * 0.032f);
+				drawSegment(batch, animRect.x, animRect.y + animRect.h - tick, animRect.x + tick, animRect.y + animRect.h, tStroke, 0.84f, 0.97f, 1f, alpha);
+				drawSegment(batch, animRect.x + drawW - tick, animRect.y + animRect.h, animRect.x + drawW, animRect.y + animRect.h - tick, tStroke, 0.84f, 0.97f, 1f, alpha);
+				drawSegment(batch, animRect.x, animRect.y + tick, animRect.x + tick, animRect.y, tStroke, 0.84f, 0.97f, 1f, alpha);
+				drawSegment(batch, animRect.x + drawW - tick, animRect.y, animRect.x + drawW, animRect.y + tick, tStroke, 0.84f, 0.97f, 1f, alpha);
+				final float sparkPhase = (this.hudAnimTime * 0.85f + (index * 0.27f)) % 1f;
+				final float sparkY = animRect.y + (drawH * (0.25f + (sparkPhase * 0.85f)));
+				final float sparkAlpha = (float) Math.sin(sparkPhase * Math.PI) * 0.85f * alpha;
+				drawCircle(batch, this.disc, animRect.x + (drawW * 0.18f), sparkY, Math.max(1.4f, drawW * 0.032f),
+						0.85f, 0.96f, 1f, sparkAlpha);
+			}
+
+			// Top-left crisp "Lv.x" or "MAX".
+			final String lvText = maxed ? "MAX" : ("Lv." + level);
+			drawPlatedText(batch, lvText, animRect.x + (drawW * 0.30f), animRect.y + (drawH * 0.84f),
+					drawH * 0.175f, maxed ? 1f : 0.98f, maxed ? 0.88f : 0.98f, maxed ? 0.46f : 0.98f, alpha);
+
+			// Bottom-right color-coded skill type tag: orange-gold "主" vs crimson "被".
 			final String kind = learningSkillKind(hero, skill);
-			drawCenteredText(batch, kind, rect.x + rect.w * 0.18f, rect.y + rect.h * 0.82f,
-					rect.h * 0.16f, rect.h * 0.32f, 0.8f, 0.94f, 1f, alpha);
+			final boolean isActive = "主".equals(kind);
+			drawPlatedText(batch, kind, animRect.x + (drawW * 0.80f), animRect.y + (drawH * 0.18f),
+					drawH * 0.195f, 1f, isActive ? 0.76f : 0.38f, isActive ? 0.34f : 0.46f, alpha);
 		}
 	}
 
@@ -4067,13 +4666,16 @@ final class MeleeUIRpg {
 
 	private String learningSkillKind(final CUnit hero, final War3ID skill) {
 		for (final CAbility ability : hero.getAbilities()) {
-			if (skill.equals(ability.getAlias())) return isActiveSkill(ability) ? "主" : "被";
+			if (skill.equals(ability.getAlias())) {
+				return isPassiveAbility(ability) ? "被"
+						: (ability.getAbilityCategory() == CAbilityCategory.SPELL || isActiveSkill(ability)) ? "主" : "技";
+			}
 		}
-		final com.etheller.warsmash.units.GameObject data =
-				this.ui.war3MapViewer.simulation.getAbilityData().getEditorData(skill.toString());
-		if (data == null) return "?";
-		if (data.getField("Art").toLowerCase(java.util.Locale.ROOT).contains("passivebuttons")) return "被";
-		return data.getField("Order").trim().isEmpty() ? "?" : "主";
+		return "技";
+	}
+
+	static boolean isPassiveAbility(final CAbility ability) {
+		return (ability != null) && (ability.getAbilityCategory() == CAbilityCategory.PASSIVE);
 	}
 
 	private SkillInfo learningInfo(final CUnit hero, final War3ID skill) {
@@ -4119,6 +4721,23 @@ final class MeleeUIRpg {
 			y = clamp((slot.y + slot.h) - (boxH * 0.85f), margin,
 					Math.max(margin, this.layoutHeight - boxH - margin));
 		}
+		else if ((kind == DragKind.LOOT) && (index >= 0) && (index < MAX_NEARBY_LOOT)) {
+			final Rect row = this.lootRowRects[index];
+			final float right = this.lootDrawerRect.x + this.lootDrawerRect.w + gap;
+			final float left = this.lootDrawerRect.x - boxW - gap;
+			final boolean fitsRight = right + boxW <= this.layoutWidth - margin;
+			final boolean fitsLeft = left >= margin;
+			x = clamp(fitsRight ? right : fitsLeft ? left : row.cx() - boxW * 0.5f,
+					margin, Math.max(margin, this.layoutWidth - boxW - margin));
+			final float above = this.lootDrawerRect.y + this.lootDrawerRect.h + gap;
+			y = clamp(fitsRight || fitsLeft ? row.cy() - boxH * 0.5f
+					: above + boxH <= this.layoutHeight - margin ? above : this.lootDrawerRect.y - boxH - gap,
+					margin, Math.max(margin, this.layoutHeight - boxH - margin));
+		}
+		else if (kind == DragKind.LOOT) {
+			placeInfoCardNear(this.pickupBtn.cx, this.pickupBtn.cy, boxW, boxH, outXY);
+			return;
+		}
 		else {
 			final float centerX = this.layoutWidth * (this.actionDownX >= this.layoutWidth * 0.5f ? 0.32f : 0.68f);
 			x = clamp(centerX - (boxW * 0.5f), margin, Math.max(margin, this.layoutWidth - boxW - margin));
@@ -4158,6 +4777,7 @@ final class MeleeUIRpg {
 			return;
 		}
 		final boolean anchored = !Float.isNaN(info.anchorX);
+		final boolean isLoot = this.lootPointer != Integer.MIN_VALUE;
 		final boolean isItem = info.itemTint || (!anchored && (this.actionKind == DragKind.ITEM));
 		final float pad = this.unit * 0.016f;
 		final float boxW = Math.min(this.unit * (isItem ? 0.54f : 0.52f), this.layoutWidth * 0.44f);
@@ -4204,7 +4824,9 @@ final class MeleeUIRpg {
 				placeInfoCardNear(info.anchorX, info.anchorY, boxW, boxH, this.screenHeap);
 			}
 			else {
-				computeInfoCardPosition(this.actionKind, this.actionIndex, boxW, boxH, this.screenHeap);
+				final DragKind infoKind = this.lootPointer == Integer.MIN_VALUE ? this.actionKind : DragKind.LOOT;
+				final int infoIndex = this.lootPointer == Integer.MIN_VALUE ? this.actionIndex : this.lootGestureIndex;
+				computeInfoCardPosition(infoKind, infoIndex, boxW, boxH, this.screenHeap);
 			}
 			final float x = this.screenHeap[0];
 			final float y = this.screenHeap[1];
@@ -4219,7 +4841,7 @@ final class MeleeUIRpg {
 			final float headerTop = y + boxH - pad;
 			if (isItem) {
 				Texture tex = info.icon;
-				if ((tex == null) && !anchored) {
+				if ((tex == null) && !anchored && !isLoot) {
 					final CUnit owner = inventoryOwnerUnit();
 					final CAbilityInventory inv = owner == null ? null : owner.getInventoryData();
 					final CItem item = (inv == null) ? null : inv.getItemInSlot(this.actionIndex);
@@ -4245,7 +4867,7 @@ final class MeleeUIRpg {
 				this.font.draw(batch, this.skillInfoBody, x + pad, headerTop - headerH - gap);
 			}
 			if (isItem || anchored) {
-				drawCenteredText(batch, anchored ? "松手关闭" : "松手关闭 · 拖出交换/丢弃", x + (boxW * 0.5f),
+				drawCenteredText(batch, anchored || isLoot ? "松手关闭" : "松手关闭 · 拖出交换/丢弃", x + (boxW * 0.5f),
 						y + (pad * 0.85f) + (hintH * 0.32f), this.unit * 0.013f, textW, 0.65f, 0.72f, 0.80f, 0.92f);
 			}
 		}

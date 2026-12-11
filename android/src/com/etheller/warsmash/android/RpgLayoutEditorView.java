@@ -65,6 +65,11 @@ final class RpgLayoutEditorView extends FrameLayout {
 	private final TextView propTitle;
 	private final SeekBar scaleSeek;
 	private final TextView scaleVal;
+	private final SeekBar widthSeek;
+	private final TextView widthVal;
+	private final SeekBar heightSeek;
+	private final TextView heightVal;
+	private final LinearLayout targetSizeRows;
 	private final SeekBar alphaSeek;
 	private final TextView alphaVal;
 	private final CheckBox visibleCheck;
@@ -164,6 +169,18 @@ final class RpgLayoutEditorView extends FrameLayout {
 		this.scaleSeek = new SeekBar(context);
 		this.scaleSeek.setMax(80);
 		this.propCard.addView(sliderRow("缩放", this.scaleSeek, this.scaleVal));
+		this.targetSizeRows = new LinearLayout(context);
+		this.targetSizeRows.setOrientation(LinearLayout.VERTICAL);
+		this.widthVal = label("100%", TEXT, 12, false);
+		this.widthSeek = new SeekBar(context);
+		this.widthSeek.setMax(150);
+		this.targetSizeRows.addView(sliderRow("宽度", this.widthSeek, this.widthVal));
+		this.heightVal = label("100%", TEXT, 12, false);
+		this.heightSeek = new SeekBar(context);
+		this.heightSeek.setMax(150);
+		this.targetSizeRows.addView(sliderRow("高度", this.heightSeek, this.heightVal));
+		this.targetSizeRows.setVisibility(GONE);
+		this.propCard.addView(this.targetSizeRows);
 
 		// Alpha slider (0.25 - 1.00 -> 0..75).
 		this.alphaVal = label("100%", TEXT, 12, false);
@@ -234,6 +251,8 @@ final class RpgLayoutEditorView extends FrameLayout {
 			public void onStopTrackingTouch(final SeekBar seekBar) {
 			}
 		});
+		this.widthSeek.setOnSeekBarChangeListener(dimensionListener(true));
+		this.heightSeek.setOnSeekBarChangeListener(dimensionListener(false));
 		this.alphaSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
 			@Override
 			public void onProgressChanged(final SeekBar seekBar, final int progress, final boolean fromUser) {
@@ -259,13 +278,34 @@ final class RpgLayoutEditorView extends FrameLayout {
 		});
 	}
 
+	private SeekBar.OnSeekBarChangeListener dimensionListener(final boolean width) {
+		return new SeekBar.OnSeekBarChangeListener() {
+			@Override public void onProgressChanged(final SeekBar seekBar, final int progress, final boolean fromUser) {
+				final float factor = RpgHudLayout.MIN_DIMENSION_SCALE + (progress * 0.01f);
+				(width ? RpgLayoutEditorView.this.widthVal : RpgLayoutEditorView.this.heightVal)
+						.setText(Math.round(factor * 100f) + "%");
+				if (fromUser && !RpgLayoutEditorView.this.bindingProps
+						&& RpgHudLayout.MOD_TARGET_LOCK.equals(RpgLayoutEditorView.this.selectedModuleId)) {
+					final RpgHudLayout.ModuleConfig cur = RpgLayoutEditorView.this.layout.module(RpgHudLayout.MOD_TARGET_LOCK);
+					final RpgHudLayout.ModuleConfig next = new RpgHudLayout.ModuleConfig(cur.dx, cur.dy, cur.scale,
+							cur.alpha, cur.visible, width ? factor : cur.widthScale, width ? cur.heightScale : factor);
+					RpgLayoutEditorView.this.layout = RpgLayoutEditorView.this.layout.withModule(
+							RpgHudLayout.MOD_TARGET_LOCK, next);
+					RpgLayoutEditorView.this.applyLive();
+				}
+			}
+			@Override public void onStartTrackingTouch(final SeekBar seekBar) { }
+			@Override public void onStopTrackingTouch(final SeekBar seekBar) { }
+		};
+	}
+
 	private void updateSelectedVisual(final Float newScale, final Float newAlpha, final Boolean newVisible) {
 		if (this.selectedModuleId != null) {
 			final RpgHudLayout.ModuleConfig cur = this.layout.module(this.selectedModuleId);
 			final RpgHudLayout.ModuleConfig next = new RpgHudLayout.ModuleConfig(cur.dx, cur.dy,
 					newScale == null ? cur.scale : newScale,
 					newAlpha == null ? cur.alpha : newAlpha,
-					newVisible == null ? cur.visible : newVisible);
+					newVisible == null ? cur.visible : newVisible, cur.widthScale, cur.heightScale);
 			this.layout = this.layout.withModule(this.selectedModuleId, next);
 			applyLive();
 		}
@@ -352,6 +392,9 @@ final class RpgLayoutEditorView extends FrameLayout {
 		this.bindingProps = true;
 		this.propTitle.setText("板块：" + RpgHudLayout.moduleDisplayName(moduleId));
 		this.scaleSeek.setProgress(Math.round((cfg.scale - RpgHudLayout.MIN_SCALE) * 100f));
+		this.targetSizeRows.setVisibility(RpgHudLayout.MOD_TARGET_LOCK.equals(moduleId) ? VISIBLE : GONE);
+		this.widthSeek.setProgress(Math.round((cfg.widthScale - RpgHudLayout.MIN_DIMENSION_SCALE) * 100f));
+		this.heightSeek.setProgress(Math.round((cfg.heightScale - RpgHudLayout.MIN_DIMENSION_SCALE) * 100f));
 		this.alphaSeek.setProgress(Math.round((cfg.alpha - RpgHudLayout.MIN_ALPHA) * 100f));
 		this.visibleCheck.setChecked(cfg.visible);
 		this.visibleCheck.setEnabled(!RpgHudLayout.MOD_SHOP.equals(moduleId));
@@ -400,6 +443,7 @@ final class RpgLayoutEditorView extends FrameLayout {
 		this.visibleCheck.setText("实战中显示此板块");
 		this.shopActionRow.setVisibility(GONE);
 		this.shopPositionHint.setVisibility(GONE);
+		this.targetSizeRows.setVisibility(GONE);
 		this.selectedModuleId = null;
 		this.selectedCommandId = commandId;
 		final RpgHudLayout.CommandButton cb = findCommand(commandId);
@@ -842,6 +886,7 @@ final class RpgLayoutEditorView extends FrameLayout {
 		private final Map<String, RectF> commandRects = new LinkedHashMap<>();
 		private final RectF shopGripRect = new RectF();
 		private final float[] skillGeometry = new float[3];
+		private final float[] targetGeometry = new float[4];
 
 		private String dragModId;
 		private String dragCmdId;
@@ -901,10 +946,10 @@ final class RpgLayoutEditorView extends FrameLayout {
 			l.npcGeometry(w, h, shopBounds);
 			this.moduleRects.put(RpgHudLayout.MOD_NPC, new RectF(shopBounds[0], h - shopBounds[1] - shopBounds[3],
 					shopBounds[0] + shopBounds[2], h - shopBounds[1]));
-			final float lockW = s * 0.34f;
-			final float lockH = s * 0.062f;
-			putModuleRect(RpgHudLayout.MOD_TARGET_LOCK, (w * 0.5f) - (lockW * 0.5f), (s * 0.165f) - lockH, lockW, lockH,
-					w, h, l);
+			l.targetLockGeometry(w, h, this.targetGeometry);
+			this.moduleRects.put(RpgHudLayout.MOD_TARGET_LOCK,
+					new RectF(this.targetGeometry[0], h - this.targetGeometry[1] - this.targetGeometry[3],
+							this.targetGeometry[0] + this.targetGeometry[2], h - this.targetGeometry[1]));
 			final float joyD = s * 0.10f * RtsOverlayState.get().rpgJoystickScale();
 			putModuleRect(RpgHudLayout.MOD_JOYSTICK, (w * 0.112f) - (joyD * 0.5f), (h * 0.775f) - (joyD * 0.5f), joyD,
 					joyD, w, h, l);
@@ -929,6 +974,11 @@ final class RpgLayoutEditorView extends FrameLayout {
 				final float r = this.skillGeometry[2];
 				this.moduleRects.put(RpgHudLayout.skillModuleId(i), new RectF(cx - r, cy - r, cx + r, cy + r));
 			}
+			final float[] passiveBounds = new float[4];
+			l.passiveBarGeometry(4, w, h, passiveBounds);
+			this.moduleRects.put(RpgHudLayout.MOD_PASSIVE_BAR, new RectF(passiveBounds[0],
+					 h - passiveBounds[1] - passiveBounds[3], passiveBounds[0] + passiveBounds[2],
+					 h - passiveBounds[1]));
 			for (final String id : new String[] { RpgHudLayout.MOD_LEARN_BUTTON, RpgHudLayout.MOD_LEARN_BAR,
 					RpgHudLayout.MOD_LEARN_BADGE }) {
 				final float[] bounds = new float[4];
@@ -959,8 +1009,8 @@ final class RpgLayoutEditorView extends FrameLayout {
 		private void putModuleRect(final String id, final float baseLeft, final float baseTop, final float baseW,
 				final float baseH, final float w, final float h, final RpgHudLayout l) {
 			final RpgHudLayout.ModuleConfig cfg = l.module(id);
-			final float rw = baseW * cfg.scale;
-			final float rh = baseH * cfg.scale;
+			final float rw = baseW * cfg.scale * cfg.widthScale;
+			final float rh = baseH * cfg.scale * cfg.heightScale;
 			// Note: cfg.dy is y-up in engine, so Android y-down subtracts cfg.dy * h!
 			final float left = baseLeft + (cfg.dx * w);
 			final float top = baseTop - (cfg.dy * h);
@@ -999,9 +1049,55 @@ final class RpgLayoutEditorView extends FrameLayout {
 				this.boxStroke.setPathEffect(sel ? null : dash);
 				canvas.drawRoundRect(r, px(8), px(8), this.boxFill);
 				canvas.drawRoundRect(r, px(8), px(8), this.boxStroke);
-				this.textPaint.setColor(cfg.visible ? TEXT : 0xFFFF9A9A);
-				final String tag = RpgHudLayout.moduleDisplayName(id) + (cfg.visible ? "" : "(隐藏)");
-				canvas.drawText(tag, r.centerX(), r.centerY() + px(4), this.textPaint);
+				if (RpgHudLayout.MOD_TARGET_LOCK.equals(id)) {
+					final float pad = Math.max(px(3), r.height() * 0.10f);
+					final float portrait = Math.max(px(10), r.height() - (pad * 2));
+					final float bodyLeft = r.left + pad;
+					final float bodyRight = r.right - portrait - (pad * 2);
+					final float portraitCx = r.right - pad - (portrait * 0.5f);
+					this.boxFill.setColor(0xFF2A171A);
+					canvas.drawCircle(portraitCx, r.centerY(), portrait * 0.5f, this.boxFill);
+					this.boxFill.setColor(0xFFE0AE54);
+					canvas.drawCircle(portraitCx, r.centerY(), portrait * 0.39f, this.boxFill);
+					final RectF hpBg = new RectF(bodyLeft, r.top + r.height() * 0.55f, bodyRight,
+							r.top + r.height() * 0.90f);
+					this.boxFill.setColor(0xFF301D20);
+					canvas.drawRoundRect(hpBg, px(3), px(3), this.boxFill);
+					final RectF hpFill = new RectF(hpBg.left, hpBg.top, hpBg.left + hpBg.width() * 0.78f, hpBg.bottom);
+					this.boxFill.setColor(0xFFB83236);
+					canvas.drawRoundRect(hpFill, px(3), px(3), this.boxFill);
+					this.textPaint.setColor(Color.WHITE);
+					this.textPaint.setTextSize(Math.max(px(8), r.height() * 0.18f));
+					this.textPaint.setTextAlign(Paint.Align.CENTER);
+					canvas.drawText("2170 / 2772", hpBg.centerX(), hpBg.centerY() + this.textPaint.getTextSize() * 0.34f,
+							this.textPaint);
+					final String[] statLabels = { "⚔ 120-145", "⬟ 18", "✦ 52-68", "◈ Lv.12" };
+					final float statW = (bodyRight - bodyLeft) / statLabels.length;
+					this.textPaint.setTextSize(Math.max(px(7), r.height() * 0.14f));
+					for (int i = 0; i < statLabels.length; i++) {
+						canvas.drawText(statLabels[i], bodyLeft + statW * (i + 0.5f),
+								r.top + r.height() * 0.31f + this.textPaint.getTextSize() * 0.34f, this.textPaint);
+					}
+					this.textPaint.setTextAlign(Paint.Align.LEFT);
+				}
+				else {
+					this.textPaint.setColor(cfg.visible ? TEXT : 0xFFFF9A9A);
+					final String tag = RpgHudLayout.moduleDisplayName(id) + (cfg.visible ? "" : "(隐藏)");
+					canvas.drawText(tag, r.centerX(), r.centerY() + px(4), this.textPaint);
+				}
+			}
+			for (int i = 0; i < RpgHudLayout.EXTRA_SKILL_SLOT_COUNT; i++) {
+				RpgLayoutEditorView.this.layout.extraSkillGeometry(i, w, h, this.skillGeometry);
+				final float cx = this.skillGeometry[0];
+				final float cy = h - this.skillGeometry[1];
+				final float r = this.skillGeometry[2];
+				this.boxFill.setColor(0x282FD8CB);
+				this.boxStroke.setColor(0xB82FD8CB);
+				this.boxStroke.setPathEffect(dash);
+				canvas.drawCircle(cx, cy, r, this.boxFill);
+				canvas.drawCircle(cx, cy, r, this.boxStroke);
+				this.textPaint.setColor(TEXT);
+				canvas.drawText("技能" + (RpgHudLayout.SKILL_SLOT_COUNT + i + 1), cx, cy + px(4), this.textPaint);
 			}
 
 			for (final RpgHudLayout.CommandButton cb : RpgLayoutEditorView.this.layout.commands()) {
@@ -1146,7 +1242,7 @@ final class RpgLayoutEditorView extends FrameLayout {
 									this.dragBaseDx + dxFrac, this.dragBaseDy - dyFracUp)
 							: RpgLayoutEditorView.this.layout.withModule(this.dragModId,
 							new RpgHudLayout.ModuleConfig(this.dragBaseDx + dxFrac, this.dragBaseDy + dyFracUp,
-									cur.scale, cur.alpha, cur.visible));
+									cur.scale, cur.alpha, cur.visible, cur.widthScale, cur.heightScale));
 					applyLive();
 				}
 				return true;

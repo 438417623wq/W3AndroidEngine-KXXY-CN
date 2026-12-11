@@ -54,6 +54,10 @@ public interface SimulationRenderController {
 
 	void spawnDamageSound(CWidget damagedDestructable, String weaponSound, String armorType);
 
+	/** Optional client-only RPG floating damage number; must never affect simulation state. */
+	default void spawnFloatingDamage(final CUnit source, final CUnit target, final float amount, final boolean spell) {
+	}
+
 	void spawnAttackSwingSound(CUnit source, String weaponSound,
 			com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CWeaponType weaponType);
 

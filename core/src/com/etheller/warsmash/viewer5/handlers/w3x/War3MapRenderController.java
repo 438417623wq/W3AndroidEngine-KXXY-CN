@@ -254,6 +254,30 @@ public class War3MapRenderController implements SimulationRenderController {
 	}
 
 	@Override
+	public void spawnFloatingDamage(final CUnit source, final CUnit target, final float amount, final boolean spell) {
+		final com.etheller.warsmash.input.touch.TouchInputRouter router =
+				com.etheller.warsmash.input.touch.TouchInputRouter.installedRouter();
+		if ((target == null) || (amount < 1f) || (router == null)
+				|| (router.scheme() != com.etheller.warsmash.input.touch.ControlScheme.RPG)
+				|| !com.etheller.warsmash.input.touch.RtsOverlayState.get().rpgDamageFloatText()) {
+			return;
+		}
+		final int localPlayer = this.viewer.getLocalPlayerIndex();
+		if (!target.isVisible(this.viewer.simulation, localPlayer)) {
+			return;
+		}
+		final boolean localSource = (source != null) && (source.getPlayerIndex() == localPlayer);
+		final boolean localTarget = target.getPlayerIndex() == localPlayer;
+		if (!localSource && !localTarget) {
+			return;
+		}
+		final TextTag damageTag = spawnTextTag(target, TextTagConfigType.DAMAGE, Math.round(amount));
+		if (damageTag != null) {
+			damageTag.setRpgOnly(true);
+		}
+	}
+
+	@Override
 	public void spawnUnitConstructionSound(final CUnit constructingUnit,
 			final CUnit constructedStructure) {
 		final UnitSound constructingBuilding = this.viewer.uiSounds
@@ -797,6 +821,7 @@ public class War3MapRenderController implements SimulationRenderController {
 			text = "miss!";
 			break;
 		case MANA_BURN:
+		case DAMAGE:
 			text = "-" + displayAmount;
 			break;
 		default:
@@ -831,6 +856,7 @@ public class War3MapRenderController implements SimulationRenderController {
 				message, textTagConfig.getColor(), textTagConfig.getLifetime(),
 				textTagConfig.getFadeStart(), textTagConfig.getHeight(),
 				War3MapViewer.BUILTIN_TEXT_TAG_REPORTED_HANDLE_ID);
+		textTag.setConfigType(configType);
 		textTag.setCenteredOnPoint(true);
 		this.viewer.textTags.add(textTag);
 		return textTag;

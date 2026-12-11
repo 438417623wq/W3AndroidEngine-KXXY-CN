@@ -299,12 +299,19 @@ public class MeleeUIMinimap {
 		}
 
 		this.iconCount = 0;
+		final boolean hideRpgEnemies = RpgControlAdapter.isEnabled()
+				&& !com.etheller.warsmash.input.touch.RtsOverlayState.get().rpgMinimapEnemies();
 		for (final RenderUnit unit : units) {
 			final CUnit simUnit = unit.getSimulationUnit();
 			final boolean unitVisible = this.observerView || simUnit.isVisible(game, player.getId());
 			if (!(simUnit.isHidden() || simUnit.isHideMinimapIcon() || simUnit.isDead())
 					&& (unitVisible || (!unit.hasShownFogGhost() && isExploredLandmark(game, simUnit,
 							unit.getMinimapLandmarkKind(), pathingGrid, fogOfWar, this.maskedAreasPartiallyVisible)))) {
+				if (hideRpgEnemies && !simUnit.isBuilding() && (unit.getMinimapLandmarkKind() == 0)
+						&& (simUnit.getPlayerIndex() != player.getId())
+						&& !player.hasAlliance(simUnit.getPlayerIndex(), CAllianceType.PASSIVE)) {
+					continue;
+				}
 				addUnitIcon(game, simUnit, unit.getMinimapLandmarkKind(), simUnit.isUsesAltMinimapIcon(),
 						simUnit.isBuilding(), simUnit.getFakePlayerIndex(),
 						unit.location[0], unit.location[1], player, 1f);
