@@ -2,6 +2,7 @@ package com.etheller.warsmash.viewer5.handlers.w3x.simulation.sound;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -194,5 +195,22 @@ class WavPcmTest {
 	void unknownEncodingIsRefused() {
 		assertThrows(IOException.class, () -> WavPcm.toPcm16(wav(fmt(0x55, 1, 8000, 1, 0, null), new byte[4])));
 		assertThrows(IOException.class, () -> WavPcm.toPcm16(new byte[4]));
+	}
+
+	@Test
+	void mpegStreamInAWavIsHandedOver() {
+		final byte[] stream = { (byte) 0xFF, (byte) 0xFB, (byte) 0x90, 0, 1, 2, 3 };
+		final byte[] layer3 = wav(fmt(0x55, 2, 44100, 1, 0, new byte[12]), stream);
+		assertArrayEquals(stream, WavPcm.mpegPayload(layer3));
+		assertArrayEquals(stream, WavPcm.mpegPayload(wav(fmt(0x50, 2, 44100, 1, 0, new byte[12]), stream)));
+		// a data length past the end of the file means what is left
+		assertArrayEquals(stream, WavPcm.mpegPayload(wav(fmt(0x55, 2, 44100, 1, 0, new byte[12]), stream, 1000)));
+	}
+
+	@Test
+	void otherWavsAndOtherFilesHaveNoMpegStream() {
+		assertNull(WavPcm.mpegPayload(wav(fmt(1, 1, 8000, 1, 8, null), new byte[4])));
+		assertNull(WavPcm.mpegPayload(new byte[] { (byte) 0xFF, (byte) 0xFB, (byte) 0x90, 0 }));
+		assertNull(WavPcm.mpegPayload(new byte[2]));
 	}
 }

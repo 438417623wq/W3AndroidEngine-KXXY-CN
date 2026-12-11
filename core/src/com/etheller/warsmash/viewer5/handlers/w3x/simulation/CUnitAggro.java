@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit.CreepCamp;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.creeps.CCreepCastAbility;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.human.bloodmage.CAbilitySiphonMana;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.undead.units.CAbilityPossession;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityAttack;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityPointTarget;
@@ -388,10 +389,10 @@ final class CUnitAggro {
 	/**
 	 * Measured on 1.29: a spell without a missile raises the damaged event on the unit it takes effect on, one with a
 	 * missile when that lands (Possession, whose spirit flies only when the channel ends, raises it at the effect);
-	 * Chain Lightning raises none.
+	 * Chain Lightning raises none. A drain raises it itself once its spell effect event has run.
 	 */
 	private static boolean raisesHitEventAtEffect(final CSimulation simulation, final CAbility ability) {
-		if ((ability == null) || (ability.getAlias() == null)) {
+		if ((ability == null) || (ability.getAlias() == null) || (ability instanceof CAbilitySiphonMana)) {
 			return false;
 		}
 		final GameObject data = simulation.getAbilityData().getEditorData(ability.getAlias().asStringValue());

@@ -35,7 +35,8 @@ public final class MapListCache {
 	// 3: the header also holds a fingerprint of the map files, so added, removed and changed maps are noticed.
 	// 4: maps that cannot be read in the player's own folders are kept with their reason.
 	// 5: every map also holds the issue that keeps it from being played.
-	private static final int FORMAT = 5;
+	// 6: a map whose script calls functions the game data lacks is held back too; the campaigns' maps are left out.
+	private static final int FORMAT = 6;
 	private static final int MAP_FOLDER_DEPTH = 8;
 	private static final String SKIPPED = "!";
 
@@ -241,7 +242,11 @@ public final class MapListCache {
 		final List<GameCatalog.MapEntry> entries = new ArrayList<>();
 		final List<Skipped> skipped = new ArrayList<>();
 		final Set<String> seen = new HashSet<>();
+		final Set<String> campaignMaps = DataContentCheck.campaignMapFiles(data);
 		for (final String path : MapListContainer.listedMaps(data)) {
+			if (campaignMaps.contains(path.replace('/', '\\').toLowerCase(Locale.ROOT))) {
+				continue;
+			}
 			// Several data sources can list the same file, also spelled with other case or separators.
 			if (!seen.add(path.replace('\\', '/').toLowerCase(Locale.ROOT))) {
 				continue;
@@ -254,7 +259,7 @@ public final class MapListCache {
 				final WTS wts = Warcraft3MapObjectData.loadWTS(map);
 				entries.add(new GameCatalog.MapEntry(path, info.getPlayers().size(),
 						GameCatalog.trigStr(wts, info.getName()), info.hasFlag(War3MapW3iFlags.MELEE_MAP),
-						MapIssue.of(map)));
+						MapIssue.of(map, data)));
 			}
 			catch (final IOException | RuntimeException e) {
 				// The engine's list leaves out a map it cannot read, too.

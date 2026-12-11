@@ -53,6 +53,7 @@ public abstract class CBasePlayer implements CPlayerJass, CHandle {
 		this.mapControl = other.mapControl;
 		this.mapComputer = other.mapComputer;
 		this.slotState = other.slotState;
+		this.aiDifficulty = other.aiDifficulty;
 		this.handicap = other.handicap;
 	}
 

@@ -36,13 +36,29 @@ public class Wav {
 		return open(null, file);
 	}
 
+	/**
+	 * The file as 16 bit PCM in a WAV, whatever it holds: the encodings a WAV has besides PCM, and an MP3, Ogg or
+	 * FLAC stream, which maps ship under a .wav name (as one inside the WAV, with format tag 0x55, or bare).
+	 */
+	static byte[] toPcm16(final byte[] bytes) throws IOException {
+		final AudioContent content = AudioContent.of(bytes);
+		if (content == AudioContent.WAV) {
+			final byte[] mpeg = WavPcm.mpegPayload(bytes);
+			if (mpeg == null) {
+				return WavPcm.toPcm16(bytes);
+			}
+			return AudioContent.decode(AudioContent.of(mpeg), mpeg).toWav();
+		}
+		return AudioContent.decode(content, bytes).toWav();
+	}
+
 	static WavInputStream open(final byte[] bytes, final FileHandle file) {
 		try {
 			return bytes != null ? new WavInputStream(new ByteArrayInputStream(bytes), file) : new WavInputStream(file);
 		}
 		catch (final GdxRuntimeException unsupported) {
 			try {
-				final byte[] converted = WavPcm.toPcm16(bytes != null ? bytes : file.readBytes());
+				final byte[] converted = toPcm16(bytes != null ? bytes : file.readBytes());
 				return new WavInputStream(new ByteArrayInputStream(converted), file);
 			}
 			catch (final IOException | RuntimeException e) {

@@ -373,7 +373,7 @@ Android non installerà la release sopra questa copia, perché è firmata con un
     <string name="options_layout_classic">Classic</string>
     <string name="options_layout_double_tap">Double tap</string>
     <string name="options_touch_layout_tip">How fingers and the pen give orders and move the camera; the pen button is a right click</string>
-    <string name="options_layout_classic_tip">Double tap gives the order, drag draws a selection box, two fingers move the camera</string>
+    <string name="options_layout_classic_tip">Tenere premuto dà l\'ordine, trascinare traccia un riquadro di selezione, due dita muovono la visuale</string>
     <string name="options_layout_double_tap_tip">Double tap gives the order, drag moves the camera, hold then drag draws a selection box</string>
     <string name="options_box_hold">Selection box hold</string>
     <string name="options_box_hold_tip">How long to hold before a drag draws a selection box (Double tap, Smart)</string>
@@ -406,6 +406,7 @@ Android non installerà la release sopra questa copia, perché è firmata con un
     <string name="options_source">Fonte</string>
     <string name="options_source_casc">Gioco installato</string>
     <string name="options_source_folder">Cartella estratta</string>
+    <string name="options_source_mpq">Warcraft III %1$s (MPQ)</string>
     <string name="options_folder">Cartella</string>
     <string name="options_version">Versione</string>
     <string name="options_version_unknown">Non indicata dai dati estratti</string>
@@ -468,6 +469,7 @@ Android non installerà la release sopra questa copia, perché è firmata con un
     <string name="game_unreadable">Impossibile leggere i dati di gioco.</string>
     <string name="game_closed_title">Il gioco si è chiuso inaspettatamente</string>
     <string name="game_closed_line">Riavvialo; l\'ultimo salvataggio automatico è in Carica partita salvata.</string>
+    <string name="game_closed_plain">Riavvialo.</string>
     <string name="game_not_started">Impossibile avviare il gioco.</string>
     <string name="game_map_unreadable">Impossibile leggere la mappa.</string>
     <string name="map_issue_lua">Questa mappa usa uno script Lua, e la libreria Lua non è disponibile su questo sistema.</string>
@@ -477,6 +479,7 @@ Android non installerà la release sopra questa copia, perché è firmata con un
     <string name="map_issue_replay_version">Il replay è stato registrato con un\'altra versione e non è supportato in questa versione.</string>
     <string name="map_issue_no_single_player">Questa mappa non supporta la modalità giocatore singolo.</string>
     <string name="map_issue_old_script">Questa mappa usa trucchi di script delle vecchie versioni di Warcraft III (1.26-1.28) e non può essere eseguita.</string>
+    <string name="map_issue_newer_data">Questa mappa richiede dati di gioco più recenti: il suo script chiama funzioni che questi file non hanno.</string>
     <string name="map_tag_lua">Script Lua</string>
     <string name="map_tag_no_script">Nessuno script</string>
     <string name="map_tag_protected">Protetta</string>
@@ -484,6 +487,7 @@ Android non installerà la release sopra questa copia, perché è firmata con un
     <string name="map_tag_replay_version">Non supportato</string>
     <string name="map_tag_no_single_player">Solo multigiocatore</string>
     <string name="map_tag_old_script">Script vecchio</string>
+    <string name="map_tag_newer_data">Dati nuovi</string>
     <string name="game_cannot_load">Impossibile caricare questa partita</string>
     <string name="game_delete_save">Eliminare la partita salvata \'%1$s\'?</string>
     <string name="game_import_map">Importa mappa…</string>
@@ -790,6 +794,8 @@ Android non installerà la release sopra questa copia, perché è firmata con un
     <string name="profile_mode_campaign">Campagna</string>
     <string name="profile_win_percent" formatted="false">% vittorie</string>
     <string name="profile_xp_gain">+%1$d XP</string>
+    <string name="profile_recent_matches">Partite recenti</string>
+    <string name="profile_no_matches">Nessuna partita giocata.</string>
     <string name="profile_level_n">Livello %1$d</string>
     <string name="profile_level_up">Livello superiore!</string>
     <string name="profile_achievement_unlocked">Obiettivo sbloccato</string>

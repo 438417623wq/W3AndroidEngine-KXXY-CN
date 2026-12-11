@@ -17,8 +17,7 @@ public final class CShopEvents {
 			final CUnit buyingUnit) {
 		final List<CWidgetEvent> eventList = shop.getEventList(JassGameEventsWar3.EVENT_UNIT_SELL);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				final CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(shop, CommonTriggerExecutionScope.unitSellScope(JassGameEventsWar3.EVENT_UNIT_SELL,
 						event.getTrigger(), shop, soldUnit, buyingUnit));
 			}
@@ -35,8 +34,7 @@ public final class CShopEvents {
 			final CUnit buyingUnit) {
 		final List<CWidgetEvent> eventList = shop.getEventList(JassGameEventsWar3.EVENT_UNIT_SELL_ITEM);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				final CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(shop, CommonTriggerExecutionScope.unitSellItemScope(JassGameEventsWar3.EVENT_UNIT_SELL_ITEM,
 						event.getTrigger(), shop, shop, soldItem, buyingUnit));
 			}
@@ -51,8 +49,7 @@ public final class CShopEvents {
 			final CUnit shop) {
 		final List<CWidgetEvent> eventList = pawningUnit.getEventList(JassGameEventsWar3.EVENT_UNIT_PAWN_ITEM);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				final CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(pawningUnit,
 						CommonTriggerExecutionScope.unitSellItemScope(JassGameEventsWar3.EVENT_UNIT_PAWN_ITEM,
 								event.getTrigger(), pawningUnit, pawningUnit, pawnedItem, shop));

@@ -18,6 +18,8 @@ import com.etheller.interpreter.ast.function.JassFunction;
 import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.interpreter.ast.scope.trigger.RemovableTriggerEvent;
 import com.etheller.interpreter.ast.scope.trigger.Trigger;
+import com.etheller.warsmash.util.Log;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedTransient;
 import com.etheller.interpreter.ast.util.JassProgram;
 import com.etheller.interpreter.ast.value.BooleanJassValue;
 import com.etheller.interpreter.ast.value.HandleJassType;
@@ -75,7 +77,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.ui.command.ClickableFrame;
  * (created or looked up), so scripts that make frames for one player only keep the same numbers on every machine
  * only when they make them in the same order everywhere.
  */
-final class FrameNatives implements FrameEventSink {
+public final class FrameNatives implements FrameEventSink {
 	private static final int EVENT_CONTROL_CLICK = 1;
 	private static final int EVENT_MOUSE_ENTER = 2;
 	private static final int EVENT_MOUSE_LEAVE = 3;
@@ -122,14 +124,22 @@ final class FrameNatives implements FrameEventSink {
 	private UIFrame worldFrame;
 	private final List<UIFrame> hiddenByScript = new ArrayList<>();
 
-	private final class Registration extends RemovableTriggerEvent {
+	/**
+	 * A BlzTriggerRegisterFrameEvent registration. It is part of a save through its trigger; the frames and this
+	 * class's owner are not, so a loaded game gives the registrations back to its own frame natives.
+	 */
+	public static final class Registration extends RemovableTriggerEvent {
 		final GlobalScope globalScope;
 		final Trigger trigger;
 		final int frameId;
 		final int eventType;
+		@SavedTransient
+		private FrameNatives owner;
 
-		Registration(final GlobalScope globalScope, final Trigger trigger, final int frameId, final int eventType) {
+		Registration(final FrameNatives owner, final GlobalScope globalScope, final Trigger trigger, final int frameId,
+				final int eventType) {
 			super(trigger);
+			this.owner = owner;
 			this.globalScope = globalScope;
 			this.trigger = trigger;
 			this.frameId = frameId;
@@ -138,10 +148,26 @@ final class FrameNatives implements FrameEventSink {
 
 		@Override
 		public void remove() {
-			final List<Registration> list = FrameNatives.this.registrations.get(this.frameId);
-			if (list != null) {
-				list.remove(this);
+			if (this.owner != null) {
+				this.owner.forget(this);
 			}
+		}
+	}
+
+	/** Takes the registrations a loaded game brought back; their frames are made again by the script, not by the save. */
+	private void adopt(final List<Object> restored) {
+		for (final Object object : restored) {
+			final Registration registration = (Registration) object;
+			registration.owner = this;
+			this.registrations.computeIfAbsent(registration.frameId, key -> new java.util.concurrent.CopyOnWriteArrayList<>())
+					.add(registration);
+		}
+	}
+
+	private void forget(final Registration registration) {
+		final List<Registration> list = this.registrations.get(registration.frameId);
+		if (list != null) {
+			list.remove(registration);
 		}
 	}
 
@@ -170,6 +196,7 @@ final class FrameNatives implements FrameEventSink {
 			ui.setFrameEventSink(natives);
 		}
 		viewer.scriptUiState.setFrameFlush(natives::flushLayout);
+		viewer.scriptUiState.setFrameRegistrationRestore(natives::adopt);
 	}
 
 	// IDs are never recycled: delayed network events must not target newer frames.
@@ -392,6 +419,7 @@ final class FrameNatives implements FrameEventSink {
 				return BooleanJassValue.TRUE;
 			}
 			catch (final IOException | RuntimeException exc) {
+				Log.error("BlzLoadTOCFile " + string(arguments, 0) + " failed", exc);
 				return BooleanJassValue.FALSE;
 			}
 		});
@@ -949,7 +977,7 @@ final class FrameNatives implements FrameEventSink {
 				return new HandleJassValue(eventHandleType, null);
 			}
 			final int frameId = idOf(frame);
-			final Registration registration = new Registration(globalScope, trigger, frameId, eventType);
+			final Registration registration = new Registration(this, globalScope, trigger, frameId, eventType);
 			this.registrations.computeIfAbsent(frameId, key -> new java.util.concurrent.CopyOnWriteArrayList<>())
 					.add(registration);
 			this.commands.send(() -> hook(frame, frameId));

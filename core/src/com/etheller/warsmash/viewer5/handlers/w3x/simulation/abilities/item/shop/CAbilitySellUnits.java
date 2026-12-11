@@ -50,6 +50,15 @@ public final class CAbilitySellUnits extends AbstractCAbility {
 		return this.scriptStockedUnits.indexOf(unitTypeId);
 	}
 
+	/** Changes whenever the stock of any unit type, or the timer that restocks it, changes. */
+	public int getStockVersion() {
+		int version = this.unitToSellState.size();
+		for (final SellStockState state : this.unitToSellState.values()) {
+			version = (version * 31) + state.getVersion();
+		}
+		return version;
+	}
+
 	public int getStock(final War3ID unitTypeId) {
 		final SellStockState state = this.unitToSellState.get(unitTypeId);
 		if (state != null) {

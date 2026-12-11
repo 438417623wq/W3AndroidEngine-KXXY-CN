@@ -41,7 +41,7 @@ public final class ControlTips {
 
 	/**
 	 * @param layout  with a one finger camera layout a drag on the ground moves the camera; with Smart a tap gives
-	 *                the order and a hold selects, otherwise a double tap gives it
+	 *                the order and a hold selects, with Classic a hold gives it, otherwise a double tap gives it
 	 * @param strings the launcher text of a string name
 	 */
 	public static String tip(final ControlScheme scheme, final TouchLayout layout,
@@ -68,7 +68,8 @@ public final class ControlTips {
 		final StringBuilder tip = new StringBuilder(strings.apply(mouse ? "options_mouse_note" : "options_touch_note"));
 		final boolean tapOrders = !mouse && layout.tapOrders();
 		for (final String[] line : mouse ? MOUSE : TOUCH) {
-			String gesture = line[0] != null ? line[0] : "options_style_double";
+			String gesture = line[0] != null ? line[0]
+					: layout.longPressOrders() ? "options_tip_hold" : "options_style_double";
 			String text = line[1];
 			if (!mouse && "options_tip_drag_line".equals(text) && layout.oneFingerCamera()) {
 				text = "options_tip_drag_camera_line";

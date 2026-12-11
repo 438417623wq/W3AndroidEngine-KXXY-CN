@@ -1331,7 +1331,8 @@ public class Jass2 {
 			try {
 				final JassThread preloadThread = jassProgramVisitor.getGlobals().createThread(mainFunction,
 						Collections.emptyList(), TriggerExecutionScope.EMPTY);
-				jassProgramVisitor.getGlobals().queueThread(preloadThread);
+				// The file's lines act before the next line of the script that called Preloader, which reads them back.
+				jassProgramVisitor.getGlobals().runThreadUntilCompletion(preloadThread);
 			}
 			catch (final Exception e) {
 				throw new JassException(jassProgramVisitor.getGlobals(), "Unable to run: " + filename, e);

@@ -353,6 +353,11 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 	public CSimulation simulation;
 	float updateTime = 0;
 
+	/** Drops accumulated simulation time when a network catch-up frame has reached its step limit. */
+	public void dropTimeDebt() {
+		this.updateTime = 0;
+	}
+
 	// for World Editor, I think
 	public Vector2[] startLocations;
 
@@ -659,7 +664,6 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 		CUnitAttackMissileBounce.releaseStaticReferences();
 		CUnitAttackMissileSplash.releaseStaticReferences();
 		CommandCardPopulatingAbilityVisitor.INSTANCE.release();
-		GetInstantTransformationBuffVisitor.getInstance().release();
 		BuildOnBuildingIntersector.INSTANCE.reset(0, 0);
 		TreeBlightingCallback.INSTANCE.reset(null);
 		CWidgetAbilityTargetCheckReceiver.INSTANCE.reset();

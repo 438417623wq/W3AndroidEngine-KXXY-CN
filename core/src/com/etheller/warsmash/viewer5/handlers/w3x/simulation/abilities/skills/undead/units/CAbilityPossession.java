@@ -168,6 +168,7 @@ public class CAbilityPossession extends CAbilityTargetSpellBase implements Saved
 						}
 						if (!possessed.isDead()) {
 							possessed.changeOwner(game, newOwner, true);
+							possessed.markTakenBySpell(game);
 						}
 					}
 				});

@@ -651,7 +651,8 @@ final class ItemNatives extends CommonNatives {
 					final CUnit whichUnit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
 					final CItem whichItem = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
 					final CAbilityInventory inventoryData = usableInventory(whichUnit);
-					if ((inventoryData == null) || (whichItem == null)) {
+					// Measured on 1.29: an item that was used up or removed cannot be given to a unit.
+					if ((inventoryData == null) || (whichItem == null) || whichItem.isRemoved()) {
 						return BooleanJassValue.FALSE;
 					}
 					// Measured on 1.29: an item another unit holds moves over (campaigns park a hero's items on a
@@ -663,7 +664,7 @@ final class ItemNatives extends CommonNatives {
 					}
 					final boolean scriptHidden = (holder == null) && whichItem.isHidden() && !whichItem.isDead();
 					if (holder != null) {
-						if (!inventoryData.hasRoomFor(whichItem)) {
+						if (!inventoryData.hasRoomFor(this.simulation, whichItem)) {
 							return BooleanJassValue.FALSE;
 						}
 						whichItem.getContainedInventory().dropItem(this.simulation, holder, whichItem,

@@ -26,8 +26,7 @@ final class CUnitEvents {
 			final CPlayer newPlayer) {
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_CHANGE_OWNER);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				final CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitChangeOwnerScope(
 						JassGameEventsWar3.EVENT_UNIT_CHANGE_OWNER, event.getTrigger(), self, newPlayer,
 						previousPlayer));
@@ -210,8 +209,7 @@ final class CUnitEvents {
 				: JassGameEventsWar3.EVENT_UNIT_DESELECTED;
 		final List<CWidgetEvent> eventList = self.getEventList(type);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				final CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.simpleUnitScope(type, event.getTrigger(), self, selector));
 			}
 		}
@@ -227,8 +225,7 @@ final class CUnitEvents {
 			final CItem absorbingItem) {
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_PICKUP_ITEM);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitPickupItemScope(
 						JassGameEventsWar3.EVENT_UNIT_PICKUP_ITEM, event.getTrigger(), self, item, absorbingItem));
 			}
@@ -240,8 +237,7 @@ final class CUnitEvents {
 			final int targetPreviousCharges) {
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_STACK_ITEM);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				final CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitStackItemScope(
 						JassGameEventsWar3.EVENT_UNIT_STACK_ITEM, event.getTrigger(), self, source, target,
 						targetPreviousCharges));
@@ -263,8 +259,7 @@ final class CUnitEvents {
 			final JassGameEventsWar3 playerEvent) {
 		final List<CWidgetEvent> eventList = self.getEventList(unitEvent);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				final CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self,
 						CommonTriggerExecutionScope.unitPickupItemScope(unitEvent, event.getTrigger(), self, item));
 			}
@@ -278,7 +273,7 @@ final class CUnitEvents {
 	 */
 	static void fireOrderEvents(final CUnit self, final CSimulation game, final COrderNoTarget order) {
 		final int previousOrderId = self.getEventOrderId();
-		self.setEventOrderId(order.getOrderId());
+		self.setEventOrderId(self.reportedOrderId(order.getOrderId()));
 		try {
 			fireNoTargetOrderEvents(self, game, order);
 		}
@@ -289,7 +284,7 @@ final class CUnitEvents {
 
 	static void fireOrderEvents(final CUnit self, final CSimulation game, final COrderTargetPoint order) {
 		final int previousOrderId = self.getEventOrderId();
-		self.setEventOrderId(order.getOrderId());
+		self.setEventOrderId(self.reportedOrderId(order.getOrderId()));
 		try {
 			firePointOrderEvents(self, game, order);
 		}
@@ -300,7 +295,7 @@ final class CUnitEvents {
 
 	static void fireOrderEvents(final CUnit self, final CSimulation game, final COrderTargetWidget order) {
 		final int previousOrderId = self.getEventOrderId();
-		self.setEventOrderId(order.getOrderId());
+		self.setEventOrderId(self.reportedOrderId(order.getOrderId()));
 		try {
 			fireTargetOrderEvents(self, game, order);
 		}
@@ -312,10 +307,9 @@ final class CUnitEvents {
 	private static void fireNoTargetOrderEvents(final CUnit self, final CSimulation game, final COrderNoTarget order) {
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_ISSUED_ORDER);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitOrderScope(JassGameEventsWar3.EVENT_UNIT_ISSUED_ORDER,
-						event.getTrigger(), self, order.getOrderId()));
+						event.getTrigger(), self, self.reportedOrderId(order.getOrderId())));
 			}
 		}
 		game.getPlayer(self.playerIndex).fireOrderEvents(self, game, order);
@@ -325,12 +319,11 @@ final class CUnitEvents {
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_ISSUED_POINT_ORDER);
 		if (eventList != null) {
 			final AbilityPointTarget target = order.getTarget(game);
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self,
 						CommonTriggerExecutionScope.unitOrderPointScope(
 								JassGameEventsWar3.EVENT_UNIT_ISSUED_POINT_ORDER, event.getTrigger(), self,
-								order.getOrderId(), target.x, target.y));
+								self.reportedOrderId(order.getOrderId()), target.x, target.y));
 			}
 		}
 		game.getPlayer(self.playerIndex).fireOrderEvents(self, game, order);
@@ -340,12 +333,11 @@ final class CUnitEvents {
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_ISSUED_TARGET_ORDER);
 		if (eventList != null) {
 			final CWidget target = order.getTarget(game);
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self,
 						CommonTriggerExecutionScope.unitOrderTargetScope(
 								JassGameEventsWar3.EVENT_UNIT_ISSUED_TARGET_ORDER, event.getTrigger(), self,
-								order.getOrderId(), target));
+								self.reportedOrderId(order.getOrderId()), target));
 			}
 		}
 		game.getPlayer(self.playerIndex).fireOrderEvents(self, game, order);
@@ -355,8 +347,7 @@ final class CUnitEvents {
 		final CUnit constructingUnit = self.production.worker;
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_CONSTRUCT_FINISH);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitConstructFinishScope(
 						JassGameEventsWar3.EVENT_UNIT_CONSTRUCT_FINISH, event.getTrigger(), self, constructingUnit));
 			}
@@ -397,8 +388,7 @@ final class CUnitEvents {
 	static void fireSummonEvents(final CUnit self, final CSimulation game) {
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_SUMMON);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				final CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitSummonerScope(JassGameEventsWar3.EVENT_UNIT_SUMMON,
 						event.getTrigger(), self, game.getPlayer(self.playerIndex)));
 			}
@@ -411,8 +401,7 @@ final class CUnitEvents {
 		player.fireHeroLevelEvents(self);
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_HERO_LEVEL);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				final CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.heroLevelScope(JassGameEventsWar3.EVENT_UNIT_HERO_LEVEL,
 						event.getTrigger(), self, player));
 			}
@@ -428,8 +417,7 @@ final class CUnitEvents {
 				JassGameEventsWar3.EVENT_PLAYER_HERO_SKILL);
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_HERO_SKILL);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				final CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.heroSkillScope(JassGameEventsWar3.EVENT_UNIT_HERO_SKILL,
 						event.getTrigger(), self, skill.getValue(), skillLevel, player));
 			}
@@ -439,8 +427,7 @@ final class CUnitEvents {
 	static void fireLoadedEvents(final CUnit self, final CSimulation game, final CUnit transport) {
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_LOADED);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				final CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitLoadedScope(JassGameEventsWar3.EVENT_UNIT_LOADED,
 						event.getTrigger(), self, transport));
 			}
@@ -456,8 +443,7 @@ final class CUnitEvents {
 		player.fireTrainFinishEvents(self, game, trainedUnit);
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_TRAIN_FINISH);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitTrainFinishScope(
 						JassGameEventsWar3.EVENT_UNIT_TRAIN_FINISH, event.getTrigger(), self, trainedUnit, player));
 			}
@@ -544,8 +530,7 @@ final class CUnitEvents {
 		game.getPlayer(self.playerIndex).fireResearchFinishEvents(self, game, researched);
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_RESEARCH_FINISH);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				CWidgetEvent event = eventList.get(i);
+			for (final CWidgetEvent event : CEventLists.firing(eventList)) {
 				event.fire(self, CommonTriggerExecutionScope.unitResearchFinishScope(
 						JassGameEventsWar3.EVENT_UNIT_RESEARCH_FINISH, event.getTrigger(), self, researched, game.getPlayer(self.playerIndex)));
 			}

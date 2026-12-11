@@ -45,6 +45,7 @@ import com.etheller.warsmash.input.touch.TouchSettings;
 import com.etheller.warsmash.input.touch.TouchLayout;
 import com.etheller.warsmash.launcher.ControlTips;
 import com.etheller.warsmash.launcher.DataFolderCheck;
+import com.etheller.warsmash.launcher.DataManifest;
 import com.etheller.warsmash.launcher.GameCatalog;
 import com.etheller.warsmash.launcher.LauncherBoard;
 import com.etheller.warsmash.launcher.LauncherLanguage;
@@ -513,9 +514,14 @@ final class OptionsPage extends LauncherViews {
 	}
 
 	private void gameDataRows(final LinearLayout rows) {
+		// A package made from an old game's MPQ files has no Reforged extraction and no menu recordings to report.
+		final DataManifest manifest = this.activity.homePage.installedGame() ? null
+				: DataManifest.read(new File(this.activity.homePage.dataFolder()));
+		final boolean mpq = (manifest != null) && "mpq".equals(manifest.source);
 		infoRow(rows, R.string.options_source,
-				getString(this.activity.homePage.installedGame() ? R.string.options_source_casc
-						: R.string.options_source_folder),
+				mpq ? getString(R.string.options_source_mpq, manifest.gameVersion)
+						: getString(this.activity.homePage.installedGame() ? R.string.options_source_casc
+								: R.string.options_source_folder),
 				false);
 		infoRow(rows, R.string.options_folder, this.activity.homePage.dataFolder(), true);
 		final String version = this.activity.homePage.dataVersion();
@@ -551,9 +557,11 @@ final class OptionsPage extends LauncherViews {
 			else {
 				walkReadability(shown, folder, files);
 			}
-			final String packer = DataFolderCheck.packerTool(folder);
-			infoRow(rows, R.string.options_packer, packer.isEmpty() ? getString(R.string.options_not_stated) : packer,
-					false);
+			if (!mpq) {
+				final String packer = DataFolderCheck.packerTool(folder);
+				infoRow(rows, R.string.options_packer,
+						packer.isEmpty() ? getString(R.string.options_not_stated) : packer, false);
+			}
 		}
 		infoRow(rows, R.string.options_reforged_ui,
 				getString(SkinCache.hasReforged(this.activity) ? R.string.options_found : R.string.options_missing),
@@ -565,8 +573,11 @@ final class OptionsPage extends LauncherViews {
 		infoRow(rows, R.string.options_de_graphics,
 				getString(de ? R.string.options_found : R.string.options_missing_classic), false);
 		final int recordings = this.activity.art.recordings();
-		infoRow(rows, R.string.options_backgrounds, recordings == 0 ? getString(R.string.options_backgrounds_missing)
-				: getString(R.string.options_backgrounds_count, recordings, SkinArt.SCENES.length), false);
+		if (!mpq) {
+			infoRow(rows, R.string.options_backgrounds, recordings == 0
+					? getString(R.string.options_backgrounds_missing)
+					: getString(R.string.options_backgrounds_count, recordings, SkinArt.SCENES.length), false);
+		}
 		final LauncherBoard b = this.activity.board;
 		final FrameLayout row = row(rows);
 		final float buttonW = b.tablet ? 480 : 300;

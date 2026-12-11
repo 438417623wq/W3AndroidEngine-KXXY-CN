@@ -519,12 +519,8 @@ public class DataFolderActivity extends Activity {
 		}
 	}
 
-	@SuppressWarnings("deprecation")
 	private void hideSystemBars() {
-		getWindow().getDecorView()
-				.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
-						| View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-						| View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+		SystemBars.hide(getWindow().getDecorView());
 	}
 
 	float scale() {
@@ -803,7 +799,7 @@ public class DataFolderActivity extends Activity {
 		}
 		if (this.kind != DataFolderCheck.Kind.NONE) {
 			return hasUnreadableFiles() ? Status.FOUND_UNREADABLE
-					: this.contentProblems.isEmpty() ? Status.FOUND : Status.FOUND_INCOMPLETE;
+					: onlyMissingMeleeMaps() ? Status.FOUND : Status.FOUND_INCOMPLETE;
 		}
 		if (lacksStorageAccess() && !isInAppFolder(this.dataFolder)) {
 			return Status.NEEDS_ACCESS;
@@ -815,6 +811,19 @@ public class DataFolderActivity extends Activity {
 			return Status.UNREADABLE;
 		}
 		return this.oldGame != null ? Status.OLD_GAME : Status.MISSING;
+	}
+
+	/**
+	 * Missing melee maps alone do not stop the folder being used (the campaigns and custom maps play without them),
+	 * so the window does not ask about them; the Options page still lists them.
+	 */
+	private boolean onlyMissingMeleeMaps() {
+		for (final DataContentCheck.Problem problem : this.contentProblems) {
+			if (problem != DataContentCheck.Problem.NO_MELEE_MAPS) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/** Something of the player's is installed to go back to: the launcher's own look and a Cancel belong to the windows. */

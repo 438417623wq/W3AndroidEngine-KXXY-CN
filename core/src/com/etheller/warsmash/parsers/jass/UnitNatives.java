@@ -55,7 +55,6 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderTarget
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerColor;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CRace;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.state.CUnitState;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimerDamagePoint;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimerFlyHeight;
@@ -263,28 +262,16 @@ final class UnitNatives extends CommonNatives {
 					final CUnit whichUnit = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
 					return IntegerJassValue.of(whichUnit != null ? whichUnit.getFoodMade() : 0);
 				});
-		jassProgramVisitor.getJassNativeManager().createNative("IsUnitRace",
-				(arguments, globalScope, triggerScope) -> {
-					final CUnit whichUnit = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
-					final CRace whichRace = nullable(arguments, 1, ObjectJassValueVisitor.getInstance());
-
-					if (whichUnit != null) {
-						final CUnitType t = whichUnit.getUnitType();
-
-						return new BooleanJassValue(t.getRace().equals(whichRace));
-					}
-
-					return JassType.BOOLEAN.getNullValue();
-				});
 		jassProgramVisitor.getJassNativeManager().createNative("IsUnit", (arguments, globalScope, triggerScope) -> {
 			final CUnit whichUnit = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
 			final CUnit whichSpecifiedUnit = nullable(arguments, 1, ObjectJassValueVisitor.getInstance());
 
-			if ((whichUnit != null) && (whichSpecifiedUnit != null)) {
-				return new BooleanJassValue(whichUnit.getHandleId() == whichSpecifiedUnit.getHandleId());
+			// Measured on 1.29: two null handles are the same unit.
+			if ((whichUnit == null) || (whichSpecifiedUnit == null)) {
+				return BooleanJassValue.of(whichUnit == whichSpecifiedUnit);
 			}
 
-			return JassType.BOOLEAN.getNullValue();
+			return new BooleanJassValue(whichUnit.getHandleId() == whichSpecifiedUnit.getHandleId());
 		});
 		jassProgramVisitor.getJassNativeManager().createNative("GetUnitPointValue",
 				(arguments, globalScope, triggerScope) -> {
@@ -402,8 +389,12 @@ final class UnitNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final CUnit whichUnit = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
 					final CPlayer whichPlayer = arguments.get(1).visit(ObjectJassValueVisitor.getInstance());
-					if ((whichUnit == null) || (whichPlayer == null)) {
+					if (whichPlayer == null) {
 						return BooleanJassValue.FALSE;
+					}
+					// Measured on 1.29: no unit is an enemy of every player (and a removed unit reads as none).
+					if (whichUnit == null) {
+						return BooleanJassValue.TRUE;
 					}
 					return BooleanJassValue.of(!whichUnit.isUnitAlly(whichPlayer));
 				});
@@ -1544,7 +1535,7 @@ final class UnitNatives extends CommonNatives {
 												orderId = OrderIds.move;
 					}
 					else if ((whichUnit != null) && (whichUnit.getCurrentOrder() != null)) {
-						orderId = whichUnit.getCurrentOrder().getOrderId();
+						orderId = whichUnit.reportedOrderId(whichUnit.getCurrentOrder().getOrderId());
 						// 1.29: hold position reads 0, also while it attacks, and so does the
 						// ambush (Shadowmeld) state; patrol
 						// reads 851991; a Peasant raising its building reads repair. Stop reads 0 also when it was

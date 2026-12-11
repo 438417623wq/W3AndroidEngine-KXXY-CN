@@ -84,6 +84,7 @@ public class CAbilityControlMagic extends CAbilityTargetSpellBase {
 		simulation.createTemporarySpellEffectOnUnit(caster, getAlias(), CEffectType.CASTER);
 		simulation.createTemporarySpellEffectOnUnit(targetUnit, getAlias(), CEffectType.TARGET);
 		targetUnit.changeOwner(simulation, caster.getPlayerIndex(), true);
+		targetUnit.markTakenBySpell(simulation);
 		targetUnit.performDefaultBehavior(simulation);
 		if (this.buffId != null) {
 			targetUnit.add(simulation, new CBuffControlled(simulation.getHandleIdAllocator().createId(), this.buffId,

@@ -43,4 +43,15 @@ class TouchHudGroupsFromBottomTest {
 		assertEquals(on[3], beside[3], 1e-6f);
 		assertEquals(0.96f - TouchHudGeometry.GROUP_GAP, beside[0] + beside[2], 1e-6f);
 	}
+
+	@Test
+	void aFullColumnStillFits() {
+		final float[] out = new float[4];
+		TouchHudGeometry.groupsFromBottom(0.8f, 0.13f, 0.5f, 0.5f, out);
+		final float full = TouchHudGeometry.groupFullSize(0.37f);
+		assertEquals(full * TouchHudGeometry.GROUP_SIZE_FACTOR, out[2], 1e-6f);
+		final int rows = TouchHudGeometry.GROUP_SLOTS + 1;
+		final float crowded = TouchHudGeometry.groupRowSize(out[2], out[3], TouchHudGeometry.GROUP_GAP, rows);
+		assertTrue(((crowded * rows) + (TouchHudGeometry.GROUP_GAP * (rows - 1))) <= (out[3] + 1e-6f));
+	}
 }

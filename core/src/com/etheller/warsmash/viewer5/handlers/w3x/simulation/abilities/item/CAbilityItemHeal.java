@@ -47,7 +47,8 @@ public class CAbilityItemHeal extends AbstractGenericSingleIconNoSmartActiveAbil
 		this.carried = (item != null) && (slot >= 0);
 	}
 
-	private War3ID cooldownKey() {
+	/** What the cooldown of this ability runs under on the unit that holds its item. */
+	public War3ID cooldownKey() {
 		return AbstractCAbilityItemInstantUse.itemCooldownKey(this.item, CODE);
 	}
 

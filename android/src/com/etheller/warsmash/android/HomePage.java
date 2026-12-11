@@ -5,12 +5,14 @@ import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MUSIC;
 
 import java.io.File;
 
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -64,18 +66,35 @@ final class HomePage extends LauncherViews {
 		final boolean roc = "roc".equals(this.activity.preferences.getString(KEY_EDITION, "tft"));
 		final FrameLayout view = new FrameLayout(this.activity);
 		if (editionScene) {
-			view.addView(editionScene(roc), new FrameLayout.LayoutParams(MATCH, MATCH));
+			view.addView(editionScene(roc), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
 			if (!home) {
 				final View scrim = new View(this.activity);
-				scrim.setBackgroundColor(Color.argb(0x7A, 0x09, 0x07, 0x06));
-				view.addView(scrim, new FrameLayout.LayoutParams(MATCH, MATCH));
+				scrim.setBackgroundColor(Color.argb(0x73, 0, 0, 0));
+				view.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.MATCH_PARENT));
 			}
 		}
 
-		// No opaque left rail or hard vertical line: the floating glass buttons sit directly over the full-screen scene.
+		final View rail = new View(this.activity);
+		final Bitmap stone = this.activity.art.bitmap(SkinArt.RAIL_BACKGROUND);
+		if (stone != null) {
+			rail.setBackground(new LauncherKit.CoverDrawable(stone, 0.5f, Color.argb(0x33, 0, 0, 0)));
+		}
+		else {
+			rail.setBackground(gradient(false, new int[] { Color.argb(0xDB, 0, 0, 0), Color.argb(0xB3, 0, 0, 0) },
+					null));
+		}
+		place(view, rail, 0, 0, b.railW - 6, b.height);
+		final View railEdge = new View(this.activity);
+		railEdge.setBackgroundColor(
+				this.activity.art.reforged() ? Color.rgb(0x6A, 0x65, 0x5C) : Color.rgb(0x2C, 0x24, 0x16));
+		place(view, railEdge, b.railW - 6, 0, 6, b.height);
+
 		final ImageView logo = new ImageView(this.activity);
 		logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
 		logo.setImageBitmap(this.activity.art.bitmap(roc ? SkinArt.LOGO_ROC : SkinArt.LOGO_TFT));
+		// On Home the logo switches the edition; elsewhere it leads back to Home.
 		logo.setContentDescription(getString(home ? R.string.launcher_logo_edition : R.string.launcher_logo_home));
 		onTap(logo, false, v -> {
 			if (home) {
@@ -83,12 +102,22 @@ final class HomePage extends LauncherViews {
 			}
 			showHome();
 		});
+		if (b.tablet) {
+			// Only Home darkens the top of the rail under the logo; the other pages show the rail's stone.
+			final View shade = new View(this.activity);
+			shade.setVisibility(home ? View.VISIBLE : View.GONE);
+			shade.setBackground(gradient(true, new int[] { Color.BLACK, Color.BLACK, Color.TRANSPARENT },
+					new float[] { 0, 0.82f, 1 }));
+			place(view, shade, 0, 0, b.railW - 6, b.logoY + b.logoH + 30);
+		}
+		// The logo heads the button column; the phone's rail has none.
 		if (b.logoH > 0) {
 			place(view, logo, b.logoX, b.logoY, b.logoW, b.logoH);
 		}
 
 		for (int i = 0; i < LauncherActivity.RAIL.length; i++) {
 			final int entry = i;
+			// The pressed entry of the shown page closes it again: the same button opens and closes a section.
 			addHolder(view, glue(LauncherActivity.RAIL[i]),
 					b.holderY + (i * b.holderPitch), i == selected,
 					i == selected ? v -> showHome() : v -> this.activity.openEntry(entry),
@@ -96,13 +125,17 @@ final class HomePage extends LauncherViews {
 		}
 		if (b.quitY >= 0) {
 			addHolder(view, glue("KEY_QUIT"), b.quitY, false, v -> this.activity.dialogs.showExit());
-			addFooter(view, !home);
+			addFooter(view);
 		}
+		// On the phone a section takes the profile's room; the tablet keeps the profile on every page.
 		if (home || !b.compactTop) {
 			addProfile(view);
 		}
-		if (home && !b.tablet) {
-			addEditionIcons(view, roc);
+		if (home) {
+			addBuildBadge(view);
+			if (!b.tablet) {
+				addEditionIcons(view, roc);
+			}
 		}
 		return view;
 	}
@@ -121,19 +154,14 @@ final class HomePage extends LauncherViews {
 	 */
 	private void addEditionIcons(final FrameLayout parent, final boolean roc) {
 		final LauncherBoard b = this.activity.board;
-		final float radius = px(b.tablet ? 14 : 10);
-		final int stroke = Math.max(2, px(b.tablet ? 3 : 2));
+		final float size = 96;
 		final int shown = roc ? 1 : 0;
 		final Bitmap up = this.activity.art.bitmap(SkinArt.editionIcon(shown, 0));
+		addVersionLine(parent, roc);
 		if (up == null) {
+			addEditionButton(parent, roc);
 			return;
 		}
-		final LinearLayout pill = new LinearLayout(this.activity);
-		pill.setOrientation(LinearLayout.HORIZONTAL);
-		pill.setGravity(Gravity.CENTER_VERTICAL);
-		pill.setBackground(ModernUiKit.pillDrawable(radius, stroke));
-		pill.setPadding(px(10), px(8), px(16), px(8));
-
 		final ImageView icon = new ImageView(this.activity);
 		icon.setScaleType(ImageView.ScaleType.FIT_XY);
 		final android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
@@ -144,23 +172,41 @@ final class HomePage extends LauncherViews {
 		}
 		states.addState(new int[0], new android.graphics.drawable.BitmapDrawable(this.activity.getResources(), up));
 		icon.setImageDrawable(states);
-		final LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(px(64), px(64));
-		iconLp.rightMargin = px(10);
-		pill.addView(icon, iconLp);
-
-		pill.addView(text(getString(roc ? R.string.setup_edition_tft : R.string.setup_edition_roc), 22,
-				ModernUiKit.TEXT_GOLD));
-		pill.setContentDescription(roc ? "The Frozen Throne" : "Reign of Chaos");
-		onTap(pill, false, v -> {
+		icon.setContentDescription(roc ? "The Frozen Throne" : "Reign of Chaos");
+		onTap(icon, false, v -> {
 			chooseEdition(roc ? LauncherKeys.EDITION_TFT : LauncherKeys.EDITION_ROC);
 			showHome();
 		});
-		final FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-				ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-				Gravity.BOTTOM | Gravity.END);
-		lp.rightMargin = px(20);
-		lp.bottomMargin = px(24);
-		parent.addView(pill, lp);
+		place(parent, icon, b.width - 16 - size, b.height - 44 - size, size, size);
+	}
+
+	/** The edition switch of game data without the edition pictures (before 1.28): the launcher's own button. */
+	private void addEditionButton(final FrameLayout parent, final boolean roc) {
+		final LauncherBoard b = this.activity.board;
+		final String target = getString(roc ? R.string.profile_frozen : R.string.profile_reign);
+		final float w = 300;
+		final float h = 64;
+		final LauncherKit.GlueButton button = new LauncherKit.GlueButton(this.activity, this.activity.art, px(h),
+				h * 0.4f * this.activity.scale);
+		button.setText(LauncherKit.glueText(target));
+		button.setContentDescription(target);
+		onTap(button, true, v -> {
+			chooseEdition(roc ? LauncherKeys.EDITION_TFT : LauncherKeys.EDITION_ROC);
+			showHome();
+		});
+		place(parent, button, b.width - 16 - w, b.height - 44 - h - 8, w, h);
+	}
+
+	/** The same version line the tablet footer shows, right-aligned in the bottom-right corner. */
+	private void addVersionLine(final FrameLayout parent, final boolean roc) {
+		final LauncherBoard b = this.activity.board;
+		final TextView version = text(buildLine() + dataVersion(), 20, LauncherKit.CAPTION);
+		version.setSingleLine(true);
+		version.setEllipsize(android.text.TextUtils.TruncateAt.START);
+		version.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+		// No panel behind the line: it is black on the bright Frozen Throne backdrop and white on the dark Reign of Chaos one.
+		version.setTextColor(roc ? Color.WHITE : Color.BLACK);
+		place(parent, version, b.width - 16 - 560, b.height - 40, 560, 34);
 	}
 
 	/** Without a recorded first frame: dark until the live scene shows, the generic screen when none will. */
@@ -191,23 +237,25 @@ final class HomePage extends LauncherViews {
 			final View.OnClickListener listener, final boolean lan) {
 		final LauncherBoard b = this.activity.board;
 		final FrameLayout holder = new FrameLayout(this.activity);
-		final float radius = px(b.tablet ? 14 : 10);
-		final int stroke = Math.max(2, px(b.tablet ? 3 : 2));
-		final float buttonH = b.holderH * 0.84f;
-		final float textSize = b.holderH * 0.594f * 0.50f * this.activity.scale;
-		final TextView button = ModernUiKit.menuButton(this.activity, LauncherKit.glueText(label), textSize,
-				this.activity.art.font(), radius, stroke, false, px(b.tablet ? 20 : 12), null);
-		button.setClickable(false);
+		final Bitmap frame = this.activity.art.bitmap(SkinArt.HOLDER);
+		final boolean held = (frame != null) && !this.activity.art.reforged();
+		if (held) {
+			final ImageView image = new ImageView(this.activity);
+			image.setScaleType(ImageView.ScaleType.FIT_XY);
+			image.setImageBitmap(frame);
+			holder.addView(image, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+		}
+		final float buttonH = b.holderH * (held ? 0.594f : 0.72f);
+		final LauncherKit.GlueButton button = new LauncherKit.GlueButton(this.activity, this.activity.art, px(buttonH),
+				b.holderH * 0.594f * 0.52f * this.activity.scale);
+		button.setText(LauncherKit.glueText(label));
 		button.setDuplicateParentStateEnabled(true);
-		place(holder, button, b.holderW * 0.03f, (b.holderH - buttonH) / 2f, b.holderW * 0.94f, buttonH);
-		if (selected) {
-			final View accent = new View(this.activity);
-			final GradientDrawable bar = new GradientDrawable();
-			bar.setColor(ModernUiKit.BORDER_GOLD_BRIGHT);
-			bar.setCornerRadius(px(4));
-			accent.setBackground(bar);
-			place(holder, accent, b.holderW * 0.045f, (b.holderH - (buttonH * 0.56f)) / 2f, b.tablet ? 8 : 6,
-					buttonH * 0.56f);
+		if (held) {
+			place(holder, button, b.holderW * 0.0455f, b.holderH * 0.188f, b.holderW * 0.909f, buttonH);
+		}
+		else {
+			place(holder, button, b.holderW * 0.04f, b.holderH * 0.14f, b.holderW * 0.92f, buttonH);
 		}
 		holder.setSelected(selected);
 		if (listener != null) {
@@ -221,40 +269,42 @@ final class HomePage extends LauncherViews {
 		holder.setContentDescription(LauncherKit.glueText(label).toString());
 		place(parent, holder, b.holderX, y, b.holderW, b.holderH);
 		if (lan) {
-			attachLanAttention(holder, b.holderW * 0.03f, (b.holderH - buttonH) / 2f, b.holderW * 0.94f, buttonH,
-					b.holderW * 0.91f, b.holderH * 0.14f);
+			// The lobby changed while another page was shown: the entry lights as the in-game Quests button does.
+			// ... and with the star its flash is made of (glowstar, from the game data when it is prepared).
+			final FrameLayout glow = new FrameLayout(this.activity);
+			final View tint = new View(this.activity);
+			tint.setBackgroundColor(Color.argb(0x3C, 0xFF, 0xE0, 0x80));
+			glow.addView(tint, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+					ViewGroup.LayoutParams.MATCH_PARENT));
+			final Bitmap starArt = glowStar();
+			final float gw = held ? b.holderW * 0.909f : b.holderW * 0.92f;
+			for (int i = 0; i < 2; i++) {
+				final ImageView star = new ImageView(this.activity);
+				star.setScaleType(ImageView.ScaleType.FIT_XY);
+				star.setImageBitmap(starArt);
+				star.setAlpha(i == 0 ? 0.9f : 0.7f);
+				final float size = buttonH * (i == 0 ? 1.3f : 0.9f);
+				place(glow, star, (gw * (i == 0 ? 0.08f : 0.88f)) - (size / 2), (buttonH - size) / 2, size, size);
+			}
+			glow.setVisibility(View.INVISIBLE);
+			glow.setClickable(false);
+			if (held) {
+				place(holder, glow, b.holderW * 0.0455f, b.holderH * 0.188f, b.holderW * 0.909f, buttonH);
+			}
+			else {
+				place(holder, glow, b.holderW * 0.04f, b.holderH * 0.14f, b.holderW * 0.92f, buttonH);
+			}
+			final View dot = new View(this.activity);
+			final android.graphics.drawable.GradientDrawable round = new android.graphics.drawable.GradientDrawable();
+			round.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+			round.setColor(Color.rgb(0xFC, 0xD3, 0x12));
+			dot.setBackground(round);
+			dot.setVisibility(View.INVISIBLE);
+			dot.setClickable(false);
+			place(holder, dot, b.holderW * 0.93f, b.holderH * 0.1f, 18, 18);
+			this.lanGlow = glow;
+			this.lanDot = dot;
 		}
-	}
-
-	private void attachLanAttention(final FrameLayout holder, final float gx, final float gy, final float gw,
-			final float gh, final float dotX, final float dotY) {
-		final FrameLayout glow = new FrameLayout(this.activity);
-		final View tint = new View(this.activity);
-		tint.setBackgroundColor(Color.argb(0x3C, 0xFF, 0xE0, 0x80));
-		glow.addView(tint, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-				ViewGroup.LayoutParams.MATCH_PARENT));
-		final Bitmap starArt = glowStar();
-		for (int i = 0; i < 2; i++) {
-			final ImageView star = new ImageView(this.activity);
-			star.setScaleType(ImageView.ScaleType.FIT_XY);
-			star.setImageBitmap(starArt);
-			star.setAlpha(i == 0 ? 0.9f : 0.7f);
-			final float size = gh * (i == 0 ? 1.2f : 0.85f);
-			place(glow, star, (gw * (i == 0 ? 0.08f : 0.88f)) - (size / 2), (gh - size) / 2, size, size);
-		}
-		glow.setVisibility(View.INVISIBLE);
-		glow.setClickable(false);
-		place(holder, glow, gx, gy, gw, gh);
-		final View dot = new View(this.activity);
-		final GradientDrawable round = new GradientDrawable();
-		round.setShape(GradientDrawable.OVAL);
-		round.setColor(Color.rgb(0xFC, 0xD3, 0x12));
-		dot.setBackground(round);
-		dot.setVisibility(View.INVISIBLE);
-		dot.setClickable(false);
-		place(holder, dot, dotX, dotY, 18, 18);
-		this.lanGlow = glow;
-		this.lanDot = dot;
 	}
 
 	/** The Quests button's star from the prepared art, else one drawn alike: a soft light with four points. */
@@ -346,34 +396,23 @@ final class HomePage extends LauncherViews {
 		}
 		onTap(chip, false, v -> this.activity.profilePage.showProfile());
 		chip.setContentDescription(profile);
-		final float pillRadius = px(b.tablet ? 16 : 10);
-		final int pillStroke = Math.max(2, px(b.tablet ? 3 : 2));
-		chip.setBackground(ModernUiKit.pillDrawable(pillRadius, pillStroke));
 		if (!b.compactTop) {
-			chip.setPadding(px(14), px(10), px(28), px(10));
-			final int pSz = px(b.chipH - 20);
-			chip.addView(portraitView, new LinearLayout.LayoutParams(pSz, pSz));
+			chip.addView(portraitView, new LinearLayout.LayoutParams(px(b.chipH), px(b.chipH)));
 			final LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
 					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-			nameParams.leftMargin = px(24);
+			nameParams.leftMargin = px(28);
 			chip.addView(nameBlock(name, icon, profile, Gravity.START), nameParams);
-			place(parent, chip, b.chipX, b.chipY, -1, b.chipH);
+			place(parent, chip, b.chipX, b.chipY, Math.min(1400, right - b.chipX), b.chipH);
 			return;
 		}
-		// On the phone the portrait stands at the right edge and the name before it inside a neat glass pill.
-		chip.setPadding(px(18), px(8), px(10), px(8));
+		// On the phone the portrait stands at the right edge and the name before it.
 		name.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
 		chip.addView(nameBlock(name, icon, profile, Gravity.END),
-				new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-		final int pSz = px(b.chipH - 16);
-		final LinearLayout.LayoutParams portraitParams = new LinearLayout.LayoutParams(pSz, pSz);
-		portraitParams.leftMargin = px(14);
+				new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+		final LinearLayout.LayoutParams portraitParams = new LinearLayout.LayoutParams(px(b.chipH), px(b.chipH));
+		portraitParams.leftMargin = px(18);
 		chip.addView(portraitView, portraitParams);
-		final FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-				ViewGroup.LayoutParams.WRAP_CONTENT, px(b.chipH), Gravity.TOP | Gravity.END);
-		lp.rightMargin = px(16);
-		lp.topMargin = px(b.chipY + 6);
-		parent.addView(chip, lp);
+		place(parent, chip, b.chipX, b.chipY, right - b.chipX, b.chipH);
 	}
 
 	/** The name with the profile's level and icon under it. */
@@ -433,12 +472,12 @@ final class HomePage extends LauncherViews {
 		}
 	}
 
-	/** The tablet keeps the art and music controls on Home, and shows the versions only on other pages. */
-	private void addFooter(final FrameLayout parent, final boolean showVersion) {
+	/** The tablet footer: which game art the data holds, the music box and the versions. */
+	private void addFooter(final FrameLayout parent) {
 		final LinearLayout row = new LinearLayout(this.activity);
 		row.setOrientation(LinearLayout.HORIZONTAL);
 		row.setGravity(Gravity.CENTER_VERTICAL);
-		row.setBackground(ModernUiKit.pillDrawable(px(14), Math.max(2, px(2))));
+		row.setBackgroundColor(Color.argb(0x8C, 0, 0, 0));
 		row.setPadding(px(20), 0, px(12), 0);
 		row.addView(indicator(getString(R.string.launcher_classic), true));
 		final View gap = new View(this.activity);
@@ -466,17 +505,13 @@ final class HomePage extends LauncherViews {
 		row.addView(music);
 		place(parent, row, 24, 1600, 592, 88);
 
-		if (showVersion) {
-			final TextView version = text(buildLine() + dataVersion(), 24, LauncherKit.CAPTION);
-			version.setPadding(px(20), 0, 0, 0);
-			version.setShadowLayer(0, 0, 0, 0);
-			final String origin = WarsmashApplication.originLabel(this.activity);
-			place(parent, version, 24, !origin.isEmpty() && !BuildOrigin.DEBUG.equals(origin) ? 1766 : 1730, 592, 48);
-		}
+		final TextView version = text(buildLine() + dataVersion(), 24, LauncherKit.CAPTION);
+		version.setPadding(px(20), 0, 0, 0);
+		version.setShadowLayer(0, 0, 0, 0);
+		place(parent, version, 24, showsBuildBadge() ? 1766 : 1730, 592, 48);
 	}
 
 	private View indicator(final String label, final boolean present) {
-		final boolean tablet = this.activity.board.tablet;
 		final LinearLayout item = new LinearLayout(this.activity);
 		item.setGravity(Gravity.CENTER_VERTICAL);
 		final GradientDrawable dot = new GradientDrawable();
@@ -484,11 +519,10 @@ final class HomePage extends LauncherViews {
 		dot.setColor(present ? LauncherKit.OK : LauncherKit.OFF);
 		final View mark = new View(this.activity);
 		mark.setBackground(dot);
-		final int dotSz = px(tablet ? 20 : 14);
-		final LinearLayout.LayoutParams markParams = new LinearLayout.LayoutParams(dotSz, dotSz);
-		markParams.rightMargin = px(tablet ? 10 : 7);
+		final LinearLayout.LayoutParams markParams = new LinearLayout.LayoutParams(px(20), px(20));
+		markParams.rightMargin = px(10);
 		item.addView(mark, markParams);
-		item.addView(text(label, tablet ? 28 : 21, ModernUiKit.TEXT_PRIMARY));
+		item.addView(text(label, 28, Color.rgb(0xE6, 0xE0, 0xD2)));
 		// The dot's colour alone says nothing to a screen reader; the word does.
 		item.setContentDescription(
 				label + ": " + getString(present ? R.string.options_found : R.string.options_missing));
@@ -503,6 +537,46 @@ final class HomePage extends LauncherViews {
 		}
 		return BuildInfo.current().displayVersion()
 				+ (BuildInfo.current().isOfficial() ? "" : " - " + getString(R.string.build_unofficial));
+	}
+
+	private boolean showsBuildBadge() {
+		final String origin = WarsmashApplication.originLabel(this.activity);
+		return !origin.isEmpty() && !BuildOrigin.DEBUG.equals(origin);
+	}
+
+	/**
+	 * A small label on Home for a build that is not signed with the project's key; the About page says it too. A debug
+	 * build is named in the version line already, so the label would only say it twice.
+	 */
+	private static final float BADGE_W = 380;
+
+	private void addBuildBadge(final FrameLayout parent) {
+		if (!showsBuildBadge()) {
+			return;
+		}
+		final String origin = WarsmashApplication.originLabel(this.activity);
+		final LauncherBoard b = this.activity.board;
+		final String notice = BuildOrigin.notice(origin);
+		final TextView badge = text(notice, b.tablet ? 24 : 18, LauncherKit.GOLD);
+		badge.setSingleLine(false);
+		badge.setMaxLines(2);
+		onTap(badge, false, v -> {
+			try {
+				this.activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ProjectLink.url())));
+			}
+			catch (final RuntimeException e) {
+				// No browser on the device; the address stays readable on Home.
+			}
+		});
+		if (b.tablet) {
+			place(parent, badge, 48, 1694, 560, 68);
+		}
+		else {
+			// Under the profile, which stands at the right edge; the address needs a width of its own.
+			badge.setGravity(Gravity.END);
+			final float left = b.chipRight() - BADGE_W;
+			place(parent, badge, left, b.chipY + b.chipH + 6, b.chipRight() - left, 52);
+		}
 	}
 
 	String versionName() {

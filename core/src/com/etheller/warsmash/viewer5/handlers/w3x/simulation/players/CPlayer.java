@@ -29,6 +29,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CEventLists;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit.QueueItemType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitType;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.ai.AIDifficulty;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.data.CUnitRace;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUpgradeType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
@@ -245,10 +246,19 @@ public class CPlayer extends CBasePlayer {
 	}
 
 	/**
+	 * Measured on 1.29: a Computer (Insane) player is paid twice what its workers bring in, in gold and lumber, and the
+	 * gold mine loses the load itself; the other levels are paid what they bring.
+	 */
+	private int insaneBonus(final int harvested) {
+		return getAIDifficulty() == AIDifficulty.INSANE ? harvested * 2 : harvested;
+	}
+
+	/**
 	 * Adds gold gathered by workers or mines after the upkeep tax for the current food usage; returns the amount
 	 * actually received.
 	 */
-	public int addHarvestedGold(final CSimulation game, final int gold) {
+	public int addHarvestedGold(final CSimulation game, final int harvestedGold) {
+		final int gold = insaneBonus(harvestedGold);
 		final int received = game.getGameplayConstants().applyUpkeepGoldTax(gold, this.foodUsed);
 		addGold(received);
 		this.goldGathered += gold;
@@ -258,7 +268,8 @@ public class CPlayer extends CBasePlayer {
 		return received;
 	}
 
-	public int addHarvestedLumber(final CSimulation game, final int lumber) {
+	public int addHarvestedLumber(final CSimulation game, final int harvestedLumber) {
+		final int lumber = insaneBonus(harvestedLumber);
 		final int received = game.getGameplayConstants().applyUpkeepLumberTax(lumber, this.foodUsed);
 		addLumber(received);
 		this.lumberGathered += lumber;
@@ -814,7 +825,7 @@ public class CPlayer extends CBasePlayer {
 			for (final CPlayerEvent event : CEventLists.firing(eventList)) {
 				event.fire(unit,
 						CommonTriggerExecutionScope.unitOrderScope(JassGameEventsWar3.EVENT_PLAYER_UNIT_ISSUED_ORDER,
-								event.getTrigger(), unit, orderNoTarget.getOrderId()));
+								event.getTrigger(), unit, unit.reportedOrderId(orderNoTarget.getOrderId())));
 			}
 		}
 	}
@@ -827,7 +838,7 @@ public class CPlayer extends CBasePlayer {
 				event.fire(unit,
 						CommonTriggerExecutionScope.unitOrderPointScope(
 								JassGameEventsWar3.EVENT_PLAYER_UNIT_ISSUED_POINT_ORDER, event.getTrigger(), unit,
-								order.getOrderId(), target.x, target.y));
+								unit.reportedOrderId(order.getOrderId()), target.x, target.y));
 			}
 		}
 	}
@@ -840,7 +851,7 @@ public class CPlayer extends CBasePlayer {
 				event.fire(unit,
 						CommonTriggerExecutionScope.unitOrderTargetScope(
 								JassGameEventsWar3.EVENT_PLAYER_UNIT_ISSUED_TARGET_ORDER, event.getTrigger(), unit,
-								order.getOrderId(), target));
+								unit.reportedOrderId(order.getOrderId()), target));
 			}
 		}
 	}

@@ -21,6 +21,14 @@ public interface GameTurnManager {
 	default void whilePaused() {
 	}
 
+	/**
+	 * Called once a frame after the frame's own steps: how many more steps the game should make this frame because it
+	 * has fallen behind the turns it was given. Each still needs {@link #getLatestCompletedTurn()} to allow it.
+	 */
+	default int extraSteps() {
+		return 0;
+	}
+
 	GameTurnManager PAUSED = new GameTurnManager() {
 		@Override
 		public int getLatestCompletedTurn() {

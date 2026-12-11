@@ -1405,6 +1405,11 @@ public class CPathfindingProcessor {
 		return this.pathfindJobId;
 	}
 
+	/** Searches queued for this player and not answered yet, the one under way included. */
+	public int queueLength() {
+		return this.moveQueue.size();
+	}
+
 	public void removeFromPathfindingQueue(final CBehaviorMove behaviorMove) {
 		// TODO because of silly java things, this remove is O(N) for now,
 		// we could do some refactors to make it O(1) but do we care?

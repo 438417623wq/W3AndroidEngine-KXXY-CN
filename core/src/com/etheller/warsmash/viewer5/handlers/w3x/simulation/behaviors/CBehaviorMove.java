@@ -69,6 +69,8 @@ public class CBehaviorMove implements CBehavior {
 
 	private static final Rectangle tempRect = new Rectangle();
 	private static final int NOT_A_TICK = Integer.MIN_VALUE;
+	/** Searches of the same player queued before a first one that make its unit wait for its way instead of walking. */
+	private static final int CROWD_SEARCHES_AHEAD = 4;
 	private final CUnit unit;
 	private int highlightOrderId;
 	private final TargetVisitingResetter targetVisitingResetter;
@@ -95,6 +97,8 @@ public class CBehaviorMove implements CBehavior {
 	 */
 	private boolean staleSearch;
 	private boolean firstPathfindJob = false;
+	private int firstSearchTick = NOT_A_TICK;
+	private int firstSearchQueuedBehind;
 	private boolean pathfindingFailedGiveUp;
 	private int giveUpUntilTurnTick;
 	private int prevSpeed = 0;
@@ -468,10 +472,12 @@ public class CBehaviorMove implements CBehavior {
 					this.target.x = this.followUnit.getX();
 					this.target.y = this.followUnit.getY();
 				}
+				this.firstSearchQueuedBehind = simulation.getPathfindingQueueLength(this.unit.getPlayerIndex());
 				simulation.findNaiveSlowPath(this.unit, this.followUnit, startFloatingX, startFloatingY, searchGoal(),
 						movementType, collisionSize, smoothsPath(simulation), this);
 				this.pathfindingActive = true;
 				this.firstPathfindJob = true;
+				this.firstSearchTick = simulation.getGameTurnTick();
 			}
 		}
 		else if (this.replacingPath && !this.pathfindingActive) {
@@ -481,7 +487,7 @@ public class CBehaviorMove implements CBehavior {
 			this.followSearch = true;
 		}
 		else if ((this.followUnit != null) && (this.path.size() > 1) && (this.target.distance(this.followUnit.getX(),
-				this.followUnit.getY()) > Math.max(32f, 0.1 * this.target.distance(this.unit.getX(), this.unit.getY())))) {
+				this.followUnit.getY()) > (0.1 * this.target.distance(this.unit.getX(), this.unit.getY())))) {
 			this.target.x = this.followUnit.getX();
 			this.target.y = this.followUnit.getY();
 			if (this.pathfindingActive) {
@@ -563,9 +569,15 @@ public class CBehaviorMove implements CBehavior {
 		}
 		final boolean blockedByGiveUpUntilTickDelay = simulation.getGameTurnTick() < this.giveUpUntilTurnTick;
 		// While a first path or a new path toward a moving target is searched, the unit keeps walking toward the target
-		// or along its old path (1.29 starts walking at once; the search takes a tick).
-		final boolean walkWhileSearching = this.pathfindingActive
-				&& ((this.path == null) ? this.firstPathfindJob : (this.followSearch && !this.path.isEmpty()));
+		// or along its old path (1.29 starts walking at once; the search takes a tick). A first search queued behind
+		// several searches of its own player's units and still waiting after that tick leaves the unit standing:
+		// measured on 1.29, a unit of a crowd waits for its way (one ordered after 120 others did not move for 15 s),
+		// and walking the straight line meanwhile took it into the trees or cliffs its way goes round. A few units
+		// ordered at once (an AI wave of three, units leaving a Flame Strike) all walk at once.
+		final boolean walkWhileSearching = this.pathfindingActive && ((this.path == null)
+				? (this.firstPathfindJob && ((this.firstSearchQueuedBehind < CROWD_SEARCHES_AHEAD)
+						|| (this.firstSearchTick == simulation.getGameTurnTick())))
+				: (this.followSearch && !this.path.isEmpty()));
 		if (!blockedByGiveUpUntilTickDelay && ((this.path != null) || walkWhileSearching)
 				&& (!this.pathfindingActive || walkWhileSearching) && (walkFraction > 0)) {
 			final float speedTick = speed * WarsmashConstants.SIMULATION_STEP_TIME * walkFraction;
@@ -775,10 +787,10 @@ public class CBehaviorMove implements CBehavior {
 						standWhileBlocked();
 						return this;
 					}
-					else {
-						// Already waiting on a queued path search (walkWhileSearching): stop advancing this tick.
-						break;
-					}
+					// The search is under way and the unit is blocked: it waits for the result instead of retrying the
+					// same step again and again within this tick.
+					standWhileBlocked();
+					break;
 				}
 				if (this.unit.isScriptAnimationHeld()) {
 					this.unit.getUnitAnimationListener().replayEndedAnimation();

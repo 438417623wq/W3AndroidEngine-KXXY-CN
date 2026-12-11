@@ -11,6 +11,7 @@ import com.etheller.warsmash.fdfparser.FDFParser.SimpleFontElementContext;
 import com.etheller.warsmash.fdfparser.FDFParser.StringElementContext;
 import com.etheller.warsmash.fdfparser.FDFParser.StringPairElementContext;
 import com.etheller.warsmash.fdfparser.FDFParser.TextJustifyElementContext;
+import com.etheller.warsmash.fdfparser.FDFParser.Vector2CommaElementContext;
 import com.etheller.warsmash.fdfparser.FDFParser.Vector2ElementContext;
 import com.etheller.warsmash.fdfparser.FDFParser.Vector3ElementContext;
 import com.etheller.warsmash.fdfparser.FDFParser.Vector4CommaElementContext;
@@ -77,6 +78,14 @@ public class FrameDefinitionFieldVisitor extends FDFBaseVisitor<Void> {
 
 	@Override
 	public Void visitVector2Element(final Vector2ElementContext ctx) {
+		this.frameDefinition.set(ctx.ID().getText(),
+				new Vector2FrameDefinitionField(new Vector2Definition(Float.parseFloat(ctx.FLOAT(0).getText()),
+						Float.parseFloat(ctx.FLOAT(1).getText()))));
+		return null;
+	}
+
+	@Override
+	public Void visitVector2CommaElement(final Vector2CommaElementContext ctx) {
 		this.frameDefinition.set(ctx.ID().getText(),
 				new Vector2FrameDefinitionField(new Vector2Definition(Float.parseFloat(ctx.FLOAT(0).getText()),
 						Float.parseFloat(ctx.FLOAT(1).getText()))));

@@ -139,7 +139,8 @@ public class CollisionShape extends GenericObject {
 
 	/**
 	 * The ray against a geoset's triangles. A ray that is vertical in the model's own space (the height of the
-	 * ground under a unit) only tests the triangles of the grid cell it passes through.
+	 * ground under a unit) only tests the triangles of the grid cell it passes through, any other ray those of the
+	 * groups whose box it passes.
 	 */
 	public static boolean intersectRayTriangles(final Ray ray, final GenericNode mdxNode, final Geoset geoset,
 			final Vector3 intersection) {
@@ -161,8 +162,12 @@ public class CollisionShape extends GenericObject {
 					geoset.pickFaces, 3, grid.faces(), grid.start(cell), grid.end(cell), intersection);
 		}
 		else {
-			hit = RenderMathUtils.intersectRayTriangles(intersectRayHeap, geoset.pickVertices, geoset.pickFaces, 3,
-					intersection);
+			final PickChunks chunks = geoset.pickChunks();
+			hit = (chunks != null)
+					? RenderMathUtils.intersectRayTriangles(intersectRayHeap, geoset.pickVertices, geoset.pickFaces, 3,
+							chunks.total(), chunks.bounds(), chunks.chunkStart(), chunks.faces(), intersection)
+					: RenderMathUtils.intersectRayTriangles(intersectRayHeap, geoset.pickVertices, geoset.pickFaces, 3,
+							intersection);
 		}
 		if (hit) {
 			intersection.prj(mdxNode.getWorldMatrix(worldMatrixHeap));

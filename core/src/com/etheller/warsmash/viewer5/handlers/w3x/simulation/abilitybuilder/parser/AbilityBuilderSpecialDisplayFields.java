@@ -18,6 +18,7 @@ public class AbilityBuilderSpecialDisplayFields {
 	private ABBooleanCallback instantCast;
 	private ABBooleanCallback castlessNoTarget;
 	private ABBooleanCallback noSpellEvents;
+	private ABBooleanCallback noFinishEvent;
 	private ABBooleanCallback effectAtCastStart;
 
 	private ABBooleanCallback toggleable;
@@ -49,6 +50,8 @@ public class AbilityBuilderSpecialDisplayFields {
 			this.castlessNoTarget = parent.castlessNoTarget;
 		if (this.noSpellEvents == null)
 			this.noSpellEvents = parent.noSpellEvents;
+		if (this.noFinishEvent == null)
+			this.noFinishEvent = parent.noFinishEvent;
 		if (this.effectAtCastStart == null)
 			this.effectAtCastStart = parent.effectAtCastStart;
 
@@ -94,6 +97,9 @@ public class AbilityBuilderSpecialDisplayFields {
 	}
 	public ABBooleanCallback getNoSpellEvents() {
 		return noSpellEvents;
+	}
+	public ABBooleanCallback getNoFinishEvent() {
+		return noFinishEvent;
 	}
 	public ABBooleanCallback getEffectAtCastStart() {
 		return effectAtCastStart;

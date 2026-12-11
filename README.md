@@ -6,7 +6,7 @@
 
 <p align="center">
   <img alt="Platform: Windows and Android" src="https://img.shields.io/badge/platform-Windows%20%7C%20Android%208.0%2B-3DDC84?logo=android&logoColor=white">
-  <img alt="Version 0.5.888" src="https://img.shields.io/badge/version-0.5.888-blue">
+  <img alt="Version 0.5.359" src="https://img.shields.io/badge/version-0.5.359-blue">
   <img alt="Licence: AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-orange">
   <img alt="Engine: Warsmash" src="https://img.shields.io/badge/engine-Warsmash-8a2be2">
   <img alt="Languages: Java 17, JASS2, GLSL" src="https://img.shields.io/badge/code-Java%2017%20%7C%20JASS2%20%7C%20GLSL-lightgrey">
@@ -21,22 +21,6 @@
 >
 > This project is not affiliated with or endorsed by Blizzard Entertainment.
 
-## 中文测试版（2026-12-08）
-
-[下载推荐的 Android 测试包](https://github.com/438417623wq/W3AndroidEngine-KXXY-CN/releases/download/v0.5.888-subtitle-test2-hall4-20261208/KXXY-v0.5.888-subtitle-test2-hall4-20261208.apk) · [逐项更新、历史包区别与校验](docs/release-0.5.888-20261208.md)
-
-`0.5.888-subtitle-test2-hall4` 修复局域网短暂卡顿后持续落后、战役字幕选错语言和中文长段不换行，联机大厅改用四位房间码。此版为预发布；[原操控修复稳定版](https://github.com/438417623wq/W3AndroidEngine-KXXY-CN/releases/tag/v0.5.888-controlfix-20261208)仍可下载。
-
-## 中文发布说明（2026-12-07）
-
-已接入独立启用的 MOBA 操作模式，修复 MOBA → RTS → MOBA 切换后的文字乱码，并完成资源清理、音频、寻路缓存、旧 Android 联机兼容和发布校验等审查修复。
-
-- [下载签名 APK 与校验文件](https://github.com/438417623wq/W3AndroidEngine-KXXY-CN/releases/tag/v0.5.138-moba-audit-fix-20261207)
-- [完整更新、安装及验证说明](docs/releases/20261207-moba-audit-fix.md)
-- [MOBA 操作与上游维护方法](docs/moba-controls.md) · [修复验收记录](docs/code-audit-fixes-20261207.md)
-
-包内版本仍为 0.5.138-rts（5138）。自动化检查通过；本轮未完成 Android 真机验收，没有实测帧率提升数据。操控代码采用上游固定基线加本地适配补丁维护。
-
 ## Contents
 
 - [What it is](#what-it-is)
@@ -45,7 +29,6 @@
 - [Requirements](#requirements)
 - [Installing and supplying the game files](#installing-and-supplying-the-game-files)
 - [How it fits together](#how-it-fits-together)
-- [RTS touch overlay](#rts-touch-overlay)
 - [Building](#building)
 - [Tests](#tests)
 - [Project layout](#project-layout)
@@ -140,9 +123,11 @@ The aim is to play W3 on phones and tablets with classic graphics at a steady 30
 
 Hero Arena is a touch layout for hero-vs-hero maps. The left thumb stick moves the hero, a tap on an enemy attacks it and locks the target, and the top row shows the allied and enemy heroes of the match.
 
+**How to turn it on:** open Options › Debugging and tick **Experimental controls**, then open Options › Touch and pick **Hero Arena** as the touch layout. The next game shows the Hero Arena HUD: hero portrait, health, mana and experience bars, inventory and minion buttons. Pick another touch layout the same way to switch back.
+
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/screenshots/phone-arena-dota.jpg" alt="Hero Arena touch controls in a team hero map"><br><sub>Team hero map: thumb stick, allied and enemy heroes in the top row</sub></td>
+    <td width="50%"><img src="docs/images/screenshots/phone-arena-dota.jpg" alt="Hero Arena touch controls in a team hero map"><br><sub>Team hero map, mid-fight: thumb stick, hero HUD, allied and enemy heroes in the top row</sub></td>
     <td width="50%"><img src="docs/images/screenshots/phone-arena-bvo.jpg" alt="Hero Arena touch controls in a six against six hero map"><br><sub>Six against six hero map, mid-fight</sub></td>
   </tr>
 </table>
@@ -173,10 +158,8 @@ Legend: **Working** — used in the regular test runs or played on real devices 
 | Game | Custom maps with Lua scripts (Reforged-era maps) | In progress | Some heavy Lua maps still have script errors or run slowly |
 | Game | Save and load, also from the main menu | Working | |
 | Game | Cinematics: campaign intro, opening and ending movies | Working | Windows x64 and Android |
-| Graphics | Classic, HD and Reforged graphics sets | Working | Custom games use the chosen set; campaigns follow the campaign version; model-shaped shadows in HD |
-| Controls | Full touch control; S Pen | Working | Four control schemes: native mouse and keyboard, native touch, the RTS overlay, and Moba (see [Moba controls](docs/moba-controls.md)) |
-| Controls | RTS overlay: key layer, control groups, modifiers, box selection | Working | Drawn over the game, editable in place; see [RTS touch overlay](#rts-touch-overlay). Labels are Chinese |
-| Controls | Touch schemes: Classic, Double tap, Smart, tap orders and single finger | Working | Switchable in the game; a layout editor moves and mirrors the touch buttons, and the interface can be drawn 100-150 % larger |
+| Graphics | Classic (SD), HD and Reforged (DE) graphics sets | Working | Custom games use the chosen set; campaigns follow the campaign version; model-shaped shadows in HD |
+| Controls | Full touch control; S Pen | Working | Classic, Double tap and Smart schemes, switchable in the game; layout editor for the touch buttons; larger control group buttons |
 | Controls | Hero Arena touch scheme | In progress | Hero stick, target lock and team hero bar for hero arena maps; off by default, shown under Options › Debugging › Experimental controls |
 | Rules | Unit behaviour, combat, spells, abilities and timings | In progress | Checked against measurements of W3 and calibrated step by step |
 | Simulation | Determinism and replays | In progress | |
@@ -206,12 +189,12 @@ Legend: **Working** — used in the regular test runs or played on real devices 
 
 ### Android
 
-1. Build and install the app (see [Building](#building)), or install an APK from the [Releases](https://github.com/438417623wq/W3AndroidEngine-KXXY-CN/releases)
+1. Build and install the app (see [Building](#building)), or install an APK from the [Releases](../../releases)
    page when one is attached.
 2. Copy the game data to the device: an installed game folder (CASC) or extracted files. The
    [Reforged Extractor toolkit](https://github.com/nikoltu/W3-Android-prep-tool) prepares the data from your own
    copy for this engine. Files copied into the app's own folder
-   (`Android/data/com.warsmash.KXXY/files/data`) are found by themselves.
+   (`Android/data/com.etheller.warsmash.android/files/data`) are found by themselves.
 3. On first start, choose that folder in the **Game data folder** screen with **Choose folder** and tap
    **Continue**. A folder outside the app's own folder needs storage access (**All files access** on Android 11 and later),
    which the screen asks for.
@@ -269,28 +252,6 @@ flowchart LR
   packaged; the launcher builds its skins, fonts and buttons on the device from the player's files.
 - The simulation is kept separate from rendering and input, which is the basis for save games, replays and LAN games.
 
-## RTS touch overlay
-
-A third control scheme for playing real-time strategy on a phone or tablet. It puts a small floating ball and a layer
-of real keys over the game, so hotkeys, control groups, Shift and Ctrl combinations and building placement are within
-reach of a thumb without a keyboard.
-
-- **Key layer** — up to 16 keys per layout, each one sending a real key press, a mouse button or a control group;
-  drag them where your thumbs rest. Up to 16 named layouts, kept as fractions of the screen so they fit any device.
-- **Triggers** — *Tap* presses and releases, *Latch* (long press) holds a key down until you tap it again and lights
-  it while it is held, *Delay* waits for a deliberate press. Latched keys are listed in the control centre with one
-  `Release all` button, and are released automatically when you switch scheme, leave the game or open the editor.
-- **Modifiers** — Shift, Ctrl and Alt are real modifier states shared with the keyboard and the S Pen, so an
-  on-screen `Ctrl+1` binds a control group exactly like the keyboard does, and a held `Alt` shows health bars.
-- **Gestures** — one finger pans, hold then drag box-selects, a tap clicks, two taps on the same spot right-click,
-  two fingers zoom. Building placement takes a single tap and keeps the ghost when the spot is illegal.
-- **Editor** — add, move, resize, copy and delete keys in place. Each key opens a small card with its own properties
-  and its pictures: shape, size, colours, the word on it, and a compact icon library that holds thirty-six built-in
-  pictures plus your own imported ones. A left/right switch key wears two pictures, one for each state.
-
-The scheme is chosen in **Options**, or inside a game from the floating ball, and switching does not need a restart.
-Details, the full trigger table and the input plumbing are in [`docs/rts-touch.md`](docs/rts-touch.md).
-
 ## Building
 
 | Path | State |
@@ -325,7 +286,7 @@ Engine unit tests ([JUnit](https://junit.org/)) run on the host:
 
 About 2,000 tests at the time of writing: determinism (simulation checksums, `StrictMath`, handle allocation, static state),
 replays, saved games, path finding, player commands and selection, timers, sound timing, data sources, LAN, the Lua
-bridge, file parsers, touch input and key layouts, and the launcher's campaign and result logic.
+bridge, file parsers and the launcher's campaign and result logic.
 
 Game rules are also checked against measurements of W3, and the Android builds are checked on real
 devices before every version; those tools are not part of this repository.
@@ -336,7 +297,6 @@ devices before every version; those tools are not part of this repository.
 core/                   engine: simulation, JASS2 interpreter, rendering, launcher logic shared by both platforms
   src/com/etheller/warsmash/launcher/    launch request, game result, campaigns, skins, profiles
   src/com/etheller/warsmash/viewer5/     model and terrain rendering, game simulation
-  src/com/etheller/warsmash/input/touch/ control schemes, touch and S Pen input, RTS key layer
   assets/               engine settings, shaders, icons
   test/                 unit tests
 android/                Android app: launcher pages, data folder screen, engine activity
@@ -349,19 +309,15 @@ fdfparser/              FDF interface definition grammar (ANTLR)
 resources/              engine-side scripts and interface files
 jars/                   bundled libraries
 docs/images/            images used in this file
-docs/rts-touch.md       the RTS overlay, its triggers, gestures and input plumbing
-docs/online-hall.md     online halls: one virtual LAN across phones (EasyTier), its invitation and its limits
 ```
 
 ## Status and roadmap
 
-Current version: **v0.5.888**
+Current version: **v0.5.359**
 
 - **Custom games:** work end-to-end.
 - **Campaigns:** Reign of Chaos and The Frozen Throne can be completed to the end. Tweaking required.
-- **Controls:** full touch screen control with switchable schemes and an editable button layout, with S Pen support;
-  four schemes of this fork (mouse and keyboard, touch, the RTS overlay and Moba), the RTS overlay keeping its editable
-  key layer, control groups, held modifiers, box selection and one-tap building placement.
+- **Controls:** full touch screen control with switchable schemes and an editable button layout, with S Pen support.
 - **Launcher:** built from your own game data, with Campaign, Custom Campaigns, Custom Game, Load Game and Options; the same
   launcher on Android and Windows.
 - **Cinematics:** campaign intro, opening and ending movies play from the game data (Windows x64 and Android).

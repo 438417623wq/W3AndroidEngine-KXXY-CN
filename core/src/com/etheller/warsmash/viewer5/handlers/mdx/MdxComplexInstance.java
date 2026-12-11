@@ -1419,8 +1419,7 @@ public class MdxComplexInstance extends ModelInstance {
 			if (geoset.pickVertices != null) {
 				geoset.getAlpha(alphaHeap, this.sequence, this.frame, this.counter);
 				if (alphaHeap[0] > 0) {
-					if (CollisionShape.intersectRayTriangles(ray, this, geoset.pickVertices, geoset.pickFaces, 3,
-							intersectionHeap)) {
+					if (CollisionShape.intersectRayTriangles(ray, this, geoset, intersectionHeap)) {
 						if (intersectionHeap.dst2(ray.origin) < intersection.dst2(ray.origin)) {
 							intersection.set(intersectionHeap);
 						}

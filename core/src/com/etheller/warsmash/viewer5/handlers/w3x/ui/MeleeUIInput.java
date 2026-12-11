@@ -1192,7 +1192,8 @@ final class MeleeUIInput {
 					units.add(simUnit);
 					candidates.add(new ItemPickupChooser.Candidate(simUnit.isHero(),
 							simUnit.isHero() ? simUnit.getUnitType().getPrimaryAttribute() : null,
-							((CAbilityInventory) ability).hasRoomFor(item), (dx * dx) + (dy * dy)));
+							((CAbilityInventory) ability).hasRoomFor(this.ui.war3MapViewer.simulation, item),
+							(dx * dx) + (dy * dy)));
 					break;
 				}
 			}

@@ -978,10 +978,8 @@ final class CUnitStats {
 	static void checkStateEvents(final CUnit self, final boolean written) {
 		final List<CWidgetEvent> eventList = self.getEventList(JassGameEventsWar3.EVENT_UNIT_STATE_LIMIT);
 		if (eventList != null) {
-			for (int i = eventList.size() - 1; i >= 0; i--) {
-				if (i < eventList.size()) {
-					((CUnitStateEvent) eventList.get(i)).check(self, written);
-				}
+			for (final CWidgetEvent event : CEventLists.firingNewestFirst(eventList)) {
+				((CUnitStateEvent) event).check(self, written);
 			}
 		}
 	}

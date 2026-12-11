@@ -6,9 +6,14 @@ import com.etheller.warsmash.viewer5.handlers.mdx.MdxModel;
 public final class PortraitCameraManager extends CameraManager {
 	public com.etheller.warsmash.viewer5.handlers.mdx.Camera modelCamera;
 	protected MdxComplexInstance modelInstance;
+	private float fitRadius;
+	private MdxModel fitModel;
 
 	@Override
 	public void updateCamera() {
+		if (this.modelCamera == null) {
+			fitToModel();
+		}
 		this.quatHeap.idt();
 		this.quatHeap.setFromAxisRad(0, 0, 1, this.horizontalAngle);
 		this.quatHeap2.idt();
@@ -33,6 +38,9 @@ public final class PortraitCameraManager extends CameraManager {
 			this.camera.perspective(this.modelCamera.fieldOfView * 0.75f, this.camera.getAspect(),
 					this.modelCamera.nearClippingPlane, this.modelCamera.farClippingPlane);
 		}
+		else if (this.fitRadius > 0) {
+			this.camera.perspective(70, this.camera.getAspect(), this.distance * 0.1f, this.distance * 10);
+		}
 		else {
 			this.camera.perspective(70, this.camera.getAspect(), 100, 5000);
 		}
@@ -42,11 +50,37 @@ public final class PortraitCameraManager extends CameraManager {
 
 	public void setModelInstance(final MdxComplexInstance modelInstance, final MdxModel portraitModel) {
 		this.modelInstance = modelInstance;
+		this.fitModel = null;
+		this.fitRadius = 0;
 		if (modelInstance == null) {
 			this.modelCamera = null;
 		}
 		else if ((portraitModel != null) && (portraitModel.getCameras().size() > 0)) {
 			this.modelCamera = portraitModel.getCameras().get(0);
 		}
+		else {
+			// A model with no camera of its own must not keep the previous unit's camera, and is seen whole from the
+			// front, as far away as its size needs, where the plain camera would show a small or large model as a dot
+			// or as a wall.
+			this.modelCamera = null;
+			this.fitModel = portraitModel;
+			this.target.set(0, 0, 0);
+			this.horizontalAngle = 0;
+			this.verticalAngle = (float) Math.toRadians(34);
+			this.distance = 1650;
+			fitToModel();
+		}
+	}
+
+	/** Frames the model by its bounds once they are known, which a model read on a helper thread has later. */
+	private void fitToModel() {
+		if ((this.fitModel == null) || (this.fitRadius > 0) || (this.fitModel.bounds.r <= 0)) {
+			return;
+		}
+		this.fitRadius = this.fitModel.bounds.r;
+		this.target.set(this.fitModel.bounds.x, this.fitModel.bounds.y, this.fitModel.bounds.z);
+		this.horizontalAngle = (float) (Math.PI / 2);
+		this.verticalAngle = (float) Math.toRadians(20);
+		this.distance = this.fitRadius * 2.2f;
 	}
 }

@@ -183,6 +183,10 @@
 		"ids": [{"id":"AHav", "castId": "avatar"}],
 		"type": "NORMAL_NOTARGET",
 		"displayFields": {
+			"noFinishEvent": {
+				"type": "rawBoolean",
+				"value": "true"
+			},
 			"castlessNoTarget": {
 				"type": "rawBoolean",
 				"value": "true"

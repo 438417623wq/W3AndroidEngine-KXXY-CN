@@ -216,6 +216,8 @@ public final class UnitSound {
 		resolveFiles();
 		if ((this.sounds.get(index) == null) && (this.handles.get(index) == null)) {
 			Extensions.audio.prefetchSound(handle(index));
+			// The first play reads the length too (a lookup and a file header), which would be in its frame.
+			getDuration(index);
 		}
 	}
 

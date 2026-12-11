@@ -63,7 +63,7 @@ public abstract class CAbilityAuraBase extends CAbilityPassiveSpellBase {
 			// Raised again after its art ended with its death.
 			this.fx = game.createPersistentSpellEffectOnUnit(source, getAlias(), CEffectType.TARGET, 0);
 		}
-		if (isDisabled() || source.isIllusion()) {
+		if (isDisabled() || !source.bestowsAuras(game)) {
 			// Disabled abilities still tick; an aura waiting for its research must not hand out buffs meanwhile.
 			return;
 		}

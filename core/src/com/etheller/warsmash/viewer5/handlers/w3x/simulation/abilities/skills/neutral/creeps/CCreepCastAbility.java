@@ -1,5 +1,6 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.creeps;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 
@@ -434,31 +435,36 @@ public interface CCreepCastAbility {
 		final CPlayer player = game.getPlayer(creep.getPlayerIndex());
 		final CUnit[] best = { null };
 		final double[] bestValue = { 0 };
-		game.getWorldCollision().enumUnitsInRange(creep.getX(), creep.getY(), range + 128, (enumUnit) -> {
-			if ((enumUnit == creep) || enumUnit.isDead() || enumUnit.isHidden() || !enumUnit.isUnitAlly(player)
-					|| !creep.canReach(enumUnit, range)) {
+		if (onlyAttacked) {
+			best[0] = bestAttackedAlly(game, creep, ability, orderId, heal, range, player);
+		}
+		else {
+			game.getWorldCollision().enumUnitsInRange(creep.getX(), creep.getY(), range + 128, (enumUnit) -> {
+				if ((enumUnit == creep) || enumUnit.isDead() || enumUnit.isHidden() || !enumUnit.isUnitAlly(player)
+						|| !creep.canReach(enumUnit, range)) {
+					return false;
+				}
+				final double value;
+				if (heal) {
+					if (enumUnit.getLife() >= (enumUnit.getMaximumLife() * healLimit(game, creep, orderId))) {
+						return false;
+					}
+					value = enumUnit.getLife() / enumUnit.getMaximumLife();
+				}
+				else {
+					if (!isFighting(game, enumUnit)) {
+						return false;
+					}
+					value = creep.distance(enumUnit);
+				}
+				if (((best[0] == null) || (value < bestValue[0]))
+						&& canTarget(game, creep, ability, orderId, enumUnit)) {
+					best[0] = enumUnit;
+					bestValue[0] = value;
+				}
 				return false;
-			}
-			final double value;
-			if (heal) {
-				if ((enumUnit.getLife() >= (enumUnit.getMaximumLife() * healLimit(game, creep, orderId)))
-						|| (onlyAttacked && !isAttacked(game, enumUnit, player))) {
-					return false;
-				}
-				value = enumUnit.getLife() / enumUnit.getMaximumLife();
-			}
-			else {
-				if (onlyAttacked ? !isAttacked(game, enumUnit, player) : !isFighting(game, enumUnit)) {
-					return false;
-				}
-				value = creep.distance(enumUnit);
-			}
-			if (((best[0] == null) || (value < bestValue[0])) && canTarget(game, creep, ability, orderId, enumUnit)) {
-				best[0] = enumUnit;
-				bestValue[0] = value;
-			}
-			return false;
-		});
+			});
+		}
 		CUnit target = best[0];
 		if ((target == null) && self
 				&& (heal ? (creep.getLife() < creep.getMaximumLife())
@@ -467,6 +473,93 @@ public interface CCreepCastAbility {
 			target = creep;
 		}
 		return (target != null) && creep.order(game, orderId, target, true);
+	}
+
+	/**
+	 * The ally {@link #tryAllyCast} picks among those {@link #isAttacked}. A creep camp that piles up (a map that
+	 * spawns waves nobody clears) has hundreds of allies in reach, and a walk around each of them for its attackers
+	 * made every idle healer cost the square of the camp each step; the few attackers around are listed once instead,
+	 * and each ally is tested against that list the way the walk tests a unit.
+	 */
+	private static CUnit bestAttackedAlly(final CSimulation game, final CUnit creep, final CAbility ability,
+			final int orderId, final boolean heal, final float range, final CPlayer player) {
+		final CWorldCollision collision = game.getWorldCollision();
+		final List<CUnit> allies = new ArrayList<>();
+		collision.enumUnitsInRange(creep.getX(), creep.getY(), range + 128, (enumUnit) -> {
+			if ((enumUnit == creep) || enumUnit.isDead() || enumUnit.isHidden() || !enumUnit.isUnitAlly(player)
+					|| !creep.canReach(enumUnit, range)
+					|| (heal && (enumUnit.getLife() >= (enumUnit.getMaximumLife() * healLimit(game, creep, orderId))))) {
+				return false;
+			}
+			allies.add(enumUnit);
+			return false;
+		});
+		if (allies.isEmpty()) {
+			return null;
+		}
+		float minX = Float.POSITIVE_INFINITY;
+		float minY = Float.POSITIVE_INFINITY;
+		float maxX = Float.NEGATIVE_INFINITY;
+		float maxY = Float.NEGATIVE_INFINITY;
+		for (final CUnit ally : allies) {
+			minX = Math.min(minX, ally.getX());
+			minY = Math.min(minY, ally.getY());
+			maxX = Math.max(maxX, ally.getX());
+			maxY = Math.max(maxY, ally.getY());
+		}
+		// A little wider than the squares of the allies' walks, so that no rounding leaves out a unit on their edge.
+		final float reach = ATTACKER_SEARCH_RANGE + 16;
+		final Rectangle area = new Rectangle(minX - reach, minY - reach, (maxX - minX) + (reach * 2),
+				(maxY - minY) + (reach * 2));
+		final List<CUnit> attackers = new ArrayList<>();
+		final List<Rectangle> attackerBounds = new ArrayList<>();
+		collision.collectUnits(area, new CWorldCollision.UnitMatcher() {
+			@Override
+			public boolean quick(final CUnit enumUnit) {
+				return attackedUnit(enumUnit) != null;
+			}
+
+			@Override
+			public boolean exact(final CUnit enumUnit) {
+				return !enumUnit.isDead() && !enumUnit.isUnitAlly(player);
+			}
+		}, attackers, attackerBounds);
+		if (attackers.isEmpty()) {
+			return null;
+		}
+		final Rectangle scratch = new Rectangle();
+		CUnit best = null;
+		double bestValue = 0;
+		for (final CUnit ally : allies) {
+			boolean attacked = false;
+			for (int i = 0, n = attackers.size(); (i < n) && !attacked; i++) {
+				final CUnit attacker = attackers.get(i);
+				attacked = (attackedUnit(attacker) == ally) && CWorldCollision.inRange(attacker,
+						attackerBounds.get(i), ally.getX(), ally.getY(), ATTACKER_SEARCH_RANGE, scratch);
+			}
+			if (!attacked) {
+				continue;
+			}
+			final double value = heal ? ally.getLife() / ally.getMaximumLife() : creep.distance(ally);
+			if (((best == null) || (value < bestValue)) && canTarget(game, creep, ability, orderId, ally)) {
+				best = ally;
+				bestValue = value;
+			}
+		}
+		return best;
+	}
+
+	/** The unit the unit attacks or walks to attack, or null. */
+	private static CUnit attackedUnit(final CUnit unit) {
+		CBehavior behavior = unit.getCurrentBehavior();
+		if (behavior instanceof CBehaviorMove) {
+			behavior = ((CBehaviorMove) behavior).getRangedBehavior();
+		}
+		if (!(behavior instanceof CBehaviorAttack)) {
+			return null;
+		}
+		final AbilityTarget attackTarget = ((CBehaviorAttack) behavior).getTarget();
+		return attackTarget == null ? null : attackTarget.visit(AbilityTargetVisitor.UNIT);
 	}
 
 	static boolean tryEnemyCast(final CSimulation game, final CUnit creep, final CAbility ability, final int orderId,

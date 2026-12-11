@@ -307,8 +307,109 @@ final class ProfilePages {
 		scrollBegin("psummary", 0, top, b.contentW, fullH - top, 0, this.summaryEnd > 0 ? this.summaryEnd : d(1500, 700));
 		final float identityEnd = identity();
 		final float masteryEnd = masteryColumn();
+		final float recentEnd = recentColumn();
 		scrollEnd();
-		this.summaryEnd = Math.max(identityEnd, masteryEnd) + d(16, 8);
+		this.summaryEnd = Math.max(Math.max(identityEnd, masteryEnd), recentEnd) + d(16, 8);
+	}
+
+	/** The games the Summary lists. */
+	private static final int RECENT_GAMES = 6;
+
+	/** The newest games and achievements: what the Matches and Achievements tabs list first. */
+	private float recentColumn() {
+		final LauncherBoard b = this.s.board;
+		final float x = d(1496, 802);
+		final float w = (b.contentW - (2 * b.pageInset)) - x;
+		final int text = this.u.text();
+		final int text2 = this.u.text2();
+		final int gold = this.u.gold();
+		this.u.sectionHeader(this.s.s("profile_recent_matches"), x, d(16, 14), w, d(62, 27), d(42, 19));
+
+		final List<ProfileGame> games = ProfileLogic.filtered(this.data.games, ProfileLogic.ALL);
+		final float pitch = d(100, 49.3f);
+		final float rowH = d(92, 46);
+		final String[] races = this.u.races();
+		final int count = Math.min(RECENT_GAMES, games.size());
+		float cy = d(141, 79);
+		if (count == 0) {
+			this.u.label(this.s.s("profile_no_matches"), d(40, 20), text2, x + d(24, 10), cy, w - d(24, 10),
+					ProfileUi.LEFT);
+		}
+		for (int i = 0; i < count; i++) {
+			final ProfileGame game = games.get(i);
+			final float mark = d(64, 30);
+			this.u.resultMark(game.result, x + d(10, 6), cy - (mark / 2), mark);
+			final float raceIcon = d(70, 33);
+			if ((game.race >= 0) && (game.race < CustomGame.RACES.length)) {
+				this.u.raceMark(game.race, x + d(100, 50), cy - (raceIcon / 2), raceIcon);
+				this.u.tipArea(x + d(100, 50), cy - (raceIcon / 2), raceIcon, raceIcon, races[game.race]);
+			}
+			final float nameX = x + d(192, 91);
+			final float xpW = d(170, 80);
+			String name = matchName(game);
+			if (ProfileGame.SOURCE_LAN.equals(game.source)) {
+				name = name + " (" + this.s.s("profile_mode_lan") + ")";
+			}
+			this.u.fitLabel(name, d(36, 19), text, nameX, cy, (x + w) - xpW - nameX - d(8, 4), ProfileUi.LEFT);
+			this.u.label(xpText(game), d(36, 19), game.xp > 0 ? gold : text2, (x + w) - xpW, cy, xpW, ProfileUi.RIGHT);
+			if ((this.u.hit("srecent" + i, x, cy - (rowH / 2), w, rowH, xpTip(game)) & Gui.CLICK) != 0) {
+				this.s.playClick();
+				this.tab = TAB_MATCHES;
+			}
+			cy += pitch;
+		}
+
+		final float headY = d(734, 368);
+		final float headH = d(62, 27);
+		this.u.sectionHeader(this.s.s("profile_tab_achievements"), x, headY, w, headH, d(42, 19));
+		if (this.data.achievements == null) {
+			this.u.label(this.s.s("profile_ach_none"), d(40, 20), text2, x + d(24, 10), headY + headH + d(60, 24), w,
+					ProfileUi.LEFT);
+			return headY + headH + d(100, 40);
+		}
+		final List<AchievementDefs.Def> unlocked = new ArrayList<>();
+		final List<AchievementDefs.Def> locked = new ArrayList<>();
+		for (int c = 0; c < ProfileLogic.CATEGORIES; c++) {
+			for (final AchievementDefs.Def def : ProfileLogic.inCategory(this.data, c)) {
+				(this.data.progress.isUnlocked(def.id) ? unlocked : locked).add(def);
+			}
+		}
+		unlocked.sort((a, c) -> Long.compare(this.data.progress.unlockTime(c.id), this.data.progress.unlockTime(a.id)));
+		locked.sort((a, c) -> Double.compare(closeness(c), closeness(a)));
+		final List<AchievementDefs.Def> newest = new ArrayList<>(unlocked);
+		newest.addAll(locked);
+		this.u.label(unlocked.size() + " / " + newest.size(), d(36, 19), text2, (x + w) - d(220, 100) - d(16, 8),
+				headY + (headH / 2), d(220, 100), ProfileUi.RIGHT);
+		final int columns = this.s.board.tablet ? 3 : 4;
+		final int slots = this.s.board.tablet ? 9 : 8;
+		final float pitchX = w / columns;
+		final float rowPitch = d(194, 85.3f);
+		final float size = Math.min(pitchX * 0.73f, rowPitch * 0.72f);
+		float lastY = headY + headH;
+		for (int i = 0; i < Math.min(slots, newest.size()); i++) {
+			final AchievementDefs.Def def = newest.get(i);
+			final float cx = x + (pitchX * ((i % columns) + 0.5f));
+			final float y = d(909, 447.5f) + ((i / columns) * rowPitch);
+			final boolean open = this.data.progress.isUnlocked(def.id);
+			this.u.iconTile(achievementFile(this.data, def), cx - (size / 2), y - (size / 2), size, !open, true);
+			if (this.data.progress.unseen.contains(def.id)) {
+				final float pad = size * 0.06f;
+				this.u.ring((this.u.ox + cx) - (size / 2) - pad, (this.u.oy + y) - (size / 2) - pad, size + (2 * pad),
+						size + (2 * pad));
+			}
+			if ((this.u.hit("srecentach" + def.id, cx - (size / 2), y - (size / 2), size, size,
+					achievementTip(this.data, def)) & Gui.CLICK) != 0) {
+				this.s.playClick();
+				this.tab = TAB_ACHIEVEMENTS;
+			}
+			lastY = y + (size / 2);
+		}
+		return lastY + d(40, 16);
+	}
+
+	private double closeness(final AchievementDefs.Def def) {
+		final double[] counter = this.data.progress.achievementCounter(def.id);
+		return counter[1] > 0 ? counter[0] / counter[1] : 0;
 	}
 
 	private float summaryEnd;

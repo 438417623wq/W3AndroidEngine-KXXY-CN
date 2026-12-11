@@ -7,14 +7,17 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import com.etheller.warsmash.datasources.CompoundDataSource;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.datasources.FolderDataSource;
 import com.etheller.warsmash.parsers.fdf.GameUI;
+import com.etheller.warsmash.units.Element;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.menu.CampaignCatalog;
@@ -203,6 +206,37 @@ public final class DataContentCheck {
 			problems.add(Problem.NO_MELEE_MAPS);
 		}
 		return problems;
+	}
+
+	/**
+	 * The map files the data's campaign lists name, in lower case with backslashes: they are played from the
+	 * campaigns, not offered as custom games. Empty when the data has no campaign list.
+	 */
+	public static Set<String> campaignMapFiles(final DataSource data) {
+		final Set<String> files = new HashSet<>();
+		try {
+			final Element skin = GameUI.loadSkin(data, WarsmashConstants.GAME_VERSION).getSkin();
+			for (int version = 0; version < 2; version++) {
+				final int edition = version;
+				final CampaignCatalog catalog = CampaignCatalog.load(data,
+						CampaignCatalog.campaignFile(data, v -> GameUI.trySkinField(skin, "CampaignFile", v), edition));
+				for (final CampaignCatalog.Entry entry : catalog.getEntries()) {
+					final int count = entry.getMissions(true).size();
+					for (int mission = 0; mission < count; mission++) {
+						for (final boolean reforged : new boolean[] { false, true }) {
+							final String file = catalog.missionMapFilename(entry, mission, reforged);
+							if ((file != null) && isMapName(file)) {
+								files.add(file.replace('/', '\\').toLowerCase(Locale.ROOT));
+							}
+						}
+					}
+				}
+			}
+		}
+		catch (final IOException | RuntimeException e) {
+			Log.warn("No campaign maps to leave out of the custom list: " + e);
+		}
+		return files;
 	}
 
 	private static boolean isScript(final String path) {

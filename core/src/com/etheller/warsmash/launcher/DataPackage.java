@@ -443,7 +443,7 @@ public final class DataPackage implements Closeable {
 		boolean done = false;
 		try {
 			unpack(staging, progress, cancelled);
-			commitStaged(staging, target);
+			commitStaged(staging, target, true);
 			done = true;
 		}
 		finally {
@@ -455,21 +455,39 @@ public final class DataPackage implements Closeable {
 	}
 
 	/**
-	 * The end of every import: a complete package folder made beside the target (unpacked from a zip, or written by the
-	 * launcher's packer from the player's own game) takes the target's place. It must be game data; the old folder is
-	 * moved aside first and removed only after the swap, its graphics sets and language layers are kept, and what the
-	 * engine knew of the folder is read again. A failed swap gives the old folder back and leaves the package where it
-	 * was.
+	 * The end of a build by the launcher's packer from the player's own game: the package folder made beside the target
+	 * takes the target's place and is all the target holds afterwards, so nothing of the package it replaces (such as
+	 * the graphics sets of a Reforged one) stays to be loaded over the new files.
 	 *
 	 * @return the target folder
+	 * @see #commitStaged(File, File, boolean)
 	 */
 	public static File commitStaged(final File staging, final File target) throws ImportException {
+		return commitStaged(staging, target, false);
+	}
+
+	/**
+	 * The end of every import: a complete package folder made beside the target (unpacked from a zip, or written by the
+	 * launcher's packer from the player's own game) takes the target's place. It must be game data; the old folder is
+	 * moved aside first and removed only after the swap, and what the engine knew of the folder is read again. A
+	 * failed swap gives the old folder back and leaves the package where it was; a swap that stopped between its two
+	 * renames is finished by the next one, which gives the old folder back first.
+	 *
+	 * @param keepSets whether the graphics sets and language layers of the old folder move into the new one (a Classic
+	 *            zip is replaced by a newer Classic zip, and the sets added to it are still good); false leaves the
+	 *            target exactly what the new package lists
+	 * @return the target folder
+	 */
+	public static File commitStaged(final File staging, final File target, final boolean keepSets)
+			throws ImportException {
 		final File parent = target.getAbsoluteFile().getParentFile();
 		final File old = new File(parent, target.getName() + ".old");
 		if (!target.exists() && old.isDirectory()) {
 			old.renameTo(target);
 		}
-		keepGraphicsSets(old, target);
+		if (keepSets) {
+			keepGraphicsSets(old, target);
+		}
 		deleteTree(old);
 		if (DataFolderCheck.detect(staging) == DataFolderCheck.Kind.NONE) {
 			throw new ImportException(Problem.NO_GAME_DATA, "");
@@ -481,7 +499,9 @@ public final class DataPackage implements Closeable {
 			old.renameTo(target);
 			throw new ImportException(Problem.IO, target.getName());
 		}
-		keepGraphicsSets(old, target);
+		if (keepSets) {
+			keepGraphicsSets(old, target);
+		}
 		deleteTree(old);
 		DataFolderCheck.forget(target);
 		FolderDataSource.reindex(target);

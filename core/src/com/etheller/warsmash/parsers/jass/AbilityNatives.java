@@ -17,6 +17,7 @@ import com.etheller.warsmash.parsers.jass.Jass2.CommonEnvironment;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.queue.CAbilityRally;
 import com.etheller.warsmash.util.WarsmashConstants;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CItem;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
@@ -207,6 +208,9 @@ final class AbilityNatives extends CommonNatives {
 					}
 					if ((abilityTypeTmp == null) && (rawcode.equals(ATTACK_CODE) || rawcode.equals(MOVE_CODE)
 							|| (this.simulation.getAbilityData().getLevelCount(rawcode) < 0))) {
+						return BooleanJassValue.FALSE;
+					}
+					if (this.simulation.getAbilityData().isLevellessMarker(rawcode)) {
 						return BooleanJassValue.FALSE;
 					}
 					final CAbility existingAbility = whichUnit.getAbilityByRawcode(rawcode);
@@ -585,7 +589,9 @@ final class AbilityNatives extends CommonNatives {
 				abil.resetCooldown(this.simulation, theUnit);
 			}
 			else {
-				theUnit.beginCooldown(this.simulation, new War3ID(aliasId), 0);
+				final War3ID alias = new War3ID(aliasId);
+				theUnit.beginCooldown(this.simulation, alias, 0);
+				theUnit.beginCooldown(this.simulation, runningKey(theUnit, alias), 0);
 			}
 			return null;
 		};
@@ -610,7 +616,7 @@ final class AbilityNatives extends CommonNatives {
 			final int aliasIdRawcode = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 			final float cooldown = arguments.get(2).visit(RealJassValueVisitor.getInstance()).floatValue();
 			final War3ID aliasId = new War3ID(aliasIdRawcode);
-			theUnit.beginCooldown(this.simulation, aliasId, cooldown);
+			theUnit.beginCooldown(this.simulation, runningKey(theUnit, aliasId), cooldown);
 			return null;
 		};
 		jassProgramVisitor.getJassNativeManager().createNative("StartUnitAbilityCooldown",
@@ -649,6 +655,11 @@ final class AbilityNatives extends CommonNatives {
 			}
 			final int aliasIdRawcode = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 			final War3ID aliasId = new War3ID(aliasIdRawcode);
+			// Measured on 1.29: a code the unit has no ability for reads 0 (the ability's own id and the code it is made
+			// from, such as the cooldown group of an item, both find it).
+			if (!hasAbilityFor(theUnit, aliasId)) {
+				return RealJassValue.ZERO;
+			}
 			return RealJassValue.of(Math.max(theUnit.getCooldownRemainingTicks(this.simulation, aliasId),
 					theUnit.getCooldownRemainingTicks(this.simulation, cooldownKey(theUnit, aliasId)))
 					* WarsmashConstants.SIMULATION_STEP_TIME);
@@ -665,15 +676,43 @@ final class AbilityNatives extends CommonNatives {
 					}
 					final int aliasIdRawcode = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 					final War3ID aliasId = new War3ID(aliasIdRawcode);
+					if (!hasAbilityFor(theUnit, aliasId)) {
+						return RealJassValue.ZERO;
+					}
 					return RealJassValue.of(Math.max(theUnit.getCooldownLengthDisplayTicks(this.simulation, aliasId),
 							theUnit.getCooldownLengthDisplayTicks(this.simulation, cooldownKey(theUnit, aliasId)))
 							* WarsmashConstants.SIMULATION_STEP_TIME);
 				});
 	}
 
-	// Abilities run their cooldown under the code of the ability they are made from (a potion's 'AIh1' under 'AIhe').
-	private static War3ID cooldownKey(final CUnit unit, final War3ID rawcode) {
+	private static boolean hasAbilityFor(final CUnit unit, final War3ID rawcode) {
+		if (unit.getAbilityByRawcode(rawcode) != null) {
+			return true;
+		}
+		for (final CAbility ability : unit.getAbilities()) {
+			if (rawcode.equals(ability.getCode())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// An item's ability runs its cooldown under the group of its item, which every item of the group shares; any other
+	// ability under its own code.
+	private static War3ID runningKey(final CUnit unit, final War3ID alias) {
+		final CAbility ability = unit.getAbilityByRawcode(alias);
+		return ((ability != null) && (ability.getItem() != null)) ? cooldownKey(unit, alias) : alias;
+	}
+
+	// Abilities run their cooldown under the code of the ability they are made from (a potion's 'AIh1' under 'AIhe'); an
+	// item's ability under the cooldown group of its item.
+	static War3ID cooldownKey(final CUnit unit, final War3ID rawcode) {
 		final CAbility ability = unit.getAbilityByRawcode(rawcode);
-		return ability == null ? rawcode : ability.getCode();
+		if (ability == null) {
+			return rawcode;
+		}
+		final CItem item = ability.getItem();
+		final War3ID itemKey = (item == null) ? null : CAbilityInventory.cooldownKey(item, ability);
+		return (itemKey != null) ? itemKey : ability.getCode();
 	}
 }

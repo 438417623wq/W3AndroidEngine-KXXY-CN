@@ -69,6 +69,7 @@ import com.badlogic.gdx.utils.IntMap;
 import com.badlogic.gdx.utils.LongMap;
 import com.badlogic.gdx.utils.ObjectMap;
 import com.badlogic.gdx.utils.StreamUtils;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.sound.WavPcm;
 import com.etheller.warsmash.datasources.IndependentStream;
 import com.etheller.warsmash.util.DataSourceFileHandle;
 import com.etheller.warsmash.util.Log;
@@ -98,6 +99,9 @@ public class OpenALAudio implements Audio {
 	private final java.util.Set<String> awaited = ConcurrentHashMap.newKeySet();
 	private static final long PREFETCH_BUDGET = Math.max(16L << 20,
 			Math.min(128L << 20, Runtime.getRuntime().maxMemory() / 16));
+	// What a file grows to when decoded, by the usual bit rates: MP3 and Ogg about twelve times, FLAC about three.
+	private static final int LOSSY_EXPANSION = 12;
+	private static final int FLAC_EXPANSION = 3;
 	private ExecutorService prefetchExecutor;
 	/**
 	 * A decoded sound of more than this many bytes (an ambient loop of tens of megabytes) is uploaded to OpenAL a
@@ -239,7 +243,9 @@ public class OpenALAudio implements Audio {
 					this.prefetchedSizes.put(path, 0L);
 					this.prefetchedWav.put(path, runPrefetch(() -> {
 						try {
-							final byte[] bytes = readAll(opener);
+							final byte[] read = readAll(opener);
+							this.prefetchedSizes.replace(path, (long) read.length);
+							final byte[] bytes = pcm16Ahead(path, read);
 							this.prefetchedSizes.replace(path, (long) bytes.length);
 							return bytes;
 						}
@@ -266,6 +272,10 @@ public class OpenALAudio implements Audio {
 		if (!flac && !mp3 && !"ogg".equalsIgnoreCase(file.extension())) {
 			return;
 		}
+		final CompletableFuture<OggPcm> earlier = this.prefetchedOgg.get(DataSourceFileHandle.storageKey(file));
+		if ((earlier != null) && skipped(earlier)) {
+			forgetPrefetch(DataSourceFileHandle.storageKey(file));
+		}
 		if (this.prefetchedOgg.containsKey(DataSourceFileHandle.storageKey(file))) {
 			this.prefetchedOggExtraTakes.merge(DataSourceFileHandle.storageKey(file), 1, Integer::sum);
 			return;
@@ -286,6 +296,11 @@ public class OpenALAudio implements Audio {
 			try {
 				final byte[] bytes = given != null ? given : readAll(opener);
 				this.prefetchedSizes.replace(path, (long) bytes.length);
+				if (!reserveDecoding(path, bytes.length, flac ? FLAC_EXPANSION : LOSSY_EXPANSION)) {
+					// Decoded when its sound is made, as every file past the budget is.
+					this.prefetchedSizes.remove(path);
+					return null;
+				}
 				final java.io.ByteArrayInputStream stream = new java.io.ByteArrayInputStream(bytes);
 				final OggPcm pcm = flac ? Flac.decode(bytes) : mp3 ? Mp3.decode(stream) : Ogg.decode(stream);
 				pcm.prepare();
@@ -297,6 +312,58 @@ public class OpenALAudio implements Audio {
 				throw e;
 			}
 		}));
+	}
+
+	/**
+	 * Takes room in the budget for a file about to be decoded, counting the samples it will make before they exist:
+	 * the files being decoded at once are what a small heap cannot hold, and none is seen by the size check of
+	 * {@link #prefetchSound} while it runs.
+	 *
+	 * @return false when the files held already fill the budget and no sound waits for this one
+	 */
+	boolean reserveDecoding(final String path, final long fileBytes, final int expansion) {
+		long others = 0;
+		for (final Map.Entry<String, Long> held : this.prefetchedSizes.entrySet()) {
+			if (!held.getKey().equals(path)) {
+				others += held.getValue();
+			}
+		}
+		if ((others >= PREFETCH_BUDGET) && !this.awaited.contains(path)) {
+			return false;
+		}
+		this.prefetchedSizes.replace(path, fileBytes * (1 + expansion));
+		return true;
+	}
+
+	/**
+	 * A wav read ahead as 16 bit PCM, so that its sound is made by copying: the encodings that need converting, and
+	 * the MP3, Ogg or FLAC streams that maps ship under a .wav name, are decoded here and not by the game thread.
+	 */
+	private byte[] pcm16Ahead(final String path, final byte[] read) {
+		final AudioContent content = AudioContent.of(read);
+		final boolean decodes = (content != AudioContent.WAV) ? (content != null)
+				: (WavPcm.mpegPayload(read) != null);
+		if (decodes && !reserveDecoding(path, read.length, LOSSY_EXPANSION)) {
+			return read;
+		}
+		try {
+			return Wav.toPcm16(read);
+		}
+		catch (final IOException | RuntimeException e) {
+			// Unreadable as it is: newSound, given the same bytes, throws the error with the file's name.
+			return read;
+		}
+	}
+
+	/** Whether the file's decoding was left out for the budget: its entry holds no samples, and no sound is made of it. */
+	private static boolean skipped(final CompletableFuture<?> pending) {
+		return pending.isDone() && !pending.isCompletedExceptionally() && (pending.getNow(null) == null);
+	}
+
+	private void forgetPrefetch(final String path) {
+		this.prefetchedOgg.remove(path);
+		this.prefetchedSizes.remove(path);
+		this.prefetchedOggExtraTakes.remove(path);
 	}
 
 	/**
@@ -318,17 +385,24 @@ public class OpenALAudio implements Audio {
 		}
 		final String path = DataSourceFileHandle.storageKey(file);
 		CompletableFuture<?> pending = wav ? this.prefetchedWav.get(path) : this.prefetchedOgg.get(path);
+		if ((pending != null) && !wav && skipped(pending)) {
+			forgetPrefetch(path);
+			pending = null;
+		}
+		// Waited for before it starts, so that its decoding is never left out for the budget.
+		this.awaited.add(path);
 		if (pending == null) {
 			if ((openerOf(file) == null) || (prefetchedBytes() >= PREFETCH_BUDGET)) {
+				this.awaited.remove(path);
 				return false;
 			}
 			prefetchSound(file);
 			pending = wav ? this.prefetchedWav.get(path) : this.prefetchedOgg.get(path);
 		}
 		if ((pending == null) || (pending.isDone() && !(!wav && isSpread(path)))) {
+			this.awaited.remove(path);
 			return false;
 		}
-		this.awaited.add(path);
 		pending.whenComplete((result, failure) -> Gdx.app.postRunnable(() -> {
 			this.awaited.remove(path);
 			OpenALSound sound = null;
@@ -389,6 +463,10 @@ public class OpenALAudio implements Audio {
 		}
 		final CompletableFuture<?> pending = wav ? this.prefetchedWav.get(DataSourceFileHandle.storageKey(file))
 				: this.prefetchedOgg.get(DataSourceFileHandle.storageKey(file));
+		if ((pending != null) && !wav && skipped(pending)) {
+			forgetPrefetch(DataSourceFileHandle.storageKey(file));
+			return null;
+		}
 		return (pending != null) && pending.isDone() && (wav || !isSpread(DataSourceFileHandle.storageKey(file))) ? newSound(file) : null;
 	}
 

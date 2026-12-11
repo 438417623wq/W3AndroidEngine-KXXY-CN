@@ -54,6 +54,7 @@ public class CAbilityCharm extends CAbilityTargetSpellBase {
 		final CUnit targetUnit = target.visit(AbilityTargetVisitor.UNIT);
 		simulation.createTemporarySpellEffectOnUnit(targetUnit, getAlias(), CEffectType.TARGET);
 		targetUnit.changeOwner(simulation, unit.getPlayerIndex(), true);
+		targetUnit.markTakenBySpell(simulation);
 		return false;
 	}
 

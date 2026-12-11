@@ -1341,6 +1341,12 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		}
 	}
 
+	/** How many path searches of the player are queued and not answered yet. */
+	public int getPathfindingQueueLength(final int playerIndex) {
+		final CPathfindingProcessor pathfindingProcessor = this.pathfindingProcessors[playerIndex];
+		return pathfindingProcessor == null ? 0 : pathfindingProcessor.queueLength();
+	}
+
 	public void removeFromPathfindingQueue(final CBehaviorMove behaviorMove) {
 		final int playerIndex = behaviorMove.getUnit().getPlayerIndex();
 		final CPathfindingProcessor pathfindingProcessor = this.pathfindingProcessors[playerIndex];
@@ -2426,6 +2432,9 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		final List<Trigger> triggers = this.gameEventTriggers.get(gameEvent);
 		if (triggers != null) {
 			for (final Trigger trigger : CEventLists.firing(triggers)) {
+				if (!trigger.isEnabled()) {
+					continue;
+				}
 				final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(trigger,
 						TriggerExecutionScope.EMPTY);
 				trigger.fire(this.globalScope, scope, scope);
@@ -2526,8 +2535,8 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 	}
 
 	public void spellEffectEvent(final CUnit caster, final CAbility ability) {
-		for (int i = this.spellEffectListeners.size() - 1; i >= 0; i--) {
-			this.spellEffectListeners.get(i).onSpellEffect(this, caster, ability);
+		for (final CUnitSpellEffectListener listener : CEventLists.firingNewestFirst(this.spellEffectListeners)) {
+			listener.onSpellEffect(this, caster, ability);
 		}
 	}
 

@@ -117,7 +117,7 @@ public abstract class AbstractCAbilityAbilityBuilderAuraTemplate extends Ability
 
 	@Override
 	public void onTick(final CSimulation game, final CUnit unit) {
-		if (unit.isIllusion()) {
+		if (!unit.bestowsAuras(game)) {
 			return;
 		}
 		// A disabled aura (player-disabled or unmet requirements) stays in the unit's ability list and keeps

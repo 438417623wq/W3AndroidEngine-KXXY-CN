@@ -12,7 +12,9 @@ class ControlTipsTest {
 	@Test
 	void theTouchTipNamesTheGestureThatGivesOrdersNow() {
 		final String classic = ControlTips.tip(ControlScheme.TOUCH, TouchLayout.CLASSIC, name -> "[" + name + "]");
-		assertTrue(classic.contains("[options_style_double] – [options_tip_order_line]"), classic);
+		assertTrue(classic.contains("[options_tip_hold] – [options_tip_order_line]"), classic);
+		final String doubleTap = ControlTips.tip(ControlScheme.TOUCH, TouchLayout.DOUBLE_TAP, name -> "[" + name + "]");
+		assertTrue(doubleTap.contains("[options_style_double] – [options_tip_order_line]"), doubleTap);
 		assertEquals("[options_touch_note]", classic.split("\n")[0]);
 		assertEquals(9, classic.split("\n").length);
 		final String smart = ControlTips.tip(ControlScheme.TOUCH, TouchLayout.SMART, name -> "[" + name + "]");

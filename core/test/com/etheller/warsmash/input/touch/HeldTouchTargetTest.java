@@ -34,16 +34,15 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 class HeldTouchTargetTest {
 	/** What reads or changes the game's units: only while the simulation is held. */
 	private static final Set<String> GAME_READS = new HashSet<>(Arrays.asList("pointKindAt", "selectionRoles",
-			"isOwnOrderTargetAt", "autoSelectionCapabilities", "autoTargetKindAt", "attackMoveAt",
-			"selectControlGroupSlot", "assignControlGroupSlot", "dragControlGroupSlot", "touchCenterOnHero",
-			"touchStick", "touchArenaTap", "touchSelectArenaHero", "mobileControlPointer"));
+			"isOwnOrderTargetAt", "selectControlGroupSlot", "assignControlGroupSlot",
+			"dragControlGroupSlot", "touchCenterOnHero", "touchStick", "touchArenaTap", "touchSelectArenaHero", "touchClearSelection", "touchArenaHud"));
 	/** What only reads the interface, the camera or the frame on screen, some of it on every pointer move. */
 	private static final Set<String> INTERFACE_ONLY = new HashSet<>(Arrays.asList("isOverClickableUi",
 			"isOverInventorySlot", "inventorySlotAt", "isCarryingItem", "cancelCarriedItem", "isOverInterface",
-			"isOverAutocastButton", "isOverMinimap", "hasActiveCommand", "isPlacingBuilding", "screenToWorld",
-			"worldToScreen", "touchOverlaySlotAt", "cancelPointerDrag", "endTouchHover", "skipCinematic",
-			"hasOrderableSelection", "touchScrollBounds", "touchScroll", "touchRing", "touchCameraAwayFromHero",
-			"touchArenaSlotAt", "touchArenaHold", "controlSchemeChanged"));
+			"isOverAutocastButton", "hasActiveCommand", "isPlacingBuilding", "screenToWorld", "worldToScreen",
+			"touchOverlaySlotAt", "cancelPointerDrag", "endTouchHover", "skipCinematic", "hasOrderableSelection",
+			"touchScrollBounds", "touchScroll", "touchRing", "touchCameraAwayFromHero", "touchArenaSlotAt",
+			"touchArenaHold"));
 	private static final int SLOT_X = 900;
 	private static final int OWN_TARGET_X = 300;
 
@@ -67,7 +66,7 @@ class HeldTouchTargetTest {
 		final Object[] args = new Object[types.length];
 		for (int i = 0; i < types.length; i++) {
 			args[i] = types[i] == int.class ? 0
-					: types[i] == float.class ? 0f
+					: types[i] == float.class ? 0f : types[i] == long.class ? 0L
 							: types[i] == boolean.class ? false : types[i] == float[].class ? new float[4] : null;
 		}
 		return args;
@@ -145,11 +144,6 @@ class HeldTouchTargetTest {
 		public boolean isOwnOrderTargetAt(final int screenX, final int screenY) {
 			read("isOwnOrderTargetAt");
 			return true;
-		}
-
-		@Override
-		public void attackMoveAt(final int screenX, final int screenY) {
-			read("attackMoveAt");
 		}
 
 		@Override

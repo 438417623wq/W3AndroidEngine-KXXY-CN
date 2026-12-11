@@ -34,7 +34,9 @@ public abstract class CProjectile extends CExtensibleHandleAbstract implements C
 			final boolean homingEnabled, final CUnit source) {
 		this.x = x;
 		this.y = y;
-		this.speed = speed != 0 ? speed : 9999999;
+		// A flight timed by its distance over the caster's cast point is 0/0 (NaN) for a caster with no cast point
+		// standing on its target; like a zero speed, it lands at once instead of never arriving.
+		this.speed = speed > 0 ? speed : 9999999;
 		this.target = target;
 		this.homingEnabled = homingEnabled;
 		this.source = source;
@@ -79,11 +81,10 @@ public abstract class CProjectile extends CExtensibleHandleAbstract implements C
 			travelDistance = c;
 		}
 
-		final float dx = d1x * travelDistance;
-		final float dy = d1y * travelDistance;
-
-		this.x = this.x + dx;
-		this.y = this.y + dy;
+		if (travelDistance > 0) {
+			this.x = this.x + (d1x * travelDistance);
+			this.y = this.y + (d1y * travelDistance);
+		}
 
 		if (done && !this.done) {
 			this.done = true;

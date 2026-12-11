@@ -365,6 +365,34 @@ public class CWorldCollision implements SavedAddedFields {
 		}
 	}
 
+	/**
+	 * Lists, with the bounds the walk tests them by, the units the matcher accepts whose bounds reach into the
+	 * rectangle: every unit {@link #anyUnitInRange} would accept for a range whose square lies in it, so that many
+	 * ranges are then tested against one short list with {@link #inRange} instead of a walk each. A unit can be listed
+	 * more than once. The matcher must change nothing, and the world must not change before the list is used.
+	 */
+	public void collectUnits(final Rectangle rect, final UnitMatcher matcher, final List<CUnit> units,
+			final List<Rectangle> bounds) {
+		this.anyUnitEnumerableCollision.intersectNodes(rect, (unit, unitBounds) -> {
+			if (matcher.quick(unit) && unitBounds.overlaps(rect) && !unit.isHidden() && !unit.isUnenumerable()
+					&& matcher.exact(unit)) {
+				units.add(unit);
+				bounds.add(unitBounds);
+			}
+			return false;
+		});
+	}
+
+	/**
+	 * The test of {@link #anyUnitInRange} for one unit listed by {@link #collectUnits}, with its listed bounds; rect is
+	 * the caller's scratch rectangle.
+	 */
+	public static boolean inRange(final CUnit unit, final Rectangle unitBounds, final float x, final float y,
+			final float radius, final Rectangle rect) {
+		rect.set(x - radius, y - radius, radius * 2, radius * 2);
+		return unitBounds.overlaps(rect) && unit.canReach(x, y, radius);
+	}
+
 	private static final class RangeMatcher implements Quadtree.NodeTester<CUnit> {
 		private final Rectangle rect = new Rectangle();
 		private float x;

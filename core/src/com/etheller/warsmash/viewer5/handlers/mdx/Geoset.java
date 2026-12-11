@@ -52,6 +52,9 @@ public class Geoset {
 	public FloatBuffer pickVertices;
 	public CharBuffer pickFaces;
 	private PickGrid pickGrid;
+	private PickChunks pickChunks;
+	/** A geoset with fewer triangles is tested whole: its triangles are large against the model, grouping them saves nothing. */
+	private static final int MIN_TRIANGLES_FOR_CHUNKS = 1024;
 	private ByteBuffer unsafePickVertices;
 	private ByteBuffer unsafePickFaces;
 	public final float centerZ;
@@ -179,9 +182,19 @@ public class Geoset {
 		return this.pickGrid;
 	}
 
+	/** The triangles gathered for rays that are not vertical, made when the first one asks; null for a small geoset or without pick data. */
+	PickChunks pickChunks() {
+		if ((this.pickChunks == null) && (this.pickVertices != null) && (this.pickFaces != null)
+				&& (this.pickFaces.limit() >= (MIN_TRIANGLES_FOR_CHUNKS * 3))) {
+			this.pickChunks = new PickChunks(this.pickVertices, this.pickFaces, 3);
+		}
+		return this.pickChunks;
+	}
+
 	/** Frees what picking reads; the geoset is not picked any more. */
 	void disposePickData() {
 		this.pickGrid = null;
+		this.pickChunks = null;
 		this.pickVertices = null;
 		this.pickFaces = null;
 		if (this.unsafePickVertices != null) {

@@ -20,7 +20,6 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.BooleanAbilityTargetCheckReceiver;
 
 public class CBehaviorAttack extends CAbstractRangedBehavior {
-	private static final float FIRST_SWING_MAX_WAIT = 0.25f;
 	private static final double TIME_EPSILON = 1e-9;
 
 	private int highlightOrderId;
@@ -144,7 +143,7 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 		}
 		this.firstSwingWaitPending = false;
 		this.firstSwingOnArrival = true;
-		this.firstSwingTime = this.firstSwingOrderTime + (game.getCombatRandom().nextFloat() * FIRST_SWING_MAX_WAIT);
+		this.firstSwingTime = this.firstSwingOrderTime + (game.getCombatRandom().nextFloat() * game.getGameplayConstants().getReactionDelay());
 		// the step whose update finds the hold over begins the walk, which moves the unit on the next step
 		this.holdUntil = Math.max(this.firstSwingTime - WarsmashConstants.SIMULATION_STEP_TIME, TIME_EPSILON);
 		return this;
@@ -186,7 +185,7 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 				&& (this.unit.distance(this.firstSwingOrderX, this.firstSwingOrderY) < 1);
 		final double now = CTimer.currentTime(game);
 		final double from = readyAtOrder ? this.firstSwingOrderTime : now;
-		final double wait = game.getCombatRandom().nextFloat() * FIRST_SWING_MAX_WAIT;
+		final double wait = game.getCombatRandom().nextFloat() * game.getGameplayConstants().getReactionDelay();
 		// a wait that ran out before this update still starts the swing on a unit tick
 		this.firstSwingTime = Math.max(nextUnitTick(from + wait), nextUnitTick(now));
 	}

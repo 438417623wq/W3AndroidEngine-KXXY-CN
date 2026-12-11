@@ -57,6 +57,8 @@ frame_element:
 	|
 	ID FLOAT FLOAT COMMA? # Vector2Element
 	|
+	ID FLOAT COMMA FLOAT COMMA? # Vector2CommaElement
+	|
 	ID COMMA? # FlagElement
 	|
 	ID FLOAT FLOAT FLOAT FLOAT COMMA? # Vector4Element

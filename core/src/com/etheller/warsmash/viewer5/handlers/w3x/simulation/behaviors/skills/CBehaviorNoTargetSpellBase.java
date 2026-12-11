@@ -99,8 +99,11 @@ public class CBehaviorNoTargetSpellBase implements CBehavior {
 	}
 
 	private float backswingEndTime() {
-		return this.ability.isInstantCast() ? 0
-				: castPointTime() + this.unit.getUnitType().getCastBackswingPoint();
+		if (this.ability.isInstantCast()) {
+			return 0;
+		}
+		return this.ability.hasCastBackswing() ? castPointTime() + this.unit.getUnitType().getCastBackswingPoint()
+				: castPointTime();
 	}
 
 	private boolean backswingOver(final CSimulation simulation) {

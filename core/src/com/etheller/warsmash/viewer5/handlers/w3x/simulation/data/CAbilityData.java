@@ -97,6 +97,9 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.ne
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.creeps.CAbilityHurlBoulder;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.creeps.CAbilityDeathDamage;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.creeps.CAbilityChargeGoldAndLumber;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.creeps.CAbilityNeutralDetection;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.creeps.CAbilityMindRot;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.firelord.CAbilityLavaSpawn;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.sappers.CAbilityMine;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.creeps.CAbilityPermanentImmolation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.alchemist.CAbilityHealingSpray;
@@ -174,6 +177,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.def
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.definitions.impl.CAbilityTypeDefinitionImmolation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.definitions.impl.CAbilityTypeDefinitionInventory;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.definitions.impl.CAbilityTypeDefinitionInvulnerable;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.definitions.impl.CAbilityTypeDefinitionEngineeringUpgrade;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.definitions.impl.CAbilityTypeDefinitionItemAttackBonus;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.definitions.impl.CAbilityTypeDefinitionItemDefenseBonus;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.definitions.impl.CAbilityTypeDefinitionItemHeal;
@@ -547,6 +551,7 @@ public class CAbilityData {
 				new CAbilityTypeDefinitionSpellBase((handleId, alias) -> new CAbilityTransmute(handleId, alias)));
 		this.codeToAbilityTypeDefinition.put(War3ID.fromString("ANfy"),
 				new CAbilityTypeDefinitionSpellBase((handleId, alias) -> new CAbilityFactory(handleId, alias, alias)));
+		this.codeToAbilityTypeDefinition.put(War3ID.fromString("ANeg"), new CAbilityTypeDefinitionEngineeringUpgrade());
 		this.codeToAbilityTypeDefinition.put(War3ID.fromString("ANde"), new CAbilityTypeDefinitionSpellBase(
 				(handleId, alias) -> new CAbilityDemolish(handleId, alias)));
 		this.codeToAbilityTypeDefinition.put(War3ID.fromString("ANsy"),
@@ -663,6 +668,12 @@ public class CAbilityData {
 				new CAbilityTypeDefinitionSpellBase((handleId, alias) -> new CAbilityMine(handleId, alias)));
 		this.codeToAbilityTypeDefinition.put(War3ID.fromString("AAns"), new CAbilityTypeDefinitionSpellBase(
 				(handleId, alias) -> new CAbilityChargeGoldAndLumber(handleId, alias)));
+		this.codeToAbilityTypeDefinition.put(War3ID.fromString("ANlm"), new CAbilityTypeDefinitionSpellBase(
+				(handleId, alias) -> new CAbilityLavaSpawn(handleId, alias)));
+		this.codeToAbilityTypeDefinition.put(War3ID.fromString("ANmr"), new CAbilityTypeDefinitionSpellBase(
+				(handleId, alias) -> new CAbilityMindRot(handleId, alias)));
+		this.codeToAbilityTypeDefinition.put(War3ID.fromString("Andt"), new CAbilityTypeDefinitionSpellBase(
+				(handleId, alias) -> new CAbilityNeutralDetection(handleId, alias)));
 
 //		this.codeToAbilityTypeDefinition.put(War3ID.fromString("AHca"), new CAbilityTypeDefinitionColdArrows());
 		this.codeToAbilityTypeDefinition.put(War3ID.fromString("Agld"), new CAbilityTypeDefinitionGoldMine());
@@ -925,6 +936,23 @@ public class CAbilityData {
 			return -1;
 		}
 		return gameObject.getFieldAsInteger(AbilityFields.LEVELS, 0);
+	}
+
+	/**
+	 * A data row with no levels value and no behaviour of its own (Creep Sleep, the On Fire markers). Measured on
+	 * 1.29: UnitAddAbility refuses them.
+	 */
+	public boolean isLevellessMarker(final War3ID alias) {
+		final GameObject gameObject = this.abilityData.get(alias);
+		if (gameObject == null) {
+			return false;
+		}
+		if (gameObject.getFieldAsInteger(AbilityFields.LEVELS, 0) > 0) {
+			return false;
+		}
+		final String code = gameObject.readSLKTag("code");
+		final War3ID codeId = ((code == null) || (code.length() != 4)) ? alias : War3ID.fromString(code);
+		return !this.codeToAbilityTypeDefinition.containsKey(codeId);
 	}
 
 	public int getHeroRequiredLevel(final CSimulation game, final War3ID alias, final int currentLevelOfAbility) {

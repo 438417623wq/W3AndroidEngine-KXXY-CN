@@ -37,7 +37,13 @@ final class AIAttack {
 	private static final float ENGAGE_RADIUS = 340f;
 	private static final float CREEP_ENGAGE_RADIUS = 550f;
 	private static final float ATTACKER_RADIUS = 1200f;
+	private static final float GOAL_ATTACK_RADIUS = 900f;
 	private static final int CAMPAIGN_NEXT_TARGET_READINESS = 50;
+	/**
+	 * Measured: with SetIgnoreInjured(true) a unit below half its life is left out of the assault group (a member is
+	 * taken out of it) and is taken in again at half, with no further margin.
+	 */
+	private static final float INJURED_LIFE = 0.5f;
 	private static final int GIVE_UP_TICKS = CTimer.wholeSteps(60);
 	private static final int SUICIDE_DEPART_TICKS = CTimer.wholeSteps(7.5f);
 	private static final War3ID[] SIEGE_UNITS = { War3ID.fromString("ushd"), War3ID.fromString("umtw"),
@@ -75,7 +81,7 @@ final class AIAttack {
 	}
 
 	private static boolean isInjured(final AIController ai, final CUnit unit) {
-		return ai.injured.contains(unit) || (ai.ignoreInjured && (unit.getLife() < (unit.getMaxLife() * 0.4f)));
+		return ai.injured.contains(unit) || (ai.ignoreInjured && (unit.getLife() < (unit.getMaxLife() * INJURED_LIFE)));
 	}
 
 	static boolean addAssault(final AIController ai, final int qty, final int typeIdValue) {
@@ -129,9 +135,13 @@ final class AIAttack {
 	}
 
 	static void removeInjuries(final AIController ai) {
+		// Measured: it takes nothing out of the group unless SetIgnoreInjured(true) was called.
+		if (!ai.ignoreInjured) {
+			return;
+		}
 		for (final Iterator<CUnit> iterator = ai.attackCaptain.memberIterator(); iterator.hasNext();) {
 			final CUnit unit = iterator.next();
-			if (unit.getLife() < (unit.getMaxLife() * 0.5f)) {
+			if (unit.getLife() < (unit.getMaxLife() * INJURED_LIFE)) {
 				iterator.remove();
 				ai.injured.add(unit);
 			}
@@ -247,7 +257,8 @@ final class AIAttack {
 	/**
 	 * Measured: the group marches with the AI move, which walks past enemies. Enemy units beside the way are left
 	 * alone (one 230 from the group's centre was taken on, ones 365 and 640 away were not); a creep camp about 500
-	 * from the centre was taken on. Once it fights, the members still marching are switched to attack-move.
+	 * from the centre was taken on, but a camp asleep at night is walked past. Once it fights, the members still
+	 * marching are switched to attack-move.
 	 */
 	private static boolean isEngaged(final AIController ai) {
 		final AICaptain attack = ai.attackCaptain;
@@ -268,7 +279,7 @@ final class AIAttack {
 		final boolean[] creep = new boolean[1];
 		ai.simulation.getWorldCollision().enumUnitsInRange(x, y, CREEP_ENGAGE_RADIUS, (unit) -> {
 			if (ai.isEnemy(unit) && ai.simulation.isNeutralAggressive(unit.getPlayerIndex())
-					&& unit.isVisible(ai.simulation, ai.playerIndex)) {
+					&& !unit.isNaturallyAsleep() && unit.isVisible(ai.simulation, ai.playerIndex)) {
 				creep[0] = true;
 				return true;
 			}
@@ -287,6 +298,23 @@ final class AIAttack {
 			return false;
 		});
 		return attacked[0];
+	}
+
+	/**
+	 * Members that have come up to the target they were sent against are striking it, not fighting their way past
+	 * enemies. Measured on 1.29: a melee wave sent against a town hall stays until the hall has fallen.
+	 */
+	private static boolean isAtGoalUnit(final AIController ai) {
+		final CUnit goalUnit = ai.attackCaptain.getGoalUnit();
+		if (goalUnit == null) {
+			return false;
+		}
+		for (final CUnit unit : ai.attackCaptain.getMembers()) {
+			if (distance(unit.getX(), unit.getY(), goalUnit.getX(), goalUnit.getY()) < GOAL_ATTACK_RADIUS) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static boolean regularEnemyNear(final AIController ai, final float x, final float y, final float radius) {
@@ -309,7 +337,7 @@ final class AIAttack {
 		final float[] best = { Float.MAX_VALUE };
 		ai.simulation.getWorldCollision().enumUnitsInRange(x, y, CREEP_ENGAGE_RADIUS, (other) -> {
 			if (ai.isEnemy(other) && ai.simulation.isNeutralAggressive(other.getPlayerIndex()) && !other.isDead()
-					&& other.isVisible(ai.simulation, ai.playerIndex)) {
+					&& !other.isNaturallyAsleep() && other.isVisible(ai.simulation, ai.playerIndex)) {
 				final float d = distance(x, y, other.getX(), other.getY());
 				if (d < best[0]) {
 					best[0] = d;
@@ -321,10 +349,11 @@ final class AIAttack {
 		return found[0];
 	}
 
+	/** A creep asleep at night is no fight until something wakes it. */
 	private static CUnit enemyNear(final AIController ai, final float x, final float y, final float radius) {
 		final CUnit[] found = new CUnit[1];
 		ai.simulation.getWorldCollision().enumUnitsInRange(x, y, radius, (unit) -> {
-			if (ai.isEnemy(unit) && unit.isVisible(ai.simulation, ai.playerIndex)) {
+			if (ai.isEnemy(unit) && !unit.isNaturallyAsleep() && unit.isVisible(ai.simulation, ai.playerIndex)) {
 				found[0] = unit;
 				return true;
 			}
@@ -459,8 +488,7 @@ final class AIAttack {
 			if (sent >= count) {
 				break;
 			}
-			if (ai.isArmyUnit(unit) && unit.getTypeId().equals(typeId)
-					&& !ai.attackCaptain.isMember(unit)) {
+			if (ai.isArmyUnit(unit) && unit.getTypeId().equals(typeId)) {
 				final CUnit target = targetPlayer >= 0 ? mainBuildingOf(ai, targetPlayer)
 						: AIMapKnowledge.getEnemyBase(ai);
 				if (target != null) {
@@ -470,6 +498,8 @@ final class AIAttack {
 					unit.fireOrderEvents(ai.simulation,
 							new COrderNoTarget(unit.getPlayerIndex(), 0, OrderIds._unknown851982, false));
 					unit.removeGuardPosition();
+					ai.attackCaptain.removeMember(unit);
+					ai.defenseCaptain.removeMember(unit);
 					unit.order(ai.simulation, OrderIds.attack, new AbilityPointTarget(target.getX(), target.getY()));
 					sent++;
 				}
@@ -484,7 +514,7 @@ final class AIAttack {
 				iterator.remove();
 			}
 		}
-		ai.injured.removeIf((unit) -> !ai.isOurs(unit) || (unit.getLife() >= (unit.getMaxLife() * 0.85f)));
+		ai.injured.removeIf((unit) -> !ai.isOurs(unit) || (unit.getLife() >= (unit.getMaxLife() * INJURED_LIFE)));
 	}
 
 	static void updateCaptains(final AIController ai) {
@@ -536,7 +566,7 @@ final class AIAttack {
 		// with AttackMoveXY retreats as well. Enemies it has not fought do not hold it
 		// back: a member that already walks up to one would keep the whole group out of the retreat.
 		if (!(ai.isCampaign() && (ai.suicideTarget != null)) && attack.hasGoal() && !attack.getMembers().isEmpty()
-				&& (ai.fightGeneration == attack.getGeneration()) && !isEngaged(ai)) {
+				&& (ai.fightGeneration == attack.getGeneration()) && !isEngaged(ai) && !isAtGoalUnit(ai)) {
 			retreat(ai);
 		}
 		final boolean departing = attack.hasGoal() && (ai.ticks < ai.departTick);
@@ -679,8 +709,11 @@ final class AIAttack {
 			if (isAboard(ai, unit)) {
 				continue;
 			}
-			// Sleeping creeps are not picked up by attack-move, so the target itself is attacked once close.
-			if ((goalUnit != null) && (distance(unit.getX(), unit.getY(), goalUnit.getX(), goalUnit.getY()) < 900)) {
+			// Sleeping creeps are not picked up by attack-move, so the target itself is attacked once close. A
+			// player's building is left to the attack-move: measured, the group takes on the workers and soldiers
+			// around it first and never orders its town hall.
+			if ((goalUnit != null) && ai.simulation.isNeutralAggressive(goalUnit.getPlayerIndex())
+					&& (distance(unit.getX(), unit.getY(), goalUnit.getX(), goalUnit.getY()) < GOAL_ATTACK_RADIUS)) {
 				if ((unit.getCurrentBehavior() instanceof CBehaviorAttack)
 						|| ((ai.orderedTargets.get(unit) == goalUnit) && !isIdle(unit) && !isStuck(ai, unit))) {
 					continue;

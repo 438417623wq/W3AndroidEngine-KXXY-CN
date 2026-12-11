@@ -15,7 +15,9 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import com.etheller.warsmash.launcher.AchievementDefs;
 import com.etheller.warsmash.launcher.ProfileData;
+import com.etheller.warsmash.launcher.ProfileLogic;
 import com.etheller.warsmash.launcher.CampaignChoice;
 import com.etheller.warsmash.launcher.CampaignMastery;
 import com.etheller.warsmash.launcher.LauncherBoard;
@@ -32,6 +34,8 @@ final class ProfileSummaryPage extends ProfileViews {
 	static final int TAB_ACHIEVEMENTS = 3;
 	static final int TAB_ICONS = 4;
 	private static final int TABS = 5;
+	/** The games the Summary lists. */
+	private static final int RECENT_GAMES = 6;
 	private static final String KEY_MASTERY_CHOSEN = "profile.mastery.chosen";
 
 	/** The profile's data while the page shows; read when it opens. */
@@ -186,7 +190,122 @@ final class ProfileSummaryPage extends ProfileViews {
 	private void summary(final FrameLayout body) {
 		final float identityEnd = identity(body);
 		final float masteryEnd = masteryColumn(body);
-		endAt(body, Math.max(identityEnd, masteryEnd) + d(16, 8));
+		final float recentEnd = recentColumn(body);
+		endAt(body, Math.max(Math.max(identityEnd, masteryEnd), recentEnd) + d(16, 8));
+	}
+
+	/** The newest games and achievements: what the Matches and Achievements tabs list first. */
+	private float recentColumn(final FrameLayout body) {
+		final LauncherBoard b = this.activity.board;
+		final float x = d(1496, 802);
+		final float w = (b.contentW - (2 * b.pageInset)) - x;
+		final int text = this.activity.art.text();
+		final int text2 = this.activity.art.text2();
+		final int gold = this.activity.art.gold();
+		sectionHeader(body, getString(R.string.profile_recent_matches), x, d(16, 14), w, d(62, 27), d(42, 19));
+		this.matches.bind(this.data);
+		this.achievements.bind(this.data);
+
+		final List<ProfileGame> games = com.etheller.warsmash.launcher.ProfileLogic.filtered(this.data.games,
+				com.etheller.warsmash.launcher.ProfileLogic.ALL);
+		final float pitch = d(100, 49.3f);
+		final float rowH = d(92, 46);
+		final String[] races = glueList(RACES, 0);
+		final int count = Math.min(RECENT_GAMES, games.size());
+		float cy = d(141, 79);
+		if (count == 0) {
+			label(body, getString(R.string.profile_no_matches), d(40, 20), text2, x + d(24, 10), cy, w - d(24, 10), LEFT);
+		}
+		for (int i = 0; i < count; i++) {
+			final ProfileGame game = games.get(i);
+			final float mark = d(64, 30);
+			place(body, resultMark(game.result, mark), x + d(10, 6), cy - (mark / 2), mark, mark);
+			final float raceIcon = d(70, 33);
+			if ((game.race >= 0) && (game.race < RACES.length)) {
+				final ImageView race = picture(SkinArt.raceIcon(game.race), ImageView.ScaleType.FIT_CENTER);
+				race.setContentDescription(LauncherKit.glueText(races[game.race]));
+				place(body, race, x + d(100, 50), cy - (raceIcon / 2), raceIcon, raceIcon);
+			}
+			final float nameX = x + d(192, 91);
+			final float xpW = d(170, 80);
+			CharSequence name = this.matches.matchName(game);
+			if (ProfileGame.SOURCE_LAN.equals(game.source)) {
+				name = name + " (" + getString(R.string.profile_mode_lan) + ")";
+			}
+			fitWidth(label(body, name, d(36, 19), text, nameX, cy, (x + w) - xpW - nameX - d(8, 4), LEFT), 0.8f);
+			final TextView xp = label(body, this.matches.xpText(game), d(36, 19), game.xp > 0 ? gold : text2,
+					(x + w) - xpW, cy, xpW, RIGHT);
+			final View hit = new View(this.activity);
+			onTap(hit, false, v -> show(TAB_MATCHES));
+			final String why = this.matches.xpTip(game);
+			if (why != null) {
+				hint(hit, why);
+			}
+			place(body, hit, x, cy - (rowH / 2), w, rowH);
+			cy += pitch;
+		}
+
+		final float headY = d(734, 368);
+		final float headH = d(62, 27);
+		sectionHeader(body, getString(R.string.profile_tab_achievements), x, headY, w, headH, d(42, 19));
+		if (this.data.achievements == null) {
+			label(body, getString(R.string.profile_ach_none), d(40, 20), text2, x + d(24, 10), headY + headH + d(60, 24), w,
+					LEFT);
+			return headY + headH + d(100, 40);
+		}
+		final List<AchievementDefs.Def> newest = newestAchievements();
+		int reached = 0;
+		for (final AchievementDefs.Def def : newest) {
+			reached += this.data.progress.isUnlocked(def.id) ? 1 : 0;
+		}
+		label(body, reached + " / " + newest.size(), d(36, 19), text2, (x + w) - d(220, 100) - d(16, 8), headY + (headH / 2),
+				d(220, 100), RIGHT);
+		final int columns = this.activity.board.tablet ? 3 : 4;
+		final int slots = this.activity.board.tablet ? 9 : 8;
+		final float pitchX = w / columns;
+		final float rowPitch = d(194, 85.3f);
+		final float size = Math.min(pitchX * 0.73f, rowPitch * 0.72f);
+		float lastY = headY + headH;
+		for (int i = 0; i < Math.min(slots, newest.size()); i++) {
+			final AchievementDefs.Def def = newest.get(i);
+			final float cx = x + (pitchX * ((i % columns) + 0.5f));
+			final float y = d(909, 447.5f) + ((i / columns) * rowPitch);
+			final boolean open = this.data.progress.isUnlocked(def.id);
+			place(body, iconTile(this.achievements.achievementArt(def), size, !open, true), cx - (size / 2),
+					y - (size / 2), size, size);
+			if (this.data.progress.unseen.contains(def.id)) {
+				final float pad = size * 0.06f;
+				ring(body, cx - (size / 2) - pad, y - (size / 2) - pad, size + (2 * pad), size + (2 * pad));
+			}
+			final View hit = new View(this.activity);
+			hit.setContentDescription(this.achievements.nameOf(def));
+			onTap(hit, false, v -> show(TAB_ACHIEVEMENTS));
+			hint(hit, this.achievements.tipOf(def));
+			place(body, hit, cx - (size / 2), y - (size / 2), size, size);
+			lastY = y + (size / 2);
+		}
+		return lastY + d(40, 16);
+	}
+
+	/** The achievements the Summary shows: the unlocked ones, the newest first, then the locked ones nearest to done. */
+	private List<AchievementDefs.Def> newestAchievements() {
+		final List<AchievementDefs.Def> unlocked = new ArrayList<>();
+		final List<AchievementDefs.Def> locked = new ArrayList<>();
+		for (int c = 0; c < ProfileLogic.CATEGORIES; c++) {
+			for (final AchievementDefs.Def def : ProfileLogic.inCategory(this.data, c)) {
+				(this.data.progress.isUnlocked(def.id) ? unlocked : locked).add(def);
+			}
+		}
+		unlocked.sort((a, c) -> Long.compare(this.data.progress.unlockTime(c.id), this.data.progress.unlockTime(a.id)));
+		locked.sort((a, c) -> Double.compare(closeness(c), closeness(a)));
+		final List<AchievementDefs.Def> all = new ArrayList<>(unlocked);
+		all.addAll(locked);
+		return all;
+	}
+
+	private double closeness(final AchievementDefs.Def def) {
+		final double[] counter = this.data.progress.achievementCounter(def.id);
+		return counter[1] > 0 ? counter[0] / counter[1] : 0;
 	}
 
 	/** The portrait and name, the level and its bar, the sums and the table of races. */

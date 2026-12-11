@@ -373,7 +373,7 @@ Android не установит релиз поверх этой копии, т�
     <string name="options_layout_classic">Classic</string>
     <string name="options_layout_double_tap">Double tap</string>
     <string name="options_touch_layout_tip">How fingers and the pen give orders and move the camera; the pen button is a right click</string>
-    <string name="options_layout_classic_tip">Double tap gives the order, drag draws a selection box, two fingers move the camera</string>
+    <string name="options_layout_classic_tip">Удержание отдаёт приказ, перетаскивание рисует рамку выделения, два пальца двигают камеру</string>
     <string name="options_layout_double_tap_tip">Double tap gives the order, drag moves the camera, hold then drag draws a selection box</string>
     <string name="options_box_hold">Selection box hold</string>
     <string name="options_box_hold_tip">How long to hold before a drag draws a selection box (Double tap, Smart)</string>
@@ -406,6 +406,7 @@ Android не установит релиз поверх этой копии, т�
     <string name="options_source">Источник</string>
     <string name="options_source_casc">Установленная игра</string>
     <string name="options_source_folder">Извлечённая папка</string>
+    <string name="options_source_mpq">Warcraft III %1$s (MPQ)</string>
     <string name="options_folder">Папка</string>
     <string name="options_version">Версия</string>
     <string name="options_version_unknown">В извлечённых данных не указана</string>
@@ -468,6 +469,7 @@ Android не установит релиз поверх этой копии, т�
     <string name="game_unreadable">Не удалось прочитать данные игры.</string>
     <string name="game_closed_title">Игра неожиданно закрылась</string>
     <string name="game_closed_line">Запустите её снова; последнее автосохранение – в разделе «Загрузить игру».</string>
+    <string name="game_closed_plain">Запустите её снова.</string>
     <string name="game_not_started">Не удалось запустить игру.</string>
     <string name="game_map_unreadable">Не удалось прочитать карту.</string>
     <string name="map_issue_lua">Эта карта использует скрипт Lua, а библиотека Lua в этой системе недоступна.</string>
@@ -477,6 +479,7 @@ Android не установит релиз поверх этой копии, т�
     <string name="map_issue_replay_version">Повтор записан другой версией и не поддерживается в этой версии.</string>
     <string name="map_issue_no_single_player">Эта карта не поддерживает одиночную игру.</string>
     <string name="map_issue_old_script">Эта карта использует скриптовые приёмы старых версий Warcraft III (1.26-1.28) и не может быть запущена.</string>
+    <string name="map_issue_newer_data">Для этой карты нужны более новые данные игры: её скрипт вызывает функции, которых нет в этих файлах.</string>
     <string name="map_tag_lua">Скрипт Lua</string>
     <string name="map_tag_no_script">Нет скрипта</string>
     <string name="map_tag_protected">Защищена</string>
@@ -484,6 +487,7 @@ Android не установит релиз поверх этой копии, т�
     <string name="map_tag_replay_version">Не поддерживается</string>
     <string name="map_tag_no_single_player">Только сетевая игра</string>
     <string name="map_tag_old_script">Старый скрипт</string>
+    <string name="map_tag_newer_data">Новые данные</string>
     <string name="game_cannot_load">Не удаётся загрузить эту игру</string>
     <string name="game_delete_save">Удалить сохранённую игру \'%1$s\'?</string>
     <string name="game_import_map">Импорт карты…</string>
@@ -790,6 +794,8 @@ Android не установит релиз поверх этой копии, т�
     <string name="profile_mode_campaign">Кампания</string>
     <string name="profile_win_percent" formatted="false">% побед</string>
     <string name="profile_xp_gain">+%1$d XP</string>
+    <string name="profile_recent_matches">Последние матчи</string>
+    <string name="profile_no_matches">Игр пока не было.</string>
     <string name="profile_level_n">Уровень %1$d</string>
     <string name="profile_level_up">Новый уровень!</string>
     <string name="profile_achievement_unlocked">Достижение получено</string>

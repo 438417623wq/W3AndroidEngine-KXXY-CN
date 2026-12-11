@@ -43,6 +43,11 @@ public abstract class CBuffTimed extends AbstractCBuff {
 		this.fx.remove();
 	}
 
+	/** Lets the buff last this much longer than it was going to. */
+	public void extendDuration(final CSimulation game, final float seconds) {
+		this.expiry.postpone(game, seconds);
+	}
+
 	public void setTimerPaused(final boolean timerPaused) {
 		this.timerPaused = timerPaused;
 	}
