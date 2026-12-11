@@ -11,7 +11,6 @@ import static com.etheller.warsmash.launcher.LauncherKeys.KEY_LAUNCH_RACE;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MAP;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_OPTIONS;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import android.view.Gravity;
@@ -38,6 +37,7 @@ final class CustomGamePage extends LauncherViews {
 	private final CustomGame lobby = new CustomGame();
 	/** Search, favorites, and bulk manage state kept across refreshes. */
 	private final MapLibraryPanel.State libraryState = new MapLibraryPanel.State();
+	private MapLibraryPanel libraryPanel;
 
 	private FrameLayout customRight;
 	/** The tablet's Start game; on the phone Play stands in the map's frame and is made with it. */
@@ -73,6 +73,7 @@ final class CustomGamePage extends LauncherViews {
 		}
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
+		this.mapDetails = null;
 		this.lobby.advanced = advancedOptions();
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_CUSTOM);
 		// The list spans the whole free height; the tablet's right side keeps Start game's row below it.
@@ -84,8 +85,8 @@ final class CustomGamePage extends LauncherViews {
 		final FrameLayout listPanel = framed(content, 0, 0, listW, fullH);
 		final float rowW = listW - (2 * frame);
 		final String chosen = chosenMap();
-		new MapLibraryPanel(this, this.libraryState, listPanel, rowW, fullH, frame, rowH, this.maps, chosen,
-				path -> {
+		this.libraryPanel = new MapLibraryPanel(this, this.libraryState, listPanel, rowW, fullH, frame, rowH, this.maps,
+				chosen, path -> {
 					this.activity.preferences.edit().putString(KEY_MAP, path).apply();
 					loadMapDetails(path);
 				});
@@ -108,23 +109,6 @@ final class CustomGamePage extends LauncherViews {
 	/** The list is read again the next time the page is shown, as after a map was added. */
 	void forget() {
 		this.maps = null;
-	}
-
-	/** The first row of the list: tapping it picks a map file to copy into the custom maps. */
-	private View importRow(final float w, final float rowH) {
-		final LinearLayout row = new LinearLayout(this.activity);
-		row.setGravity(Gravity.CENTER_VERTICAL);
-		row.setPadding(px(6), 0, px(8), 0);
-		final float line = Math.min(rowH * 0.86f, 84);
-		final String label = getString(R.string.game_import_map);
-		final TextView title = text(label, line * 0.56f, this.activity.art.gold());
-		final LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0,
-				ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-		titleParams.leftMargin = px(18);
-		row.addView(title, titleParams);
-		row.setContentDescription(label);
-		onTap(row, false, v -> this.activity.customContent.chooseMap());
-		return row;
 	}
 
 	/** A file of the player's own map folders that is not listed: its name and why. */
@@ -171,24 +155,23 @@ final class CustomGamePage extends LauncherViews {
 		row.addView(mark, new LinearLayout.LayoutParams(px(icon), px(icon)));
 		final CharSequence name = LauncherKit.glueText(entry.label);
 		final boolean playable = entry.issue == MapIssue.NONE;
-		// A map the engine cannot play stays in the list, greyed, with the reason beside its name; a long name is cut
-		// before the reason is.
-		final TextView title = fitWidth(
-				text(name, line * 0.56f, playable ? this.activity.art.text() : this.activity.art.text2()), 0.7f);
+		// Two lines keep long names readable after reserving a separate touch target for the favorite star.
+		final LinearLayout words = new LinearLayout(this.activity);
+		words.setOrientation(LinearLayout.VERTICAL);
+		words.setGravity(Gravity.CENTER_VERTICAL);
+		final TextView title = text(name, t ? 36 : 32,
+				playable ? this.activity.art.text() : this.activity.art.text2());
+		title.setSingleLine(false);
+		title.setMaxLines(playable ? 2 : 1);
+		words.addView(title, new LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT));
 		final LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0,
-				ViewGroup.LayoutParams.WRAP_CONTENT, playable ? 1 : 3);
-		titleParams.leftMargin = px(18);
-		row.addView(title, titleParams);
+				ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+		titleParams.leftMargin = px(12);
+		row.addView(words, titleParams);
 		if (!playable) {
-			final TextView reason = text("\u00b7 " + issueText(entry.issue, true), line * 0.36f,
+			final TextView reason = text(issueText(entry.issue, true), t ? 26 : 22,
 					this.activity.art.text2());
-			// The reason shares the row with the name, a little less of it.
-			reason.setSingleLine(true);
-			reason.setEllipsize(android.text.TextUtils.TruncateAt.END);
-			final LinearLayout.LayoutParams reasonParams = new LinearLayout.LayoutParams(0,
-					ViewGroup.LayoutParams.WRAP_CONTENT, 2);
-			reasonParams.leftMargin = px(10);
-			row.addView(reason, reasonParams);
+			words.addView(reason, new LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT));
 		}
 		row.setContentDescription(playable ? name : name + ", " + issueText(entry.issue, false));
 		return row;
@@ -488,7 +471,7 @@ final class CustomGamePage extends LauncherViews {
 
 	private void startCustom() {
 		final GameCatalog.MapDetails details = this.mapDetails;
-		if (details == null) {
+		if (details == null || (this.libraryPanel != null && this.libraryPanel.isBusy())) {
 			return;
 		}
 		if (details.issue != MapIssue.NONE) {

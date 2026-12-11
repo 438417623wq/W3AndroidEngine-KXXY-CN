@@ -275,7 +275,8 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		if (item.isUseAutomaticallyWhenAcquired()) {
 			return true;
 		}
-		final int stackMax = game.getGameplayConstants().isItemStackingEnabled() ? item.getStackMax() : 0;
+		final int stackMax = ((game.getGameplayConstants() == null)
+				|| game.getGameplayConstants().isItemStackingEnabled()) ? item.getStackMax() : 0;
 		for (final CItem held : this.itemsHeld) {
 			if (held == null) {
 				return true;
@@ -807,7 +808,8 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 	 * then removed. Returns that slot, or -1 when the item still has charges and goes to a free slot as usual.
 	 */
 	private int stackCharges(final CSimulation simulation, final CUnit hero, final CItem item) {
-		final int stackMax = simulation.getGameplayConstants().isItemStackingEnabled() ? item.getStackMax() : 0;
+		final int stackMax = ((simulation.getGameplayConstants() == null)
+				|| simulation.getGameplayConstants().isItemStackingEnabled()) ? item.getStackMax() : 0;
 		if ((stackMax <= 0) || (item.getCharges() <= 0)) {
 			return -1;
 		}

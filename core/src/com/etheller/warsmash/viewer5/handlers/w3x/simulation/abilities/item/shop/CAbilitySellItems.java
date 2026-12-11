@@ -144,7 +144,8 @@ public final class CAbilitySellItems extends AbstractCAbility {
 		if ((inventory == null) || !inventory.isRequirementsMet(game, buyer)) {
 			return true;
 		}
-		final int stackMax = game.getGameplayConstants().isItemStackingEnabled() ? itemType.getStackMax() : 0;
+		final int stackMax = ((game.getGameplayConstants() == null)
+				|| game.getGameplayConstants().isItemStackingEnabled()) ? itemType.getStackMax() : 0;
 		for (int i = 0; i < inventory.getItemCapacity(); i++) {
 			final CItem held = inventory.getItemInSlot(i);
 			if (held == null) {

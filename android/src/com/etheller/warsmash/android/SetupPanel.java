@@ -9,13 +9,11 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -32,10 +30,6 @@ import com.etheller.warsmash.launcher.SkinArt;
  * row for each step of the setup, and its buttons below.
  */
 final class SetupPanel {
-	private static final int PLAIN_BACKGROUND = Color.rgb(0x0A, 0x0C, 0x16);
-	private static final int PLAIN_TITLE = Color.rgb(0xF5, 0xC5, 0x18);
-	private static final int PLAIN_GREY = Color.rgb(0xBD, 0xB6, 0xA6);
-
 	final FrameLayout view;
 	private final DataFolderActivity activity;
 	private final Consumer<SetupWindow.Act> actions;
@@ -155,13 +149,186 @@ final class SetupPanel {
 		this.noteLeft = null;
 		this.noteRight = null;
 		this.view.removeAllViews();
-		if (art == null) {
-			plain(window);
+		renderModern(window, art);
+		this.view.setVisibility(View.VISIBLE);
+	}
+
+	private void renderModern(final SetupWindow window, final SkinCache.Art art) {
+		final Typeface font = (art != null) && (art.font() != null) ? art.font()
+				: Typeface.create(Typeface.SERIF, Typeface.NORMAL);
+		final Typeface boldFont = (art != null) && (art.fontBold() != null) ? art.fontBold()
+				: Typeface.create(Typeface.SERIF, Typeface.BOLD);
+		final float radius = px(this.tablet ? 18 : 12);
+		final int stroke = Math.max(2, px(this.tablet ? 3 : 2));
+
+		// Full-screen bundled dark-fantasy dragon & castle background + balanced dim
+		this.view.setBackgroundColor(Color.rgb(0x0B, 0x08, 0x07));
+		final ImageView backdrop = new ImageView(this.activity);
+		backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+		backdrop.setImageResource(R.drawable.bg_launcher_entry);
+		this.view.addView(backdrop, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.MATCH_PARENT));
+
+		final View dim = new View(this.activity);
+		dim.setBackgroundColor(Color.argb(0x78, 0x08, 0x06, 0x05));
+		this.view.addView(dim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.MATCH_PARENT));
+
+		// Original centered column layout, beautified with obsidian-gold glass modal & crimson-gold CTA
+		final LinearLayout column = new LinearLayout(this.activity);
+		column.setOrientation(LinearLayout.VERTICAL);
+		column.setGravity(Gravity.CENTER);
+		final ScrollView scroll = new ScrollView(this.activity);
+		scroll.setFillViewport(true);
+		scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+		scroll.addView(column, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.MATCH_PARENT));
+		this.view.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.MATCH_PARENT));
+
+		final Bitmap logoBmp = art != null ? art.bitmap(SkinArt.LOGO_TFT) : null;
+		if (logoBmp != null) {
+			final ImageView picture = new ImageView(this.activity);
+			picture.setImageBitmap(logoBmp);
+			picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
+			// The phone's landscape screen is low: keep the logo compact so the window's bottom row stays in view.
+			final float logoH = this.tablet ? 280 : 72;
+			column.addView(picture, new LinearLayout.LayoutParams(px(logoH * 2), px(logoH)));
 		}
 		else {
-			skinned(window, art);
+			final LinearLayout badge = ModernUiKit.logoBadge(this.activity, "WARCRAFT III", null,
+					(this.tablet ? 52 : 34) * this.activity.scale(), 0, radius, stroke,
+					px(this.tablet ? 32 : 20), px(this.tablet ? 16 : 10));
+			column.addView(badge, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+					ViewGroup.LayoutParams.WRAP_CONTENT));
 		}
-		this.view.setVisibility(View.VISIBLE);
+
+		final float pad = unit();
+		final LinearLayout box = new LinearLayout(this.activity);
+		box.setOrientation(LinearLayout.HORIZONTAL);
+		box.setBackground(ModernUiKit.panelDrawable(radius, stroke));
+		box.setPadding(px(pad * 1.15f), px(pad * 0.9f), px(pad * 1.15f), px(pad * 0.9f));
+		box.setClickable(true);
+
+		if (stepped(window) || window.icon) {
+			final ImageView icon = new ImageView(this.activity);
+			if (stepped(window)) {
+				icon.setImageResource(R.mipmap.ic_launcher);
+			}
+			else if (art != null) {
+				icon.setImageBitmap(art.bitmap(SkinArt.QUESTION));
+			}
+			else {
+				icon.setImageResource(R.mipmap.ic_launcher);
+			}
+			final float size = stepped(window) ? iconSize() : this.tablet ? 120 : 84;
+			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(px(size), px(size));
+			params.rightMargin = px(pad * 0.8f);
+			box.addView(icon, params);
+		}
+
+		final LinearLayout body = new LinearLayout(this.activity);
+		body.setOrientation(LinearLayout.VERTICAL);
+		box.addView(body, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+		final TextView title = label(window.title, titleSize(), ModernUiKit.TEXT_GOLD, boldFont);
+		title.setShadowLayer(2, 0, 2, Color.BLACK);
+		body.addView(title, stacked(0));
+
+		final float gap = pad * 0.45f;
+		if (!window.game.isEmpty()) {
+			final TextView game = label(window.game, textSize(), ModernUiKit.TEXT_PRIMARY, font);
+			game.setSingleLine(true);
+			game.setEllipsize(TextUtils.TruncateAt.END);
+			game.setShadowLayer(1, 0, 1, Color.BLACK);
+			body.addView(game, stacked(gap));
+		}
+
+		addSteps(body, window, art, ModernUiKit.TEXT_PRIMARY, ModernUiKit.TEXT_MUTED, font, gap,
+				ViewGroup.LayoutParams.MATCH_PARENT);
+
+		for (final SetupWindow.Line line : window.lines()) {
+			final int colour = line.row == SetupWindow.Row.DETAIL ? ModernUiKit.TEXT_MUTED
+					: line.row == SetupWindow.Row.STATUS ? ModernUiKit.TEXT_GOLD : ModernUiKit.TEXT_PRIMARY;
+			final float sz = line.row == SetupWindow.Row.DETAIL ? smallSize() : textSize();
+			final TextView text = label(line.text, sz, colour, font);
+			text.setShadowLayer(1, 0, 1, Color.BLACK);
+			if (line.row == SetupWindow.Row.NAME) {
+				text.setSingleLine(true);
+				text.setEllipsize(TextUtils.TruncateAt.END);
+			}
+			else if (line.row == SetupWindow.Row.DETAIL) {
+				text.setMaxLines(3);
+				text.setEllipsize(TextUtils.TruncateAt.END);
+				text.setLineSpacing(0, 1.15f);
+			}
+			else {
+				text.setLineSpacing(0, 1.15f);
+			}
+			body.addView(text, stacked(gap));
+		}
+
+		addNotes(body, window, ModernUiKit.TEXT_MUTED, font, gap, ViewGroup.LayoutParams.MATCH_PARENT);
+
+		if (!window.buttons().isEmpty()) {
+			final LinearLayout row = new LinearLayout(this.activity);
+			row.setOrientation(LinearLayout.HORIZONTAL);
+			row.setGravity(Gravity.CENTER_VERTICAL);
+			final float between = unit() * 0.45f;
+			final int btnH = px(buttonH() * 0.92f);
+			final float btnText = textSize() * this.activity.scale();
+			final int padH = px(buttonH() * 0.36f);
+
+			for (final SetupWindow.Button button : window.buttons()) {
+				if (!button.right) {
+					row.addView(modernSetupButton(button, font, boldFont, radius, stroke, btnText, padH),
+							buttonParams(0, between));
+				}
+			}
+			row.addView(new View(this.activity), new LinearLayout.LayoutParams(0, 1, 1));
+			boolean first = true;
+			for (final SetupWindow.Button button : window.buttons()) {
+				if (button.right) {
+					if (button.link) {
+						row.addView(link(button, ModernUiKit.TEXT_GOLD, font, true),
+								linkParams(first ? 0 : between));
+					}
+					else {
+						final View v = modernSetupButton(button, font, boldFont, radius, stroke, btnText, padH);
+						final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+								ViewGroup.LayoutParams.WRAP_CONTENT, btnH);
+						lp.leftMargin = px(first ? 0 : between);
+						row.addView(v, lp);
+					}
+					first = false;
+				}
+			}
+			final LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+					ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			rowLp.topMargin = px(gap * 1.4f);
+			body.addView(row, rowLp);
+		}
+
+		final LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(px(dialogW()),
+				ViewGroup.LayoutParams.WRAP_CONTENT);
+		boxLp.topMargin = px(pad * 0.6f);
+		column.addView(box, boxLp);
+	}
+
+	private TextView modernSetupButton(final SetupWindow.Button button, final Typeface font, final Typeface boldFont,
+			final float radius, final int stroke, final float textSizePx, final int padH) {
+		final TextView v = ModernUiKit.menuButton(this.activity, button.label, textSizePx,
+				button.primary ? boldFont : font, radius, stroke, button.primary, padH, view -> {
+					if (LauncherKit.clicks != null) {
+						LauncherKit.clicks.play(button.primary);
+					}
+					this.actions.accept(button.act);
+				});
+		v.setMinWidth(px(buttonH() * 2.4f));
+		if (button.tip != null) {
+			v.setTooltipText(button.tip);
+		}
+		return v;
 	}
 
 	void hide() {
@@ -201,140 +368,6 @@ final class SetupPanel {
 				ViewGroup.LayoutParams.WRAP_CONTENT);
 		params.topMargin = px(gap);
 		column.addView(notes, params);
-	}
-
-	// ---------------------------------------------------------------- skinned
-
-	private void skinned(final SetupWindow window, final SkinCache.Art art) {
-		final boolean reforged = art.reforged();
-		final Typeface font = art.font();
-		Bitmap background = art.bitmap(SkinArt.setupBackground(reforged));
-		if (background == null) {
-			background = art.bitmap(SkinArt.BACKGROUND);
-		}
-		final ImageView backdrop = new ImageView(this.activity);
-		backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-		backdrop.setImageBitmap(background);
-		this.view.setBackgroundColor(Color.BLACK);
-		this.view.addView(backdrop, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-				ViewGroup.LayoutParams.MATCH_PARENT));
-		final View dim = new View(this.activity);
-		dim.setBackgroundColor(Color.argb(0x6B, 0, 0, 0));
-		this.view.addView(dim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-				ViewGroup.LayoutParams.MATCH_PARENT));
-
-		final LinearLayout column = new LinearLayout(this.activity);
-		column.setOrientation(LinearLayout.VERTICAL);
-		column.setGravity(Gravity.CENTER);
-		final ScrollView scroll = new ScrollView(this.activity);
-		scroll.setFillViewport(true);
-		scroll.addView(column, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-				ViewGroup.LayoutParams.MATCH_PARENT));
-		this.view.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-				ViewGroup.LayoutParams.MATCH_PARENT));
-
-		// Reforged's own setup windows stand on the scene without the logo; the Classic menu keeps it above the dialog.
-		final Bitmap logo = reforged ? null : art.bitmap(SkinArt.LOGO_TFT);
-		if (logo != null) {
-			final ImageView picture = new ImageView(this.activity);
-			picture.setImageBitmap(logo);
-			picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
-			// The phone's landscape screen is low: the logo is small there so that the window's last row stays in view.
-			final float logoH = this.tablet ? 330 : 56;
-			column.addView(picture, new LinearLayout.LayoutParams(px(logoH * 2), px(logoH)));
-		}
-
-		final float edge = this.tablet ? 48 : 32;
-		final float pad = unit();
-		final LinearLayout box = new LinearLayout(this.activity);
-		box.setOrientation(LinearLayout.HORIZONTAL);
-		box.setBackground(new LauncherKit.FrameDrawable(art.bitmap(SkinArt.DIALOG_BORDER), px(edge))
-				.tiled(art.bitmap(SkinArt.DIALOG_BACKGROUND), px(this.tablet ? 256 : 128)).fillInset(px(edge * 0.4f))
-				.fallback(Color.argb(0xEB, 0x03, 0x04, 0x0A)).line(art.line()));
-		box.setPadding(px(edge + pad), px(edge + (pad * 0.4f)), px(edge + pad), px(edge + (pad * 0.4f)));
-		box.setClickable(true);
-		if (stepped(window) || window.icon) {
-			final ImageView icon = new ImageView(this.activity);
-			if (stepped(window)) {
-				icon.setImageResource(R.mipmap.ic_launcher);
-			}
-			else {
-				icon.setImageBitmap(art.bitmap(SkinArt.QUESTION));
-			}
-			final float size = stepped(window) ? iconSize() : this.tablet ? 130 : 90;
-			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(px(size), px(size));
-			params.rightMargin = px(pad);
-			box.addView(icon, params);
-		}
-		final LinearLayout body = new LinearLayout(this.activity);
-		body.setOrientation(LinearLayout.VERTICAL);
-		box.addView(body, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-		final TextView title = label(window.title, titleSize(), art.gold(), font);
-		title.setShadowLayer(1, 1, 1, Color.BLACK);
-		body.addView(title, stacked(0));
-		final float gap = pad * 0.45f;
-		if (!window.game.isEmpty()) {
-			final TextView game = label(window.game, textSize(), art.text(), font);
-			game.setSingleLine(true);
-			game.setEllipsize(TextUtils.TruncateAt.END);
-			game.setShadowLayer(1, 1, 1, Color.BLACK);
-			body.addView(game, stacked(gap));
-		}
-		addSteps(body, window, art, art.text(), art.text2(), font, gap, ViewGroup.LayoutParams.MATCH_PARENT);
-		for (final SetupWindow.Line line : window.lines()) {
-			final TextView text;
-			switch (line.row) {
-			case NAME:
-				text = label(line.text, textSize(), art.text(), font);
-				text.setSingleLine(true);
-				text.setEllipsize(TextUtils.TruncateAt.END);
-				break;
-			case DETAIL:
-				text = label(line.text, smallSize(), art.text2(), font);
-				text.setMaxLines(3);
-				text.setEllipsize(TextUtils.TruncateAt.END);
-				break;
-			case STATUS:
-				text = label(line.text, smallSize(), art.gold(), font);
-				break;
-			default:
-				text = label(line.text, textSize(), art.text(), font);
-				break;
-			}
-			text.setShadowLayer(1, 1, 1, Color.BLACK);
-			body.addView(text, stacked(gap));
-		}
-		addNotes(body, window, art.text2(), font, gap, ViewGroup.LayoutParams.MATCH_PARENT);
-		if (!window.buttons().isEmpty()) {
-			final LinearLayout row = new LinearLayout(this.activity);
-			row.setOrientation(LinearLayout.HORIZONTAL);
-			final float between = unit() * 0.5f;
-			for (final SetupWindow.Button button : window.buttons()) {
-				if (!button.right) {
-					row.addView(glue(button, art), buttonParams(0, between));
-				}
-			}
-			row.addView(new View(this.activity), new LinearLayout.LayoutParams(0, 1, 1));
-			boolean first = true;
-			for (final SetupWindow.Button button : window.buttons()) {
-				if (button.right) {
-					row.addView(button.link ? link(button, art.gold(), font, true) : glue(button, art),
-							button.link ? linkParams(first ? 0 : between) : buttonParams(first ? 0 : between, 0));
-					first = false;
-				}
-			}
-			body.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-					ViewGroup.LayoutParams.WRAP_CONTENT) {
-				{
-					this.topMargin = px(gap * 1.6f);
-				}
-			});
-		}
-		column.addView(box, new LinearLayout.LayoutParams(px(dialogW()), ViewGroup.LayoutParams.WRAP_CONTENT) {
-			{
-				this.topMargin = px(pad);
-			}
-		});
 	}
 
 	private LinearLayout.LayoutParams buttonParams(final float left, final float right) {
@@ -377,132 +410,5 @@ final class SetupPanel {
 			this.actions.accept(button.act);
 		});
 		return link;
-	}
-
-	private View glue(final SetupWindow.Button button, final SkinCache.Art art) {
-		final LauncherKit.GlueButton glue = new LauncherKit.GlueButton(this.activity, art, px(buttonH()),
-				px(textSize()));
-		glue.setText(button.label);
-		glue.setMinWidth(px(buttonH() * 3));
-		glue.setPadding(px(buttonH() * 0.45f), 0, px(buttonH() * 0.45f), 0);
-		glue.setOnClickListener(v -> {
-			if (LauncherKit.clicks != null) {
-				LauncherKit.clicks.play(false);
-			}
-			this.actions.accept(button.act);
-		});
-		if (button.tip != null) {
-			glue.setTooltipText(button.tip);
-		}
-		return glue;
-	}
-
-	// ---------------------------------------------------------------- plain
-
-	private void plain(final SetupWindow window) {
-		this.view.setBackgroundColor(PLAIN_BACKGROUND);
-		final LinearLayout column = new LinearLayout(this.activity);
-		column.setOrientation(LinearLayout.VERTICAL);
-		column.setGravity(Gravity.CENTER_HORIZONTAL);
-		final ScrollView scroll = new ScrollView(this.activity);
-		scroll.setFillViewport(true);
-		final LinearLayout centred = new LinearLayout(this.activity);
-		centred.setOrientation(LinearLayout.VERTICAL);
-		centred.setGravity(Gravity.CENTER);
-		centred.addView(column, new LinearLayout.LayoutParams(px(dialogW()), ViewGroup.LayoutParams.WRAP_CONTENT));
-		scroll.addView(centred, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-				ViewGroup.LayoutParams.MATCH_PARENT));
-		this.view.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-				ViewGroup.LayoutParams.MATCH_PARENT));
-
-		final float gap = unit() * 0.7f;
-		final ImageView emblem = new ImageView(this.activity);
-		emblem.setImageResource(R.mipmap.ic_launcher);
-		final float em = (this.tablet ? 330 : 148) * 0.75f;
-		column.addView(emblem, new LinearLayout.LayoutParams(px(em), px(em)));
-		final TextView title = label(window.title, titleSize() * 0.8f, PLAIN_TITLE, Typeface.SANS_SERIF);
-		title.setGravity(Gravity.CENTER);
-		title.setShadowLayer(1, 1, 1, Color.BLACK);
-		column.addView(title, wide(gap));
-		if (!window.game.isEmpty()) {
-			final TextView game = label(window.game, textSize(), Color.WHITE, Typeface.SANS_SERIF);
-			game.setGravity(Gravity.CENTER);
-			column.addView(game, wide(gap * 0.5f));
-		}
-		final int stepsW = px(dialogW() * 0.72f);
-		addSteps(column, window, null, Color.WHITE, PLAIN_GREY, Typeface.SANS_SERIF, gap, stepsW);
-		for (final SetupWindow.Line line : window.lines()) {
-			final int colour = line.row == SetupWindow.Row.DETAIL ? PLAIN_GREY
-					: line.row == SetupWindow.Row.STATUS ? PLAIN_TITLE : Color.WHITE;
-			final TextView text = label(line.text, textSize(), colour, Typeface.SANS_SERIF);
-			text.setGravity(Gravity.CENTER);
-			column.addView(text, wide(gap));
-		}
-		addNotes(column, window, PLAIN_GREY, Typeface.SANS_SERIF, gap * 0.4f, stepsW);
-		if (!window.buttons().isEmpty()) {
-			final LinearLayout row = new LinearLayout(this.activity);
-			row.setOrientation(LinearLayout.HORIZONTAL);
-			final float between = unit() * 0.6f;
-			boolean first = true;
-			final List<SetupWindow.Button> ordered = new ArrayList<>();
-			for (final SetupWindow.Button button : window.buttons()) {
-				if (!button.right) {
-					ordered.add(button);
-				}
-			}
-			for (final SetupWindow.Button button : window.buttons()) {
-				if (button.right) {
-					ordered.add(button);
-				}
-			}
-			for (final SetupWindow.Button button : ordered) {
-				if (button.link) {
-					row.addView(link(button, PLAIN_TITLE, Typeface.SANS_SERIF, false), linkParams(first ? 0 : between));
-					first = false;
-					continue;
-				}
-				final Button plainButton = new Button(this.activity);
-				plainButton.setAllCaps(false);
-				plainButton.setText(button.label);
-				plainButton.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize() * this.activity.scale());
-				plainButton.setTextColor(PLAIN_TITLE);
-				plainButton.setTypeface(Typeface.SANS_SERIF);
-				plainButton.setStateListAnimator(null);
-				plainButton.setMinWidth(px(buttonH() * 3));
-				plainButton.setMinimumWidth(px(buttonH() * 3));
-				plainButton.setPadding(px(buttonH() * 0.45f), 0, px(buttonH() * 0.45f), 0);
-				if (button.primary) {
-					final GradientDrawable blue = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-							new int[] { Color.rgb(0x2A, 0x45, 0xBF), Color.rgb(0x13, 0x1D, 0x70) });
-					blue.setStroke(Math.max(1, px(3)), Color.rgb(0x9A, 0xA8, 0xF0));
-					plainButton.setBackground(blue);
-				}
-				else {
-					final GradientDrawable dark = new GradientDrawable();
-					dark.setColor(Color.rgb(0x18, 0x18, 0x1F));
-					dark.setStroke(Math.max(1, px(3)), Color.rgb(0x6A, 0x5A, 0x40));
-					plainButton.setBackground(dark);
-				}
-				plainButton.setOnClickListener(v -> this.actions.accept(button.act));
-				final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-						ViewGroup.LayoutParams.WRAP_CONTENT, px(buttonH()));
-				if (!first) {
-					params.leftMargin = px(between);
-				}
-				first = false;
-				row.addView(plainButton, params);
-			}
-			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-			params.topMargin = px(gap);
-			column.addView(row, params);
-		}
-	}
-
-	private LinearLayout.LayoutParams wide(final float topMargin) {
-		final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-				ViewGroup.LayoutParams.WRAP_CONTENT);
-		params.topMargin = px(topMargin);
-		return params;
 	}
 }
