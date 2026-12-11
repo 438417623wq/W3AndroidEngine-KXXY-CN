@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Warsmash</string>
+    <string name="app_name">War3开心版</string>
     <string name="lan_channel_name">區域網路遊戲</string>
     <string name="lan_notification_title">區域網路遊戲進行中</string>
     <string name="lan_notification_text">點一下即可返回</string>

@@ -257,9 +257,10 @@ public class War3MapRenderController implements SimulationRenderController {
 	public void spawnFloatingDamage(final CUnit source, final CUnit target, final float amount, final boolean spell) {
 		final com.etheller.warsmash.input.touch.TouchInputRouter router =
 				com.etheller.warsmash.input.touch.TouchInputRouter.installedRouter();
-		if ((target == null) || (amount < 1f) || (router == null)
-				|| (router.scheme() != com.etheller.warsmash.input.touch.ControlScheme.RPG)
-				|| !com.etheller.warsmash.input.touch.RtsOverlayState.get().rpgDamageFloatText()) {
+		final com.etheller.warsmash.input.touch.ControlScheme scheme = (router == null) ? null : router.scheme();
+		if ((target == null) || (amount < 1f)
+				|| !com.etheller.warsmash.input.touch.RtsOverlayState.supportsEnhancedOverlay(scheme)
+				|| !com.etheller.warsmash.input.touch.RtsOverlayState.get().damageFloatText(scheme)) {
 			return;
 		}
 		final int localPlayer = this.viewer.getLocalPlayerIndex();

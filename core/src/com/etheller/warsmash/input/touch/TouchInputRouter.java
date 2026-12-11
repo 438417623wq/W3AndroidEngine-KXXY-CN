@@ -133,7 +133,7 @@ public final class TouchInputRouter {
 			return false;
 		}
 		final ControlScheme scheme = router.scheme();
-		return (scheme == ControlScheme.AUTO_LR)
+		return ((scheme == ControlScheme.AUTO_LR) && RtsOverlayState.get().shiftVisible(ControlScheme.AUTO_LR))
 				|| ((scheme == ControlScheme.TOUCH) && shiftShownFor(router.touchLayout));
 	}
 
@@ -622,7 +622,8 @@ public final class TouchInputRouter {
 	 * other fingers keep giving ordinary taps and drags meanwhile.
 	 */
 	private boolean handleShiftPointer(final PointerEvent event, final InputProcessor processor) {
-		final boolean shiftAllowed = (this.activeSession.scheme == ControlScheme.AUTO_LR)
+		final boolean shiftAllowed = ((this.activeSession.scheme == ControlScheme.AUTO_LR)
+				&& RtsOverlayState.get().shiftVisible(ControlScheme.AUTO_LR))
 				|| (this.activeSession.scheme.usesNativeTouchLayout() && shiftShownFor(this.activeSession.layout));
 		if (!shiftAllowed) {
 			return false;

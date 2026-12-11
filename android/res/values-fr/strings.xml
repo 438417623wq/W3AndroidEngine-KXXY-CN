@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Warsmash</string>
+    <string name="app_name">War3开心版</string>
     <string name="lan_channel_name">Partie en réseau local</string>
     <string name="lan_notification_title">Partie en réseau local en cours</string>
     <string name="lan_notification_text">Touchez pour revenir</string>

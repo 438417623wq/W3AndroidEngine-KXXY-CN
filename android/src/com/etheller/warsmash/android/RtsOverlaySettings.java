@@ -32,6 +32,20 @@ final class RtsOverlaySettings {
 	private static final String KEY_BOOK = "layoutBook";
 	/** The single layout of a build that predates the layout book; read once and then kept as the first layout. */
 	private static final String KEY_LAYOUT = "layout";
+	private static final String KEY_RTS_HEALTH_BARS = "rts_healthBars";
+	private static final String KEY_RTS_DAMAGE_FLOAT = "rts_damageFloatText";
+	private static final String KEY_RTS_HEALTH_BAR_COLOR_PREFIX = "rts_healthBarColor";
+	private static final String KEY_RPG_LAYER = "rpg_keyLayerVisible";
+	private static final String KEY_RPG_BOOK = "rpg_layoutBook";
+	private static final String KEY_RPG_GROUP_BAR = "rpg_groupBarVisible";
+	private static final String KEY_RPG_SHIFT = "rpg_shiftVisible";
+	private static final String KEY_AUTOLR_LAYER = "autolr_keyLayerVisible";
+	private static final String KEY_AUTOLR_BOOK = "autolr_layoutBook";
+	private static final String KEY_AUTOLR_GROUP_BAR = "autolr_groupBarVisible";
+	private static final String KEY_AUTOLR_SHIFT = "autolr_shiftVisible";
+	private static final String KEY_AUTOLR_HEALTH_BARS = "autolr_healthBars";
+	private static final String KEY_AUTOLR_DAMAGE_FLOAT = "autolr_damageFloatText";
+	private static final String KEY_AUTOLR_HEALTH_BAR_COLOR_PREFIX = "autolr_healthBarColor";
 	private static final String KEY_COLLAPSED = "ballCollapsed";
 	private static final String KEY_RPG_JOY_SCALE = "rpgJoystickScale";
 	private static final String KEY_RPG_JOY_DEADZONE = "rpgJoystickDeadzone";
@@ -96,10 +110,27 @@ final class RtsOverlaySettings {
 		state.setAspect(this.prefs.getInt(KEY_ASPECT, state.aspect()));
 		state.setRenderScalePercent(this.prefs.getInt(KEY_RENDER_SCALE, state.renderScalePercent()));
 		state.setHapticLevel(this.prefs.getInt(KEY_HAPTIC, state.hapticLevel()));
-		state.setGroupBarVisible(this.prefs.getBoolean(KEY_GROUP_BAR, true));
-		state.setShiftVisible(this.prefs.getBoolean(KEY_SHIFT, true));
-		state.setKeyLayerVisible(this.prefs.getBoolean(KEY_LAYER, true));
-		state.setBook(readBook(state));
+		state.setGroupBarVisible(ControlScheme.RTS, this.prefs.getBoolean(KEY_GROUP_BAR, true));
+		state.setShiftVisible(ControlScheme.RTS, this.prefs.getBoolean(KEY_SHIFT, true));
+		state.setKeyLayerVisible(ControlScheme.RTS, this.prefs.getBoolean(KEY_LAYER, true));
+		state.setBook(ControlScheme.RTS, readBook(ControlScheme.RTS, state));
+		state.setHealthBars(ControlScheme.RTS, this.prefs.getBoolean(KEY_RTS_HEALTH_BARS, true));
+		state.setDamageFloatText(ControlScheme.RTS, this.prefs.getBoolean(KEY_RTS_DAMAGE_FLOAT, true));
+		loadHealthBarColors(state, ControlScheme.RTS, KEY_RTS_HEALTH_BAR_COLOR_PREFIX);
+
+		state.setGroupBarVisible(ControlScheme.RPG, this.prefs.getBoolean(KEY_RPG_GROUP_BAR, true));
+		state.setShiftVisible(ControlScheme.RPG, this.prefs.getBoolean(KEY_RPG_SHIFT, true));
+		state.setKeyLayerVisible(ControlScheme.RPG, this.prefs.getBoolean(KEY_RPG_LAYER, false));
+		state.setBook(ControlScheme.RPG, readBook(ControlScheme.RPG, state));
+
+		state.setGroupBarVisible(ControlScheme.AUTO_LR, this.prefs.getBoolean(KEY_AUTOLR_GROUP_BAR, true));
+		state.setShiftVisible(ControlScheme.AUTO_LR, this.prefs.getBoolean(KEY_AUTOLR_SHIFT, true));
+		state.setKeyLayerVisible(ControlScheme.AUTO_LR, this.prefs.getBoolean(KEY_AUTOLR_LAYER, true));
+		state.setBook(ControlScheme.AUTO_LR, readBook(ControlScheme.AUTO_LR, state));
+		state.setHealthBars(ControlScheme.AUTO_LR, this.prefs.getBoolean(KEY_AUTOLR_HEALTH_BARS, true));
+		state.setDamageFloatText(ControlScheme.AUTO_LR, this.prefs.getBoolean(KEY_AUTOLR_DAMAGE_FLOAT, true));
+		loadHealthBarColors(state, ControlScheme.AUTO_LR, KEY_AUTOLR_HEALTH_BAR_COLOR_PREFIX);
+
 		state.setRpgJoystickScale(this.prefs.getFloat(KEY_RPG_JOY_SCALE, RtsOverlayState.DEFAULT_RPG_JOYSTICK_SCALE));
 		state.setRpgJoystickDeadzone(
 				this.prefs.getFloat(KEY_RPG_JOY_DEADZONE, RtsOverlayState.DEFAULT_RPG_JOYSTICK_DEADZONE));
@@ -113,15 +144,9 @@ final class RtsOverlaySettings {
 		state.setRpgInventoryCollapsed(this.prefs.getBoolean(KEY_RPG_BAG_COLLAPSED, false));
 		state.setRpgSkillsHidden(this.prefs.getBoolean(KEY_RPG_HIDE_SKILLS, false));
 		state.setRpgDefaultCameraLocked(this.prefs.getBoolean(KEY_RPG_DEFAULT_CAM_LOCK, true));
-		state.setRpgDamageFloatText(this.prefs.getBoolean(KEY_RPG_DAMAGE_FLOAT, true));
-		state.setRpgHealthBars(this.prefs.getBoolean(KEY_RPG_HEALTH_BARS, true));
-		for (int group = 0; group < RpgHealthBarPalette.GROUP_COUNT; group++) {
-			for (int stop = 0; stop < RpgHealthBarPalette.STOP_COUNT; stop++) {
-				final String key = KEY_RPG_HEALTH_BAR_COLOR_PREFIX + group + "_" + stop;
-				state.setRpgHealthBarColor(group, stop, this.prefs.getInt(key,
-						RpgHealthBarPalette.DEFAULTS[group][stop]));
-			}
-		}
+		state.setDamageFloatText(ControlScheme.RPG, this.prefs.getBoolean(KEY_RPG_DAMAGE_FLOAT, true));
+		state.setHealthBars(ControlScheme.RPG, this.prefs.getBoolean(KEY_RPG_HEALTH_BARS, true));
+		loadHealthBarColors(state, ControlScheme.RPG, KEY_RPG_HEALTH_BAR_COLOR_PREFIX);
 		state.setRpgMinimapEnemies(this.prefs.getBoolean(KEY_RPG_MINIMAP_ENEMIES, true));
 		state.setRpgPreciseAttack(this.prefs.getBoolean(KEY_RPG_PRECISE_ATTACK, true));
 		state.setRpgZoomPresetsCsv(this.prefs.getString(KEY_RPG_ZOOM_PRESETS, ""));
@@ -130,23 +155,61 @@ final class RtsOverlaySettings {
 		state.setRpgLayout(savedRpg == null ? RpgHudLayout.defaultLayout() : savedRpg);
 	}
 
-	/** The layout book, or one built from the single layout an older build saved. */
-	private RtsLayoutBook readBook(final RtsOverlayState state) {
-		final RtsLayoutBook saved = RtsLayoutBook.read(this.prefs.getString(KEY_BOOK, ""));
+	private void loadHealthBarColors(final RtsOverlayState state, final ControlScheme scheme, final String prefix) {
+		for (int group = 0; group < RpgHealthBarPalette.GROUP_COUNT; group++) {
+			for (int stop = 0; stop < RpgHealthBarPalette.STOP_COUNT; stop++) {
+				final String key = prefix + group + "_" + stop;
+				state.setHealthBarColor(scheme, group, stop, this.prefs.getInt(key,
+						RpgHealthBarPalette.DEFAULTS[group][stop]));
+			}
+		}
+	}
+
+	private static String bookKey(final ControlScheme scheme) {
+		if (scheme == ControlScheme.RPG) {
+			return KEY_RPG_BOOK;
+		}
+		if (scheme == ControlScheme.AUTO_LR) {
+			return KEY_AUTOLR_BOOK;
+		}
+		return KEY_BOOK;
+	}
+
+	/** The layout book for a given scheme, falling back to legacy single-layout storage for RTS only. */
+	private RtsLayoutBook readBook(final ControlScheme scheme, final RtsOverlayState state) {
+		final RtsLayoutBook saved = RtsLayoutBook.read(this.prefs.getString(bookKey(scheme), ""));
 		if (saved != null) {
 			return saved;
 		}
-		final RtsKeyLayout old = RtsKeyLayout.read(this.prefs.getString(KEY_LAYOUT, ""));
-		return (old == null) ? state.book() : RtsLayoutBook.of(old);
+		if (scheme == ControlScheme.RTS) {
+			final RtsKeyLayout old = RtsKeyLayout.read(this.prefs.getString(KEY_LAYOUT, ""));
+			if (old != null) {
+				return RtsLayoutBook.of(old);
+			}
+		}
+		return state.book(scheme);
 	}
 
 	void saveFrom(final RtsOverlayState state) {
 		final SharedPreferences.Editor edit = this.prefs.edit().putFloat(KEY_PAN, state.panSpeed()).putLong(KEY_BOX, state.boxHoldMs())
 				.putFloat(KEY_VIEW_ZOOM, state.viewZoom()).putInt(KEY_ASPECT, state.aspect())
 				.putInt(KEY_RENDER_SCALE, state.renderScalePercent()).putInt(KEY_HAPTIC, state.hapticLevel())
-				.putBoolean(KEY_GROUP_BAR, state.groupBarVisible())
-				.putBoolean(KEY_SHIFT, state.shiftVisible()).putBoolean(KEY_LAYER, state.keyLayerVisible())
-				.putString(KEY_BOOK, state.book().toJson())
+				.putBoolean(KEY_GROUP_BAR, state.groupBarVisible(ControlScheme.RTS))
+				.putBoolean(KEY_SHIFT, state.shiftVisible(ControlScheme.RTS))
+				.putBoolean(KEY_LAYER, state.keyLayerVisible(ControlScheme.RTS))
+				.putString(KEY_BOOK, state.book(ControlScheme.RTS).toJson())
+				.putBoolean(KEY_RTS_HEALTH_BARS, state.healthBars(ControlScheme.RTS))
+				.putBoolean(KEY_RTS_DAMAGE_FLOAT, state.damageFloatText(ControlScheme.RTS))
+				.putBoolean(KEY_RPG_GROUP_BAR, state.groupBarVisible(ControlScheme.RPG))
+				.putBoolean(KEY_RPG_SHIFT, state.shiftVisible(ControlScheme.RPG))
+				.putBoolean(KEY_RPG_LAYER, state.keyLayerVisible(ControlScheme.RPG))
+				.putString(KEY_RPG_BOOK, state.book(ControlScheme.RPG).toJson())
+				.putBoolean(KEY_AUTOLR_GROUP_BAR, state.groupBarVisible(ControlScheme.AUTO_LR))
+				.putBoolean(KEY_AUTOLR_SHIFT, state.shiftVisible(ControlScheme.AUTO_LR))
+				.putBoolean(KEY_AUTOLR_LAYER, state.keyLayerVisible(ControlScheme.AUTO_LR))
+				.putString(KEY_AUTOLR_BOOK, state.book(ControlScheme.AUTO_LR).toJson())
+				.putBoolean(KEY_AUTOLR_HEALTH_BARS, state.healthBars(ControlScheme.AUTO_LR))
+				.putBoolean(KEY_AUTOLR_DAMAGE_FLOAT, state.damageFloatText(ControlScheme.AUTO_LR))
 				.putFloat(KEY_RPG_JOY_SCALE, state.rpgJoystickScale())
 				.putFloat(KEY_RPG_JOY_DEADZONE, state.rpgJoystickDeadzone())
 				.putFloat(KEY_RPG_FOLLOW_HOLD, state.rpgFollowHoldSec())
@@ -159,28 +222,34 @@ final class RtsOverlaySettings {
 				.putBoolean(KEY_RPG_BAG_COLLAPSED, state.rpgInventoryCollapsed())
 				.putBoolean(KEY_RPG_HIDE_SKILLS, state.rpgSkillsHidden())
 				.putBoolean(KEY_RPG_DEFAULT_CAM_LOCK, state.rpgDefaultCameraLocked())
-				.putBoolean(KEY_RPG_DAMAGE_FLOAT, state.rpgDamageFloatText())
-				.putBoolean(KEY_RPG_HEALTH_BARS, state.rpgHealthBars())
+				.putBoolean(KEY_RPG_DAMAGE_FLOAT, state.damageFloatText(ControlScheme.RPG))
+				.putBoolean(KEY_RPG_HEALTH_BARS, state.healthBars(ControlScheme.RPG))
 				.putBoolean(KEY_RPG_MINIMAP_ENEMIES, state.rpgMinimapEnemies())
 				.putBoolean(KEY_RPG_PRECISE_ATTACK, state.rpgPreciseAttack())
 				.putString(KEY_RPG_ZOOM_PRESETS, state.rpgZoomPresetsCsv())
 				.putString(KEY_RPG_COMMANDS, state.rpgCustomCommands())
 				.putString(KEY_RPG_LAYOUT, state.rpgLayout().toJson());
-		for (int group = 0; group < RpgHealthBarPalette.GROUP_COUNT; group++) {
-			for (int stop = 0; stop < RpgHealthBarPalette.STOP_COUNT; stop++) {
-				edit.putInt(KEY_RPG_HEALTH_BAR_COLOR_PREFIX + group + "_" + stop,
-						state.rpgHealthBarColor(group, stop));
-			}
-		}
+		saveHealthBarColors(edit, state, ControlScheme.RTS, KEY_RTS_HEALTH_BAR_COLOR_PREFIX);
+		saveHealthBarColors(edit, state, ControlScheme.RPG, KEY_RPG_HEALTH_BAR_COLOR_PREFIX);
+		saveHealthBarColors(edit, state, ControlScheme.AUTO_LR, KEY_AUTOLR_HEALTH_BAR_COLOR_PREFIX);
 		edit.apply();
 	}
 
-	/** Saves the active layout, which is part of the book, together with the book itself. */
-	void saveLayout(final RtsKeyLayout layout) {
-		this.prefs.edit().putString(KEY_BOOK, RtsOverlayState.get().book().toJson()).apply();
+	private static void saveHealthBarColors(final SharedPreferences.Editor edit, final RtsOverlayState state,
+			final ControlScheme scheme, final String prefix) {
+		for (int group = 0; group < RpgHealthBarPalette.GROUP_COUNT; group++) {
+			for (int stop = 0; stop < RpgHealthBarPalette.STOP_COUNT; stop++) {
+				edit.putInt(prefix + group + "_" + stop, state.healthBarColor(scheme, group, stop));
+			}
+		}
 	}
 
-	void saveBook(final RtsLayoutBook book) {
-		this.prefs.edit().putString(KEY_BOOK, book.toJson()).apply();
+	/** Saves the active layout, which is part of the book, together with the book itself for the given scheme. */
+	void saveLayout(final ControlScheme scheme, final RtsKeyLayout layout) {
+		this.prefs.edit().putString(bookKey(scheme), RtsOverlayState.get().book(scheme).toJson()).apply();
+	}
+
+	void saveBook(final ControlScheme scheme, final RtsLayoutBook book) {
+		this.prefs.edit().putString(bookKey(scheme), book.toJson()).apply();
 	}
 }

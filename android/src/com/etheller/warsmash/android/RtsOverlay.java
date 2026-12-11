@@ -492,21 +492,40 @@ final class RtsOverlay extends FrameLayout {
 
 	// ------------------------------------------------------------------- state
 
+	private boolean supportsEnhancedOverlay() {
+		return RtsOverlayState.supportsEnhancedOverlay(this.scheme);
+	}
+
+	private RtsLayoutBook activeBook() {
+		return this.state.book(this.scheme);
+	}
+
+	private RtsKeyLayout activeLayout() {
+		return this.state.layout(this.scheme);
+	}
+
+	private String activeLayoutName() {
+		return this.state.activeLayoutName(this.scheme);
+	}
+
 	void applyScheme(final ControlScheme scheme) {
-		if (this.scheme != scheme) {
+		final boolean changed = (this.scheme != scheme);
+		if (changed) {
+			leaveEditMode();
 			releaseAll();
 		}
 		this.scheme = scheme;
 		syncBallRing();
 		this.ball.invalidate();
-		if (scheme != ControlScheme.RTS) {
+		if (!supportsEnhancedOverlay()) {
 			leaveEditMode();
 			this.keyLayer.removeAllViews();
 			this.keyViews.clear();
 			this.selectedKey = null;
 		}
-		else if (this.keyViews.isEmpty()) {
+		else if (changed || this.keyViews.isEmpty()) {
 			syncKeys();
+			forgetHistory();
 		}
 		if (scheme != ControlScheme.RPG) {
 			closeRpgLayoutEditor();
@@ -564,7 +583,7 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	private void updateKeyLayerVisibility() {
-		final boolean visible = (this.scheme == ControlScheme.RTS) && this.state.keyLayerVisible();
+		final boolean visible = supportsEnhancedOverlay() && this.state.keyLayerVisible(this.scheme);
 		this.keyLayer.setVisibility(visible || this.editing ? VISIBLE : GONE);
 	}
 
@@ -572,10 +591,10 @@ final class RtsOverlay extends FrameLayout {
 		this.keyLayer.removeAllViews();
 		this.keyViews.clear();
 		this.selectedKey = null;
-		if (this.scheme != ControlScheme.RTS) {
+		if (!supportsEnhancedOverlay()) {
 			return;
 		}
-		for (final RtsKeyBinding binding : this.state.layout().keys()) {
+		for (final RtsKeyBinding binding : activeLayout().keys()) {
 			final RtsKeyView view = new RtsKeyView(getContext(), binding);
 			view.setOverlay(this);
 			view.setEditing(this.editing);
@@ -589,7 +608,7 @@ final class RtsOverlay extends FrameLayout {
 
 	void saveLayout() {
 		recordHistory();
-		this.settings.saveLayout(this.state.layout());
+		this.settings.saveLayout(this.scheme, activeLayout());
 	}
 
 	// ------------------------------------------------------------ undo history
@@ -608,7 +627,7 @@ final class RtsOverlay extends FrameLayout {
 	 * a drag, a colour, a deletion — it can be taken back without every control having to report it.
 	 */
 	private void recordHistory() {
-		final String now = this.state.layout().toJson();
+		final String now = activeLayout().toJson();
 		if (this.committed == null) {
 			this.committed = now;
 			this.lastHistoryAt = android.os.SystemClock.uptimeMillis();
@@ -648,7 +667,7 @@ final class RtsOverlay extends FrameLayout {
 			return;
 		}
 		final String target = from.pop();
-		to.push(this.state.layout().toJson());
+		to.push(activeLayout().toJson());
 		restoreLayout(target);
 		// The restore is the state that was in place, so it must not be recorded as a new step of its own.
 		this.committed = target;
@@ -662,11 +681,11 @@ final class RtsOverlay extends FrameLayout {
 			return;
 		}
 		final String selectedId = (this.selectedKey == null) ? null : this.selectedKey.binding().id;
-		this.state.layout().editableKeys().clear();
-		this.state.layout().editableKeys().addAll(parsed.editableKeys());
+		activeLayout().editableKeys().clear();
+		activeLayout().editableKeys().addAll(parsed.editableKeys());
 		syncKeys();
-		this.settings.saveLayout(this.state.layout());
-		final RtsKeyBinding again = (selectedId == null) ? null : this.state.layout().byId(selectedId);
+		this.settings.saveLayout(this.scheme, activeLayout());
+		final RtsKeyBinding again = (selectedId == null) ? null : activeLayout().byId(selectedId);
 		if (again != null) {
 			// The restored layer holds fresh copies, so the panel has to follow the object that is in it now.
 			this.editor.bind(again);
@@ -692,7 +711,7 @@ final class RtsOverlay extends FrameLayout {
 	private void forgetHistory() {
 		this.undoHistory.clear();
 		this.redoHistory.clear();
-		this.committed = this.state.layout().toJson();
+		this.committed = activeLayout().toJson();
 		syncHistoryButtons();
 	}
 
@@ -716,11 +735,15 @@ final class RtsOverlay extends FrameLayout {
 	// ------------------------------------------------------------- key presses
 
 	void pressKey(final RtsKeyView view) {
-		if (this.scheme != ControlScheme.RTS) {
+		if (!supportsEnhancedOverlay()) {
 			return;
 		}
 		final RtsKeyBinding binding = view.binding();
 		if (RtsKeyBinding.TOGGLE_LR.equals(binding.action)) {
+			if (this.scheme != ControlScheme.RTS) {
+				hint("当前模式自动处理左右键，L/R 仅 RTS 生效");
+				return;
+			}
 			this.state.toggleRightButton();
 			refreshKeyLabels();
 			return;
@@ -1077,14 +1100,14 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	private void deleteKey(final RtsKeyBinding key) {
-		this.state.layout().remove(key);
+		activeLayout().remove(key);
 		deselectKey();
 		syncKeys();
 		saveLayout();
 	}
 
 	private void duplicateKey(final RtsKeyBinding key) {
-		final RtsKeyBinding copy = this.state.layout().duplicate(key);
+		final RtsKeyBinding copy = activeLayout().duplicate(key);
 		syncKeys();
 		final RtsKeyView view = viewOf(copy);
 		if (view != null) {
@@ -1180,7 +1203,7 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	private void addKey() {
-		final RtsKeyLayout layout = this.state.layout();
+		final RtsKeyLayout layout = activeLayout();
 		final RtsKeyBinding key = new RtsKeyBinding("key-" + System.nanoTime(), "Q", RtsKeyBinding.KEY_PREFIX + "Q",
 				0.5f, 0.5f, 46, false);
 		layout.add(key);
@@ -1242,7 +1265,7 @@ final class RtsOverlay extends FrameLayout {
 		this.keyLayer.setVisibility(VISIBLE);
 		this.toolbar.setVisibility(VISIBLE);
 		this.toolbar.setSelection(false);
-		this.toolbar.setPlanName(this.state.activeLayoutName());
+		this.toolbar.setPlanName(activeLayoutName());
 		this.toolbar.setHistory(!this.undoHistory.isEmpty(), !this.redoHistory.isEmpty());
 		this.keyViews.forEach(view -> view.setEditing(true));
 		positionToolbar();
@@ -1905,9 +1928,12 @@ final class RtsOverlay extends FrameLayout {
 					new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
 			if (this.scheme == ControlScheme.RPG) {
+				this.lockBox = buildLockBox();
 				addGroup(group("RPG 快捷控制台", "rpg", false,
 						summary,
+						this.lockBox,
 						primaryButton("✎ 编辑 RPG 布局（含键盘钮与视距预设）", v -> enterRpgLayoutEditor()),
+						primaryButton("✎ 编辑自定义按键层（RPG 独立）", v -> enterEditMode()),
 						toggleRow("技能与物品快捷施法", this.state.rpgQuickCast(), value -> {
 							this.state.setRpgQuickCast(value);
 							scheduleSave();
@@ -1940,7 +1966,7 @@ final class RtsOverlay extends FrameLayout {
 						summary,
 						mouseRow(),
 						this.lockBox,
-						primaryButton("✎ 编辑自定义按键层", v -> enterEditMode())), false);
+						primaryButton("✎ 编辑自定义按键层（RTS 独立）", v -> enterEditMode())), false);
 			}
 			else if (this.scheme == ControlScheme.MOBA) {
 				final String[] priorities = { "距离最近", "血量比例最低", "当前血量最低" };
@@ -1954,8 +1980,11 @@ final class RtsOverlay extends FrameLayout {
 						note(getContext().getString(R.string.options_moba_note))), false);
 			}
 			else if (this.scheme == ControlScheme.AUTO_LR) {
+				this.lockBox = buildLockBox();
 				addGroup(group("智能自动左右键速览", "auto", false,
 						summary,
+						this.lockBox,
+						primaryButton("✎ 编辑自定义按键层（自动独立）", v -> enterEditMode()),
 						note("空地/敌方/资源自动右键；己方与商店自动左键；短停顿后拖动拉框选；小地图长按跨屏行军；双指轻触取消。")), false);
 			}
 			else {
@@ -2071,16 +2100,7 @@ final class RtsOverlay extends FrameLayout {
 											options.save();
 										})))), false);
 
-				addGroup(group("战场信息显示", "image", false,
-						twoColRow(
-								compactToggleTile("全部单位血条", this.state.rpgHealthBars(), value -> {
-										this.state.setRpgHealthBars(value);
-										scheduleSave();
-									}),
-								compactToggleTile("伤害飘字", this.state.rpgDamageFloatText(), value -> {
-									this.state.setRpgDamageFloatText(value);
-									scheduleSave();
-								})),
+				addGroup(group("RPG 专属信息与布局", "image", false,
 						twoColRow(
 								compactToggleTile("小地图敌人", this.state.rpgMinimapEnemies(), value -> {
 									this.state.setRpgMinimapEnemies(value);
@@ -2090,7 +2110,6 @@ final class RtsOverlay extends FrameLayout {
 										options.save();
 									});
 								}),
-
 								compactToggleTile("隐藏多面板", this.state.rpgMultiboardHidden(), value -> {
 									this.state.setRpgMultiboardHidden(value);
 									scheduleSave();
@@ -2101,64 +2120,57 @@ final class RtsOverlay extends FrameLayout {
 									scheduleSave();
 								}),
 								compactActionTile("✎ 编辑布局与键位", v -> enterRpgLayoutEditor())),
-						twoColRow(
-								compactActionTile("血条颜色设置 · 实时预览", v -> showRpgHealthBarColors()), null)), false);
+						note("血条与伤害飘字设置已移至「显示」页签（三模式独立）。")), false);
+				addCustomKeyGroups(false);
 			}
 			else if (this.scheme == ControlScheme.MOBA) {
 				buildMobaSettings();
 			}
 			else if (this.scheme == ControlScheme.AUTO_LR) {
-				addGroup(group("智能自动左右键规则", "auto", false,
+				addCustomKeyGroups(false);
+				addNativeSimplifyGroup();
+				addGroup(group("智能自动左右键规则", "auto", true,
 						note("单指轻点自动识别左右键：空地纯右键移动/设集结点，敌方/资源/物品/可交互目标右键下令，己方单位与商店左键选中。\n"
 								+ "单指滑动移屏；原地短停顿后拖动拉框选，停顿直接松手触发强制左键查看。\n"
 								+ "小地图短按切视角、长按跨屏右键行军；双指轻触取消指令或兜底右键。")), false);
 			}
 			else if (this.scheme == ControlScheme.RTS) {
-				this.lockBox = buildLockBox();
-				addGroup(group("RTS 自定义按键层", "keyboard", false,
-						mouseRow(),
-						this.lockBox,
-						toggleRow("显示按键层", this.state.keyLayerVisible(), value -> {
-							this.state.setKeyLayerVisible(value);
-							updateKeyLayerVisibility();
-							scheduleSave();
-						}),
-						layoutRow(),
-						primaryButton("✎ 编辑按键布局", v -> enterEditMode())), false);
-				addGroup(group("原生界面精简", "shield", false,
-						toggleRow("隐藏原生编队条", !this.state.groupBarVisible(), hidden -> {
-							this.state.setGroupBarVisible(!hidden);
-							this.listener.onStateChanged();
-							scheduleSave();
-						}),
-						toggleRow("隐藏原生 Shift 键", !this.state.shiftVisible(), hidden -> {
-							this.state.setShiftVisible(!hidden);
-							this.listener.onStateChanged();
-							scheduleSave();
-						})), false);
-				addGroup(group("方案导入导出", "up", true, exportRow(),
-						note("导出的文件在 Download/Warsmash/rts，也会复制到剪贴板")), false);
+				addCustomKeyGroups(true);
+				addNativeSimplifyGroup();
 			}
 			else {
 				addGroup(group(schemeShortName(this.scheme) + "辅助选项", "keyboard", false,
-						toggleRow("显示辅助按键层", this.state.keyLayerVisible(), value -> {
-							this.state.setKeyLayerVisible(value);
+						toggleRow("显示辅助按键层", this.state.keyLayerVisible(this.scheme), value -> {
+							this.state.setKeyLayerVisible(this.scheme, value);
 							updateKeyLayerVisibility();
 							scheduleSave();
 						}),
-						toggleRow("隐藏原生编队条", !this.state.groupBarVisible(), hidden -> {
-							this.state.setGroupBarVisible(!hidden);
+						toggleRow("隐藏原生编队条", !this.state.groupBarVisible(this.scheme), hidden -> {
+							this.state.setGroupBarVisible(this.scheme, !hidden);
 							this.listener.onStateChanged();
 							scheduleSave();
 						}),
-						toggleRow("隐藏原生 Shift 键", !this.state.shiftVisible(), hidden -> {
-							this.state.setShiftVisible(!hidden);
+						toggleRow("隐藏原生 Shift 键", !this.state.shiftVisible(this.scheme), hidden -> {
+							this.state.setShiftVisible(this.scheme, !hidden);
 							this.listener.onStateChanged();
 							scheduleSave();
 						})), false);
 			}
 		}
 		else {
+			if (supportsEnhancedOverlay()) {
+				final ControlScheme current = this.scheme;
+				addGroup(group("血条板块（" + schemeShortName(current) + " 独立）", "image", false,
+						toggleRow("全部单位血条", this.state.healthBars(current), value -> {
+							this.state.setHealthBars(current, value);
+							scheduleSave();
+						}),
+						toggleRow("伤害飘字", this.state.damageFloatText(current), value -> {
+							this.state.setDamageFloatText(current, value);
+							scheduleSave();
+						}),
+						primaryButton("血条颜色设置 · 实时预览", v -> showRpgHealthBarColors())), false);
+			}
 			addGroup(group("画面与震动（全模式通用）", "image", false,
 					choicesRow("画面比例", RtsOverlayState.ASPECT_NAMES,
 							this.state.aspect(), choice -> {
@@ -2173,6 +2185,38 @@ final class RtsOverlay extends FrameLayout {
 							}),
 					primaryButton("↺ 恢复默认视野与滑屏手感", v -> resetTuning())), false);
 		}
+	}
+
+	private void addCustomKeyGroups(final boolean includeMouseRow) {
+		final ControlScheme current = this.scheme;
+		this.lockBox = buildLockBox();
+		addGroup(group(schemeShortName(current) + " 自定义按键层（独立）", "keyboard", false,
+				includeMouseRow ? mouseRow() : null,
+				this.lockBox,
+				toggleRow("显示按键层", this.state.keyLayerVisible(current), value -> {
+					this.state.setKeyLayerVisible(current, value);
+					updateKeyLayerVisibility();
+					scheduleSave();
+				}),
+				layoutRow(),
+				primaryButton("✎ 编辑按键布局", v -> enterEditMode())), false);
+		addGroup(group("方案导入导出（" + schemeShortName(current) + " 独立）", "up", true, exportRow(),
+				note("导出的文件在 Download/Warsmash/rts，也会复制到剪贴板")), false);
+	}
+
+	private void addNativeSimplifyGroup() {
+		final ControlScheme current = this.scheme;
+		addGroup(group("原生界面精简（" + schemeShortName(current) + " 独立）", "shield", false,
+				toggleRow("隐藏原生编队条", !this.state.groupBarVisible(current), hidden -> {
+					this.state.setGroupBarVisible(current, !hidden);
+					this.listener.onStateChanged();
+					scheduleSave();
+				}),
+				toggleRow("隐藏原生 Shift 键", !this.state.shiftVisible(current), hidden -> {
+					this.state.setShiftVisible(current, !hidden);
+					this.listener.onStateChanged();
+					scheduleSave();
+				})), false);
 	}
 
 	private View schemeCardGrid() {
@@ -2369,7 +2413,7 @@ final class RtsOverlay extends FrameLayout {
 		final TextView name = textView("当前布局", TEXT, 13);
 		name.setPadding(px(7), 0, 0, 0);
 		row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-		row.addView(textView(this.state.activeLayoutName(), ACCENT, 13));
+		row.addView(textView(activeLayoutName(), ACCENT, 13));
 		final LinearLayout.LayoutParams chevron = new LinearLayout.LayoutParams(px(13), px(13));
 		chevron.leftMargin = px(3);
 		row.addView(new IconView(getContext(), "right", TEXT_DIM, true, 13), chevron);
@@ -2430,8 +2474,8 @@ final class RtsOverlay extends FrameLayout {
 
 	/** Writes the layout in force, or every layout, to Download/Warsmash/rts and offers to send it. */
 	private void exportLayouts(final boolean all) {
-		final String json = this.state.book().toJson(all);
-		final String name = all ? "全部方案" : this.state.activeLayoutName();
+		final String json = activeBook().toJson(all);
+		final String name = all ? "全部方案" : activeLayoutName();
 		final String fileName = RtsLayoutTransfer.fileName(name, all ? "all" : "one");
 		try {
 			final RtsLayoutTransfer.Export export = RtsLayoutTransfer.write(getContext(), json, fileName);
@@ -2477,12 +2521,12 @@ final class RtsOverlay extends FrameLayout {
 			hint("没有可导入的内容（" + source + "）");
 			return;
 		}
-		final int added = this.state.book().importText(text);
+		final int added = activeBook().importText(text);
 		if (added <= 0) {
 			hint("这段内容里没有可用的方案（" + source + "）");
 			return;
 		}
-		this.settings.saveBook(this.state.book());
+		this.settings.saveBook(this.scheme, activeBook());
 		syncKeys();
 		refreshPlanChip();
 		rebuildPanel();
@@ -2617,7 +2661,7 @@ final class RtsOverlay extends FrameLayout {
 			hint("这个图标已经不在了");
 			return;
 		}
-		for (final RtsKeyBinding key : this.state.layout().keys()) {
+		for (final RtsKeyBinding key : activeLayout().keys()) {
 			boolean touched = false;
 			if (icon.equals(key.icon)) {
 				key.icon = "";
@@ -2650,7 +2694,7 @@ final class RtsOverlay extends FrameLayout {
 	private final RtsLayoutDialogs.Host layoutHost = new RtsLayoutDialogs.Host() {
 		@Override
 		public RtsLayoutBook book() {
-			return RtsOverlay.this.state.book();
+			return RtsOverlay.this.activeBook();
 		}
 
 		@Override
@@ -2660,7 +2704,7 @@ final class RtsOverlay extends FrameLayout {
 
 		@Override
 		public void layoutChanged() {
-			RtsOverlay.this.settings.saveBook(RtsOverlay.this.state.book());
+			RtsOverlay.this.settings.saveBook(RtsOverlay.this.scheme, RtsOverlay.this.activeBook());
 			RtsOverlay.this.refreshPlanChip();
 			RtsOverlay.this.buildPanel();
 			if (RtsOverlay.this.panelOpen) {
@@ -2680,29 +2724,29 @@ final class RtsOverlay extends FrameLayout {
 
 	/** Switches the layout in force, letting go of every key first so nothing stays held across the change. */
 	private void selectLayout(final String id) {
-		if (id.equals(this.state.book().activeId())) {
+		if (id.equals(activeBook().activeId())) {
 			deselectKey();
 			return;
 		}
 		releaseAll();
 		deselectKey();
-		if (!this.state.selectLayout(id)) {
+		if (!this.state.selectLayout(this.scheme, id)) {
 			return;
 		}
 		syncKeys();
 		forgetHistory();
-		this.settings.saveBook(this.state.book());
+		this.settings.saveBook(this.scheme, activeBook());
 		refreshPlanChip();
 		buildPanel();
 		if (this.panelOpen) {
 			openPanelLayout();
 		}
-		hint("已切换布局：" + this.state.activeLayoutName());
+		hint("已切换布局：" + activeLayoutName());
 	}
 
 	private void refreshPlanChip() {
 		if (this.toolbar != null) {
-			this.toolbar.setPlanName(this.state.activeLayoutName());
+			this.toolbar.setPlanName(activeLayoutName());
 		}
 	}
 
@@ -2790,7 +2834,7 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	private void showRpgHealthBarColors() {
-		new RpgHealthBarEditor(getContext(), this.state, this::scheduleSave).show();
+		new RpgHealthBarEditor(getContext(), this.state, this.scheme, RpgHealthBarPalette.OWN, this::scheduleSave).show();
 	}
 	private LinearLayout compactSegmentChoicesRow(final String label, final String[] names, final int selected,
 			final IntSink sink) {

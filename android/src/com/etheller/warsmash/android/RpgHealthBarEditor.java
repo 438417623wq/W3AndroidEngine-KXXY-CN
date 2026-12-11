@@ -17,6 +17,7 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.input.touch.RpgHealthBarPalette;
 import com.etheller.warsmash.input.touch.RtsOverlayState;
 
@@ -28,9 +29,12 @@ final class RpgHealthBarEditor {
 	private static final int[] SWATCHES = { 0xFFE53935, 0xFFFF8F00, 0xFFFFD600, 0xFF43A047, 0xFF00ACC1,
 			0xFF1E88E5, 0xFF8E24AA, 0xFFE91E63, 0xFFFFFFFF, 0xFF202124, 0xFF8D6E63, 0xFF90A4AE };
 	private static final String[] GROUP_NAMES = { "己方", "敌方", "中立", "敌方面板" };
+	private static final String[] WORLD_GROUP_NAMES = { "己方", "敌方", "中立" };
 	private static final String[] STOP_NAMES = { "低血量", "半血", "高血量" };
 	private final Context context;
 	private final RtsOverlayState state;
+	private final ControlScheme scheme;
+	private final String[] activeGroupNames;
 	private final Runnable onChanged;
 	private int group;
 	private int stop;
@@ -49,16 +53,33 @@ final class RpgHealthBarEditor {
 	private Dialog dialog;
 
 	RpgHealthBarEditor(final Context context, final RtsOverlayState state, final Runnable onChanged) {
-		this(context, state, RpgHealthBarPalette.OWN, onChanged);
+		this(context, state, ControlScheme.RPG, RpgHealthBarPalette.OWN, onChanged);
 	}
 
 	RpgHealthBarEditor(final Context context, final RtsOverlayState state, final int initialGroup,
 			final Runnable onChanged) {
+		this(context, state, ControlScheme.RPG, initialGroup, onChanged);
+	}
+
+	RpgHealthBarEditor(final Context context, final RtsOverlayState state, final ControlScheme scheme,
+			final int initialGroup, final Runnable onChanged) {
 		this.context = context;
 		this.state = state;
-		this.group = (initialGroup >= 0 && initialGroup < RpgHealthBarPalette.GROUP_COUNT) ? initialGroup
+		this.scheme = (scheme == null) ? ControlScheme.RPG : scheme;
+		this.activeGroupNames = (this.scheme == ControlScheme.RPG) ? GROUP_NAMES : WORLD_GROUP_NAMES;
+		this.group = (initialGroup >= 0 && initialGroup < this.activeGroupNames.length) ? initialGroup
 				: RpgHealthBarPalette.OWN;
 		this.onChanged = onChanged;
+	}
+
+	private String schemeTitleSuffix() {
+		if (this.scheme == ControlScheme.RTS) {
+			return "（RTS 独立）";
+		}
+		if (this.scheme == ControlScheme.AUTO_LR) {
+			return "（智能左右键独立）";
+		}
+		return "（RPG 独立）";
 	}
 
 	void show() {
@@ -70,7 +91,7 @@ final class RpgHealthBarEditor {
 		card.setElevation(dp(12));
 		final LinearLayout header = new LinearLayout(this.context);
 		header.setGravity(Gravity.CENTER_VERTICAL);
-		final TextView title = label("血条颜色设置");
+		final TextView title = label("血条颜色设置" + schemeTitleSuffix());
 		title.setTextSize(16);
 		title.setTypeface(null, android.graphics.Typeface.BOLD);
 		header.addView(title, new LinearLayout.LayoutParams(0, dp(44), 1f));
@@ -115,7 +136,7 @@ final class RpgHealthBarEditor {
 		this.content = new LinearLayout(this.context);
 		this.content.setOrientation(LinearLayout.VERTICAL);
 		this.content.setPadding(dp(18), dp(4), dp(18), dp(14));
-		rowTabs(GROUP_NAMES, this.group, index -> { this.group = index; loadColor(); refresh(); });
+		rowTabs(this.activeGroupNames, this.group, index -> { this.group = index; loadColor(); refresh(); });
 		this.preview = new LinearLayout(this.context);
 		this.preview.setOrientation(LinearLayout.HORIZONTAL);
 		this.preview.setGravity(Gravity.CENTER_VERTICAL);
@@ -185,7 +206,7 @@ final class RpgHealthBarEditor {
 			final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(42), 1f);
 			lp.setMargins(dp(2), dp(3), dp(2), dp(3)); row.addView(tab, lp);
 		}
-		if (names == GROUP_NAMES) this.groupTabs = tabs; else this.stopTabs = tabs;
+		if (names == this.activeGroupNames) this.groupTabs = tabs; else this.stopTabs = tabs;
 		this.content.addView(row);
 	}
 
@@ -211,9 +232,9 @@ final class RpgHealthBarEditor {
 
 	private void refresh() {
 		if (this.content == null) return;
-		final int low = this.state.rpgHealthBarColor(this.group, RpgHealthBarPalette.LOW);
-		final int mid = this.state.rpgHealthBarColor(this.group, RpgHealthBarPalette.MID);
-		final int high = this.state.rpgHealthBarColor(this.group, RpgHealthBarPalette.HIGH);
+		final int low = this.state.healthBarColor(this.scheme, this.group, RpgHealthBarPalette.LOW);
+		final int mid = this.state.healthBarColor(this.scheme, this.group, RpgHealthBarPalette.MID);
+		final int high = this.state.healthBarColor(this.scheme, this.group, RpgHealthBarPalette.HIGH);
 		final GradientDrawable gradient = new GradientDrawable(Orientation.LEFT_RIGHT, new int[] { low, mid, high });
 		gradient.setCornerRadius(dp(8));
 		this.preview.setBackground(gradient);
@@ -226,7 +247,7 @@ final class RpgHealthBarEditor {
 	}
 
 	private void loadColor() {
-		this.color = this.state.rpgHealthBarColor(this.group, this.stop);
+		this.color = this.state.healthBarColor(this.scheme, this.group, this.stop);
 		Color.colorToHSV(this.color, this.hsv);
 		this.syncing = true;
 		if (this.hueBar != null) this.hueBar.setProgress(Math.round(this.hsv[0]));
@@ -238,7 +259,7 @@ final class RpgHealthBarEditor {
 
 	private void setColor(final int color) {
 		this.color = color | 0xFF000000;
-		this.state.setRpgHealthBarColor(this.group, this.stop, this.color);
+		this.state.setHealthBarColor(this.scheme, this.group, this.stop, this.color);
 		this.onChanged.run();
 		Color.colorToHSV(this.color, this.hsv);
 		this.syncing = true;
@@ -251,7 +272,7 @@ final class RpgHealthBarEditor {
 	}
 
 	private void preset(final int[] colors) {
-		for (int i = 0; i < 3; i++) this.state.setRpgHealthBarColor(this.group, i, colors[i]);
+		for (int i = 0; i < 3; i++) this.state.setHealthBarColor(this.scheme, this.group, i, colors[i]);
 		loadColor(); refresh(); this.onChanged.run();
 	}
 	private void button(final LinearLayout row, final String text, final Runnable run) {

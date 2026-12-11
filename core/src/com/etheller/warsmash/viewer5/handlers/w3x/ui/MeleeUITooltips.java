@@ -17,6 +17,7 @@ import com.badlogic.gdx.utils.viewport.Viewport;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.input.touch.VirtualCursor;
 import com.etheller.warsmash.input.touch.RpgHealthBarPalette;
@@ -551,14 +552,35 @@ final class MeleeUITooltips {
 		final float lifeRatioRemaining = this.ui.unitView.lifeRatio();
 		positionStatusBar(simpleStatusBarFrame, unit, alpha, lifeRatioRemaining,
 				Math.min(1.0f, 2.0f - (lifeRatioRemaining * 2)), Math.min(1.0f, lifeRatioRemaining * 2), 0, 0);
-		if ((unit instanceof RenderUnit) && (this.ui.rpg != null)) {
-			final Integer color = this.ui.rpg.rpgHealthBarColor(((RenderUnit) unit).getSimulationUnit(),
-					lifeRatioRemaining);
+		if (unit instanceof RenderUnit) {
+			final Integer color = customHealthBarColor(((RenderUnit) unit).getSimulationUnit(), lifeRatioRemaining);
 			if (color != null) {
 				simpleStatusBarFrame.getBarFrame().setColor(((color >>> 16) & 0xFF) / 255f,
 						((color >>> 8) & 0xFF) / 255f, (color & 0xFF) / 255f, alpha);
 			}
 		}
+	}
+
+	private Integer customHealthBarColor(final CUnit unit, final float healthFraction) {
+		final TouchInputRouter router = TouchInputRouter.installedRouter();
+		final ControlScheme scheme = (router == null) ? null : router.scheme();
+		if (!RtsOverlayState.supportsEnhancedOverlay(scheme) || (unit == null) || (this.ui.localPlayer == null)) {
+			return null;
+		}
+		if (scheme == ControlScheme.RPG) {
+			return (this.ui.rpg == null) ? null : this.ui.rpg.rpgHealthBarColor(unit, healthFraction);
+		}
+		final RtsOverlayState state = RtsOverlayState.get();
+		final CSimulation game = this.ui.war3MapViewer.simulation;
+		final int owner = unit.getPlayerIndex();
+		final int localIndex = this.ui.localPlayer.getId();
+		final int group = RpgHealthBarPalette.groupForOwner(owner, localIndex, owner == localIndex,
+				game.isNeutralPlayer(owner), game.isNeutralAggressive(owner),
+				game.getPlayer(localIndex).hasAlliance(owner,
+						com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceType.PASSIVE));
+		return RpgHealthBarPalette.colorAt(state.healthBarColor(scheme, group, RpgHealthBarPalette.LOW),
+				state.healthBarColor(scheme, group, RpgHealthBarPalette.MID),
+				state.healthBarColor(scheme, group, RpgHealthBarPalette.HIGH), healthFraction);
 	}
 
 	void positionManaBar(final SimpleStatusBarFrame simpleStatusBarFrame, final RenderUnit unit,

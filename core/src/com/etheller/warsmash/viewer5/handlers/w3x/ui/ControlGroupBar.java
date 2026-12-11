@@ -205,18 +205,24 @@ final class ControlGroupBar {
 		return this.shift[1];
 	}
 
-	/** The RTS overlay may take the whole column away, so its own keys can sit on the right edge instead. */
-	private static boolean rtsMode() {
+	/** RTS and Auto-LR overlays may hide the native column so custom keys can sit on the edge instead. */
+	private static ControlScheme overlayHideScheme() {
 		final TouchInputRouter router = TouchInputRouter.installedRouter();
-		return (router != null) && (router.scheme() == ControlScheme.RTS);
+		if (router == null) {
+			return null;
+		}
+		final ControlScheme scheme = router.scheme();
+		return ((scheme == ControlScheme.RTS) || (scheme == ControlScheme.AUTO_LR)) ? scheme : null;
 	}
 
 	private static boolean barHidden() {
-		return rtsMode() && !RtsOverlayState.get().groupBarVisible();
+		final ControlScheme scheme = overlayHideScheme();
+		return (scheme != null) && !RtsOverlayState.get().groupBarVisible(scheme);
 	}
 
 	private static boolean shiftHidden() {
-		return rtsMode() && !RtsOverlayState.get().shiftVisible();
+		final ControlScheme scheme = overlayHideScheme();
+		return (scheme != null) && !RtsOverlayState.get().shiftVisible(scheme);
 	}
 
 	/**

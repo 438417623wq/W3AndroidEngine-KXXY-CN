@@ -41,8 +41,41 @@ public final class RtsOverlayState {
 
 	private static final RtsOverlayState INSTANCE = new RtsOverlayState();
 
+	/** Per-mode independent overlay configuration (RTS, RPG, AUTO_LR never share layouts, health bars, or damage text). */
+	private static final class ModeProfile {
+		volatile boolean groupBarVisible = true;
+		volatile boolean shiftVisible = true;
+		volatile boolean keyLayerVisible;
+		volatile RtsLayoutBook book = RtsLayoutBook.fresh();
+		volatile boolean damageFloatText = true;
+		volatile boolean healthBars = true;
+		final int[][] healthBarColors = copyRpgHealthBarDefaults();
+
+		ModeProfile(final boolean defaultKeyLayerVisible) {
+			this.keyLayerVisible = defaultKeyLayerVisible;
+		}
+	}
+
+	public static boolean supportsEnhancedOverlay(final ControlScheme scheme) {
+		return (scheme == ControlScheme.RTS) || (scheme == ControlScheme.RPG) || (scheme == ControlScheme.AUTO_LR);
+	}
+
 	public static RtsOverlayState get() {
 		return INSTANCE;
+	}
+
+	private final ModeProfile rtsProfile = new ModeProfile(true);
+	private final ModeProfile rpgProfile = new ModeProfile(false);
+	private final ModeProfile autoLrProfile = new ModeProfile(true);
+
+	private ModeProfile profileFor(final ControlScheme scheme) {
+		if (scheme == ControlScheme.RPG) {
+			return this.rpgProfile;
+		}
+		if (scheme == ControlScheme.AUTO_LR) {
+			return this.autoLrProfile;
+		}
+		return this.rtsProfile;
 	}
 
 	private volatile float panSpeed = 1f;
@@ -52,10 +85,6 @@ public final class RtsOverlayState {
 	private volatile int renderScalePercent = 100;
 	private volatile int hapticLevel = 2;
 	private volatile boolean rightButton;
-	private volatile boolean groupBarVisible = true;
-	private volatile boolean shiftVisible = true;
-	private volatile boolean keyLayerVisible = true;
-	private volatile RtsLayoutBook book = RtsLayoutBook.fresh();
 	private volatile Runnable feedback;
 	private volatile float rpgJoystickScale = DEFAULT_RPG_JOYSTICK_SCALE;
 	private volatile float rpgJoystickDeadzone = DEFAULT_RPG_JOYSTICK_DEADZONE;
@@ -69,9 +98,6 @@ public final class RtsOverlayState {
 	private volatile boolean rpgInventoryCollapsed = false;
 	private volatile boolean rpgSkillsHidden = false;
 	private volatile boolean rpgDefaultCameraLocked = true;
-	private volatile boolean rpgDamageFloatText = true;
-	private volatile boolean rpgHealthBars = true;
-	private final int[][] rpgHealthBarColors = copyRpgHealthBarDefaults();
 	private volatile boolean rpgMinimapEnemies = true;
 	private volatile boolean rpgPreciseAttack = true;
 	private volatile float[] rpgZoomPresets = DEFAULT_RPG_ZOOM_PRESETS.clone();
@@ -160,53 +186,101 @@ public final class RtsOverlayState {
 	}
 
 	public boolean groupBarVisible() {
-		return this.groupBarVisible;
+		return groupBarVisible(ControlScheme.RTS);
 	}
 
 	public void setGroupBarVisible(final boolean visible) {
-		this.groupBarVisible = visible;
+		setGroupBarVisible(ControlScheme.RTS, visible);
+	}
+
+	public boolean groupBarVisible(final ControlScheme scheme) {
+		return profileFor(scheme).groupBarVisible;
+	}
+
+	public void setGroupBarVisible(final ControlScheme scheme, final boolean visible) {
+		profileFor(scheme).groupBarVisible = visible;
 	}
 
 	public boolean shiftVisible() {
-		return this.shiftVisible;
+		return shiftVisible(ControlScheme.RTS);
 	}
 
 	public void setShiftVisible(final boolean visible) {
-		this.shiftVisible = visible;
+		setShiftVisible(ControlScheme.RTS, visible);
+	}
+
+	public boolean shiftVisible(final ControlScheme scheme) {
+		return profileFor(scheme).shiftVisible;
+	}
+
+	public void setShiftVisible(final ControlScheme scheme, final boolean visible) {
+		profileFor(scheme).shiftVisible = visible;
 	}
 
 	public boolean keyLayerVisible() {
-		return this.keyLayerVisible;
+		return keyLayerVisible(ControlScheme.RTS);
 	}
 
 	public void setKeyLayerVisible(final boolean visible) {
-		this.keyLayerVisible = visible;
+		setKeyLayerVisible(ControlScheme.RTS, visible);
+	}
+
+	public boolean keyLayerVisible(final ControlScheme scheme) {
+		return profileFor(scheme).keyLayerVisible;
+	}
+
+	public void setKeyLayerVisible(final ControlScheme scheme, final boolean visible) {
+		profileFor(scheme).keyLayerVisible = visible;
 	}
 
 	public RtsKeyLayout layout() {
-		return this.book.activeLayout();
+		return layout(ControlScheme.RTS);
+	}
+
+	public RtsKeyLayout layout(final ControlScheme scheme) {
+		return profileFor(scheme).book.activeLayout();
 	}
 
 	/** Replaces what the active layout holds, keeping the other layouts of the book untouched. */
 	public void setLayout(final RtsKeyLayout layout) {
-		this.book.active().setLayout((layout == null) ? RtsKeyLayout.defaultLayout() : layout);
+		setLayout(ControlScheme.RTS, layout);
+	}
+
+	public void setLayout(final ControlScheme scheme, final RtsKeyLayout layout) {
+		profileFor(scheme).book.active().setLayout((layout == null) ? RtsKeyLayout.defaultLayout() : layout);
 	}
 
 	public RtsLayoutBook book() {
-		return this.book;
+		return book(ControlScheme.RTS);
+	}
+
+	public RtsLayoutBook book(final ControlScheme scheme) {
+		return profileFor(scheme).book;
 	}
 
 	public void setBook(final RtsLayoutBook book) {
-		this.book = (book == null) ? RtsLayoutBook.fresh() : book;
+		setBook(ControlScheme.RTS, book);
+	}
+
+	public void setBook(final ControlScheme scheme, final RtsLayoutBook book) {
+		profileFor(scheme).book = (book == null) ? RtsLayoutBook.fresh() : book;
 	}
 
 	/** @return whether the book knew that layout; the active one then changes at once */
 	public boolean selectLayout(final String id) {
-		return this.book.select(id);
+		return selectLayout(ControlScheme.RTS, id);
+	}
+
+	public boolean selectLayout(final ControlScheme scheme, final String id) {
+		return profileFor(scheme).book.select(id);
 	}
 
 	public String activeLayoutName() {
-		return this.book.active().name();
+		return activeLayoutName(ControlScheme.RTS);
+	}
+
+	public String activeLayoutName(final ControlScheme scheme) {
+		return profileFor(scheme).book.active().name();
 	}
 
 	/** A short shake the platform may give when a gesture changes state; harmless when the platform sets none. */
@@ -319,33 +393,58 @@ public final class RtsOverlayState {
 	}
 
 	public boolean rpgDamageFloatText() {
-		return this.rpgDamageFloatText;
+		return damageFloatText(ControlScheme.RPG);
 	}
 
 	public void setRpgDamageFloatText(final boolean enabled) {
-		this.rpgDamageFloatText = enabled;
+		setDamageFloatText(ControlScheme.RPG, enabled);
+	}
+
+	public boolean damageFloatText(final ControlScheme scheme) {
+		return profileFor(scheme).damageFloatText;
+	}
+
+	public void setDamageFloatText(final ControlScheme scheme, final boolean enabled) {
+		profileFor(scheme).damageFloatText = enabled;
 	}
 
 	public boolean rpgHealthBars() {
-		return this.rpgHealthBars;
+		return healthBars(ControlScheme.RPG);
 	}
 
 	public void setRpgHealthBars(final boolean enabled) {
-		this.rpgHealthBars = enabled;
+		setHealthBars(ControlScheme.RPG, enabled);
+	}
+
+	public boolean healthBars(final ControlScheme scheme) {
+		return profileFor(scheme).healthBars;
+	}
+
+	public void setHealthBars(final ControlScheme scheme, final boolean enabled) {
+		profileFor(scheme).healthBars = enabled;
 	}
 
 	public int rpgHealthBarColor(final int group, final int stop) {
+		return healthBarColor(ControlScheme.RPG, group, stop);
+	}
+
+	public synchronized void setRpgHealthBarColor(final int group, final int stop, final int color) {
+		setHealthBarColor(ControlScheme.RPG, group, stop, color);
+	}
+
+	public int healthBarColor(final ControlScheme scheme, final int group, final int stop) {
 		if ((group < 0) || (group >= RpgHealthBarPalette.GROUP_COUNT) || (stop < 0)
 				|| (stop >= RpgHealthBarPalette.STOP_COUNT)) {
 			return 0xFFFFFFFF;
 		}
-		return this.rpgHealthBarColors[group][stop];
+		return profileFor(scheme).healthBarColors[group][stop];
 	}
 
-	public synchronized void setRpgHealthBarColor(final int group, final int stop, final int color) {
+	public synchronized void setHealthBarColor(final ControlScheme scheme, final int group, final int stop,
+			final int color) {
 		if ((group >= 0) && (group < RpgHealthBarPalette.GROUP_COUNT) && (stop >= 0)
 				&& (stop < RpgHealthBarPalette.STOP_COUNT)) {
-			this.rpgHealthBarColors[group][stop] = color | 0xFF000000;
+			profileFor(scheme).healthBarColors[group][stop] = color | 0xFF000000;
 		}
 	}
 

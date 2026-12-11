@@ -1184,14 +1184,20 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 			this.dragSelectPreviewUnits = this.dragSelectPreviewUnitsUpcoming;
 			this.dragSelectPreviewUnitsUpcoming = temp;
 		}
-		if (!scoreScreenShown && (currentControlScheme() == com.etheller.warsmash.input.touch.ControlScheme.RPG)) {
-			if ((this.rpg != null) && this.rpg.isActive() && RtsOverlayState.get().rpgHealthBars()) {
+		final com.etheller.warsmash.input.touch.ControlScheme activeScheme = currentControlScheme();
+		if (!scoreScreenShown && (activeScheme == com.etheller.warsmash.input.touch.ControlScheme.RPG)) {
+			if ((this.rpg != null) && this.rpg.isActive() && RtsOverlayState.get().healthBars(activeScheme)) {
 				this.tooltips.showStatusBars(true);
 			}
 		}
 		else if (this.consoleUI.isVisible() && !scoreScreenShown && !mobileControlsActive()) {
-			// Alt shows every bar, or hides them when the option shows them always; the heroes' stay either way.
-			this.tooltips.showStatusBars(GameOptions.get().isAlwaysShowStatusBars() != MeleeUIInput.isAltDown());
+			if (RtsOverlayState.supportsEnhancedOverlay(activeScheme)) {
+				this.tooltips.showStatusBars(RtsOverlayState.get().healthBars(activeScheme) != MeleeUIInput.isAltDown());
+			}
+			else {
+				// Alt shows every bar, or hides them when the option shows them always; the heroes' stay either way.
+				this.tooltips.showStatusBars(GameOptions.get().isAlwaysShowStatusBars() != MeleeUIInput.isAltDown());
+			}
 		}
 		for (int i = this.hpBarFrameIndex; i < this.hpBarFrames.size(); i++) {
 			this.hpBarFrames.get(i).setVisible(false);
@@ -1489,9 +1495,10 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		this.timeIndicator.setFrameByRatio(this.war3MapViewer.simulation.getGameTimeOfDay()
 				/ this.war3MapViewer.simulation.getGameplayConstants().getGameDayHours());
 		for (final TextTag textTag : this.war3MapViewer.textTags) {
+			final com.etheller.warsmash.input.touch.ControlScheme tagScheme = currentControlScheme();
 			if (textTag.isVisible() && textTag.isShownTo(this.war3MapViewer.getLocalPlayerIndex())
-					&& shouldRenderTextTag(textTag, currentControlScheme(),
-							com.etheller.warsmash.input.touch.RtsOverlayState.get().rpgDamageFloatText())) {
+					&& shouldRenderTextTag(textTag, tagScheme,
+							com.etheller.warsmash.input.touch.RtsOverlayState.get().damageFloatText(tagScheme))) {
 				this.war3MapViewer.worldScene.camera.worldToScreen(screenCoordsVector, textTag.getPosition());
 				if (this.war3MapViewer.worldScene.camera.rect.contains(screenCoordsVector.x,
 						(Gdx.graphics.getHeight() - screenCoordsVector.y))) {
@@ -1543,9 +1550,11 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		if (!textTag.isRpgOnly()) {
 			return true;
 		}
-		return (scheme == com.etheller.warsmash.input.touch.ControlScheme.RPG)
-				&& ((textTag.getConfigType() != com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.TextTagConfigType.DAMAGE)
-						|| rpgDamageEnabled);
+		if (textTag.getConfigType() == com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.TextTagConfigType.DAMAGE) {
+			return com.etheller.warsmash.input.touch.RtsOverlayState.supportsEnhancedOverlay(scheme)
+					&& rpgDamageEnabled;
+		}
+		return scheme == com.etheller.warsmash.input.touch.ControlScheme.RPG;
 	}
 
 	private int upperLayerStart() {

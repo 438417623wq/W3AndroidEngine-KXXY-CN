@@ -534,19 +534,29 @@ final class MeleeUIRpg {
 	}
 
 	Integer rpgHealthBarColor(final CUnit unit, final float healthFraction) {
+		final com.etheller.warsmash.input.touch.TouchInputRouter router =
+				com.etheller.warsmash.input.touch.TouchInputRouter.installedRouter();
+		final com.etheller.warsmash.input.touch.ControlScheme scheme = (router == null) ? null : router.scheme();
 		final RtsOverlayState state = RtsOverlayState.get();
-		if (!isActive() || !state.rpgHealthBars() || (unit == null) || (this.ui.localPlayer == null)) {
+		if (!RtsOverlayState.supportsEnhancedOverlay(scheme) || (unit == null) || (this.ui.localPlayer == null)) {
+			return null;
+		}
+		if ((scheme == com.etheller.warsmash.input.touch.ControlScheme.RPG)
+				&& (!isActive() || !state.healthBars(scheme))) {
 			return null;
 		}
 		final CSimulation game = this.ui.war3MapViewer.simulation;
 		final int owner = unit.getPlayerIndex();
 		final int localIndex = this.ui.localPlayer.getId();
-		final int group = RpgHealthBarPalette.groupForOwner(owner, localIndex, unit == controlledUnit(),
+		final boolean owned = (scheme == com.etheller.warsmash.input.touch.ControlScheme.RPG)
+				? (unit == controlledUnit())
+				: (owner == localIndex);
+		final int group = RpgHealthBarPalette.groupForOwner(owner, localIndex, owned,
 				game.isNeutralPlayer(owner), game.isNeutralAggressive(owner),
 				game.getPlayer(localIndex).hasAlliance(owner, CAllianceType.PASSIVE));
-		return RpgHealthBarPalette.colorAt(state.rpgHealthBarColor(group, RpgHealthBarPalette.LOW),
-				state.rpgHealthBarColor(group, RpgHealthBarPalette.MID),
-				state.rpgHealthBarColor(group, RpgHealthBarPalette.HIGH), healthFraction);
+		return RpgHealthBarPalette.colorAt(state.healthBarColor(scheme, group, RpgHealthBarPalette.LOW),
+				state.healthBarColor(scheme, group, RpgHealthBarPalette.MID),
+				state.healthBarColor(scheme, group, RpgHealthBarPalette.HIGH), healthFraction);
 	}
 
 	boolean showsMinimap() {
