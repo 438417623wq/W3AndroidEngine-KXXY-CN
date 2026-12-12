@@ -73,23 +73,36 @@ public class War3Map implements DataSource {
 	}
 
 	public War3Map(final DataSource dataSource, final String mapFileName) {
+		this(dataSource, mapFileName, false);
+	}
+
+	/**
+	 * Lightweight map open for catalog listing: streams on-disk archives directly without copying whole maps into RAM,
+	 * skips external mod map-override layers, and suppresses per-map language log spam.
+	 */
+	public static War3Map openForListing(final DataSource dataSource, final String mapFileName) {
+		return new War3Map(dataSource, mapFileName, true);
+	}
+
+	private War3Map(final DataSource dataSource, final String mapFileName, final boolean forListing) {
 		try {
 			// Slightly complex. Here's the theory:
-			// 1.) Copy map into RAM
-			// 2.) Setup a Data Source that will read assets
-			// from either the map or the game, giving the map priority.
+			// 1.) Open map archive (streaming from disk when listing or above IN_MEMORY_LIMIT)
+			// 2.) Setup a Data Source that will read assets from either the map or the game, giving the map priority.
 
 			// A mission of the custom campaign being played is in the campaign's own archive.
-			final DataSource campaign = War3Campaign.playingContents();
+			final DataSource campaign = forListing ? null : War3Campaign.playingContents();
 			this.campaignContentsDataSource = campaign;
 			final DataSource holder = (campaign != null) && campaign.has(mapFileName) ? campaign : dataSource;
 			if (!holder.has(mapFileName) && isUnpackedMap(holder, mapFileName)) {
 				open(dataSource, new UnpackedMapDataSource(holder, mapFileName));
-				logLanguage(mapFileName);
+				if (!forListing) {
+					logLanguage(mapFileName);
+				}
 				return;
 			}
 			final File onDisk = holder.fileOnDisk(mapFileName);
-			if ((onDisk != null) && (onDisk.length() > IN_MEMORY_LIMIT)) {
+			if ((onDisk != null) && (forListing || (onDisk.length() > IN_MEMORY_LIMIT))) {
 				this.internalMpqContentsDataSource = openFromFile(onDisk);
 			}
 			else {
@@ -99,10 +112,14 @@ public class War3Map implements DataSource {
 			this.mapContentsDataSource = LayeredDataSource.overMap(
 					localized(this.internalMpqContentsDataSource, GameLanguage.inGame()),
 					LayeredDataSource.graphicsOf(dataSource), GameLanguage.inGame());
-			this.baseDataSource = layered(dataSource, campaign, this.mapContentsDataSource);
+			this.baseDataSource = forListing
+					? new CompoundDataSource(Arrays.asList(dataSource, this.mapContentsDataSource))
+					: layered(dataSource, campaign, this.mapContentsDataSource);
 			this.dataSource = this.baseDataSource;
 			this.graphics = LayeredDataSource.graphicsOf(dataSource);
-			logLanguage(mapFileName);
+			if (!forListing) {
+				logLanguage(mapFileName);
+			}
 		}
 		catch (final IOException e) {
 			throw new RuntimeException(e);

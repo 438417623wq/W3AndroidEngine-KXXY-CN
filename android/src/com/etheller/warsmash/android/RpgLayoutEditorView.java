@@ -989,6 +989,11 @@ final class RpgLayoutEditorView extends FrameLayout {
 			this.moduleRects.put(RpgHudLayout.MOD_PASSIVE_BAR, new RectF(passiveBounds[0],
 					 h - passiveBounds[1] - passiveBounds[3], passiveBounds[0] + passiveBounds[2],
 					 h - passiveBounds[1]));
+			final float[] itemSkillBounds = new float[4];
+			l.itemSkillBarGeometry(w, h, itemSkillBounds);
+			this.moduleRects.put(RpgHudLayout.MOD_ITEM_SKILLS, new RectF(itemSkillBounds[0],
+					h - itemSkillBounds[1] - itemSkillBounds[3], itemSkillBounds[0] + itemSkillBounds[2],
+					h - itemSkillBounds[1]));
 			for (final String id : new String[] { RpgHudLayout.MOD_LEARN_BUTTON, RpgHudLayout.MOD_LEARN_BAR,
 					RpgHudLayout.MOD_LEARN_BADGE }) {
 				final float[] bounds = new float[4];
@@ -1194,6 +1199,25 @@ final class RpgLayoutEditorView extends FrameLayout {
 						canvas.drawRoundRect(bRect, px(3), px(3), this.boxFill);
 					}
 					this.textPaint.setTextAlign(Paint.Align.CENTER);
+					this.textPaint.setTextSize(px(11));
+				}
+				else if (RpgHudLayout.MOD_ITEM_SKILLS.equals(id)) {
+					final float[] orb = new float[3];
+					this.textPaint.setTextAlign(Paint.Align.CENTER);
+					for (int k = 0; k < RpgHudLayout.ITEM_SKILL_SLOT_COUNT; k++) {
+						RpgLayoutEditorView.this.layout.itemSkillCellGeometry(k, w, h, orb);
+						final float cx = orb[0];
+						final float cy = h - orb[1];
+						final float rad = orb[2];
+						this.boxFill.setColor(cfg.visible ? 0xCC12202B : 0x66401C20);
+						canvas.drawCircle(cx, cy, rad, this.boxFill);
+						this.boxStroke.setColor(sel ? GOLD : (cfg.visible ? 0xE64AD4DA : 0xCCE55353));
+						this.boxStroke.setPathEffect(null);
+						canvas.drawCircle(cx, cy, rad, this.boxStroke);
+						this.textPaint.setColor(cfg.visible ? 0xFFF2E6C4 : 0xFFFF9A9A);
+						this.textPaint.setTextSize(Math.max(px(7), rad * 0.56f));
+						canvas.drawText("物" + (k + 1), cx, cy + (this.textPaint.getTextSize() * 0.34f), this.textPaint);
+					}
 					this.textPaint.setTextSize(px(11));
 				}
 				else {

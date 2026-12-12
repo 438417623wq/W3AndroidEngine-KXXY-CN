@@ -36,6 +36,8 @@ public final class RpgHudLayout {
 	public static final String MOD_LEARN_BAR = "learnBar";
 	public static final String MOD_LEARN_BADGE = "learnBadge";
 	public static final String MOD_PASSIVE_BAR = "passiveBar";
+	public static final String MOD_ITEM_SKILLS = "itemSkills";
+	public static final int ITEM_SKILL_SLOT_COUNT = 6;
 
 	public static final class LearningConfig {
 		/** Skills per row (or per column when opening upwards). Kept as pageSize in saved layouts. */
@@ -173,6 +175,7 @@ public final class RpgHudLayout {
 		ids.add(MOD_LEARN_BAR);
 		ids.add(MOD_LEARN_BADGE);
 		ids.add(MOD_PASSIVE_BAR);
+		ids.add(MOD_ITEM_SKILLS);
 		Collections.addAll(ids, SKILL_MODULES);
 		return ids;
 	}
@@ -305,6 +308,36 @@ public final class RpgHudLayout {
 		out[0] = clamp(atkCx + ((float) Math.cos(angle) * ringR), margin, Math.max(margin, width - margin));
 		out[1] = clamp(atkCy + ((float) Math.sin(angle) * ringR), margin, Math.max(margin, height - margin));
 		out[2] = radius;
+	}
+
+	/** Bottom-left bounds [x, y, w, h] of the 3x2 active item skill orb cluster, shared by game and editor. */
+	public void itemSkillBarGeometry(final float width, final float height, final float[] out) {
+		final ModuleConfig cfg = module(MOD_ITEM_SKILLS);
+		final float s = Math.min(width, height);
+		final float orbR = s * 0.036f * cfg.scale;
+		final float gap = orbR * 0.34f;
+		final float w = (3f * (orbR * 2f)) + (2f * gap);
+		final float h = (2f * (orbR * 2f)) + gap;
+		final float baseX = width - w - (s * 0.21f);
+		final float baseY = (s * 0.45f) - (h * 0.5f);
+		out[2] = Math.min(width, w);
+		out[3] = Math.min(height, h);
+		out[0] = clamp(baseX + (cfg.dx * width), 0f, Math.max(0f, width - out[2]));
+		out[1] = clamp(baseY + (cfg.dy * height), 0f, Math.max(0f, height - out[3]));
+	}
+
+	/** Center X, center Y (y-up) and radius for one active item skill orb (index 0..5) in the 3x2 cluster. */
+	public void itemSkillCellGeometry(final int index, final float width, final float height, final float[] out) {
+		final float[] bar = new float[4];
+		itemSkillBarGeometry(width, height, bar);
+		final int slot = Math.max(0, Math.min(ITEM_SKILL_SLOT_COUNT - 1, index));
+		final int col = slot % 3;
+		final int row = slot / 3;
+		final float orbR = bar[2] / (6f + (2f * 0.34f));
+		final float step = (orbR * 2f) + (orbR * 0.34f);
+		out[0] = bar[0] + orbR + (col * step);
+		out[1] = (bar[1] + bar[3]) - orbR - (row * step);
+		out[2] = orbR;
 	}
 
 	/** Bottom-left bounds of the dedicated passive skill bar sitting above the bottom-center hero stats bar. */
@@ -615,6 +648,9 @@ public final class RpgHudLayout {
 		}
 		if (MOD_COMBAT.equals(id)) {
 			return "攻击与翻页按钮";
+		}
+		if (MOD_ITEM_SKILLS.equals(id)) {
+			return "物品技能圈";
 		}
 		for (int i = 0; i < SKILL_SLOT_COUNT; i++) {
 			if (skillModuleId(i).equals(id)) {

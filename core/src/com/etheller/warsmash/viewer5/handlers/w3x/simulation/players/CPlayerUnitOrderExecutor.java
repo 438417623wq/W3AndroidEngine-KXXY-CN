@@ -19,6 +19,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderDropIt
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderDropItemAtTargetWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderNoTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderRpgShop;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderRpgPawn;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderTargetPoint;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderTargetWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
@@ -102,6 +103,15 @@ public class CPlayerUnitOrderExecutor implements CPlayerUnitOrderListener {
 	public void issueDropItemAtTargetOrder(final int unitHandleId, final int abilityHandleId, final int orderId,
 			final int targetItemHandleId, final int targetHeroHandleId, final boolean queue) {
 		final CUnit unit = this.game.getUnit(unitHandleId);
+		if (abilityHandleId < 0) {
+			if (queue || abilityHandleId == Integer.MIN_VALUE || orderId != OrderIds.dropitem) return;
+			final COrderRpgPawn order = new COrderRpgPawn(this.playerIndex, -abilityHandleId, targetItemHandleId, targetHeroHandleId);
+			if (order.isValid(this.game, unit)) {
+				noteCommand(unit, -abilityHandleId, orderId);
+				unit.order(this.game, order, false);
+			}
+			return;
+		}
 		if (unit == null) {
 			return;
 		}

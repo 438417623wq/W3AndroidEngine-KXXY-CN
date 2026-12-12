@@ -316,6 +316,12 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 				? this.itemsHeldAbilities[slot] : Collections.emptyList();
 	}
 
+	/** Primary ability granted by the item in {@code slot}, used for range/aim inspection. */
+	public CAbility getPrimaryItemAbilityInSlot(final int slot) {
+		final List<CAbility> list = getAbilitiesInSlot(slot);
+		return list.isEmpty() ? null : list.get(0);
+	}
+
 	/** The spell book carried in the slot an item-use order names, or null if the order is not for one. */
 	public CAbilityItemSpellBook getSpellBookForOrder(final CSimulation game, final int orderId) {
 		if ((orderId < OrderIds.itemUseFirst(nineSlots(game))) || (orderId > OrderIds.itemUseLast(nineSlots(game)))) {

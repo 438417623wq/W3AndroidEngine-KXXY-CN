@@ -30,7 +30,7 @@ class RpgHudLayoutTest {
 		assertNotNull(roundTrip);
 		assertEquals(4, RpgHudLayout.SKILL_SLOT_COUNT);
 		for (final RpgHudLayout layout : new RpgHudLayout[] { migrated, roundTrip }) {
-			assertEquals(23, layout.modules().size());
+			assertEquals(24, layout.modules().size());
 			assertConfig(layout, RpgHudLayout.MOD_COMBAT, LEGACY_COMBAT);
 			for (int slot = 0; slot < SKILLS.length; slot++) {
 				assertEquals(SKILLS[slot], RpgHudLayout.skillModuleId(slot));
@@ -215,6 +215,34 @@ class RpgHudLayoutTest {
 			assertTrue(bounds[0] >= 0f && bounds[1] >= 0f);
 			assertTrue(bounds[0] + bounds[2] <= screen[0] + EPSILON);
 			assertTrue(bounds[1] + bounds[3] <= screen[1] + EPSILON);
+		}
+	}
+
+	@Test
+	void itemSkillClusterPlacesSixOrbsInsideBarAndScreenWithoutOverlap() {
+		final float[][] screens = { { 2400f, 1080f }, { 1280f, 720f }, { 720f, 1280f } };
+		final float[] bar = new float[4];
+		final float[][] orbs = new float[RpgHudLayout.ITEM_SKILL_SLOT_COUNT][3];
+		final RpgHudLayout layout = RpgHudLayout.defaultLayout();
+		for (final float[] screen : screens) {
+			layout.itemSkillBarGeometry(screen[0], screen[1], bar);
+			assertTrue(bar[0] >= -EPSILON && bar[1] >= -EPSILON);
+			assertTrue(bar[0] + bar[2] <= screen[0] + EPSILON);
+			assertTrue(bar[1] + bar[3] <= screen[1] + EPSILON);
+			for (int i = 0; i < RpgHudLayout.ITEM_SKILL_SLOT_COUNT; i++) {
+				layout.itemSkillCellGeometry(i, screen[0], screen[1], orbs[i]);
+				assertTrue(orbs[i][2] > 0f);
+				assertTrue(orbs[i][0] - orbs[i][2] >= bar[0] - EPSILON);
+				assertTrue(orbs[i][0] + orbs[i][2] <= bar[0] + bar[2] + EPSILON);
+				assertTrue(orbs[i][1] - orbs[i][2] >= bar[1] - EPSILON);
+				assertTrue(orbs[i][1] + orbs[i][2] <= bar[1] + bar[3] + EPSILON);
+				for (int j = 0; j < i; j++) {
+					final float dx = orbs[i][0] - orbs[j][0];
+					final float dy = orbs[i][1] - orbs[j][1];
+					final float minDist = orbs[i][2] + orbs[j][2];
+					assertTrue((dx * dx) + (dy * dy) >= (minDist * minDist) - 0.1f);
+				}
+			}
 		}
 	}
 

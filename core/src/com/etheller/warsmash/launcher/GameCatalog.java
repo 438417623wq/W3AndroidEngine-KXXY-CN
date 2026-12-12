@@ -767,8 +767,9 @@ public class GameCatalog {
 			if ((this.maps == null) || !header.equals(this.mapsHeader)) {
 				MapListCache.Listing listing = MapListCache.read(this.mapList, header);
 				if (listing == null) {
-					listing = MapListCache.scan(data());
-					MapListCache.write(this.mapList, header, listing);
+					final DataSource source = data();
+					listing = MapListCache.scan(source, MapListCache.readReusable(this.mapList, header));
+					MapListCache.write(this.mapList, header, listing, source);
 				}
 				this.mapsHeader = header;
 				this.maps = listing.maps;
@@ -1063,39 +1064,45 @@ public class GameCatalog {
 		run(() -> {
 			final DataSource data = data();
 			// A replay's map can be one outside the game data, named by its file.
-			final War3Map map = War3MapViewer.beginLoadingMap(data, path);
-			final War3MapW3i info = map.readMapInformation();
-			final WTS wts = Warcraft3MapObjectData.loadWTS(map);
-			final MapDetails details = new MapDetails(path);
-			details.name = trigStr(wts, info.getName());
-			details.description = trigStr(wts, info.getDescription());
-			details.suggested = trigStr(wts, info.getRecommendedPlayers());
-			final int[] size = info.getPlayableSize();
-			details.size = size[0] + " x " + size[1];
-			details.tileset = tilesetName(info.getTileset());
-			details.melee = info.hasFlag(War3MapW3iFlags.MELEE_MAP);
-			details.issue = MapIssue.of(map, data);
-			details.fixedSettings = info.hasFlag(War3MapW3iFlags.FIXED_PLAYER_SETTINGS_FOR_CUSTOM_FORCES);
-			details.customForces = info.hasFlag(War3MapW3iFlags.USE_CUSTOM_FORCES);
-			for (final Force force : info.getForces()) {
-				details.forces.add(trigStr(wts, force.getName()));
-			}
-			for (final Player player : info.getPlayers()) {
-				final Slot slot = new Slot(player.getId(), player.getType(), player.getRace(),
-						trigStr(wts, player.getName()));
-				for (int f = 0; f < info.getForces().size(); f++) {
-					if ((info.getForces().get(f).getPlayerMasks() & (1L << player.getId())) != 0) {
-						slot.force = f;
-						break;
-					}
+			final War3Map map = War3Map.hasMap(data, path) ? War3Map.openForListing(data, path)
+					: War3MapViewer.beginLoadingMap(data, path);
+			try {
+				final War3MapW3i info = map.readMapInformation();
+				final WTS wts = Warcraft3MapObjectData.loadWTS(map);
+				final MapDetails details = new MapDetails(path);
+				details.name = trigStr(wts, info.getName());
+				details.description = trigStr(wts, info.getDescription());
+				details.suggested = trigStr(wts, info.getRecommendedPlayers());
+				final int[] size = info.getPlayableSize();
+				details.size = size[0] + " x " + size[1];
+				details.tileset = tilesetName(info.getTileset());
+				details.melee = info.hasFlag(War3MapW3iFlags.MELEE_MAP);
+				details.issue = MapIssue.of(map);
+				details.fixedSettings = info.hasFlag(War3MapW3iFlags.FIXED_PLAYER_SETTINGS_FOR_CUSTOM_FORCES);
+				details.customForces = info.hasFlag(War3MapW3iFlags.USE_CUSTOM_FORCES);
+				for (final Force force : info.getForces()) {
+					details.forces.add(trigStr(wts, force.getName()));
 				}
-				details.slots.add(slot);
+				for (final Player player : info.getPlayers()) {
+					final Slot slot = new Slot(player.getId(), player.getType(), player.getRace(),
+							trigStr(wts, player.getName()));
+					for (int f = 0; f < info.getForces().size(); f++) {
+						if ((info.getForces().get(f).getPlayerMasks() & (1L << player.getId())) != 0) {
+							slot.force = f;
+							break;
+						}
+					}
+					details.slots.add(slot);
+				}
+				Collections.sort(details.slots, (a, b) -> Integer.compare(a.id, b.id));
+				if (!info.hasFlag(War3MapW3iFlags.HIDE_MINIMAP_IN_PREVIEW_SCREENS)) {
+					details.minimap = LauncherImages.minimap(map);
+				}
+				return details;
 			}
-			Collections.sort(details.slots, (a, b) -> Integer.compare(a.id, b.id));
-			if (!info.hasFlag(War3MapW3iFlags.HIDE_MINIMAP_IN_PREVIEW_SCREENS)) {
-				details.minimap = LauncherImages.minimap(map);
+			finally {
+				map.close();
 			}
-			return details;
 		}, done);
 	}
 

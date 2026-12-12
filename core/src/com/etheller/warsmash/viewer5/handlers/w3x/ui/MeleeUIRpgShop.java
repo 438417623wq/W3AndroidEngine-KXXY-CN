@@ -15,6 +15,12 @@ import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.IconUI;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.commandbuttons.CommandButtonListener;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CItem;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.ItemUI;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.item.CItemPawn;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderRpgPawn;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.shop.CAbilityShopPurhaseItem;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityCategory;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.AbstractCAbility;
@@ -40,7 +46,7 @@ final class MeleeUIRpgShop implements CommandButtonListener {
     private static final float HOLD_SECONDS = 0.45f;
     // No action button: a tap on the goods orders it, a resting finger only explains it.
     private static final int NONE = -1, CLOSE = -2, PREVIOUS = -3, NEXT = -4,
-            NPC_PREVIOUS = -5, NPC_NEXT = -6, BACK = -7;
+            NPC_PREVIOUS = -5, NPC_NEXT = -6, BACK = -7, BUY = -8, SELL = -9, PAWN = -10;
     private final MeleeUI ui;
     private final MeleeUIRpg hud;
     private final List<CUnit> nearby = new ArrayList<>();
@@ -53,6 +59,11 @@ final class MeleeUIRpgShop implements CommandButtonListener {
     private final Rect close = new Rect(), previous = new Rect(), next = new Rect();
     private final Rect npcPrevious = new Rect(), npcNext = new Rect(), back = new Rect();
     private final Rect grid = new Rect(), npcList = new Rect(), status = new Rect();
+    private final Rect buyTab = new Rect(), sellTab = new Rect(), pawnButton = new Rect();
+    private boolean selling;
+    private CUnit seller;
+    private String armedKey;
+    private CItem armedItem;
     private final Rect[] itemRects = rects(PAGE_SIZE), npcRects = rects(NPC_PAGE_SIZE);
     private boolean open;
     private CUnit npc;
@@ -68,6 +79,8 @@ final class MeleeUIRpgShop implements CommandButtonListener {
     private int pressedOrder;
     private CUnit pressedNpc;
     private CUnit pressedBuyer;
+    private CUnit pressedSeller;
+    private CItem pressedItem;
     private final float[] geometry = new float[4];
     private float alpha = 1f;
     private long sentAt;
@@ -78,6 +91,7 @@ final class MeleeUIRpgShop implements CommandButtonListener {
         final Texture icon;
         final String title, body, key;
         final float cooldown;
+        CItem item;
 
         Entry(final int x, final int y, final Texture icon, final int ability, final int order,
                 final boolean menu, final String title, final String body, final int gold, final int lumber,
@@ -123,6 +137,7 @@ final class MeleeUIRpgShop implements CommandButtonListener {
         if ((candidate == null) || candidate.isDead() || candidate.isHidden() || candidate.isRemovedFromGame()
                 || (candidate.getFirstAbilityOfType(CAbilityWayGate.class) != null)) return false;
         if ((candidate.getFirstAbilityOfType(CAbilitySellItems.class) != null)
+                || (candidate.getFirstAbilityOfType(CAbilityShopPurhaseItem.class) != null)
                 || (candidate.getFirstAbilityOfType(CAbilitySellUnits.class) != null)
                 || (candidate.getNeutralBuildingData() != null)) return true;
         // Passive NPCs can show quest/display abilities. Ordinary armies and hostile creeps are not shops.
@@ -144,7 +159,15 @@ final class MeleeUIRpgShop implements CommandButtonListener {
     }
 
     void update(final CUnit driven, final float dt) {
+        if (this.buyer != driven) { this.armedKey = null; clearHold(); }
         this.buyer = driven;
+        final CUnit holder = this.hud.inventoryOwnerUnit();
+        if (this.seller != holder) {
+            this.seller = holder;
+            this.armedKey = null;
+            clearHold();
+            this.refreshDelay = 0;
+        }
         if ((driven == null) || driven.isDead() || (this.ui.localPlayer == null)) {
             close();
             this.nearby.clear();
@@ -226,6 +249,7 @@ final class MeleeUIRpgShop implements CommandButtonListener {
         if (entry.food > 0) out.append("人口 ").append(entry.food).append("  ");
         if (entry.mana > 0) out.append("法力 ").append(entry.mana).append("  ");
         if ((entry.stock >= 0) && sells(ability(entry))) out.append("库存 ").append(entry.stock).append("  ");
+        if (this.selling && entry.stock > 0) out.append("数量／次数 ").append(entry.stock).append(" · 整件回收  ");
         out.append(actionLabel(entry));
         return out.toString().trim();
     }
@@ -233,7 +257,8 @@ final class MeleeUIRpgShop implements CommandButtonListener {
     private String npcDetail(final CUnit target) {
         final StringBuilder out = new StringBuilder(!inRange(target) ? "距离过远"
                 : target.getFirstAbilityOfType(CAbilitySellItems.class) != null ? "商店"
-                        : target.getFirstAbilityOfType(CAbilitySellUnits.class) != null ? "招募" : "NPC");
+                        : target.getFirstAbilityOfType(CAbilitySellUnits.class) != null ? "招募"
+                        : target.getFirstAbilityOfType(CAbilityShopPurhaseItem.class) != null ? "收购" : "NPC");
         if (target != this.npc) {
             return out.append(" · 点按切换到此 NPC").toString();
         }
@@ -276,6 +301,7 @@ final class MeleeUIRpgShop implements CommandButtonListener {
 
     boolean open(final CUnit target, final CUnit driven) {
         this.buyer = driven;
+        this.seller = this.hud.inventoryOwnerUnit();
         if ((driven == null) || driven.isDead() || !visible(target)) return false;
         scan();
         this.open = true;
@@ -287,6 +313,8 @@ final class MeleeUIRpgShop implements CommandButtonListener {
 
     void close() {
         this.open = false;
+        this.selling = false;
+        this.armedKey = null;
         this.npc = null;
         this.menus.clear();
         this.entries.clear();
@@ -306,6 +334,10 @@ final class MeleeUIRpgShop implements CommandButtonListener {
 
     private void selectNpc(final CUnit target) {
         this.npc = target;
+        this.selling = target.getFirstAbilityOfType(CAbilityShopPurhaseItem.class) != null
+                && target.getFirstAbilityOfType(CAbilitySellItems.class) == null
+                && target.getFirstAbilityOfType(CAbilitySellUnits.class) == null;
+        this.armedKey = null;
         this.menus.clear();
         this.page = 0;
         this.selectedIndex = 0;
@@ -317,6 +349,12 @@ final class MeleeUIRpgShop implements CommandButtonListener {
     private void refresh() {
         final Entry previousEntry = selected();
         this.slots.clear();
+        if (this.selling) {
+            refreshCarried();
+            finishRefresh(previousEntry == null ? null : previousEntry.key);
+            if (selected() == null || selected().item != this.armedItem || !selected().key.equals(this.armedKey)) this.armedKey = null;
+            return;
+        }
         final RenderUnit render = this.ui.war3MapViewer.getRenderPeer(this.npc);
         if (render != null) {
             render.populateCommandCard(game(), this.ui.rootFrame, this, this.ui.war3MapViewer.getAbilityDataUI(),
@@ -338,6 +376,64 @@ final class MeleeUIRpgShop implements CommandButtonListener {
             }
         }
         finishRefresh(previousEntry == null ? null : previousEntry.key);
+    }
+
+    private void refreshCarried() {
+        final CAbilityInventory bag = this.seller == null ? null : this.seller.getInventoryData();
+        if (bag == null) return;
+        for (int i = 0; i < bag.getItemCapacity(); i++) {
+            final CItem item = bag.getItemInSlot(i);
+            if (item == null) continue;
+            final ItemUI data = this.ui.war3MapViewer.getAbilityDataUI() == null ? null
+                    : this.ui.war3MapViewer.getAbilityDataUI().getItemUI(item.getTypeId());
+            final String title = item.getNameOverride() != null ? item.getNameOverride()
+                    : data == null ? item.getTypeId().toString() : data.getName();
+            final IconUI icon = data == null ? null : data.getIconUI();
+            final Entry e = new Entry(i, item.getHandleId(), icon == null ? null : icon.getIcon(),
+                    bag.getHandleId(), item.getHandleId(), false, title,
+                    item.getDescriptionOverride() != null ? item.getDescriptionOverride() : icon == null ? "" : icon.getUberTip(),
+                    game().getGameplayConstants().getPawnItemValue(item.getItemType().getGoldCost()),
+                    game().getGameplayConstants().getPawnItemValue(item.getItemType().getLumberCost()),
+                    0, 0, 0, item.getCharges());
+            e.item = item;
+            this.slots.put(i, e);
+        }
+    }
+
+    private String pawnError(final Entry e) {
+        final CAbilityInventory bag = this.seller == null ? null : this.seller.getInventoryData();
+        return COrderRpgPawn.rejection(game(), this.seller, bag, e == null ? null : e.item,
+                this.npc, this.ui.localPlayer.getId());
+    }
+
+    void switchTab(final boolean sell) {
+        this.selling = sell;
+        this.armedKey = null;
+        this.menus.clear();
+        this.page = 0;
+        this.entries.clear();
+        clearHold();
+        refresh();
+    }
+
+    boolean sellSelected() {
+        final CUnit holder = this.hud.inventoryOwnerUnit();
+        final Entry before = selected();
+        if (!this.open || !this.selling || holder != this.seller || before == null
+                || before.item != this.armedItem || !before.key.equals(this.armedKey)) return false;
+        final CItem expected = before.item;
+        refresh();
+        final Entry e = selected();
+        if (e == null || e.item != expected || !e.key.equals(this.armedKey)) return false;
+        final String error = pawnError(e);
+        if (error != null) { this.hud.showToast(localMessage(error)); return false; }
+        if (this.sentAt != 0 && System.nanoTime() - this.sentAt < 300_000_000L) return false;
+        this.sentAt = System.nanoTime();
+        this.armedKey = null;
+        this.hud.yieldJoystickToItemOrder(this.seller);
+        this.ui.unitOrderListener.issueDropItemAtTargetOrder(this.seller.getHandleId(),
+                COrderRpgShop.encodeAbility(e.ability), OrderIds.dropitem, e.item.getHandleId(), this.npc.getHandleId(), false);
+        return true;
     }
 
     static boolean displayable(final CAbility a) {
@@ -410,6 +506,11 @@ final class MeleeUIRpgShop implements CommandButtonListener {
     }
 
     String actionLabel(final Entry entry) {
+        if (this.selling) {
+            if (entry == null) return "背包中没有物品";
+            final String error = pawnError(entry);
+            return error == null ? "出售" : localMessage(error);
+        }
         if (!inRange(this.npc)) return "请靠近商店";
         if (entry == null) return "暂无内容";
         if (entry.menu) return "进入";
@@ -509,9 +610,12 @@ final class MeleeUIRpgShop implements CommandButtonListener {
         final float navH = s * 0.055f;
         this.next.set(x + w - pad - s * 0.065f, top - navH, s * 0.065f, navH - pad * 0.4f);
         this.previous.set(this.next.x - s * 0.07f, this.next.y, this.next.w, this.next.h);
+        this.buyTab.set(gx, this.next.y, s * 0.09f, this.next.h);
+        this.sellTab.set(gx + s * 0.095f, this.next.y, s * 0.09f, this.next.h);
         // There is no action button any more, so the rows run down to a two-line status strip.
         final float statusH = s * 0.058f;
         this.status.set(gx, this.panel.y + pad, gw, statusH);
+        this.pawnButton.set(gx + gw - s * 0.17f, this.status.y, s * 0.17f, statusH);
         final float gridBottom = this.status.y + this.status.h;
         this.grid.set(gx, gridBottom, gw, Math.max(s * 0.10f, top - navH - (s * 0.012f) - gridBottom));
         final float cellW = (gw - 3 * pad) / 4, cellH = Math.max(s * 0.050f, (this.grid.h - 3 * pad) / 4);
@@ -521,6 +625,9 @@ final class MeleeUIRpgShop implements CommandButtonListener {
 
     private int hit(final float x, final float y) {
         if (this.close.contains(x, y)) return CLOSE;
+        if (this.buyTab.contains(x, y)) return BUY;
+        if (this.sellTab.contains(x, y)) return SELL;
+        if (this.selling && this.pawnButton.contains(x, y)) return PAWN;
         if (!this.menus.isEmpty() && this.back.contains(x, y)) return BACK;
         if (this.previous.contains(x, y)) return PREVIOUS;
         if (this.next.contains(x, y)) return NEXT;
@@ -543,6 +650,8 @@ final class MeleeUIRpgShop implements CommandButtonListener {
         clearHold();
         this.pressedNpc = this.npc;
         this.pressedBuyer = this.buyer;
+        this.pressedSeller = this.seller;
+        this.pressedItem = selected() == null ? null : selected().item;
         final Entry e = selected();
         this.pressedKey = e == null ? null : e.key;
         this.pressedOrder = e == null ? 0 : e.order;
@@ -551,6 +660,7 @@ final class MeleeUIRpgShop implements CommandButtonListener {
             final Entry cell = index < this.entries.size() ? this.entries.get(index) : null;
             this.pressedKey = cell == null ? null : cell.key;
             this.pressedOrder = cell == null ? 0 : cell.order;
+            this.pressedItem = cell == null ? null : cell.item;
             final Rect r = this.itemRects[this.pressed];
             this.holdX = r.cx();
             this.holdY = r.cy();
@@ -602,6 +712,12 @@ final class MeleeUIRpgShop implements CommandButtonListener {
         case BACK:
             if (!this.menus.isEmpty()) this.menus.remove(this.menus.size() - 1);
             this.entries.clear(); this.page = 0; clearHold(); refresh(); break;
+        case BUY: switchTab(false); break;
+        case SELL: switchTab(true); break;
+        case PAWN:
+            if (this.npc == this.pressedNpc && this.buyer == this.pressedBuyer && this.seller == this.pressedSeller && selected() != null
+                    && selected().item == this.pressedItem && selected().key.equals(this.pressedKey)) sellSelected();
+            break;
         default:
             if ((this.pressed >= 100) && (this.pressedNpc != null) && this.nearby.contains(this.pressedNpc))
                 selectNpc(this.pressedNpc);
@@ -610,7 +726,13 @@ final class MeleeUIRpgShop implements CommandButtonListener {
                 if ((index < this.entries.size()) && this.entries.get(index).key.equals(this.pressedKey)) {
                     this.selectedIndex = index;
                     // One tap on a product is the whole purchase: no separate button to press afterwards.
-                    if ((this.npc != null) && (this.buyer == this.pressedBuyer))
+                    if (this.selling) {
+                        if (this.seller == this.pressedSeller && this.entries.get(index).item == this.pressedItem) {
+                            this.armedKey = this.entries.get(index).key;
+                            this.armedItem = this.entries.get(index).item;
+                        }
+                    }
+                    else if ((this.npc != null) && (this.buyer == this.pressedBuyer))
                         activate(this.pressedKey, this.pressedNpc, this.pressedOrder);
                 }
             }
@@ -643,7 +765,7 @@ final class MeleeUIRpgShop implements CommandButtonListener {
         label(batch, "金 " + this.ui.localPlayer.getGold() + "  木 " + this.ui.localPlayer.getLumber(),
                 this.close.x - s * 0.20f, titleY, s * 0.018f, s * 0.38f, 1f, 0.86f, 0.48f);
         // The action button is gone, so the header states how the rows respond instead.
-        label(batch, "点按购买 · 长按看介绍", this.panel.x + this.panel.w * 0.33f, titleY, s * 0.014f,
+        label(batch, this.selling ? "点选物品 · 按出售成交" : "点按购买 · 长按看介绍", this.panel.x + this.panel.w * 0.33f, titleY, s * 0.014f,
                 s * 0.24f, 0.62f, 0.72f, 0.80f);
         this.hud.drawRectText(batch, this.close, "×", s * 0.029f, pad, 0.80f, 0.88f, 0.94f, this.alpha);
         label(batch, "附近 " + nearbyCount(), this.npcList.cx(), this.npcList.y + this.npcList.h - s * 0.025f,
@@ -657,15 +779,18 @@ final class MeleeUIRpgShop implements CommandButtonListener {
             label(batch, plain(c.getName()), r.cx(), r.y + r.h * 0.65f, s * 0.018f, r.w - pad,
                     0.83f, 0.96f, 1f);
             label(batch, !inRange(c) ? "距离过远" : c.getFirstAbilityOfType(CAbilitySellItems.class) != null
-                    ? "商店" : c.getFirstAbilityOfType(CAbilitySellUnits.class) != null ? "招募" : "NPC",
+                    ? "商店" : c.getFirstAbilityOfType(CAbilitySellUnits.class) != null ? "招募"
+                    : c.getFirstAbilityOfType(CAbilityShopPurhaseItem.class) != null ? "收购" : "NPC",
                     r.cx(), r.y + r.h * 0.26f, s * 0.014f, r.w - pad, 0.60f, 0.73f, 0.81f);
         }
         if (this.nearby.size() > NPC_PAGE_SIZE) {
             nav(batch, this.npcPrevious, "上页", this.npcPage > 0);
             nav(batch, this.npcNext, "下页", this.npcPage < lastPage(this.nearby.size(), NPC_PAGE_SIZE));
         }
-        label(batch, plain(this.npc.getName()), this.grid.x + (this.previous.x - this.grid.x) * 0.5f,
-                this.next.cy(), s * 0.018f, this.previous.x - this.grid.x - pad, 0.84f, 0.91f, 0.96f);
+        nav(batch, this.buyTab, "购买", !this.selling);
+        nav(batch, this.sellTab, "出售", this.selling);
+        label(batch, plain(this.npc.getName()), (this.sellTab.x + this.sellTab.w + this.previous.x) * 0.5f,
+                this.next.cy(), s * 0.018f, Math.max(1, this.previous.x - this.sellTab.x - this.sellTab.w - pad), 0.84f, 0.91f, 0.96f);
         if (this.entries.size() > PAGE_SIZE) {
             nav(batch, this.previous, "‹", this.page > 0);
             nav(batch, this.next, (this.page + 1) + "/" + (lastPage(this.entries.size(), PAGE_SIZE) + 1) + " ›",
@@ -679,19 +804,21 @@ final class MeleeUIRpgShop implements CommandButtonListener {
             final boolean soldOut = (e.stock == 0) && sells(ability(e));
             final boolean affordable = (this.ui.localPlayer.getGold() >= e.gold)
                     && (this.ui.localPlayer.getLumber() >= e.lumber);
+            final boolean sellable = !this.selling || pawnError(e) == null;
             panel(batch, r, index == this.selectedIndex, false);
             // Icon tile on top, name and price under it: four columns leave no room for a side-by-side row.
             final float iconSize = Math.min(r.h * 0.62f, r.w * 0.64f);
             if (e.icon != null) {
-                batch.setColor(1f, 1f, 1f, (soldOut ? 0.30f : 1f) * this.alpha);
+                batch.setColor(1f, 1f, 1f, (soldOut || !sellable ? 0.30f : 1f) * this.alpha);
                 batch.draw(e.icon, r.cx() - iconSize * 0.5f, r.y + r.h * 0.34f, iconSize, iconSize);
                 batch.setColor(1f, 1f, 1f, 1f);
             }
             label(batch, e.title, r.cx(), r.y + r.h * 0.235f, s * 0.0155f, r.w - pad,
                     soldOut ? 0.62f : 0.96f, soldOut ? 0.66f : 0.93f, soldOut ? 0.71f : 0.79f);
-            final String price = e.menu ? "进入" : soldOut ? "售罄" : e.gold > 0 ? e.gold + " 金"
+            final String price = this.selling ? !sellable ? "不可出售" : "回收 " + e.gold + " 金" + (e.lumber != 0 ? " " + e.lumber + " 木" : "")
+                    : e.menu ? "进入" : soldOut ? "售罄" : e.gold > 0 ? e.gold + " 金"
                     : e.lumber > 0 ? e.lumber + " 木" : e.order == 0 ? "查看" : "免费";
-            final boolean lit = !soldOut && (e.menu || affordable);
+            final boolean lit = this.selling ? sellable : !soldOut && (e.menu || affordable);
             label(batch, price, r.cx(), r.y + r.h * 0.085f, s * 0.0135f, r.w - pad,
                     lit ? 0.94f : 0.56f, lit ? 0.76f : 0.61f, lit ? 0.36f : 0.70f);
             // A submenu points on to more goods; a stack size is worth a badge of its own.
@@ -706,6 +833,17 @@ final class MeleeUIRpgShop implements CommandButtonListener {
         }
         // No action button and no description block: one tap orders, a resting finger explains.
         final Entry e = selected();
+        if (this.selling) {
+            final float textW = this.status.w - this.pawnButton.w - pad;
+            label(batch, e == null ? "背包中没有物品" : e.title + " · " + actionLabel(e),
+                    this.status.x + textW * 0.5f, this.status.y + this.status.h * 0.70f,
+                    s * 0.0145f, textW, 0.65f, 0.76f, 0.83f);
+            label(batch, this.seller == null ? "请选择携带物品的单位" : "出售：" + plain(this.seller.getName()) + " · 按整件出售",
+                    this.status.x + textW * 0.5f, this.status.y + this.status.h * 0.26f,
+                    s * 0.014f, textW, 0.65f, 0.76f, 0.83f);
+            nav(batch, this.pawnButton, "出售", e != null && e.key.equals(this.armedKey) && pawnError(e) == null);
+            return;
+        }
         final CUnit recipient = COrderRpgShop.recipient(game(), this.npc, this.ui.localPlayer.getId(), ability(e), this.buyer);
         final CAbilityInventory inventory = recipient == null ? null : recipient.getInventoryData();
         String status = e == null ? "" : e.menu ? "进入下一级" : actionLabel(e);

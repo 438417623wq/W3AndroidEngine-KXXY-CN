@@ -18,12 +18,83 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.*;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.inventory.CAbilityInventory;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.shop.CAbilityNeutralBuilding;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.shop.CAbilitySellItems;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.shop.CAbilityShopPurhaseItem;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.data.CItemData;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.*;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.*;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.MeleeUIRpg.Rect;
 
 class RpgShopTest {
+    static class PawnFixture {
+        final Fixture f=new Fixture();
+        final CAbilityInventory bag=new CAbilityInventory(701,War3ID.fromString("AInv"),War3ID.fromString("AInv"),true,true,false,false,6,List.of());
+        final CItemType type=new CItemType(War3ID.fromString("I001"),List.of(),null,true,0,false,false,false,101,21,1,60,0,100,"",0,0,0,true,true,false,true,true,false,null,List.of());
+        final CItem item=new CItem(702,0,0,100,War3ID.fromString("I001"),type);
+        final List<Object[]> sent=new ArrayList<>();
+        PawnFixture(){
+            CGameplayConstants constants=TestObjects.allocate(CGameplayConstants.class);
+            TestObjects.set(constants,"pawnItemRate",0.7f);TestObjects.set(constants,"pawnItemRange",500f);TestObjects.set(f.game,"gameplayConstants",constants);
+            f.hero.abilitiesForTest=List.of(bag);TestObjects.set(f.hero,"abilities",f.hero.abilitiesForTest);
+            TestObjects.set(f.hero,"illusionState",TestObjects.allocate(stateClass()));
+            ((CItem[])TestObjects.get(bag,"itemsHeld"))[0]=item;item.setContainedInventory(bag,f.hero);
+            CPlayer neutral=new CPlayer(null,new float[2],new com.etheller.warsmash.viewer5.handlers.w3x.simulation.config.War3MapConfigPlayer(1,2),null);
+            neutral.setAlliance(0,CAllianceType.PASSIVE,true);
+            TestObjects.set(f.game,"players",List.of(f.ui.localPlayer,neutral));
+            TestObjects.set(f.ui.localPlayer,"alliances",TestObjects.get(neutral,"alliances"));
+            f.npc.abilitiesForTest=List.of(new CAbilityShopPurhaseItem(703,War3ID.fromString("Apit"),War3ID.fromString("Apit")));
+            TestObjects.set(f.npc,"abilities",f.npc.abilitiesForTest);
+            TestObjects.set(f.ui,"unitOrderListener",Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{CPlayerUnitOrderListener.class},
+                (p,m,a)->{if(m.getName().equals("issueDropItemAtTargetOrder"))sent.add(a);return null;}));
+            f.shop.switchTab(true);
+        }
+        Class<?> stateClass(){try{return Class.forName("com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitIllusionState");}catch(Exception e){throw new RuntimeException(e);}}
+        void select(){tap(f.shop,item(f.shop,0));}
+        void sell(){tap(f.shop,rect(f.shop,"pawnButton"));}
+    }
+    @Test void pawnPageSelectsWithoutSellingAndExplicitButtonOnlyDispatches(){
+        PawnFixture p=new PawnFixture();assertEquals(70,p.f.shop.selected().gold);assertEquals(14,p.f.shop.selected().lumber);
+        p.sell();assertTrue(p.sent.isEmpty(),"A selection tap is required");
+        p.select();assertTrue(p.sent.isEmpty());p.sell();
+        assertEquals(1,p.sent.size());assertArrayEquals(new Object[]{1,-701,com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds.dropitem,702,2,false},p.sent.get(0));
+        assertSame(p.item,p.bag.getItemInSlot(0));assertEquals(1000,p.f.ui.localPlayer.getGold());p.sell();assertEquals(1,p.sent.size());
+    }
+    @Test void pawnPageRefusesNonPawnableFarAndReplacedItems(){
+        PawnFixture p=new PawnFixture();p.item.setPawnable(false);p.select();p.sell();assertTrue(p.sent.isEmpty());
+        p.item.setPawnable(true);p.f.npc.px=900;p.select();p.sell();assertTrue(p.sent.isEmpty());
+        p.f.npc.px=100;p.select();Rect button=rect(p.f.shop,"pawnButton");
+        p.f.shop.pointerDown(7,button.cx(),button.cy());
+        ((CItem[])TestObjects.get(p.bag,"itemsHeld"))[0]=new CItem(704,0,0,100,War3ID.fromString("I001"),p.type);
+        p.f.shop.pointerUp(7,button.cx(),button.cy(),false);assertTrue(p.sent.isEmpty());
+    }
+    @Test void pawnPageHoldCancelAndDragNeverSell(){
+        PawnFixture p=new PawnFixture();Rect r=item(p.f.shop,0);
+        p.f.shop.pointerDown(7,r.cx(),r.cy());p.f.shop.update(p.f.hero,0.5f);assertNotNull(p.f.shop.holdInfo());
+        p.f.shop.pointerUp(7,r.cx(),r.cy(),false);p.sell();assertTrue(p.sent.isEmpty());
+        p.select();Rect b=rect(p.f.shop,"pawnButton");p.f.shop.pointerDown(7,b.cx(),b.cy());p.f.shop.pointerUp(7,b.cx(),b.cy(),true);
+        assertTrue(p.sent.isEmpty());p.f.shop.pointerDown(7,b.cx(),b.cy());p.f.shop.pointerUp(7,b.cx()+30,b.cy(),false);assertTrue(p.sent.isEmpty());
+    }
+    @Test void switchingToWarehouseDuringPressCancelsAndWarehouseNeedsItsOwnRange(){
+        PawnFixture p=new PawnFixture();p.select();Rect b=rect(p.f.shop,"pawnButton");
+        p.f.shop.pointerDown(7,b.cx(),b.cy());
+        RpgAttackFixture.Unit warehouse=RpgAttackFixture.makeUnit(8,0);
+        CAbilityInventory bag=new CAbilityInventory(801,War3ID.fromString("AInv"),War3ID.fromString("AInv"),true,true,false,false,6,List.of());
+        warehouse.abilitiesForTest=List.of(bag);TestObjects.set(warehouse,"abilities",warehouse.abilitiesForTest);
+        TestObjects.set(warehouse,"illusionState",TestObjects.allocate(p.stateClass()));
+        CItem item=new CItem(802,0,0,100,War3ID.fromString("I001"),p.type);
+        ((CItem[])TestObjects.get(bag,"itemsHeld"))[0]=item;item.setContainedInventory(bag,warehouse);
+        ((List<CUnit>)TestObjects.get(p.f.game,"units")).add(warehouse);
+        MeleeUIRpg hud=(MeleeUIRpg)TestObjects.get(p.f.shop,"hud");TestObjects.set(hud,"viewingWarehouseBag",true);
+        p.f.shop.pointerUp(7,b.cx(),b.cy(),false);assertTrue(p.sent.isEmpty());
+        warehouse.px=900;p.f.shop.update(p.f.hero,0.2f);p.select();p.sell();assertTrue(p.sent.isEmpty());
+        warehouse.px=80;p.select();p.sell();assertEquals(1,p.sent.size());assertEquals(8,p.sent.get(0)[0]);assertEquals(802,p.sent.get(0)[3]);
+    }
+    @Test void purchaseOnlyNpcIsNeverAWorldPawnTargetAndPawnOnlyNpcIsDiscovered(){
+        PawnFixture p=new PawnFixture();assertTrue(MeleeUIRpgShop.supported(p.f.npc,p.f.game));
+        MeleeUIRpg hud=(MeleeUIRpg)TestObjects.get(p.f.shop,"hud");
+        assertSame(p.f.npc,TestObjects.call(hud,"findCarryReceiverNear",new Class[]{CUnit.class,float.class,float.class},p.f.hero,100f,0f));
+        p.f.npc.abilitiesForTest=List.of(new CAbilitySellItems(600,List.of(),false));TestObjects.set(p.f.npc,"abilities",p.f.npc.abilitiesForTest);
+        assertNull(TestObjects.call(hud,"findCarryReceiverNear",new Class[]{CUnit.class,float.class,float.class},p.f.hero,100f,0f));
+    }
     private static void entry(CommandButtonListener shop, int slot, int order, String name) {
         shop.commandButton(slot % 4, slot / 4, null, 500, order, 0, false, false, false,
                 name, "|cffffcc00介绍|r|n第二行", '\0', 75, 10, 0, 0, 0, 0, 3);
@@ -166,7 +237,7 @@ class RpgShopTest {
             MeleeUIRpgShop shop=collector(12); shop.layout(size[0],size[1]);
             Rect p=shop.panel;
             assertTrue(p.x>=0 && p.y>=0 && p.x+p.w<=size[0] && p.y+p.h<=size[1]);
-            for(String name:List.of("close","status","previous","next","npcPrevious","npcNext")) {
+            for(String name:List.of("close","status","previous","next","npcPrevious","npcNext","buyTab","sellTab","pawnButton")) {
                 Rect r=rect(shop,name);
                 assertTrue(r.w>0 && r.h>0 && p.contains(r.x,r.y) && p.contains(r.x+r.w-0.01f,r.y+r.h-0.01f),name);
             }
@@ -317,6 +388,7 @@ class RpgShopTest {
             GameDataConstants data=TestObjects.allocate(GameDataConstants.class);TestObjects.set(data,"maxPlayers",16);
             TestObjects.set(game,"gameData",data);TestObjects.set(game,"units",new ArrayList<>(List.of(hero,npc)));
             TestObjects.set(ui,"localPlayer",TestObjects.allocate(CPlayer.class));TestObjects.set(ui.localPlayer,"gold",1000);
+            TestObjects.set(ui.localPlayer,"heroes",new ArrayList<>(List.of(hero)));
             hero.hero=true;npc.px=100;npc.abilitiesForTest=List.of(new CAbilitySellItems(600,List.of(),false),ability);
             TestObjects.set(hero,"abilities",hero.abilitiesForTest);TestObjects.set(npc,"abilities",npc.abilitiesForTest);
             TestObjects.set(heroRender,"simulationUnit",hero);ui.selectedUnit=heroRender;

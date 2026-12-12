@@ -8,9 +8,11 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.zip.CRC32;
 
@@ -85,17 +87,31 @@ public final class MapListCache {
 		return shared;
 	}
 
+	/** Cached entry with file size and mtime for incremental reuse across single-map additions/removals. */
+	static final class CachedEntry {
+		final GameCatalog.MapEntry entry;
+		final long size;
+		final long modified;
+
+		CachedEntry(final GameCatalog.MapEntry entry, final long size, final long modified) {
+			this.entry = entry;
+			this.size = size;
+			this.modified = modified;
+		}
+	}
+
 	/**
 	 * The list for the game data, read from the file while it is for the same data and map files, else made by
-	 * opening the maps and kept again.
+	 * opening only added/changed maps (reusing unchanged on-disk entries) and kept again.
 	 */
 	public static Listing load(final File file, final DataTable ini, final DataSource data) {
 		final String header = header(GameCatalog.dataKey(ini), ini);
 		GameLanguage.useInGame(ini);
 		Listing listing = read(file, header);
 		if (listing == null) {
-			listing = scan(data);
-			write(file, header, listing);
+			final Map<String, CachedEntry> reusable = readReusable(file, header);
+			listing = scan(data, reusable);
+			write(file, header, listing, data);
 		}
 		return listing;
 	}
@@ -192,7 +208,7 @@ public final class MapListCache {
 				if ((parts.length == 3) && SKIPPED.equals(parts[0])) {
 					skipped.add(new Skipped(parts[1], Problem.valueOf(parts[2])));
 				}
-				else if (parts.length == 5) {
+				else if ((parts.length == 5) || (parts.length == 7)) {
 					entries.add(new GameCatalog.MapEntry(parts[0], Integer.parseInt(parts[1]), parts[2],
 							"1".equals(parts[3]), MapIssue.valueOf(parts[4])));
 				}
@@ -204,15 +220,68 @@ public final class MapListCache {
 		}
 	}
 
+	/**
+	 * Reads previously cached on-disk entries from the same game data & language so adding or removing a single map
+	 * only opens the changed file instead of rescanning every map archive.
+	 */
+	static Map<String, CachedEntry> readReusable(final File file, final String expectedHeader) {
+		if ((file == null) || !file.isFile() || (expectedHeader == null)) {
+			return Collections.emptyMap();
+		}
+		final String[] expected = expectedHeader.split("\\|", -1);
+		if (expected.length < 3) {
+			return Collections.emptyMap();
+		}
+		try {
+			final List<String> lines = Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
+			if (lines.isEmpty()) {
+				return Collections.emptyMap();
+			}
+			final String[] actual = lines.get(0).split("\\|", -1);
+			if ((actual.length != expected.length) || !actual[0].equals(expected[0]) || !actual[1].equals(expected[1])) {
+				return Collections.emptyMap();
+			}
+			if ((expected.length >= 4) && !actual[3].equals(expected[3])) {
+				return Collections.emptyMap();
+			}
+			final Map<String, CachedEntry> out = new HashMap<>();
+			for (int i = 1; i < lines.size(); i++) {
+				final String[] parts = lines.get(i).split("\t", -1);
+				if (parts.length == 7) {
+					final long size = Long.parseLong(parts[5]);
+					final long modified = Long.parseLong(parts[6]);
+					if ((size > 0L) && (modified > 0L)) {
+						final GameCatalog.MapEntry entry = new GameCatalog.MapEntry(parts[0],
+								Integer.parseInt(parts[1]), parts[2], "1".equals(parts[3]), MapIssue.valueOf(parts[4]));
+						out.put(parts[0].replace('\\', '/').toLowerCase(Locale.ROOT),
+								new CachedEntry(entry, size, modified));
+					}
+				}
+			}
+			return out;
+		}
+		catch (final IOException | RuntimeException e) {
+			return Collections.emptyMap();
+		}
+	}
+
 	static void write(final File file, final String header, final Listing listing) {
+		write(file, header, listing, null);
+	}
+
+	static void write(final File file, final String header, final Listing listing, final DataSource data) {
 		if (file == null) {
 			return;
 		}
 		final StringBuilder text = new StringBuilder().append(header).append('\n');
 		for (final GameCatalog.MapEntry entry : listing.maps) {
+			final File onDisk = (data == null) ? null : data.fileOnDisk(entry.path);
+			final long size = (onDisk != null) && onDisk.isFile() ? onDisk.length() : 0L;
+			final long modified = (onDisk != null) && onDisk.isFile() ? onDisk.lastModified() : 0L;
 			text.append(entry.path).append('\t').append(entry.players).append('\t')
 					.append(entry.name.replace('\t', ' ').replace('\n', ' ')).append('\t')
-					.append(entry.melee ? '1' : '0').append('\t').append(entry.issue.name()).append('\n');
+					.append(entry.melee ? '1' : '0').append('\t').append(entry.issue.name())
+					.append('\t').append(size).append('\t').append(modified).append('\n');
 		}
 		for (final Skipped skip : listing.skipped) {
 			text.append(SKIPPED).append('\t').append(skip.path).append('\t').append(skip.problem.name()).append('\n');
@@ -239,6 +308,10 @@ public final class MapListCache {
 
 	/** Opens the maps of the data as the engine's list does, ordered by players, then by name. */
 	static Listing scan(final DataSource data) {
+		return scan(data, Collections.emptyMap());
+	}
+
+	static Listing scan(final DataSource data, final Map<String, CachedEntry> reusable) {
 		final List<GameCatalog.MapEntry> entries = new ArrayList<>();
 		final List<Skipped> skipped = new ArrayList<>();
 		final Set<String> seen = new HashSet<>();
@@ -248,24 +321,46 @@ public final class MapListCache {
 				continue;
 			}
 			// Several data sources can list the same file, also spelled with other case or separators.
-			if (!seen.add(path.replace('\\', '/').toLowerCase(Locale.ROOT))) {
+			final String normalized = path.replace('\\', '/').toLowerCase(Locale.ROOT);
+			if (!seen.add(normalized)) {
 				continue;
 			}
+			if ((reusable != null) && !reusable.isEmpty()) {
+				final CachedEntry prev = reusable.get(normalized);
+				if (prev != null) {
+					final File onDisk = data.fileOnDisk(path);
+					if ((onDisk != null) && onDisk.isFile() && (onDisk.length() == prev.size)
+							&& (onDisk.lastModified() == prev.modified)) {
+						entries.add(prev.entry);
+						continue;
+					}
+				}
+			}
 			Problem problem = Problem.UNREADABLE;
+			War3Map map = null;
 			try {
-				final War3Map map = new War3Map(data, path);
+				map = War3Map.openForListing(data, path);
 				problem = Problem.NO_INFORMATION;
 				final War3MapW3i info = map.readMapInformation();
 				final WTS wts = Warcraft3MapObjectData.loadWTS(map);
 				entries.add(new GameCatalog.MapEntry(path, info.getPlayers().size(),
 						GameCatalog.trigStr(wts, info.getName()), info.hasFlag(War3MapW3iFlags.MELEE_MAP),
-						MapIssue.of(map, data)));
+						MapIssue.of(map)));
 			}
 			catch (final IOException | RuntimeException e) {
 				// The engine's list leaves out a map it cannot read, too.
 				LauncherLog.w("Skipping map with unreadable info: " + path, e);
 				if (isOwnMap(path)) {
 					skipped.add(new Skipped(path, problem));
+				}
+			}
+			finally {
+				if (map != null) {
+					try {
+						map.close();
+					}
+					catch (final IOException ignored) {
+					}
 				}
 			}
 		}

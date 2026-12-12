@@ -373,18 +373,19 @@ public final class CustomMods {
 		if (active.isEmpty()) {
 			return;
 		}
-		final List<MpqDataSource> standardSources = new ArrayList<>();
-		final List<MpqDataSource> overrideSources = new ArrayList<>();
+		final List<DataSource> standardSources = new ArrayList<>();
+		final List<DataSource> overrideSources = new ArrayList<>();
 		for (final ModEntry entry : active) {
 			final MpqDataSource source = openArchive(entry.file);
 			if (source == null) {
 				continue;
 			}
+			final DataSource wrapped = new ModDataSource(source);
 			if (entry.overrideMap) {
-				overrideSources.add(source);
+				overrideSources.add(wrapped);
 			}
 			else {
-				standardSources.add(source);
+				standardSources.add(wrapped);
 			}
 		}
 		gameLayers.addAll(standardSources);
@@ -407,5 +408,76 @@ public final class CustomMods {
 			}
 		}
 		return lower;
+	}
+
+	/**
+	 * Wraps an external mod MPQ/MIX archive so map-list enumeration never decompresses tens of thousands of mod
+	 * {@code (listfile)} entries and map archive/metadata lookups never trigger MPQ lookup exceptions on mods.
+	 */
+	static final class ModDataSource implements DataSource {
+		private final MpqDataSource delegate;
+
+		ModDataSource(final MpqDataSource delegate) {
+			this.delegate = delegate;
+		}
+
+		private static boolean isMapArchiveOrMeta(final String filepath) {
+			if (filepath == null) {
+				return false;
+			}
+			final String lower = filepath.toLowerCase(Locale.ROOT);
+			return lower.endsWith(".w3x") || lower.endsWith(".w3m") || lower.endsWith(".w3n")
+					|| lower.equals("war3map.w3i") || lower.equals("war3map.wts");
+		}
+
+		@Override
+		public InputStream getResourceAsStream(final String filepath) throws IOException {
+			return isMapArchiveOrMeta(filepath) ? null : this.delegate.getResourceAsStream(filepath);
+		}
+
+		@Override
+		public File getFile(final String filepath) throws IOException {
+			return isMapArchiveOrMeta(filepath) ? null : this.delegate.getFile(filepath);
+		}
+
+		@Override
+		public File getDirectory(final String filepath) throws IOException {
+			return this.delegate.getDirectory(filepath);
+		}
+
+		@Override
+		public java.nio.ByteBuffer read(final String path) throws IOException {
+			return isMapArchiveOrMeta(path) ? null : this.delegate.read(path);
+		}
+
+		@Override
+		public File fileOnDisk(final String filepath) {
+			return null;
+		}
+
+		@Override
+		public boolean has(final String filepath) {
+			return !isMapArchiveOrMeta(filepath) && this.delegate.has(filepath);
+		}
+
+		@Override
+		public String originOf(final String filepath) {
+			return isMapArchiveOrMeta(filepath) ? null : this.delegate.originOf(filepath);
+		}
+
+		@Override
+		public java.util.Collection<String> getListfile() {
+			return Collections.emptySet();
+		}
+
+		@Override
+		public java.util.Collection<String> getListfile(final java.util.function.Predicate<String> accept) {
+			return Collections.emptySet();
+		}
+
+		@Override
+		public void close() throws IOException {
+			this.delegate.close();
+		}
 	}
 }
