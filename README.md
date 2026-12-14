@@ -231,7 +231,7 @@ engine directly instead:
 
 ### macOS (community-supported)
 
-The macOS desktop build was contributed by a user and is not tested by the maintainer. The engine is built with an
+The macOS desktop build was contributed by [Micnovic](https://github.com/Micnovic) and is not tested by the maintainer. The engine is built with an
 LWJGL 2 rebuild that ships Apple Silicon natives, and a GLSL 330 core compatibility header is added to the shaders on
 macOS only. Build and run it as on Windows, with the game folder given as a macOS path, for example
 `Path00="/Applications/Warcraft III"` and `Prefixes00` using forward slashes. The Android SDK is not needed: the
@@ -345,6 +345,7 @@ Known issues: Forsaken Kingdom campaigns cannot be played yet; movies on Windows
 
 - **[Retera](https://github.com/Retera)** for [Warsmash](https://github.com/Retera/WarsmashModEngine), the engine this
   repository continues, and everyone who contributed to it.
+- **[Micnovic](https://github.com/Micnovic)** for the macOS desktop build.
 - **[libGDX](https://libgdx.com/)** with `gdx-freetype`, **LWJGL 2**, **ANTLR 4**, **Gson**, **Guava**,
   **Apache Commons Compress and IO**, and **FFmpeg** (JavaCPP) for movies on Windows, each under its own licence. The macOS build uses the LWJGL 2 rebuild
   from Legacy Fabric (BSD licence) for Apple Silicon support.
