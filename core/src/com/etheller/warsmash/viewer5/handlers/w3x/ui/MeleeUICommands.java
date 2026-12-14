@@ -321,6 +321,7 @@ final class MeleeUICommands {
 					effectFrame.setHeight(GameUI.convertY(this.ui.uiViewport, MeleeUI.DEFAULT_COMMAND_CARD_ICON_WIDTH));
 					commandCardIcon.setEffectFrame(effectFrame);
 				}
+				commandCardIcon.setCommandCell(j, i);
 				this.ui.commandCard[j][i] = commandCardIcon;
 				commandCardIcon.clear();
 				commandButtonIndex++;

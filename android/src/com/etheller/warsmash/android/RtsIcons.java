@@ -476,14 +476,6 @@ final class RtsIcons {
 			path.lineTo(14, 14);
 			canvas.drawPath(path, paint);
 			break;
-		case "moba":
-			canvas.drawCircle(12, 12, 6.5f, paint);
-			canvas.drawCircle(12, 12, 2.5f, paint);
-			canvas.drawLine(12, 2, 12, 6, paint);
-			canvas.drawLine(12, 18, 12, 22, paint);
-			canvas.drawLine(2, 12, 6, 12, paint);
-			canvas.drawLine(18, 12, 22, 12, paint);
-			break;
 		case "rpg":
 			// Heraldic shield with a central sword blade for the RPG scheme.
 			path.moveTo(12, 2.5f);

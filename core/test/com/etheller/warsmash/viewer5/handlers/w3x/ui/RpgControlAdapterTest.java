@@ -32,6 +32,31 @@ import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 
 class RpgControlAdapterTest {
 
+	@Test
+	void allSchemeTransitionsReleaseTheirDetachedRenderSession() {
+		final MeleeUI ui = TestObjects.allocate(MeleeUI.class);
+		TestObjects.set(ui, "war3MapViewer", TestObjects.allocate(War3MapViewer.class));
+		TestObjects.set(ui, "commands", new MeleeUICommands(ui));
+		TestObjects.set(ui, "input", new MeleeUIInput(ui));
+		ui.tooltipFrame = new SimpleFrame("tooltip", null);
+		final RpgControlAdapter adapter = new RpgControlAdapter(ui);
+		try {
+			for (final ControlScheme from : ControlScheme.values()) {
+				for (final ControlScheme to : ControlScheme.values()) {
+					if (from == to) continue;
+					for (int repeat = 0; repeat < 5; repeat++) {
+						adapter.changeScheme(from);
+						adapter.changeScheme(null);
+						assertNull(ui.rpg);
+						adapter.changeScheme(to);
+						assertEquals(to.isRpgLike(), ui.rpg != null);
+					}
+				}
+			}
+		}
+		finally { adapter.close(); }
+	}
+
 	private static final class RecordingFont extends BitmapFont {
 		int disposals;
 
@@ -71,7 +96,10 @@ class RpgControlAdapterTest {
 		assertEquals(ControlScheme.RPG, ControlScheme.parse("rpg", ControlScheme.TOUCH));
 		assertTrue(ControlScheme.RPG.usesFingers());
 		assertTrue(ControlScheme.RPG.usesMobileControls());
-		assertTrue(ControlScheme.MOBA.usesMobileControls());
+		assertTrue(ControlScheme.CUSTOM.usesFingers());
+		assertTrue(ControlScheme.CUSTOM.usesMobileControls());
+		assertTrue(ControlScheme.CUSTOM.isRpgLike());
+		assertFalse(ControlScheme.AUTO_LR.isRpgLike());
 		assertFalse(ControlScheme.RTS.usesMobileControls());
 		assertFalse(ControlScheme.TOUCH.usesMobileControls());
 
@@ -129,35 +157,25 @@ class RpgControlAdapterTest {
 	}
 
 	@Test
-	void mobaAndRpgStayMutuallyExclusiveAcrossRepeatedSwitches() {
+	void rpgReleasesItsCameraHookForEveryOtherScheme() {
 		final MeleeUI ui = TestObjects.allocate(MeleeUI.class);
 		TestObjects.set(ui, "war3MapViewer", TestObjects.allocate(War3MapViewer.class));
 		TestObjects.set(ui, "commands", new MeleeUICommands(ui));
 		TestObjects.set(ui, "input", new MeleeUIInput(ui));
-		TestObjects.set(ui, "mobaAdapter", new MobaControlAdapter(ui));
 		TestObjects.set(ui, "rpgAdapter", new RpgControlAdapter(ui));
 		ui.tooltipFrame = new SimpleFrame("tooltip", null);
 
-		ui.controlSchemeChanged(ControlScheme.MOBA);
-		assertNotNull(ui.mobile);
-		assertNull(ui.rpg);
-		assertNotNull(TestObjects.get(ui.war3MapViewer, "beforeRenderHook"));
-
-		ui.controlSchemeChanged(ControlScheme.RPG);
-		assertNull(ui.mobile);
-		assertNull(ui.moba);
-		assertNotNull(ui.rpg);
-		assertNotNull(TestObjects.get(ui.war3MapViewer, "beforeRenderHook"));
-
-		ui.controlSchemeChanged(ControlScheme.MOBA);
-		assertNotNull(ui.mobile);
-		assertNull(ui.rpg);
-		assertNotNull(TestObjects.get(ui.war3MapViewer, "beforeRenderHook"));
-
-		ui.controlSchemeChanged(ControlScheme.RTS);
-		assertNull(ui.mobile);
-		assertNull(ui.rpg);
-		assertNull(TestObjects.get(ui.war3MapViewer, "beforeRenderHook"));
+		for (final ControlScheme scheme : ControlScheme.values()) {
+			if (scheme.isRpgLike()) {
+				continue;
+			}
+			ui.controlSchemeChanged(ControlScheme.RPG);
+			assertNotNull(ui.rpg);
+			assertNotNull(TestObjects.get(ui.war3MapViewer, "beforeRenderHook"));
+			ui.controlSchemeChanged(scheme);
+			assertNull(ui.rpg);
+			assertNull(TestObjects.get(ui.war3MapViewer, "beforeRenderHook"));
+		}
 	}
 
 	@Test
@@ -228,11 +246,11 @@ class RpgControlAdapterTest {
 	@Test
 	void rpgHudLayoutRoundTripsModulesAndCustomCommandButtons() {
 		final RpgHudLayout base = RpgHudLayout.defaultLayout();
-		assertEquals(23, base.modules().size());
+		assertEquals(new java.util.HashSet<>(RpgHudLayout.allModuleIds()), base.modules().keySet());
 		assertModuleConfig(base, RpgHudLayout.MOD_TARGET_LOCK, RpgHudLayout.ModuleConfig.defaults());
 		assertModuleConfig(base, RpgHudLayout.MOD_STOP, RpgHudLayout.ModuleConfig.defaults());
 		assertModuleConfig(base, RpgHudLayout.MOD_HOLD, RpgHudLayout.ModuleConfig.defaults());
-		assertEquals(4, base.commands().size());
+		assertEquals(0, base.commands().size());
 		final List<RpgHudLayout.CommandButton> nextCmds = new ArrayList<>(base.commands());
 		nextCmds.add(new RpgHudLayout.CommandButton("cmd_suiji", "随机", "-suiji", 0.45f, 0.30f, 1.2f, 0.85f, true));
 		final RpgHudLayout modified = base
@@ -245,8 +263,8 @@ class RpgControlAdapterTest {
 		assertEquals(-0.05f, restored.module(RpgHudLayout.MOD_COMBAT).dx, 0.001f);
 		assertEquals(1.15f, restored.module(RpgHudLayout.MOD_COMBAT).scale, 0.001f);
 		assertFalse(restored.module(RpgHudLayout.MOD_TOP_RESOURCES).visible);
-		assertEquals(5, restored.commands().size());
-		final RpgHudLayout.CommandButton added = restored.commands().get(4);
+		assertEquals(1, restored.commands().size());
+		final RpgHudLayout.CommandButton added = restored.commands().get(0);
 		assertEquals("随机", added.label);
 		assertEquals("-suiji", added.command);
 		assertEquals(0.45f, added.xFrac, 0.001f);
@@ -266,7 +284,7 @@ class RpgControlAdapterTest {
 				+ "\"x\":0.42,\"y\":0.31,\"s\":1.2,\"a\":0.6,\"v\":false}]}";
 		final RpgHudLayout restored = RpgHudLayout.read(legacyJson);
 		assertNotNull(restored);
-		assertEquals(23, restored.modules().size());
+		assertEquals(new java.util.HashSet<>(RpgHudLayout.allModuleIds()), restored.modules().keySet());
 		assertModuleConfig(restored, RpgHudLayout.MOD_STOP, RpgHudLayout.ModuleConfig.defaults());
 		assertModuleConfig(restored, RpgHudLayout.MOD_HOLD, RpgHudLayout.ModuleConfig.defaults());
 		assertModuleConfig(restored, RpgHudLayout.MOD_COMBAT,
@@ -302,7 +320,7 @@ class RpgControlAdapterTest {
 					.withModule(RpgHudLayout.MOD_HOLD, hold);
 			final RpgHudLayout restored = RpgHudLayout.read(modified.toJson());
 			assertNotNull(restored);
-			assertEquals(23, restored.modules().size());
+			assertEquals(new java.util.HashSet<>(RpgHudLayout.allModuleIds()), restored.modules().keySet());
 			assertModuleConfig(restored, RpgHudLayout.MOD_STOP, stop);
 			assertModuleConfig(restored, RpgHudLayout.MOD_HOLD, hold);
 			assertModuleConfig(restored, RpgHudLayout.MOD_COMBAT, combat);

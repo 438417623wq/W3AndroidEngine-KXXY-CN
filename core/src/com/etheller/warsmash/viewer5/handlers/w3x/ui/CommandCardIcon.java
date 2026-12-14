@@ -46,6 +46,8 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 	private int tipFoodCost;
 	private int tipManaCost;
 	private char hotkey;
+	private int commandRow = -1;
+	private int commandColumn = -1;
 	private boolean leftClickPlacesItem;
 	// What the mobile skill and item buttons draw of this button: they stand in for the console when it is hidden.
 	private Texture iconTexture;
@@ -249,7 +251,7 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 			this.effectFrame.render(batch, baseFont, glyphLayout);
 		}
 		if ((this.hotkeyStringFrame != null) && !TouchInputRouter.isActive()) {
-			final String label = hotkeyLabel(this.hotkey);
+			final String label = hotkeyLabel(displayedHotkey());
 			if (label != null) {
 				this.hotkeyStringFrame.setText(label);
 				this.hotkeyStringFrame.render(batch, baseFont, glyphLayout);
@@ -266,6 +268,18 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 			}
 		}
 		return super.touchDown(screenX, screenY, button);
+	}
+
+	public void setCommandCell(final int row, final int column) {
+		this.commandRow = row;
+		this.commandColumn = column;
+	}
+
+	char displayedHotkey() {
+		final TouchInputRouter router = TouchInputRouter.installedRouter();
+		final int slot = com.etheller.warsmash.input.touch.LolCommandGrid.slotForCell(this.commandRow, this.commandColumn);
+		return router != null && router.scheme() == com.etheller.warsmash.input.touch.ControlScheme.CUSTOM && slot >= 0
+				? com.etheller.warsmash.input.touch.LolCommandGrid.letter(slot) : this.hotkey;
 	}
 
 	public char getHotkey() {

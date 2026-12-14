@@ -296,8 +296,9 @@ final class OptionsPage extends LauncherViews {
 		}
 		radioRow(rows, R.string.options_control_scheme,
 				new String[] { getString(R.string.options_scheme_mouse), getString(R.string.options_scheme_touch),
-						getString(R.string.options_scheme_rts), getString(R.string.options_scheme_moba),
-						getString(R.string.options_scheme_rpg), getString(R.string.options_scheme_auto_lr) },
+						getString(R.string.options_scheme_rts),
+						getString(R.string.options_scheme_rpg), getString(R.string.options_scheme_auto_lr),
+						getString(R.string.options_scheme_custom) },
 				null, engine.controlScheme(ControlScheme.TOUCH).ordinal(),
 				choice -> {
 					engine.setControlScheme(ControlScheme.values()[choice]);
@@ -312,20 +313,6 @@ final class OptionsPage extends LauncherViews {
 					showOptions(TAB_TOUCH);
 				}, null, null, schemeTips);
 		holdTip(rows, R.string.options_control_scheme, getString(R.string.options_control_scheme_tip));
-		if (engine.controlScheme(ControlScheme.TOUCH) == ControlScheme.MOBA) {
-			final String[] priorities = { getString(R.string.options_moba_closest),
-					getString(R.string.options_moba_health_percent), getString(R.string.options_moba_health) };
-			radioRow(rows, R.string.options_moba_target, priorities, null,
-					Math.max(0, Math.min(2, engine.number("targetPriority", 0))),
-					choice -> engine.setNumber("targetPriority", choice));
-			radioRow(rows, R.string.options_moba_creep, priorities, null,
-					Math.max(0, Math.min(2, engine.number("creepPriority", 0))),
-					choice -> engine.setNumber("creepPriority", choice));
-			checkRow(rows, R.string.options_moba_haptics, engine.flag("mobileHaptics", true),
-					on -> engine.setFlag("mobileHaptics", on));
-			checkRow(rows, R.string.options_moba_invert, engine.flag("invertScreenDrag", false),
-					on -> engine.setFlag("invertScreenDrag", on));
-		}
 		if (engine.controlScheme(ControlScheme.TOUCH) == ControlScheme.RPG) {
 			final RtsOverlayState rpgState = RtsOverlayState.get();
 			final RtsOverlaySettings overlaySettings = new RtsOverlaySettings(this.activity);
@@ -338,9 +325,9 @@ final class OptionsPage extends LauncherViews {
 				rpgState.setRpgCompactStats(on);
 				overlaySettings.saveFrom(rpgState);
 			});
-			checkRow(rows, R.string.options_moba_haptics, engine.flag("mobileHaptics", true),
+			checkRow(rows, R.string.options_rpg_haptics, engine.flag("mobileHaptics", true),
 					on -> engine.setFlag("mobileHaptics", on));
-			checkRow(rows, R.string.options_moba_invert, engine.flag("invertScreenDrag", false),
+			checkRow(rows, R.string.options_rpg_invert, engine.flag("invertScreenDrag", false),
 					on -> engine.setFlag("invertScreenDrag", on));
 		}
 		if (mouseScheme) {

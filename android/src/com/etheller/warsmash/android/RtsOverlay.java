@@ -129,7 +129,6 @@ final class RtsOverlay extends FrameLayout {
 	private final View panelFadeTop;
 	private final View panelFadeBottom;
 	private final ArrowView panelArrow;
-	private SegmentedBar schemeBar;
 	private final MaxHeightScrollView panelScroll;
 	private final LinearLayout panel;
 	private final RtsGridBackdrop grid;
@@ -527,7 +526,7 @@ final class RtsOverlay extends FrameLayout {
 			syncKeys();
 			forgetHistory();
 		}
-		if (scheme != ControlScheme.RPG) {
+		if (!scheme.isRpgLike()) {
 			closeRpgLayoutEditor();
 		}
 		else {
@@ -577,7 +576,6 @@ final class RtsOverlay extends FrameLayout {
 	/** Called once the router already knows the scheme, to make the layer follow. */
 	void syncFromState() {
 		updateKeyLayerVisibility();
-		refreshSegments();
 		refreshMouseRow();
 		refreshLocks();
 	}
@@ -1416,9 +1414,8 @@ final class RtsOverlay extends FrameLayout {
 			case AUTO_LR:
 				return "auto";
 			case RPG:
+			case CUSTOM:
 				return "rpg";
-			case MOBA:
-				return "moba";
 			case RTS:
 				return "swords";
 			case TOUCH:
@@ -1798,12 +1795,10 @@ final class RtsOverlay extends FrameLayout {
 	private void buildPanel() {
 		this.lockBox = null;
 		this.lockNames = null;
-		this.schemeBar = null;
 		this.mouseBar = null;
 		this.panel.removeAllViews();
 
 		buildUnifiedTabbedPanel();
-		refreshSegments();
 		refreshMouseRow();
 		refreshLocks();
 		updatePanelFades();
@@ -1858,34 +1853,6 @@ final class RtsOverlay extends FrameLayout {
 		}
 	}
 
-	private void buildMobaSettings() {
-		final com.etheller.warsmash.viewer5.handlers.w3x.ui.GameOptions options =
-				com.etheller.warsmash.viewer5.handlers.w3x.ui.GameOptions.get();
-		final String[] priorities = { "距离最近", "血量比例最低", "当前血量最低" };
-		addGroup(group("Moba 操作", "moba", false,
-				note(getContext().getString(R.string.options_moba_note)),
-				choicesRow("攻击目标", priorities, options.getTargetPriority(), choice ->
-						this.router.postCommand(() -> {
-							options.setTargetPriority(choice);
-							options.save();
-						})),
-				choicesRow("小兵目标", priorities, options.getCreepPriority(), choice ->
-						this.router.postCommand(() -> {
-							options.setCreepPriority(choice);
-							options.save();
-						})),
-				toggleRow("按键震动", options.isMobileHaptics(), value ->
-						this.router.postCommand(() -> {
-							options.setMobileHaptics(value);
-							options.save();
-						})),
-				toggleRow("反转镜头拖动", options.isInvertScreenDrag(), value ->
-						this.router.postCommand(() -> {
-							options.setInvertScreenDrag(value);
-							options.save();
-						}))), false);
-	}
-
 	private void buildUnifiedTabbedPanel() {
 		final com.etheller.warsmash.viewer5.handlers.w3x.ui.GameOptions options =
 				com.etheller.warsmash.viewer5.handlers.w3x.ui.GameOptions.get();
@@ -1915,7 +1882,7 @@ final class RtsOverlay extends FrameLayout {
 		this.panel.addView(tabBar);
 
 		if (this.rpgPanelTab == 0) {
-			addGroup(group("操控方案（2×3 切换）", "list", false, schemeCardGrid()), false);
+			addGroup(group("操控方案", "list", false, schemeCardGrid()), false);
 			final LinearLayout summary = new LinearLayout(getContext());
 			summary.setOrientation(LinearLayout.HORIZONTAL);
 			summary.addView(rpgStatTile("当前视距", String.format(Locale.ROOT, "%.2f×", this.state.viewZoom())),
@@ -1927,38 +1894,42 @@ final class RtsOverlay extends FrameLayout {
 			summary.addView(rpgStatTile("当前模式", schemeShortName(this.scheme)),
 					new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-			if (this.scheme == ControlScheme.RPG) {
+			if (this.scheme.isRpgLike()) {
 				this.lockBox = buildLockBox();
-				addGroup(group("RPG 快捷控制台", "rpg", false,
+				addGroup(group(this.scheme == ControlScheme.CUSTOM ? "LOL 快捷控制台" : "RPG 快捷控制台", "rpg", false,
 						summary,
 						this.lockBox,
-						primaryButton("✎ 编辑 RPG 布局（含键盘钮与视距预设）", v -> enterRpgLayoutEditor()),
-						primaryButton("✎ 编辑自定义按键层（RPG 独立）", v -> enterEditMode()),
-						toggleRow("技能与物品快捷施法", this.state.rpgQuickCast(), value -> {
-							this.state.setRpgQuickCast(value);
-							scheduleSave();
-						}),
-						toggleRow("隐藏技能栏", this.state.rpgSkillsHidden(), value -> {
-							this.state.setRpgSkillsHidden(value);
-							scheduleSave();
-						}),
+						primaryButton(this.scheme == ControlScheme.CUSTOM ? "✎ 编辑LOL 八键布局" : "✎ 编辑 RPG 布局（含键盘钮与视距预设）", v -> enterRpgLayoutEditor()),
+						(this.scheme == ControlScheme.CUSTOM ? customSkillKeyRows() : note("RPG 原有控制与键位保持不变。")),
+						primaryButton(this.scheme == ControlScheme.CUSTOM ? "✎ 编辑自定义按键层" : "✎ 编辑自定义按键层（RPG 独立）", v -> enterEditMode()),
+						(this.scheme == ControlScheme.CUSTOM ? note("原生 RPG 的技能栏、快捷施法和镜头参数不会被自定义方案的键位或布局编辑覆盖。")
+							: toggleRow("技能与物品快捷施法", this.state.rpgQuickCast(), value -> {
+								this.state.setRpgQuickCast(value);
+								scheduleSave();
+							})),
+						(this.scheme == ControlScheme.CUSTOM ? note("八个技能位始终常驻，不使用翻页键。")
+							: toggleRow("隐藏技能栏", this.state.rpgSkillsHidden(), value -> {
+								this.state.setRpgSkillsHidden(value);
+								scheduleSave();
+							})),
 						toggleRow("显示锁定目标血条",
-								this.state.rpgLayout().module(com.etheller.warsmash.input.touch.RpgHudLayout.MOD_TARGET_LOCK).visible,
+								currentRpgLayout().module(com.etheller.warsmash.input.touch.RpgHudLayout.MOD_TARGET_LOCK).visible,
 								value -> {
-									final com.etheller.warsmash.input.touch.RpgHudLayout curLayout = this.state.rpgLayout();
+									final com.etheller.warsmash.input.touch.RpgHudLayout curLayout = currentRpgLayout();
 									final com.etheller.warsmash.input.touch.RpgHudLayout.ModuleConfig curMod =
 											curLayout.module(com.etheller.warsmash.input.touch.RpgHudLayout.MOD_TARGET_LOCK);
-									this.state.setRpgLayout(curLayout.withModule(
+									setCurrentRpgLayout(curLayout.withModule(
 											com.etheller.warsmash.input.touch.RpgHudLayout.MOD_TARGET_LOCK,
 											new com.etheller.warsmash.input.touch.RpgHudLayout.ModuleConfig(
 													curMod.dx, curMod.dy, curMod.scale, curMod.alpha, value,
 													curMod.widthScale, curMod.heightScale)));
 									scheduleSave();
 								}),
-						toggleRow("隐藏多面板（记分板）", this.state.rpgMultiboardHidden(), value -> {
-							this.state.setRpgMultiboardHidden(value);
-							scheduleSave();
-						})), false);
+						(this.scheme == ControlScheme.CUSTOM ? note("使用 RPG 的普攻、锁敌、自动攻击、拾取与双背包；这些按钮和数据读取沿用现有引擎实现。")
+							: toggleRow("隐藏多面板（记分板）", this.state.rpgMultiboardHidden(), value -> {
+								this.state.setRpgMultiboardHidden(value);
+								scheduleSave();
+							}))), false);
 			}
 			else if (this.scheme == ControlScheme.RTS) {
 				this.lockBox = buildLockBox();
@@ -1967,17 +1938,6 @@ final class RtsOverlay extends FrameLayout {
 						mouseRow(),
 						this.lockBox,
 						primaryButton("✎ 编辑自定义按键层（RTS 独立）", v -> enterEditMode())), false);
-			}
-			else if (this.scheme == ControlScheme.MOBA) {
-				final String[] priorities = { "距离最近", "血量比例最低", "当前血量最低" };
-				addGroup(group("Moba 快捷控制台", "moba", false,
-						summary,
-						choicesRow("攻击目标", priorities, options.getTargetPriority(), choice ->
-								this.router.postCommand(() -> {
-									options.setTargetPriority(choice);
-									options.save();
-								})),
-						note(getContext().getString(R.string.options_moba_note))), false);
 			}
 			else if (this.scheme == ControlScheme.AUTO_LR) {
 				this.lockBox = buildLockBox();
@@ -1994,7 +1954,7 @@ final class RtsOverlay extends FrameLayout {
 			}
 		}
 		else if (this.rpgPanelTab == 1) {
-			if (this.scheme == ControlScheme.RPG) {
+			if (this.scheme.isRpgLike()) {
 				addGroup(group("镜头与轮盘调节（滑块合并）", "settings", false,
 						compactSliderRow("视野缩放", RtsOverlayState.MIN_VIEW_ZOOM, RtsOverlayState.MAX_VIEW_ZOOM,
 								this.state.viewZoom(), 1f, "%.2f×", value -> {
@@ -2052,14 +2012,6 @@ final class RtsOverlay extends FrameLayout {
 											scheduleSave();
 										}),
 						note("视野缩放 0.35×~5.00×；滑屏速度 0.20×~4.00×")), false);
-				if (this.scheme == ControlScheme.MOBA) {
-					addGroup(group("Moba 镜头偏好", "moba", false,
-							toggleRow("反转镜头拖动", options.isInvertScreenDrag(), value ->
-									this.router.postCommand(() -> {
-										options.setInvertScreenDrag(value);
-										options.save();
-									}))), false);
-				}
 			}
 		}
 		else if (this.rpgPanelTab == 2) {
@@ -2123,8 +2075,11 @@ final class RtsOverlay extends FrameLayout {
 						note("血条与伤害飘字设置已移至「显示」页签（三模式独立）。")), false);
 				addCustomKeyGroups(false);
 			}
-			else if (this.scheme == ControlScheme.MOBA) {
-				buildMobaSettings();
+			else if (this.scheme == ControlScheme.CUSTOM) {
+				addGroup(group("LOL 战斗与索敌", "rpg", false,
+						primaryButton("✎ 调整 LOL 八键布局", v -> enterRpgLayoutEditor()),
+						note("固定读取命令面板第二排 G C F D、第三排 Q W E R；同格多段技能和形态变化不换位置。八键常驻，无额外翻页；六格背包按真实物品槽显示。")), false);
+				addCustomKeyGroups(false);
 			}
 			else if (this.scheme == ControlScheme.AUTO_LR) {
 				addCustomKeyGroups(false);
@@ -2221,10 +2176,10 @@ final class RtsOverlay extends FrameLayout {
 
 	private View schemeCardGrid() {
 		final ControlScheme[] all = ControlScheme.values();
-		final String[] subs = { "外接键鼠直连", "原生经典触控", "拉屏框选+按键", "轮盘扇形技能", "王者风+双包", "智能左右键" };
+		final String[] subs = { "外接设备", "原生触控", "拉屏框选", "摇杆+双背包", "智能左右键", "QWER + GCFD" };
 		final LinearLayout grid = new LinearLayout(getContext());
 		grid.setOrientation(LinearLayout.VERTICAL);
-		for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+		for (int rowIdx = 0; rowIdx * 3 < all.length; rowIdx++) {
 			final LinearLayout row = new LinearLayout(getContext());
 			row.setOrientation(LinearLayout.HORIZONTAL);
 			if (rowIdx > 0) {
@@ -2247,7 +2202,8 @@ final class RtsOverlay extends FrameLayout {
 				card.setOrientation(LinearLayout.VERTICAL);
 				card.setPadding(px(8), px(7), px(8), px(7));
 				card.setBackground(rounded(active ? 0x3DF5B841 : 0x26000000, active ? 0xCCF5C86A : 0x2EFFFFFF, 10, 1));
-				final TextView title = textView(schemeShortName(sc) + (active ? " ✓" : ""), active ? 0xFFFDE68A : TEXT, 12);
+				final String name = sc == ControlScheme.AUTO_LR ? "智能自动" : schemeShortName(sc);
+				final TextView title = textView(name + (active ? " ✓" : ""), active ? 0xFFFDE68A : TEXT, 12);
 				title.setSingleLine(true);
 				final TextView sub = textView(subs[i], active ? 0xFFE6D4A8 : 0xFF8EA4AA, 9);
 				sub.setSingleLine(true);
@@ -2276,10 +2232,10 @@ final class RtsOverlay extends FrameLayout {
 			return "触控";
 		case RTS:
 			return "RTS";
-		case MOBA:
-			return "Moba";
 		case RPG:
 			return "RPG";
+		case CUSTOM:
+			return "LOL";
 		case AUTO_LR:
 			return "自动";
 		default:
@@ -2336,26 +2292,44 @@ final class RtsOverlay extends FrameLayout {
 		return grid;
 	}
 
+
+	private com.etheller.warsmash.input.touch.RpgHudLayout currentRpgLayout() {
+		return this.scheme == ControlScheme.CUSTOM ? this.state.customRpgLayout() : this.state.rpgLayout();
+	}
+
+	private void setCurrentRpgLayout(final com.etheller.warsmash.input.touch.RpgHudLayout layout) {
+		if (this.scheme == ControlScheme.CUSTOM) this.state.setCustomRpgLayout(layout);
+		else this.state.setRpgLayout(layout);
+	}
+
+	private View customSkillKeyRows() {
+		final LinearLayout rows = new LinearLayout(getContext());
+		rows.setOrientation(LinearLayout.VERTICAL);
+		rows.addView(note("LOL 固定格映射：第一排保持原样；第二排 G / C / F / D；第三排 Q / W / E / R。"));
+		rows.addView(note("按键跟随固定格子的当前命令，同格的二段、三段技能和形态变化自动更新图标。地图原热键不改变这八个位置。"));
+		return rows;
+	}
+
 	private void enterRpgLayoutEditor() {
 		if (this.rpgLayoutEditor != null) {
 			return;
 		}
 		closePanel();
 		this.ball.setVisibility(GONE);
-		this.rpgLayoutEditor = new RpgLayoutEditorView(getContext(), this.state.rpgLayout(),
+		this.rpgLayoutEditor = new RpgLayoutEditorView(getContext(), currentRpgLayout(), this.scheme == ControlScheme.CUSTOM,
 				new RpgLayoutEditorView.Callback() {
 					@Override
 					public void onLayoutChanged(final com.etheller.warsmash.input.touch.RpgHudLayout layout) {
-						RtsOverlay.this.state.setRpgLayout(layout);
+						RtsOverlay.this.setCurrentRpgLayout(layout);
 						scheduleSave();
 					}
 
 					@Override
 					public void onEditorClosed(final com.etheller.warsmash.input.touch.RpgHudLayout layout) {
-						RtsOverlay.this.state.setRpgLayout(layout);
+						RtsOverlay.this.setCurrentRpgLayout(layout);
 						scheduleSave();
 						closeRpgLayoutEditor();
-						hint("RPG 布局与指令已保存");
+						hint(RtsOverlay.this.scheme == ControlScheme.CUSTOM ? "LOL 布局已保存" : "RPG 布局与指令已保存");
 					}
 				});
 		addView(this.rpgLayoutEditor, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
@@ -2381,17 +2355,11 @@ final class RtsOverlay extends FrameLayout {
 		applyScheme(target);
 		closePanel();
 		final String name = target == ControlScheme.AUTO_LR ? "智能自动模式"
+				: target == ControlScheme.CUSTOM ? "LOL 八键模式"
 				: target == ControlScheme.RPG ? "RPG 模式"
-				: target == ControlScheme.MOBA ? "Moba 模式"
 				: target == ControlScheme.RTS ? "RTS 模式"
 				: target == ControlScheme.TOUCH ? "原生触控" : "原生键鼠";
 		hint("已切换 " + name);
-	}
-
-	private void refreshSegments() {
-		if (this.schemeBar != null) {
-			this.schemeBar.setSelected(this.scheme.ordinal(), true);
-		}
 	}
 
 	private void resetTuning() {
@@ -2942,17 +2910,6 @@ final class RtsOverlay extends FrameLayout {
 			}
 		}
 		return box;
-	}
-
-	/** The six schemes as one control: an icon and a name for each, with the choice sliding under the one in force. */
-	private View schemeBar() {
-		final ControlScheme[] all = ControlScheme.values();
-		final String[] names = { "键鼠", "触控", "RTS", "Moba", "RPG", "自动" };
-		final String[] icons = { "mouse", "tap", "swords", "moba", "rpg", "auto" };
-		this.schemeBar = new SegmentedBar(getContext(), names, icons, false, true,
-				index -> chooseScheme(all[index]));
-		this.schemeBar.setSelected(this.scheme.ordinal(), false);
-		return this.schemeBar;
 	}
 
 	private View exportRow() {

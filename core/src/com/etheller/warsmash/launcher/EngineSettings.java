@@ -126,7 +126,11 @@ public class EngineSettings {
 		if (named.isEmpty() && "Off".equalsIgnoreCase(touch("TouchControls", ""))) {
 			return ControlScheme.MOUSE_KEYBOARD;
 		}
-		return ControlScheme.parse(named, platformScheme);
+		final ControlScheme scheme = ControlScheme.parse(named, platformScheme);
+		if (ControlScheme.isLegacyMoba(named)) {
+			setControlScheme(scheme);
+		}
+		return scheme;
 	}
 
 	public void setControlScheme(final ControlScheme scheme) {

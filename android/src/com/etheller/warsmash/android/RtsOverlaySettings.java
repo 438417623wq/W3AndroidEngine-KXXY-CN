@@ -38,6 +38,12 @@ final class RtsOverlaySettings {
 	private static final String KEY_RPG_LAYER = "rpg_keyLayerVisible";
 	private static final String KEY_RPG_BOOK = "rpg_layoutBook";
 	private static final String KEY_RPG_GROUP_BAR = "rpg_groupBarVisible";
+	private static final String KEY_CUSTOM_GROUP_BAR = "custom_groupBarVisible";
+	private static final String KEY_CUSTOM_SHIFT = "custom_shiftVisible";
+	private static final String KEY_CUSTOM_LAYER = "custom_keyLayerVisible";
+	private static final String KEY_CUSTOM_BOOK = "custom_layoutBook";
+	private static final String KEY_CUSTOM_HEALTH_BARS = "custom_healthBars";
+	private static final String KEY_CUSTOM_DAMAGE_FLOAT = "custom_damageFloatText";
 	private static final String KEY_RPG_SHIFT = "rpg_shiftVisible";
 	private static final String KEY_AUTOLR_LAYER = "autolr_keyLayerVisible";
 	private static final String KEY_AUTOLR_BOOK = "autolr_layoutBook";
@@ -67,6 +73,8 @@ final class RtsOverlaySettings {
 	private static final String KEY_RPG_ZOOM_PRESETS = "rpgZoomPresets";
 	private static final String KEY_RPG_COMMANDS = "rpgCustomCommands";
 	private static final String KEY_RPG_LAYOUT = "rpgHudLayout";
+	private static final String KEY_CUSTOM_LAYOUT = "customHudLayout";
+	private static final String KEY_CUSTOM_KEYS = "customSkillKeys";
 
 	private final SharedPreferences prefs;
 
@@ -75,7 +83,12 @@ final class RtsOverlaySettings {
 	}
 
 	ControlScheme scheme(final ControlScheme fallback) {
-		return ControlScheme.parse(this.prefs.getString(KEY_SCHEME, ""), fallback);
+		final String stored = this.prefs.getString(KEY_SCHEME, "");
+		final ControlScheme scheme = ControlScheme.parse(stored, fallback);
+		if (ControlScheme.isLegacyMoba(stored)) {
+			setScheme(scheme);
+		}
+		return scheme;
 	}
 
 	void setScheme(final ControlScheme scheme) {
@@ -122,6 +135,13 @@ final class RtsOverlaySettings {
 		state.setShiftVisible(ControlScheme.RPG, this.prefs.getBoolean(KEY_RPG_SHIFT, true));
 		state.setKeyLayerVisible(ControlScheme.RPG, this.prefs.getBoolean(KEY_RPG_LAYER, false));
 		state.setBook(ControlScheme.RPG, readBook(ControlScheme.RPG, state));
+		state.setGroupBarVisible(ControlScheme.CUSTOM, this.prefs.getBoolean(KEY_CUSTOM_GROUP_BAR, true));
+		state.setShiftVisible(ControlScheme.CUSTOM, this.prefs.getBoolean(KEY_CUSTOM_SHIFT, true));
+		state.setKeyLayerVisible(ControlScheme.CUSTOM, this.prefs.getBoolean(KEY_CUSTOM_LAYER, false));
+		state.setBook(ControlScheme.CUSTOM, readBook(ControlScheme.CUSTOM, state));
+		state.setHealthBars(ControlScheme.CUSTOM, this.prefs.getBoolean(KEY_CUSTOM_HEALTH_BARS, true));
+		state.setDamageFloatText(ControlScheme.CUSTOM, this.prefs.getBoolean(KEY_CUSTOM_DAMAGE_FLOAT, true));
+		loadHealthBarColors(state, ControlScheme.CUSTOM, "customHealthBarColor");
 
 		state.setGroupBarVisible(ControlScheme.AUTO_LR, this.prefs.getBoolean(KEY_AUTOLR_GROUP_BAR, true));
 		state.setShiftVisible(ControlScheme.AUTO_LR, this.prefs.getBoolean(KEY_AUTOLR_SHIFT, true));
@@ -153,6 +173,26 @@ final class RtsOverlaySettings {
 		state.setRpgCustomCommands(this.prefs.getString(KEY_RPG_COMMANDS, RtsOverlayState.DEFAULT_RPG_CUSTOM_COMMANDS));
 		final RpgHudLayout savedRpg = RpgHudLayout.read(this.prefs.getString(KEY_RPG_LAYOUT, ""));
 		state.setRpgLayout(savedRpg == null ? RpgHudLayout.defaultLayout() : savedRpg);
+		final RpgHudLayout savedCustom = RpgHudLayout.read(this.prefs.getString(KEY_CUSTOM_LAYOUT, ""));
+		state.setCustomRpgLayout(savedCustom == null ? RpgHudLayout.lolDefaultLayout() : savedCustom);
+		state.setCustomSkillKeys(readCustomKeys(this.prefs.getString(KEY_CUSTOM_KEYS, ""), state.customSkillKeys()));
+	}
+
+
+	private static int[] readCustomKeys(final String value, final int[] fallback) {
+		if (value == null || value.isEmpty()) return fallback;
+		final String[] parts = value.split(",");
+		if (parts.length != 8) return fallback;
+		final int[] result = new int[8];
+		try { for (int i = 0; i < 8; i++) result[i] = Integer.parseInt(parts[i]); }
+		catch (final NumberFormatException e) { return fallback; }
+		return result;
+	}
+
+	private static String encodeCustomKeys(final int[] keys) {
+		final StringBuilder out = new StringBuilder();
+		for (int i = 0; i < keys.length; i++) { if (i > 0) out.append(','); out.append(keys[i]); }
+		return out.toString();
 	}
 
 	private void loadHealthBarColors(final RtsOverlayState state, final ControlScheme scheme, final String prefix) {
@@ -204,6 +244,12 @@ final class RtsOverlaySettings {
 				.putBoolean(KEY_RPG_SHIFT, state.shiftVisible(ControlScheme.RPG))
 				.putBoolean(KEY_RPG_LAYER, state.keyLayerVisible(ControlScheme.RPG))
 				.putString(KEY_RPG_BOOK, state.book(ControlScheme.RPG).toJson())
+				.putBoolean(KEY_CUSTOM_GROUP_BAR, state.groupBarVisible(ControlScheme.CUSTOM))
+				.putBoolean(KEY_CUSTOM_SHIFT, state.shiftVisible(ControlScheme.CUSTOM))
+				.putBoolean(KEY_CUSTOM_LAYER, state.keyLayerVisible(ControlScheme.CUSTOM))
+				.putString(KEY_CUSTOM_BOOK, state.book(ControlScheme.CUSTOM).toJson())
+				.putBoolean(KEY_CUSTOM_HEALTH_BARS, state.healthBars(ControlScheme.CUSTOM))
+				.putBoolean(KEY_CUSTOM_DAMAGE_FLOAT, state.damageFloatText(ControlScheme.CUSTOM))
 				.putBoolean(KEY_AUTOLR_GROUP_BAR, state.groupBarVisible(ControlScheme.AUTO_LR))
 				.putBoolean(KEY_AUTOLR_SHIFT, state.shiftVisible(ControlScheme.AUTO_LR))
 				.putBoolean(KEY_AUTOLR_LAYER, state.keyLayerVisible(ControlScheme.AUTO_LR))
@@ -228,9 +274,12 @@ final class RtsOverlaySettings {
 				.putBoolean(KEY_RPG_PRECISE_ATTACK, state.rpgPreciseAttack())
 				.putString(KEY_RPG_ZOOM_PRESETS, state.rpgZoomPresetsCsv())
 				.putString(KEY_RPG_COMMANDS, state.rpgCustomCommands())
-				.putString(KEY_RPG_LAYOUT, state.rpgLayout().toJson());
+				.putString(KEY_RPG_LAYOUT, state.rpgLayout().toJson())
+				.putString(KEY_CUSTOM_LAYOUT, state.customRpgLayout().toJson())
+				.putString(KEY_CUSTOM_KEYS, encodeCustomKeys(state.customSkillKeys()));
 		saveHealthBarColors(edit, state, ControlScheme.RTS, KEY_RTS_HEALTH_BAR_COLOR_PREFIX);
 		saveHealthBarColors(edit, state, ControlScheme.RPG, KEY_RPG_HEALTH_BAR_COLOR_PREFIX);
+		saveHealthBarColors(edit, state, ControlScheme.CUSTOM, "customHealthBarColor");
 		saveHealthBarColors(edit, state, ControlScheme.AUTO_LR, KEY_AUTOLR_HEALTH_BAR_COLOR_PREFIX);
 		edit.apply();
 	}

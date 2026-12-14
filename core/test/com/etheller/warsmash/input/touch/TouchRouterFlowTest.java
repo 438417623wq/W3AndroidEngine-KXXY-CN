@@ -258,26 +258,24 @@ class TouchRouterFlowTest {
 	}
 
 	@Test
-	void mapScreenSourceRoutesBothMobileModesAndCancelsTheirPointers() {
+	void mapScreenSourceRoutesRpgAndCancelsTheirPointers() {
 		this.activeScreen = sourceScreen(this.screen);
-		for (final ControlScheme scheme : List.of(ControlScheme.MOBA, ControlScheme.RPG)) {
-			start(scheme, TouchStyle.TAP_HOLD, PenButton.SHIFT);
-			this.screen.mobileEnabled = true;
-			this.screen.mobileCalls.clear();
-			this.simulationHolds = 0;
-			mobileFinger(0, PointerEvent.Action.DOWN, 100);
-			mobileFinger(1, PointerEvent.Action.DOWN, 300);
-			mobileFinger(0, PointerEvent.Action.MOVE, 800);
-			mobileFinger(1, PointerEvent.Action.UP, 300);
-			assertEquals(java.util.Set.of(0), this.screen.mobileHeld, scheme.name());
-			this.router.setScheme(ControlScheme.RTS);
-			this.router.drain();
-			assertEquals(List.of("0:" + TouchTarget.POINTER_DOWN, "1:" + TouchTarget.POINTER_DOWN,
-					"0:" + TouchTarget.POINTER_MOVE, "1:" + TouchTarget.POINTER_UP,
-					"0:" + TouchTarget.POINTER_CANCEL), this.screen.mobileCalls);
-			assertTrue(this.screen.mobileHeld.isEmpty());
-			assertTrue(this.simulationHolds >= 5, "Mobile input must pass through the simulation hold");
-		}
+		start(ControlScheme.RPG, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		this.screen.mobileEnabled = true;
+		this.screen.mobileCalls.clear();
+		this.simulationHolds = 0;
+		mobileFinger(0, PointerEvent.Action.DOWN, 100);
+		mobileFinger(1, PointerEvent.Action.DOWN, 300);
+		mobileFinger(0, PointerEvent.Action.MOVE, 800);
+		mobileFinger(1, PointerEvent.Action.UP, 300);
+		assertEquals(java.util.Set.of(0), this.screen.mobileHeld);
+		this.router.setScheme(ControlScheme.RTS);
+		this.router.drain();
+		assertEquals(List.of("0:" + TouchTarget.POINTER_DOWN, "1:" + TouchTarget.POINTER_DOWN,
+				"0:" + TouchTarget.POINTER_MOVE, "1:" + TouchTarget.POINTER_UP,
+				"0:" + TouchTarget.POINTER_CANCEL), this.screen.mobileCalls);
+		assertTrue(this.screen.mobileHeld.isEmpty());
+		assertTrue(this.simulationHolds >= 5, "Mobile input must pass through the simulation hold");
 	}
 
 	@Test
@@ -601,8 +599,8 @@ class TouchRouterFlowTest {
 	}
 
 	@Test
-	void mobaRoutesBothThumbsIndependentlyAndCancelsBothWhenChangingMode() {
-		start(ControlScheme.MOBA, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+	void rpgRoutesBothThumbsIndependentlyAndCancelsBothWhenChangingMode() {
+		start(ControlScheme.RPG, TouchStyle.TAP_HOLD, PenButton.SHIFT);
 		this.screen.mobileEnabled = true;
 		mobileFinger(0, PointerEvent.Action.DOWN, 100);
 		mobileFinger(1, PointerEvent.Action.DOWN, 300);
@@ -617,8 +615,8 @@ class TouchRouterFlowTest {
 	}
 
 	@Test
-	void mobaLeavesWorldTapsAvailableWhileTheJoystickIsHeld() {
-		start(ControlScheme.MOBA, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+	void rpgLeavesWorldTapsAvailableWhileTheJoystickIsHeld() {
+		start(ControlScheme.RPG, TouchStyle.TAP_HOLD, PenButton.SHIFT);
 		this.screen.mobileEnabled = true;
 		mobileFinger(0, PointerEvent.Action.DOWN, 100);
 		mobileFinger(1, PointerEvent.Action.DOWN, 800);
@@ -631,8 +629,8 @@ class TouchRouterFlowTest {
 	}
 
 	@Test
-	void screenChangesCancelMobaPointersOnTheirOriginalScreen() {
-		start(ControlScheme.MOBA, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+	void screenChangesCancelRpgPointersOnTheirOriginalScreen() {
+		start(ControlScheme.RPG, TouchStyle.TAP_HOLD, PenButton.SHIFT);
 		this.screen.mobileEnabled = true;
 		mobileFinger(3, PointerEvent.Action.DOWN, 100);
 		this.activeScreen = new Screen();
@@ -642,7 +640,7 @@ class TouchRouterFlowTest {
 	}
 
 	@Test
-	void otherModesDoNotSendPointersToMobaControls() {
+	void otherModesDoNotSendPointersToRpgControls() {
 		start(ControlScheme.TOUCH, TouchStyle.TAP_HOLD, PenButton.SHIFT);
 		this.screen.mobileEnabled = true;
 		finger(PointerEvent.Action.DOWN, 1000);
@@ -670,7 +668,7 @@ class TouchRouterFlowTest {
 	}
 
 	@Test
-	void everyNonMobaModeLeavesMobaPointersIdle() {
+	void everyNonRpgModeLeavesRpgPointersIdle() {
 		for (final ControlScheme scheme : ControlScheme.values()) {
 			if (scheme.usesMobileControls()) {
 				continue;
@@ -729,7 +727,7 @@ class TouchRouterFlowTest {
 				100, 100, 0, 1, 10, 0, 1010));
 		this.router.post(new PointerEvent(0, PointerEvent.Tool.FINGER, PointerEvent.Action.UP,
 				100, 100, 0, 1, 10, 0, 1040));
-		this.router.setScheme(ControlScheme.MOBA);
+		this.router.setScheme(ControlScheme.RPG);
 		this.router.setScheme(ControlScheme.RTS);
 		delayed.run();
 		idle(2000);
@@ -748,7 +746,7 @@ class TouchRouterFlowTest {
 		this.router.pressKey(Input.Keys.Q);
 		idle(1000);
 		assertTrue(VirtualModifiers.isShiftDown());
-		this.router.setScheme(ControlScheme.MOBA);
+		this.router.setScheme(ControlScheme.RPG);
 		idle(1100);
 		assertFalse(VirtualModifiers.isShiftDown());
 		assertTrue(this.screen.keyCalls.contains("up:" + Input.Keys.SHIFT_LEFT));
@@ -778,7 +776,7 @@ class TouchRouterFlowTest {
 
 	@Test
 	void newModeInputQueuedBeforeTheNextFrameIsKept() {
-		start(ControlScheme.MOBA, TouchStyle.TAP_HOLD, PenButton.SHIFT);
+		start(ControlScheme.RPG, TouchStyle.TAP_HOLD, PenButton.SHIFT);
 		idle(1000);
 		this.router.setScheme(ControlScheme.RTS);
 		finger(PointerEvent.Action.DOWN, 1100);
@@ -836,7 +834,7 @@ class TouchRouterFlowTest {
 		this.router.pressKey(Input.Keys.Q);
 		idle(1000);
 		this.screen.onKeyUp = () -> TouchInputRouter.detachProcessor(this.screen);
-		this.router.setScheme(ControlScheme.MOBA);
+		this.router.setScheme(ControlScheme.RPG);
 		assertDoesNotThrow(() -> idle(1100));
 		assertNull(this.activeScreen);
 		assertEquals(List.of("down:" + Input.Keys.Q, "up:" + Input.Keys.Q), this.screen.keyCalls);
@@ -844,7 +842,7 @@ class TouchRouterFlowTest {
 		final Screen next = new Screen();
 		this.activeScreen = next;
 		idle(1200);
-		assertEquals(List.of("MOBA"), next.modes);
+		assertEquals(List.of("RPG"), next.modes);
 	}
 
 	@Test
@@ -881,7 +879,7 @@ class TouchRouterFlowTest {
 
 	@Test
 	void nativeLayoutSettingsDoNotCancelHeldCustomControls() {
-		for (final ControlScheme scheme : List.of(ControlScheme.RTS, ControlScheme.MOBA, ControlScheme.RPG)) {
+		for (final ControlScheme scheme : List.of(ControlScheme.RTS, ControlScheme.RPG)) {
 			start(scheme, TouchStyle.DOUBLE_TAP, PenButton.SHIFT);
 			this.screen.mobileEnabled = true;
 			this.screen.modes.clear();
@@ -902,8 +900,8 @@ class TouchRouterFlowTest {
 	}
 
 	@Test
-	void legacyTapHoldStillGivesWorldOrdersInTouchMobaAndRpg() {
-		for (final ControlScheme scheme : List.of(ControlScheme.TOUCH, ControlScheme.MOBA, ControlScheme.RPG)) {
+	void legacyTapHoldStillGivesWorldOrdersInTouchAndRpg() {
+		for (final ControlScheme scheme : List.of(ControlScheme.TOUCH, ControlScheme.RPG)) {
 			start(scheme, TouchStyle.TAP_HOLD, PenButton.SHIFT);
 			this.screen.calls.clear();
 			finger(PointerEvent.Action.DOWN, 1000);
@@ -930,7 +928,7 @@ class TouchRouterFlowTest {
 
 	@Test
 	void customWorldTapsIgnoreEverySavedNativeLayout() {
-		for (final ControlScheme scheme : List.of(ControlScheme.RTS, ControlScheme.MOBA, ControlScheme.RPG)) {
+		for (final ControlScheme scheme : List.of(ControlScheme.RTS, ControlScheme.RPG)) {
 			for (final TouchLayout layout : TouchLayout.values()) {
 				start(ControlScheme.TOUCH, TouchStyle.DOUBLE_TAP, PenButton.SHIFT);
 				this.router.setTouchLayout(layout);

@@ -125,7 +125,11 @@ final class MeleeUIRpgShop implements CommandButtonListener {
     }
 
     static String plain(final String value) {
-        return MeleeUIMobile.plain(value).trim();
+        if (value == null) {
+            return "";
+        }
+        return value.replaceAll("\\|[cC][0-9a-fA-F]{8}", "").replaceAll("\\|[rR]", "")
+                .replace("|n", "\n").replace("|N", "\n").trim();
     }
 
     boolean isOpen() { return this.open; }

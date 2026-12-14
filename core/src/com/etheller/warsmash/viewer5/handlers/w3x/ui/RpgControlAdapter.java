@@ -7,8 +7,8 @@ import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderUnit;
 
 /**
- * Host lifecycle and policy adapter for the fifth control scheme ({@link ControlScheme#RPG}). Keeps RPG completely
- * isolated from MOBA and RTS: resources, owned fonts and camera hooks are created on entry and released on exit.
+ * Host lifecycle and policy adapter for the RPG control scheme ({@link ControlScheme#RPG}). Keeps RPG completely
+ * isolated from other schemes: resources, owned fonts and camera hooks are created on entry and released on exit.
  */
 final class RpgControlAdapter {
 
@@ -21,7 +21,7 @@ final class RpgControlAdapter {
 
 	static boolean isEnabled() {
 		final TouchInputRouter router = TouchInputRouter.installedRouter();
-		return (router != null) && (router.scheme() == ControlScheme.RPG);
+		return (router != null) && (router.scheme().isRpgLike());
 	}
 
 	static boolean inputAllowed(final MeleeUI ui) {
@@ -56,8 +56,8 @@ final class RpgControlAdapter {
 		}
 		close();
 		this.scheme = next;
-		if (next == ControlScheme.RPG) {
-			this.ui.rpg = new MeleeUIRpg(this.ui);
+		if ((next != null) && next.isRpgLike()) {
+			this.ui.rpg = new MeleeUIRpg(this.ui, next);
 			this.ui.war3MapViewer.setBeforeRenderHook(this::beforeRender);
 		}
 	}
@@ -75,7 +75,7 @@ final class RpgControlAdapter {
 			this.ui.rpg.dispose();
 			this.ui.rpg = null;
 		}
-		if ((this.ui.mobile == null) && (this.ui.isMobileLayout() || this.ui.mobileConsoleHidden)) {
+		if (this.ui.isMobileLayout() || this.ui.mobileConsoleHidden) {
 			this.ui.resetMobileLayout();
 		}
 		this.scheme = null;

@@ -44,6 +44,7 @@ class RpgLootGestureTest {
     private Object previousRouter;
     private Graphics previousGraphics;
     private RpgHudLayout previousLayout;
+    private RpgHudLayout previousCustomLayout;
     private Field options;
     private Object previousOptions;
 
@@ -58,7 +59,9 @@ class RpgLootGestureTest {
         Gdx.graphics = (Graphics) Proxy.newProxyInstance(Graphics.class.getClassLoader(),
                 new Class<?>[] { Graphics.class }, (proxy, method, args) -> 0);
         previousLayout = RtsOverlayState.get().rpgLayout();
+        previousCustomLayout = RtsOverlayState.get().customRpgLayout();
         RtsOverlayState.get().setRpgLayout(RpgHudLayout.defaultLayout().withCommands(List.of()));
+        RtsOverlayState.get().setCustomRpgLayout(RpgHudLayout.lolDefaultLayout());
         options = GameOptions.class.getDeclaredField("current");
         options.setAccessible(true);
         previousOptions = options.get(null);
@@ -72,6 +75,7 @@ class RpgLootGestureTest {
         installed.set(null, previousRouter);
         Gdx.graphics = previousGraphics;
         RtsOverlayState.get().setRpgLayout(previousLayout);
+        RtsOverlayState.get().setCustomRpgLayout(previousCustomLayout);
         options.set(null, previousOptions);
     }
 
@@ -83,8 +87,52 @@ class RpgLootGestureTest {
         f.release(ROW_X, ROW_Y, false);
         assertEquals(1, f.orders.size());
         assertArrayEquals(new Object[] { 101, 102, OrderIds.smart, 103, false }, f.orders.get(0));
+        assertTrue((Boolean) TestObjects.get(f.rpg, "lootDrawerOpen"), "Keep the drawer available for consecutive pickups");
         assertFalse(f.rpg.pointerUp(POINTER, ROW_X, 720 - ROW_Y, false));
         assertEquals(1, f.orders.size());
+    }
+
+    @Test
+    void lolPickupUsesTheSameTapHoldAndDrawerRules() {
+        installedSetScheme(ControlScheme.CUSTOM);
+        Fixture f = new Fixture(true);
+        f.downRow();
+        f.release(ROW_X, ROW_Y, false);
+        assertEquals(1, f.orders.size());
+        assertTrue((Boolean) TestObjects.get(f.rpg, "lootDrawerOpen"));
+        f.downRow();
+        f.age(HOLD);
+        assertNotNull(f.rpg.activeInfo(System.nanoTime()));
+        f.release(ROW_X, ROW_Y, false);
+        assertEquals(1, f.orders.size());
+    }
+
+    private void installedSetScheme(ControlScheme scheme) {
+        try { installed.set(null, new TouchInputRouter(TouchSettings.defaults(1f, scheme), () -> 0L, false)); }
+        catch (IllegalAccessException e) { throw new AssertionError(e); }
+    }
+
+    @Test
+    void toggleClosesAnOpenDrawerAndPickupKeepsItOpen() {
+        Fixture f = new Fixture();
+        ((MeleeUIRpg.Rect) TestObjects.get(f.rpg, "lootListBtn")).set(700, 100, 70, 40);
+        assertTrue(f.rpg.pointerDown(POINTER, 730, 720 - 120));
+        assertFalse((Boolean) TestObjects.get(f.rpg, "lootDrawerOpen"));
+        assertTrue(f.rpg.pointerDown(POINTER, 730, 720 - 120));
+        assertTrue((Boolean) TestObjects.get(f.rpg, "lootDrawerOpen"));
+        assertTrue(f.rpg.pointerDown(POINTER, PICK_X, 720 - PICK_Y));
+        f.release(PICK_X, PICK_Y, false);
+        assertEquals(1, f.orders.size());
+        assertTrue((Boolean) TestObjects.get(f.rpg, "lootDrawerOpen"));
+    }
+
+    @Test
+    void itemNamesPreferInstanceNamesAndRemoveWarcraftColorCodes() {
+        Fixture f = new Fixture();
+        f.item.setNameOverride("|cff88d9ac地图专属手套|r");
+        assertEquals("地图专属手套", TestObjects.call(f.rpg, "itemName", new Class<?>[] { CItem.class }, f.item));
+        f.downRow(); f.release(ROW_X, ROW_Y, false);
+        assertEquals("拾取：地图专属手套", TestObjects.get(f.rpg, "toastMessage"));
     }
 
     @Test
@@ -222,12 +270,14 @@ class RpgLootGestureTest {
 
     @Test
     void closedDrawerChangedLayoutOrViewportCancelsGesture() {
-        for (int state = 0; state < 3; state++) {
+        for (int state = 0; state < 4; state++) {
             Fixture f = new Fixture();
             f.downRow();
             if (state == 0) TestObjects.set(f.rpg, "lootDrawerOpen", false);
             if (state == 1) RtsOverlayState.get().setRpgLayout(RpgHudLayout.defaultLayout().withCommands(List.of()));
             if (state == 2) TestObjects.set(f.rpg, "layoutWidth", 1280);
+            if (state == 3) RtsOverlayState.get().setRpgLayout(RtsOverlayState.get().rpgLayout().withModule(
+                    RpgHudLayout.MOD_LOOT_DRAWER, new RpgHudLayout.ModuleConfig(0, 0, 1, 1, false)));
             f.release(ROW_X, ROW_Y, false);
             assertTrue(f.orders.isEmpty());
         }
@@ -307,7 +357,7 @@ class RpgLootGestureTest {
 
     private static final class Fixture {
         final MeleeUI ui = TestObjects.allocate(MeleeUI.class);
-        final MeleeUIRpg rpg = new MeleeUIRpg(ui);
+        final MeleeUIRpg rpg;
         final CUnit hero = TestObjects.allocate(CUnit.class);
         final CItem item = TestObjects.allocate(CItem.class);
         final CAbilityInventory inventory = new CAbilityInventory(102, War3ID.fromString("AInv"),
@@ -318,8 +368,11 @@ class RpgLootGestureTest {
         final List<Object[]> orders = new ArrayList<>();
         final HashMap<War3ID, ItemUI> itemUis = new HashMap<>();
 
+        Fixture() { this(false); }
+
         @SuppressWarnings("unchecked")
-        Fixture() {
+        Fixture(boolean lol) {
+            rpg = new MeleeUIRpg(ui, lol ? ControlScheme.CUSTOM : ControlScheme.RPG);
             TestObjects.set(hero, "handleId", 101);
             TestObjects.set(hero, "life", 100f);
             TestObjects.set(hero, "abilities", List.<CAbility>of(inventory));

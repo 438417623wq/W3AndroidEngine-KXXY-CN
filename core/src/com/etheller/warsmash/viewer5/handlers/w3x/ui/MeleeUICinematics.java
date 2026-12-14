@@ -551,8 +551,7 @@ final class MeleeUICinematics {
 		this.ui.resourceBar.setVisible(console);
 		this.ui.timeIndicator.setVisible(console);
 		this.ui.meleeUIMinimap.setVisible(console || (show && this.ui.mobileConsoleHidden
-				&& (((this.ui.mobile != null) && this.ui.mobile.showsMinimap())
-						|| ((this.ui.rpg != null) && this.ui.rpg.showsMinimap()))));
+				&& (this.ui.rpg != null) && this.ui.rpg.showsMinimap()));
 		this.ui.minimapButtonBar.setVisible(console);
 		this.ui.smashSimpleInfoPanel.setVisible(console);
 		this.ui.smashCommandButtons.setVisible(console && (this.ui.replayPanel == null));

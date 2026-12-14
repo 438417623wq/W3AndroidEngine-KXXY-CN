@@ -30,7 +30,7 @@ class RpgHudLayoutTest {
 		assertNotNull(roundTrip);
 		assertEquals(4, RpgHudLayout.SKILL_SLOT_COUNT);
 		for (final RpgHudLayout layout : new RpgHudLayout[] { migrated, roundTrip }) {
-			assertEquals(24, layout.modules().size());
+			assertEquals(30, layout.modules().size());
 			assertConfig(layout, RpgHudLayout.MOD_COMBAT, LEGACY_COMBAT);
 			for (int slot = 0; slot < SKILLS.length; slot++) {
 				assertEquals(SKILLS[slot], RpgHudLayout.skillModuleId(slot));

@@ -45,7 +45,7 @@ public final class TouchSettings {
 	/**
 	 * How orders are given, and what the pen's side button means. These two stay beside the upstream layout settings:
 	 * the touch layout says how a finger works on the world, these say how a touch becomes an order and are kept for
-	 * the four-scheme fork, whose RTS and Moba schemes read them.
+	 * the RTS and RPG schemes.
 	 */
 	public TouchStyle touchStyle = TouchStyle.DOUBLE_TAP;
 	public PenButton penButton = PenButton.SHIFT;

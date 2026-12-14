@@ -340,7 +340,8 @@ final class MeleeUITooltips {
 	 * Returns the health bar.
 	 */
 	SimpleStatusBarFrame positionUnitBars(final RenderUnit unit) {
-		if ((this.ui.rpg != null) && this.ui.rpg.isRpgTargetLockUnit(unit.getSimulationUnit())) {
+		if ((this.ui.rpg != null) && (this.ui.rpg.takeLolWorldBar(unit)
+				|| this.ui.rpg.isRpgTargetLockUnit(unit.getSimulationUnit()))) {
 			final SimpleStatusBarFrame hidden = getHpBar();
 			hidden.setVisible(false);
 			return hidden;
@@ -567,7 +568,7 @@ final class MeleeUITooltips {
 		if (!RtsOverlayState.supportsEnhancedOverlay(scheme) || (unit == null) || (this.ui.localPlayer == null)) {
 			return null;
 		}
-		if (scheme == ControlScheme.RPG) {
+		if (scheme.isRpgLike()) {
 			return (this.ui.rpg == null) ? null : this.ui.rpg.rpgHealthBarColor(unit, healthFraction);
 		}
 		final RtsOverlayState state = RtsOverlayState.get();
@@ -640,7 +641,7 @@ final class MeleeUITooltips {
 	 * The screen height of the top of the unit's model: of the points that bound its standing pose, placed like the
 	 * model, or else of its highest bind-pose vertex or its extent over the unit's position.
 	 */
-	private float screenTop(final RenderWidget unit) {
+	float screenTop(final RenderWidget unit) {
 		final MdxComplexInstance instance = unit.getInstance();
 		final MdxModel model = (MdxModel) instance.model;
 		final Camera camera = this.ui.war3MapViewer.worldScene.camera;

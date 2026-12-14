@@ -213,7 +213,7 @@ class HeroArenaRouterTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(value = ControlScheme.class, names = { "MOUSE_KEYBOARD", "RTS", "MOBA", "RPG" })
+	@EnumSource(value = ControlScheme.class, names = { "MOUSE_KEYBOARD", "RTS", "AUTO_LR", "RPG" })
 	void savedArenaLayoutCannotCaptureOtherModes(final ControlScheme scheme) {
 		start(TouchLayout.HERO_ARENA);
 		this.router.setScheme(scheme);
@@ -229,7 +229,7 @@ class HeroArenaRouterTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(value = ControlScheme.class, names = { "MOUSE_KEYBOARD", "RTS", "MOBA", "RPG" })
+	@EnumSource(value = ControlScheme.class, names = { "MOUSE_KEYBOARD", "RTS", "AUTO_LR", "RPG" })
 	void modeSwitchReleasesBothArenaPointersBeforeAnyNewInput(final ControlScheme next) {
 		start(TouchLayout.HERO_ARENA);
 		send(0, PointerEvent.Action.DOWN, 230, 500, 1000);

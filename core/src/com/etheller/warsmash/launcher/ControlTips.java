@@ -47,10 +47,7 @@ public final class ControlTips {
 	public static String tip(final ControlScheme scheme, final TouchLayout layout,
 			final Function<String, String> strings) {
 		// The fork's own schemes say what they do in their own words; the layouts only describe the touch scheme.
-		if (scheme == ControlScheme.MOBA) {
-			return strings.apply("options_moba_note");
-		}
-		if (scheme == ControlScheme.RPG) {
+		if (scheme.isRpgLike()) {
 			return strings.apply("options_rpg_note");
 		}
 		if (scheme == ControlScheme.AUTO_LR) {

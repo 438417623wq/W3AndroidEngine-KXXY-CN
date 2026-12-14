@@ -57,7 +57,7 @@ public final class RtsOverlayState {
 	}
 
 	public static boolean supportsEnhancedOverlay(final ControlScheme scheme) {
-		return (scheme == ControlScheme.RTS) || (scheme == ControlScheme.RPG) || (scheme == ControlScheme.AUTO_LR);
+		return (scheme == ControlScheme.RTS) || (scheme == ControlScheme.RPG) || (scheme == ControlScheme.AUTO_LR) || (scheme == ControlScheme.CUSTOM);
 	}
 
 	public static RtsOverlayState get() {
@@ -66,11 +66,15 @@ public final class RtsOverlayState {
 
 	private final ModeProfile rtsProfile = new ModeProfile(true);
 	private final ModeProfile rpgProfile = new ModeProfile(false);
+	private final ModeProfile customProfile = new ModeProfile(false);
 	private final ModeProfile autoLrProfile = new ModeProfile(true);
 
 	private ModeProfile profileFor(final ControlScheme scheme) {
 		if (scheme == ControlScheme.RPG) {
 			return this.rpgProfile;
+		}
+		if (scheme == ControlScheme.CUSTOM) {
+			return this.customProfile;
 		}
 		if (scheme == ControlScheme.AUTO_LR) {
 			return this.autoLrProfile;
@@ -103,6 +107,10 @@ public final class RtsOverlayState {
 	private volatile float[] rpgZoomPresets = DEFAULT_RPG_ZOOM_PRESETS.clone();
 	private volatile String rpgCustomCommands = DEFAULT_RPG_CUSTOM_COMMANDS;
 	private volatile RpgHudLayout rpgLayout = RpgHudLayout.defaultLayout();
+	private volatile RpgHudLayout customRpgLayout = RpgHudLayout.lolDefaultLayout();
+	private volatile int[] customSkillKeys = { com.badlogic.gdx.Input.Keys.Q, com.badlogic.gdx.Input.Keys.W,
+			com.badlogic.gdx.Input.Keys.E, com.badlogic.gdx.Input.Keys.R, com.badlogic.gdx.Input.Keys.G,
+			com.badlogic.gdx.Input.Keys.C, com.badlogic.gdx.Input.Keys.F, com.badlogic.gdx.Input.Keys.D };
 
 	private RtsOverlayState() {
 	}
@@ -553,6 +561,17 @@ public final class RtsOverlayState {
 	public void setRpgLayout(final RpgHudLayout layout) {
 		this.rpgLayout = (layout == null) ? RpgHudLayout.defaultLayout() : layout;
 	}
+
+	public RpgHudLayout customRpgLayout() { return this.customRpgLayout; }
+
+	public void setCustomRpgLayout(final RpgHudLayout layout) {
+		this.customRpgLayout = (layout == null) ? RpgHudLayout.lolDefaultLayout() : layout.forLol();
+	}
+
+	public int[] customSkillKeys() { return LolCommandGrid.keys(); }
+
+	/** Kept for legacy preferences; LOL cell keys are fixed across maps. */
+	public void setCustomSkillKeys(final int[] keys) { this.customSkillKeys = LolCommandGrid.keys(); }
 
 	public String rpgCustomCommands() {
 		return this.rpgCustomCommands;

@@ -20,9 +20,19 @@ class ControlSchemeTest {
 	}
 
 	@Test
+	void sixSchemesKeepTheirPickerOrderAndRoundTrip() {
+		assertArrayEquals(new ControlScheme[] { ControlScheme.MOUSE_KEYBOARD, ControlScheme.TOUCH,
+				ControlScheme.RTS, ControlScheme.RPG, ControlScheme.AUTO_LR, ControlScheme.CUSTOM }, ControlScheme.values());
+		for (final ControlScheme scheme : ControlScheme.values()) {
+			assertSame(scheme, ControlScheme.parse(scheme.iniValue, null));
+			assertEquals(scheme.isRpgLike(), scheme.usesMobileControls());
+		}
+	}
+
+	@Test
 	void parsesNamesAndKeepsTheFallback() {
 		assertEquals(ControlScheme.TOUCH, ControlScheme.parse("touch", ControlScheme.MOUSE_KEYBOARD));
-		assertEquals(ControlScheme.MOBA, ControlScheme.parse(" Moba ", ControlScheme.TOUCH));
+		assertEquals(ControlScheme.RPG, ControlScheme.parse(" Moba ", ControlScheme.TOUCH));
 		assertEquals(ControlScheme.MOUSE_KEYBOARD, ControlScheme.parse(" Mouse ", ControlScheme.TOUCH));
 		assertEquals(ControlScheme.TOUCH, ControlScheme.parse("", ControlScheme.TOUCH));
 		assertEquals(ControlScheme.MOUSE_KEYBOARD, ControlScheme.parse("bogus", ControlScheme.MOUSE_KEYBOARD));
@@ -73,13 +83,14 @@ class ControlSchemeTest {
 		assertEquals(ControlScheme.MOUSE_KEYBOARD, engine.controlScheme(ControlScheme.TOUCH));
 		assertEquals(TouchStyle.DOUBLE_TAP, engine.touchStyle());
 		assertEquals(PenButton.SHIFT, engine.penButton());
-		engine.setControlScheme(ControlScheme.MOBA);
+		engine.setTouch("ControlScheme", "MoBa");
 		engine.setTouchStyle(TouchStyle.TAP_HOLD);
 		engine.setPenButton(PenButton.DRAG);
-		final EngineSettings asMoba = new EngineSettings(folder, "p", ini);
-		assertEquals(ControlScheme.MOBA, asMoba.controlScheme(ControlScheme.MOUSE_KEYBOARD));
-		assertEquals(TouchStyle.TAP_HOLD, asMoba.touchStyle());
-		assertEquals(PenButton.DRAG, asMoba.penButton());
+		final EngineSettings migrated = new EngineSettings(folder, "p", ini);
+		assertEquals(ControlScheme.RPG, migrated.controlScheme(ControlScheme.MOUSE_KEYBOARD));
+		assertEquals("Rpg", new EngineSettings(folder, "p", ini).touch("ControlScheme", ""));
+		assertEquals(TouchStyle.TAP_HOLD, migrated.touchStyle());
+		assertEquals(PenButton.DRAG, migrated.penButton());
 		assertEquals(TouchLayout.CLASSIC, engine.touchLayout());
 		engine.setControlScheme(ControlScheme.TOUCH);
 		engine.setTouchLayout(TouchLayout.DOUBLE_TAP);

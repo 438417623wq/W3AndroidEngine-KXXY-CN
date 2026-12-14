@@ -189,11 +189,6 @@ public final class GameOptions {
 		setFlag("cinePortraits", value);
 	}
 
-	/** The Moba scheme owns the complete mobile interface; it has no second enable switch. */
-	public boolean isMobileControls() {
-		return MeleeUIMoba.isEnabled();
-	}
-
 	/** Which enemy the mobile controls' hero attack button and quick-cast skills pick within reach. */
 	public static final int TARGET_CLOSEST = 0;
 	public static final int TARGET_LOWEST_HEALTH_PERCENT = 1;
@@ -210,10 +205,6 @@ public final class GameOptions {
 	/** Which creep the mobile controls' minion/creep attack button picks within reach. */
 	public int getCreepPriority() {
 		return number("creepPriority", TARGET_CLOSEST, TARGET_LOWEST_HEALTH);
-	}
-
-	public void setCreepPriority(final int value) {
-		this.values.put("creepPriority", value);
 	}
 
 	/** A light vibration as a mobile control is pressed, a stronger one when it cannot be used. */

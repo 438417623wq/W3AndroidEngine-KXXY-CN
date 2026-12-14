@@ -24,6 +24,8 @@ public final class RpgHudLayout {
 	public static final String MOD_TOP_MENU = "topMenu";
 	public static final String MOD_INVENTORY = "inventory";
 	public static final String MOD_PICKUP = "pickup";
+	public static final String MOD_LOOT_DRAWER = "lootDrawer";
+	public static final int LOOT_ROW_COUNT = 6;
 	public static final String MOD_STOP = "stop";
 	public static final String MOD_HOLD = "hold";
 	public static final String MOD_NPC = "npc";
@@ -31,6 +33,7 @@ public final class RpgHudLayout {
 	public static final String MOD_TARGET_LOCK = "targetLock";
 	public static final String MOD_JOYSTICK = "joystick";
 	public static final String MOD_CLASSIC_STATS = "classicStats";
+	public static final String MOD_RECALL = "recall";
 	public static final String MOD_COMBAT = "combat";
 	public static final String MOD_LEARN_BUTTON = "learnButton";
 	public static final String MOD_LEARN_BAR = "learnBar";
@@ -58,10 +61,16 @@ public final class RpgHudLayout {
 	public static final String MOD_SKILL_2 = "skill2";
 	public static final String MOD_SKILL_3 = "skill3";
 	public static final String MOD_SKILL_4 = "skill4";
+	public static final String MOD_SKILL_G = "skillG";
+	public static final String MOD_SKILL_C = "skillC";
+	public static final String MOD_SKILL_F = "skillF";
+	public static final String MOD_SKILL_D = "skillD";
 	public static final int SKILL_SLOT_COUNT = 4;
 	public static final int EXTRA_SKILL_SLOT_COUNT = 3;
 	public static final int TOTAL_ACTIVE_SLOTS = SKILL_SLOT_COUNT + EXTRA_SKILL_SLOT_COUNT;
+	public static final int CUSTOM_ACTIVE_SLOTS = 8;
 	private static final String[] SKILL_MODULES = { MOD_SKILL_1, MOD_SKILL_2, MOD_SKILL_3, MOD_SKILL_4 };
+	private static final String[] LOL_UTILITY_MODULES = { MOD_SKILL_G, MOD_SKILL_C, MOD_SKILL_F, MOD_SKILL_D };
 	private static final float[] SKILL_ANGLES = { 186f, 154f, 122f, 88f };
 	private static final float[] EXTRA_SKILL_ANGLES = { 170f, 138f, 106f };
 
@@ -143,7 +152,7 @@ public final class RpgHudLayout {
 		final Map<String, ModuleConfig> copy = new LinkedHashMap<>();
 		for (final String id : allModuleIds()) {
 			ModuleConfig cfg = (modules == null) ? null : modules.get(id);
-			if ((cfg == null) && (modules != null) && isSkillModule(id)) {
+			if ((cfg == null) && (modules != null) && (isSkillModule(id) || isLolUtilityModule(id))) {
 				// Existing layouts kept the skills inside combat. Split them without moving the player's buttons.
 				cfg = modules.get(MOD_COMBAT);
 			}
@@ -163,6 +172,7 @@ public final class RpgHudLayout {
 		ids.add(MOD_TOP_MENU);
 		ids.add(MOD_INVENTORY);
 		ids.add(MOD_PICKUP);
+		ids.add(MOD_LOOT_DRAWER);
 		ids.add(MOD_STOP);
 		ids.add(MOD_HOLD);
 		ids.add(MOD_NPC);
@@ -170,6 +180,7 @@ public final class RpgHudLayout {
 		ids.add(MOD_TARGET_LOCK);
 		ids.add(MOD_JOYSTICK);
 		ids.add(MOD_CLASSIC_STATS);
+		ids.add(MOD_RECALL);
 		ids.add(MOD_COMBAT);
 		ids.add(MOD_LEARN_BUTTON);
 		ids.add(MOD_LEARN_BAR);
@@ -177,11 +188,22 @@ public final class RpgHudLayout {
 		ids.add(MOD_PASSIVE_BAR);
 		ids.add(MOD_ITEM_SKILLS);
 		Collections.addAll(ids, SKILL_MODULES);
+		Collections.addAll(ids, LOL_UTILITY_MODULES);
 		return ids;
 	}
 
 	public static String skillModuleId(final int slot) {
 		return SKILL_MODULES[slot];
+	}
+
+	public static String lolSkillModuleId(final int slot) {
+		if (slot < 0 || slot >= CUSTOM_ACTIVE_SLOTS) throw new IllegalArgumentException("LOL skill slot");
+		return slot < SKILL_SLOT_COUNT ? skillModuleId(slot) : LOL_UTILITY_MODULES[slot - SKILL_SLOT_COUNT];
+	}
+
+	public static boolean isLolUtilityModule(final String id) {
+		for (final String module : LOL_UTILITY_MODULES) if (module.equals(id)) return true;
+		return false;
 	}
 
 	public LearningConfig learning() {
@@ -308,6 +330,72 @@ public final class RpgHudLayout {
 		out[0] = clamp(atkCx + ((float) Math.cos(angle) * ringR), margin, Math.max(margin, width - margin));
 		out[1] = clamp(atkCy + ((float) Math.sin(angle) * ringR), margin, Math.max(margin, height - margin));
 		out[2] = radius;
+	}
+
+	/** Eight fixed LOL cells: QWER on the inner arc and GCFD in a separate upper row. */
+	public void lolSkillGeometry(final int slot, final float width, final float height, final float[] out) {
+		if (slot < 0 || slot >= CUSTOM_ACTIVE_SLOTS) throw new IllegalArgumentException("LOL skill slot");
+		if (slot < SKILL_SLOT_COUNT) { skillGeometry(slot, width, height, out); return; }
+		final ModuleConfig cfg = module(lolSkillModuleId(slot));
+		final float s = Math.min(width, height) * cfg.scale;
+		final float radius = s * 0.043f;
+		final float right = width - s * 0.10f + cfg.dx * width;
+		final float x = right - (3 - (slot - 4)) * s * 0.115f;
+		final float y = s * 0.62f + cfg.dy * height;
+		out[0] = clamp(x, radius * 1.15f, Math.max(radius * 1.15f, width - radius * 1.15f));
+		out[1] = clamp(y, radius * 1.15f, Math.max(radius * 1.15f, height - radius * 1.15f));
+		out[2] = radius;
+	}
+
+	/** Pickup orb, list toggle and drawer use the same geometry in the editor and the game (Y up). */
+	public void pickupGeometry(final float width, final float height, final float[] out) {
+		final float s = Math.min(width, height);
+		final ModuleConfig combat = module(MOD_COMBAT), pick = module(MOD_PICKUP);
+		final float radius = s * 0.054f * pick.scale;
+		final float margin = radius * 1.2f;
+		out[0] = clamp(width - s * combat.scale * (0.195f + 0.44f * 0.9945219f)
+				+ (combat.dx + pick.dx) * width, margin, Math.max(margin, width - margin));
+		out[1] = clamp(s * combat.scale * (0.182f - 0.44f * 0.1045285f)
+				+ (combat.dy + pick.dy) * height, radius + s * 0.055f * pick.scale,
+				Math.max(radius + s * 0.055f * pick.scale, height - margin));
+		out[2] = radius;
+	}
+
+	public void lootToggleGeometry(final float width, final float height, final float[] out) {
+		pickupGeometry(width, height, out);
+		final float s = Math.min(width, height) * module(MOD_PICKUP).scale;
+		final float cx = out[0], cy = out[1], radius = out[2];
+		out[2] = s * 0.134f;
+		out[3] = s * 0.044f;
+		out[0] = clamp(cx - out[2] * 0.5f, 0, Math.max(0, width - out[2]));
+		out[1] = Math.max(s * 0.008f, cy - radius - s * 0.050f);
+	}
+
+	/** Fixed top anchor and fixed row height prevent rows jumping as individual items disappear. */
+	public void lootDrawerGeometry(final int count, final float width, final float height, final float[] out) {
+		final float s = Math.min(width, height), margin = s * 0.018f;
+		final ModuleConfig cfg = module(MOD_LOOT_DRAWER);
+		final float sc = cfg.scale;
+		final float w = Math.min(width - margin * 2, s * 0.40f * sc);
+		final int rows = Math.max(0, Math.min(LOOT_ROW_COUNT, count));
+		final float h = s * sc * (0.073f + (rows == 0 ? 0.078f : rows * 0.066f));
+		final float x = width - s * 1.125f + cfg.dx * width;
+		final float maxHeight = s * sc * (0.073f + LOOT_ROW_COUNT * 0.066f);
+		final float top = clamp(s * 0.50f + cfg.dy * height, maxHeight + margin, height - margin);
+		out[0] = clamp(x, margin, Math.max(margin, width - w - margin));
+		out[1] = top - h;
+		out[2] = w;
+		out[3] = h;
+	}
+
+	public void lootRowGeometry(final int index, final int count, final float width, final float height, final float[] out) {
+		lootDrawerGeometry(count, width, height, out);
+		final float s = Math.min(width, height) * module(MOD_LOOT_DRAWER).scale;
+		final float top = out[1] + out[3];
+		out[0] += s * 0.012f;
+		out[1] = top - s * (0.065f + (index + 1) * 0.066f);
+		out[2] -= s * 0.024f;
+		out[3] = s * 0.066f;
 	}
 
 	/** Bottom-left bounds [x, y, w, h] of the 3x2 active item skill orb cluster, shared by game and editor. */
@@ -451,6 +539,14 @@ public final class RpgHudLayout {
 		out[1] = clamp((s * 0.182f) + ((float) Math.sin(angle) * s * 0.302f) + (cfg.dy * height),
 				margin, Math.max(margin, height - margin));
 		out[2] = radius;
+	}
+
+	/** Center X, center Y and radius for the eighth, custom-only skill button. */
+	public void customSkillGeometry(final float width, final float height, final float[] out) {
+		extraSkillGeometry(2, width, height, out);
+		final float s = Math.min(width, height) * module(MOD_COMBAT).scale;
+		out[0] = clamp(out[0] + (s * 0.098f), out[2] * 1.2f, width - out[2] * 1.2f);
+		out[1] = clamp(out[1] - (s * 0.105f), out[2] * 1.2f, height - out[2] * 1.2f);
 	}
 
 	public static boolean isKeyCommand(final String command) {
@@ -602,6 +698,11 @@ public final class RpgHudLayout {
 	}
 
 	public static String moduleDisplayName(final String id) {
+		if (MOD_LOOT_DRAWER.equals(id)) return "附近掉落面板";
+		for (int i = 0; i < LOL_UTILITY_MODULES.length; i++) {
+			if (LOL_UTILITY_MODULES[i].equals(id)) return "技能 " + "GCFD".charAt(i);
+		}
+		if (MOD_RECALL.equals(id)) return "一键回城（长按设置）";
 		if (MOD_LEARN_BUTTON.equals(id)) return "学习技能按钮";
 		if (MOD_LEARN_BAR.equals(id)) return "展开学习条";
 		if (MOD_LEARN_BADGE.equals(id)) return "技能加点角标";
@@ -661,12 +762,36 @@ public final class RpgHudLayout {
 	}
 
 	public static RpgHudLayout defaultLayout() {
+		return new RpgHudLayout(null, Collections.emptyList());
+	}
+
+	private static List<CommandButton> legacyCommands() {
 		final List<CommandButton> defaults = new ArrayList<>();
 		defaults.add(new CommandButton("cmd_hg", "hg", "hg", 0.578f, 0.088f, 1f, 1f, true));
 		defaults.add(new CommandButton("cmd_qb", "qb", "qb", 0.632f, 0.088f, 1f, 1f, true));
 		defaults.add(new CommandButton("cmd_esc", "ESC", CMD_ESCAPE, 0.578f, 0.172f, 1f, 1f, true));
 		defaults.add(new CommandButton("cmd_cx", "cx", "cx", 0.632f, 0.172f, 1f, 1f, true));
-		return new RpgHudLayout(null, defaults);
+		return defaults;
+	}
+
+	/** Bounds shared by input, rendering and the Android editor; Y is measured from the bottom. */
+	public void recallGeometry(final float width, final float height, final float[] out) {
+		final ModuleConfig cfg = module(MOD_RECALL);
+		final float s = Math.min(width, height);
+		out[2] = s * 0.075f * cfg.scale * cfg.widthScale;
+		out[3] = s * 0.095f * cfg.scale * cfg.heightScale;
+		out[0] = clamp(width * 0.375f + Math.min(width * 0.30f, s * 0.66f) * 0.5f
+				+ s * 0.012f + cfg.dx * width, 0f, Math.max(0f, width - out[2]));
+		out[1] = clamp(s * 0.035f + cfg.dy * height, 0f, Math.max(0f, height - out[3]));
+	}
+
+	private static boolean untouchedLegacyCommand(final CommandButton command) {
+		for (final CommandButton old : legacyCommands()) {
+			if (old.id.equals(command.id) && old.label.equals(command.label) && old.command.equals(command.command)
+					&& old.xFrac == command.xFrac && old.yFrac == command.yFrac && old.scale == command.scale
+					&& old.alpha == command.alpha && old.visible == command.visible) return true;
+		}
+		return false;
 	}
 
 	public ModuleConfig module(final String id) {
@@ -682,6 +807,26 @@ public final class RpgHudLayout {
 		return this.commands;
 	}
 
+	public static RpgHudLayout lolDefaultLayout() {
+		RpgHudLayout layout = defaultLayout();
+		for (final String id : new String[] { MOD_STOP, MOD_HOLD, MOD_ITEM_SKILLS, MOD_PASSIVE_BAR }) {
+			layout = layout.withModule(id, new ModuleConfig(0f, 0f, 1f, 1f, false));
+		}
+		return layout;
+	}
+
+	/** Old hidden RPG modules cannot hide LOL's permanent combat and inventory cells. */
+	public RpgHudLayout forLol() {
+		RpgHudLayout result = this;
+		for (final String id : new String[] { MOD_COMBAT, MOD_INVENTORY, MOD_SKILL_1, MOD_SKILL_2, MOD_SKILL_3, MOD_SKILL_4,
+				MOD_SKILL_G, MOD_SKILL_C, MOD_SKILL_F, MOD_SKILL_D }) {
+			final ModuleConfig c = result.module(id);
+			if (!c.visible) result = result.withModule(id, new ModuleConfig(c.dx, c.dy, c.scale, c.alpha,
+					true, c.widthScale, c.heightScale));
+		}
+		return result;
+	}
+
 	public RpgHudLayout withModule(final String id, final ModuleConfig cfg) {
 		final Map<String, ModuleConfig> next = new LinkedHashMap<>(this.modules);
 		next.put(id, cfg == null ? ModuleConfig.defaults() : cfg);
@@ -694,7 +839,7 @@ public final class RpgHudLayout {
 
 	public String toJson() {
 		final StringBuilder sb = new StringBuilder(512);
-		sb.append("{\"v\":1,\"modules\":{");
+		sb.append("{\"v\":2,\"modules\":{");
 		boolean first = true;
 		for (final Map.Entry<String, ModuleConfig> entry : this.modules.entrySet()) {
 			if (!first) {
@@ -772,6 +917,7 @@ public final class RpgHudLayout {
 				}
 			}
 			final JsonValue learning = root.get("learning");
+			if (root.getInt("v", 1) < 2) cmds.removeIf(RpgHudLayout::untouchedLegacyCommand);
 			return new RpgHudLayout(mods, cmds, learning == null ? new LearningConfig(4, 0, 0.12f, true)
 					: new LearningConfig(learning.getInt("pageSize", 4), learning.getInt("direction", 0),
 							learning.getFloat("spacing", 0.12f), learning.getBoolean("autoOpen", true)));

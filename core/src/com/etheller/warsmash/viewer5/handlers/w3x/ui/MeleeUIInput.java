@@ -347,9 +347,6 @@ final class MeleeUIInput {
 	}
 
 	public boolean keyDown(final int keycode) {
-		if ((this.ui.moba != null) && this.ui.moba.keyDown(keycode)) {
-			return true;
-		}
 		flushScriptSelection();
 		if (WarsmashConstants.ENABLE_DEBUG) {
 			if (keycode == Input.Keys.Z) {
@@ -567,9 +564,30 @@ final class MeleeUIInput {
 		return false;
 	}
 
+	/** Shared fixed-cell keyboard dispatch. The touch HUD uses the same cell resolver. */
+	static boolean pressLolCell(final CommandCardIcon[][] cells, final int keycode) {
+		final int slot = com.etheller.warsmash.input.touch.LolCommandGrid.slotForKey(keycode);
+		if (slot < 0) return false;
+		final CommandCardIcon button = com.etheller.warsmash.input.touch.LolCommandGrid.current(cells, slot);
+		if (button != null && button.isVisible() && (button.isUsable() || button.isMenuButton())) {
+			button.onClick(Input.Buttons.LEFT);
+		}
+		return true;
+	}
+
 	private boolean pressCommandCardKey(final char c, final int keycode) {
+		final boolean lol = this.ui.rpg != null && this.ui.rpg.isLolMode()
+				&& !isAltDown() && !isControlDown();
+		if (lol) {
+			final int slot = com.etheller.warsmash.input.touch.LolCommandGrid.slotForKey(keycode);
+			if (slot >= 0) {
+				if (this.ui.rpg.prepareLolCommands()) pressLolCell(this.ui.commandCard, keycode);
+				return true; // Consume empty/dead cells; do not fall through to old map hotkeys.
+			}
+		}
 		final boolean grid = this.ui.war3MapViewer.getAbilityDataUI().isGridLayout();
 		for (int j = 0; j < MeleeUI.COMMAND_CARD_HEIGHT; j++) {
+			if (lol && j > 0 && keycode != Input.Keys.ESCAPE) continue;
 			for (int i = 0; i < MeleeUI.COMMAND_CARD_WIDTH; i++) {
 				final boolean match = slotMatches(grid, this.ui.commandCard[j][i].getHotkey(), c, keycode,
 						this.ui.commandCardGridHotkeys[j][i]);
@@ -598,7 +616,7 @@ final class MeleeUIInput {
 	}
 
 	/** What a key without a character gives: never equal to a button's key. */
-	static final char NO_LETTER = ' ';
+	static final char NO_LETTER = '\0';
 
 	/**
 	 * The character of a key: a one-character key's own, a space for the space bar, {@link #NO_LETTER} for the others
@@ -666,9 +684,6 @@ final class MeleeUIInput {
 	}
 
 	public boolean keyUp(final int keycode) {
-		if ((this.ui.moba != null) && this.ui.moba.keyUp(keycode)) {
-			return true;
-		}
 		if (!this.ui.userControlEnabled) {
 			return false;
 		}

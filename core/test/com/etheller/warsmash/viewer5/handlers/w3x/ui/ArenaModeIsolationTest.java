@@ -38,7 +38,7 @@ class ArenaModeIsolationTest {
 					router.drain();
 					assertEquals((scheme == ControlScheme.TOUCH) && (layout == TouchLayout.HERO_ARENA),
 							ui.arenaSchemeOn(), scheme + " / " + layout);
-					router.setScheme(ControlScheme.MOBA);
+					router.setScheme(ControlScheme.RPG);
 					assertFalse(ui.arenaSchemeOn(), "Stop before the next drain, too");
 				}
 			}
@@ -58,7 +58,6 @@ class ArenaModeIsolationTest {
 	@Test
 	void leavingArenaClearsFollowLockAndHeldHeroAndStopsTheOldStickOnce() {
 		final MeleeUI ui = TestObjects.allocate(MeleeUI.class);
-		TestObjects.set(ui, "mobaAdapter", new MobaControlAdapter(ui));
 		TestObjects.set(ui, "rpgAdapter", new RpgControlAdapter(ui));
 		final ArenaTargetLock lock = new ArenaTargetLock();
 		lock.attacked(42);

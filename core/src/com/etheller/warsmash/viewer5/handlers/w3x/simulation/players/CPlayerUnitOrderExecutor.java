@@ -305,6 +305,7 @@ public class CPlayerUnitOrderExecutor implements CPlayerUnitOrderListener {
 
 	@Override
 	public void cheat(final String cheat) {
+		if (com.etheller.warsmash.viewer5.handlers.w3x.simulation.CRpgRecall.accept(this.game, this.playerIndex, cheat)) return;
 		CReleaseCheats.apply(this.game, this.playerIndex, cheat);
 	}
 

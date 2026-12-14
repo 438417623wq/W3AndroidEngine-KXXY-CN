@@ -219,7 +219,7 @@ class RpgAutoAttackTest {
 		f.auto();
 		assertTrue(f.orders.isEmpty());
 		TestObjects.set(f.rpg, "learningPointer", Integer.MIN_VALUE);
-		this.installed.set(null, new TouchInputRouter(TouchSettings.defaults(1f, ControlScheme.MOBA), () -> 0L, false));
+		this.installed.set(null, new TouchInputRouter(TouchSettings.defaults(1f, ControlScheme.AUTO_LR), () -> 0L, false));
 		f.auto();
 		assertTrue(f.orders.isEmpty());
 	}

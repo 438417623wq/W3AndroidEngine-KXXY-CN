@@ -36,11 +36,6 @@ class ControlTipsTest {
 		final String classic = ControlTips.tip(ControlScheme.TOUCH, TouchLayout.CLASSIC, name -> name);
 		assertTrue(classic.contains("options_tip_drag_line"), classic);
 	}
-	@Test
-	void mobaTipDescribesItsOwnControlsForEitherTouchLayout() {
-		assertEquals("options_moba_note", ControlTips.tip(ControlScheme.MOBA, TouchLayout.CLASSIC, name -> name));
-		assertEquals("options_moba_note", ControlTips.tip(ControlScheme.MOBA, TouchLayout.SMART, name -> name));
-	}
 
 	@Test
 	void rpgTipDescribesItsOwnControlsForEitherTouchLayout() {
