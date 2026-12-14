@@ -11,7 +11,7 @@ class AbilityUIMissingIconTest {
 	void abilityWithoutIconRowsGivesNullIconsNotAnException() {
 		final AbilityUI ui = new AbilityUI(null, Collections.emptyList(), Collections.emptyList(),
 				Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
-				Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), null, null);
+				Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), null, null, true);
 		assertNull(ui.getOnIconUI(3));
 		assertNull(ui.getOffIconUI(0));
 		assertNull(ui.getLearnIconUI());

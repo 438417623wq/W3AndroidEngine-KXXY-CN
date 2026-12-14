@@ -627,6 +627,15 @@
 					}
 				},
 				"reason": "ALREADY_AT_FULL_HEALTH"
+		},{
+				"type": "setCantUseReasonOnFailure",
+				"condition": {
+					"type": "canUnitRestoreLife",
+					"unit": {
+						"type": "getAbilityTargetedUnit"
+					}
+				},
+				"reason": "UNABLE_TO_TARGET_ILLUSIONS"
 		}],
 		"extraAutoTargetConditions": [{
 				"type": "or",

@@ -22,6 +22,7 @@ import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator.FreeTypeFont
 import com.badlogic.gdx.utils.viewport.ExtendViewport;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
+import com.etheller.warsmash.datasources.AssetPathFallback;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.datasources.GameLanguage;
 import com.etheller.warsmash.fdfparser.FrameDefinitionVisitor;
@@ -43,8 +44,8 @@ import com.etheller.warsmash.parsers.fdf.datamodel.Vector4Definition;
 import com.etheller.warsmash.parsers.fdf.datamodel.fields.FrameDefinitionField;
 import com.etheller.warsmash.parsers.fdf.datamodel.fields.StringPairFrameDefinitionField;
 import com.etheller.warsmash.parsers.fdf.datamodel.fields.visitor.GetMenuItemFieldVisitor;
-import com.etheller.warsmash.parsers.fdf.frames.AbstractUIFrame;
 import com.etheller.warsmash.parsers.fdf.frames.AbstractRenderableFrame;
+import com.etheller.warsmash.parsers.fdf.frames.AbstractUIFrame;
 import com.etheller.warsmash.parsers.fdf.frames.BackdropFrame;
 import com.etheller.warsmash.parsers.fdf.frames.CheckBoxFrame;
 import com.etheller.warsmash.parsers.fdf.frames.ClickConsumingTextureFrame;
@@ -122,6 +123,12 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 	private final Map<String, UIFrame> nameToFrame = new HashMap<>();
 	/** The frames of one name by the create context the script gave, as a script's own frames of one name differ by it. */
 	private final Map<String, Map<Integer, UIFrame>> namedByContext = new HashMap<>();
+	/**
+	 * How often a frame was registered under a name in a create context, or taken out, for a copy of what a lookup by
+	 * that name and context gave; read by the simulation thread.
+	 */
+	private final Map<String, Integer> nameStamps = new java.util.concurrent.ConcurrentHashMap<>();
+	private Map<String, UIFrame> nameLog;
 	private UIFrame addUnder;
 	private int renderedFrom;
 	private int renderedTo = Integer.MAX_VALUE;
@@ -585,6 +592,9 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 			index++;
 		}
 		holder.add(index, frame);
+		if (frame instanceof AbstractRenderableFrame) {
+			((AbstractRenderableFrame) frame).setHeldBy(owner, holder);
+		}
 		if (holder == this) {
 			registerName(frame.getName(), frame);
 		}
@@ -592,10 +602,9 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 
 	/** The frame whose children list has this frame, or null when none has it. */
 	public AbstractUIFrame holderOf(final UIFrame frame) {
-		for (UIFrame parent = frame.getParent(); parent != null; parent = parent.getParent()) {
-			if ((parent instanceof AbstractUIFrame) && ((AbstractUIFrame) parent).getChildFrames().contains(frame)) {
-				return (AbstractUIFrame) parent;
-			}
+		final UIFrame parent = frame.getParent();
+		if ((parent instanceof AbstractUIFrame) && ((AbstractUIFrame) parent).getChildFrames().contains(frame)) {
+			return (AbstractUIFrame) parent;
 		}
 		return getChildFrames().contains(frame) ? this : null;
 	}
@@ -619,6 +628,7 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 					iterator.remove();
 				}
 			}
+			holder.notifyWatcher();
 		}
 		return taken;
 	}
@@ -706,10 +716,15 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 
 	@Override
 	public void remove(UIFrame childFrame) {
-		this.nameToFrame.values().removeIf(value -> value == childFrame);
+		this.nameToFrame.remove(childFrame.getName());
 		final Map<Integer, UIFrame> byContext = this.namedByContext.get(childFrame.getName());
 		if (byContext != null) {
-			byContext.values().removeIf(value -> value == childFrame);
+			for (final Map.Entry<Integer, UIFrame> named : byContext.entrySet()) {
+				if (named.getValue() == childFrame) {
+					stampName(childFrame.getName(), named.getKey());
+				}
+			}
+			byContext.values().remove(childFrame);
 			if (byContext.isEmpty()) {
 				this.namedByContext.remove(childFrame.getName());
 			}
@@ -717,7 +732,6 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 		super.remove(childFrame);
 	}
 
-	/** A shared interface font. Callers must not dispose it or change its drawing scale. */
 	public BitmapFont generateFont(final float fdfFontSize) {
 		this.fontParam.size = fontPixelSize(this.viewport, fdfFontSize);
 		if (this.fontParam.size == 0) {
@@ -727,13 +741,10 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 		return frameFont;
 	}
 
-	/** A separate font for a temporary overlay; the caller must dispose it when the overlay closes. */
-	public BitmapFont generateOwnedFont(final float fdfFontSize) {
-		this.fontParam.size = fontPixelSize(this.viewport, fdfFontSize);
-		if (this.fontParam.size == 0) {
-			this.fontParam.size = 128;
-		}
-		return this.fontGenerator.generateOwnedFont(this.fontParam);
+	/** The interface's font at a size given in the interface's own pixels (cached per size, like the FDF-sized ones). */
+	public BitmapFont generateFontPixels(final int pixels) {
+		this.fontParam.size = Math.max(1, pixels);
+		return this.fontGenerator.generateFont(this.fontParam);
 	}
 
 	/** A font of the given file at the given FDF size; the interface's own font when the file is not in the data. */
@@ -1139,6 +1150,8 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 				final String controlPushedBackdropKey = frameDefinition.getString("ControlPushedBackdrop");
 				final String controlDisabledBackdropKey = frameDefinition.getString("ControlDisabledBackdrop");
 				final String controlMouseOverHighlightKey = frameDefinition.getString("ControlMouseOverHighlight");
+				final String controlDisabledPushedBackdropKey = frameDefinition
+						.getString("ControlDisabledPushedBackdrop");
 				final String buttonTextKey = frameDefinition.getString("ButtonText");
 				for (final FrameDefinition childDefinition : frameDefinition.getInnerFrames()) {
 					if (childDefinition.getName().equals(controlBackdropKey)) {
@@ -1164,6 +1177,12 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 								inDecorateFileNames || childDefinition.has("DecorateFileNames"));
 						inflatedChild.setSetAllPoints(true);
 						glueButtonFrame.setControlMouseOverHighlight(inflatedChild);
+					}
+					else if (childDefinition.getName().equals(controlDisabledPushedBackdropKey)) {
+						final UIFrame inflatedChild = inflate(childDefinition, glueButtonFrame, frameDefinition,
+								inDecorateFileNames || childDefinition.has("DecorateFileNames"));
+						inflatedChild.setSetAllPoints(true);
+						glueButtonFrame.setControlDisabledPushedBackdrop(inflatedChild);
 					}
 					else if (childDefinition.getName().equals(buttonTextKey)) {
 						final UIFrame inflatedChild = inflate(childDefinition, glueButtonFrame, frameDefinition,
@@ -1358,6 +1377,8 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 				final String controlPushedBackdropKey = frameDefinition.getString("ControlPushedBackdrop");
 				final String controlDisabledBackdropKey = frameDefinition.getString("ControlDisabledBackdrop");
 				final String controlMouseOverHighlightKey = frameDefinition.getString("ControlMouseOverHighlight");
+				final String controlDisabledPushedBackdropKey = frameDefinition
+						.getString("ControlDisabledPushedBackdrop");
 				for (final FrameDefinition childDefinition : frameDefinition.getInnerFrames()) {
 					if (childDefinition.getName().equals(controlBackdropKey)) {
 						final UIFrame inflatedChild = inflate(childDefinition, glueButtonFrame, frameDefinition,
@@ -1382,6 +1403,12 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 								inDecorateFileNames || childDefinition.has("DecorateFileNames"));
 						inflatedChild.setSetAllPoints(true);
 						glueButtonFrame.setControlMouseOverHighlight(inflatedChild);
+					}
+					else if (childDefinition.getName().equals(controlDisabledPushedBackdropKey)) {
+						final UIFrame inflatedChild = inflate(childDefinition, glueButtonFrame, frameDefinition,
+								inDecorateFileNames || childDefinition.has("DecorateFileNames"));
+						inflatedChild.setSetAllPoints(true);
+						glueButtonFrame.setControlDisabledPushedBackdrop(inflatedChild);
 					}
 				}
 				final EnumSet<ControlStyle> controlStyle = ControlStyle
@@ -2119,6 +2146,37 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 	private void registerName(final String name, final UIFrame frame) {
 		this.nameToFrame.put(name, frame);
 		this.namedByContext.computeIfAbsent(name, key -> new HashMap<>()).put(this.createContext, frame);
+		stampName(name, this.createContext);
+		if (this.nameLog != null) {
+			this.nameLog.put(name, frame);
+		}
+	}
+
+	/** From here until {@link #stopNameLog}, the names given to frames are noted (the last frame of each name). */
+	public void startNameLog() {
+		this.nameLog = new java.util.LinkedHashMap<>();
+	}
+
+	/** The frames named since {@link #startNameLog}, by name. */
+	public Map<String, UIFrame> stopNameLog() {
+		final Map<String, UIFrame> log = this.nameLog;
+		this.nameLog = null;
+		return log;
+	}
+
+	private void stampName(final String name, final int createContext) {
+		if (name != null) {
+			this.nameStamps.merge(createContext + ":" + name, 1, Integer::sum);
+		}
+	}
+
+	/**
+	 * Changes with every frame registered or removed under the name in the create context; a lookup by the name in that
+	 * context gave the same until then.
+	 */
+	public int getNameStamp(final String name, final int createContext) {
+		final Integer stamp = this.nameStamps.get(createContext + ":" + name);
+		return stamp == null ? 0 : stamp;
 	}
 
 	private static boolean isUnplaced(final FrameDefinition frameDefinition) {
@@ -2212,7 +2270,8 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 			final String blp = path.substring(0, path.lastIndexOf('.') == -1 ? path.length() : path.lastIndexOf('.'))
 					+ ".blp";
 			if (!this.dataSource.has(path) && !this.dataSource.has(blp) && !this.dataSource
-					.has(blp.substring(0, blp.length() - 4) + ".dds")) {
+					.has(blp.substring(0, blp.length() - 4) + ".dds")
+					&& (AssetPathFallback.find(this.dataSource, path) == null)) {
 				this.missingTextures.put(path, null);
 			}
 		}
@@ -2321,10 +2380,6 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 
 	/** A destroyed frame and what it holds no longer keep a model in the interface scene. */
 	public void releaseSprites(final UIFrame frame) {
-		if (frame instanceof SpriteFrame2) {
-			this.portraitFrames.remove(frame);
-			((SpriteFrame2) frame).dispose();
-		}
 		if (frame instanceof SpriteFrame) {
 			this.spriteFrames.remove(frame);
 			((SpriteFrame) frame).setModel(null);
@@ -2336,12 +2391,12 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 		}
 	}
 
-	/** Destroys a frame tree, releasing only resources owned by those frames. */
+	/** Destroys a frame tree and releases only resources owned by those frames. */
 	public void destroyFrame(final UIFrame frame) {
 		destroyFrame(frame, ignored -> { });
 	}
 
-	/** Also visits logical children which are drawn in an ancestor's child list. */
+	/** Also visits logical children held beside their owner and unregisters them from the script frame registry. */
 	public void destroyFrame(final UIFrame frame, final java.util.function.Consumer<UIFrame> unregister) {
 		if ((frame == null) || (frame == this)) {
 			return;
@@ -2454,5 +2509,13 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 
 	public boolean isAutoPosition() {
 		return this.autoPosition;
+	}
+
+	public BitmapFont generateOwnedFont(final float fdfFontSize) {
+		this.fontParam.size = fontPixelSize(this.viewport, fdfFontSize);
+		if (this.fontParam.size == 0) {
+			this.fontParam.size = 128;
+		}
+		return this.fontGenerator.generateOwnedFont(this.fontParam);
 	}
 }

@@ -28,7 +28,8 @@ public class Layer extends AnimatedObject {
 	public boolean blended;
 	public TextureAnimation textureAnimation;
 
-	public Layer(final MdxModel model, final MdlxLayer layer, final int layerId, final int priorityPlane) {
+	public Layer(final MdxModel model, final MdlxLayer layer, final int layerId, final int priorityPlane,
+			final int textureCount) {
 		super(model, layer);
 
 		final MdlxLayer.FilterMode filterMode = layer.getFilterMode();
@@ -38,7 +39,7 @@ public class Layer extends AnimatedObject {
 		this.index = layerId;
 		this.priorityPlane = priorityPlane;
 		this.filterMode = filterMode.ordinal();
-		this.textureId = layer.getTextureId();
+		this.textureId = TextureIds.valid(layer.getTextureId(), textureCount);
 		this.coordId = (int) layer.getCoordId();
 		this.alpha = layer.getAlpha();
 

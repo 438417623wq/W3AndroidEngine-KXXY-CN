@@ -3,6 +3,7 @@ package com.etheller.warsmash.android;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_CAMPAIGN;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_CUSTOM_CAMPAIGN;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MAP;
+import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MAP_FOLDER;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MISSION;
 
 import java.io.File;

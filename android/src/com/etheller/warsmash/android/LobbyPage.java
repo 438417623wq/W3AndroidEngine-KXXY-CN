@@ -349,7 +349,7 @@ final class LobbyPage extends LauncherViews {
 			{ LanText.observersLabel(), LanText.observers(view.options.observers) },
 			{ LauncherText.get("lan_lock_teams_colon"), view.options.lockTeams ? LanText.yes() : LanText.no() },
 			{ LauncherText.get("lan_teams_together_colon"), view.options.teamsTogether ? LanText.yes() : LanText.no() } };
-		for (int i = 0; i < (t ? 4 : 3); i++) {
+		for (int i = 0; i < 4; i++) {
 			fact(panel, rows[i][0], rows[i][1], fx, frame + (t ? 56 : 28) + (i * fs * 1.55f), fw, fs);
 		}
 	}
@@ -558,9 +558,9 @@ final class LobbyPage extends LauncherViews {
 			colors[i] = glue(CustomGame.COLOR_NAMES[i][0]);
 		}
 		final boolean edit = row.editable;
-		place(cell, dropdown(races, Math.min(row.race, races.length - 1), edit, ph, size,
+		place(cell, dropdown(races, Math.min(row.race, races.length - 1), edit && !row.raceFixed, ph, size,
 				c -> send(row, c, row.team, row.color, row.handicap)), xr, py, raceW, ph);
-		place(cell, dropdown(teams, Math.min(row.team, teams.length - 1), edit, ph, size,
+		place(cell, dropdown(teams, Math.min(row.team, teams.length - 1), edit && !row.teamFixed, ph, size,
 				c -> send(row, row.race, c, row.color, row.handicap)), xr + raceW + gp, py, teamW, ph);
 		place(cell, dropdown(colors, Math.floorMod(row.color, CustomGame.PLAYER_COLORS.length), edit, ph, size,
 				c -> send(row, row.race, row.team, c, row.handicap), CustomGame.PLAYER_COLORS, () -> {

@@ -172,7 +172,7 @@ public class CAbilityLoad extends AbstractGenericSingleIconActiveAbility impleme
 	public static boolean loadUnit(final CSimulation game, final CUnit transport, final CUnit passenger,
 			final boolean byPassenger) {
 		final CAbilityCargoHold cargoData = transport.getCargoData();
-		if (!cargoData.hasCapacity(passenger.getUnitType().getCargoCapacity())) {
+		if (!cargoData.hasCapacity(passenger.getUnitType().getCargoSize())) {
 			game.getCommandErrorListener().showInterfaceError(transport.getPlayerIndex(),
 					CommandStringErrorKeys.UNABLE_TO_LOAD_TARGET);
 			return false;

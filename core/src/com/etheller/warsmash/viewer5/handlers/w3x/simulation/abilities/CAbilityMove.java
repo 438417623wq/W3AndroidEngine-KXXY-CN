@@ -229,7 +229,7 @@ public class CAbilityMove extends AbstractCAbility {
 						new AbilityPointTarget(targetUnit.getX(), targetUnit.getY()));
 			}
 			if (behavior == null) {
-				behavior = caster.getFollowBehavior().reset(game, smart ? OrderIds.move : orderId, targetUnit, smart);
+				behavior = caster.getFollowBehavior().reset(game, smart ? OrderIds.move : orderId, targetUnit);
 				caster.setDefaultBehavior(behavior);
 			}
 			return behavior;

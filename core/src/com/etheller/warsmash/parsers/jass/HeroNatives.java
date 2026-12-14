@@ -195,12 +195,8 @@ final class HeroNatives extends CommonNatives {
 					if ((whichHero == null) || (whichHero.getHeroData() == null)) {
 						return BooleanJassValue.FALSE;
 					}
-					final CAbilityHero heroData = whichHero.getHeroData();
-					final int newPoints = Math.max(0, heroData.getSkillPoints() + delta);
-					final boolean changed = newPoints != heroData.getSkillPoints();
-					heroData.setSkillPoints(newPoints);
-					whichHero.internalPublishHeroStatsChanged();
-					return BooleanJassValue.of(changed);
+					return BooleanJassValue
+							.of(whichHero.getHeroData().modifySkillPoints(this.simulation, whichHero, delta));
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("CachePlayerHeroData",
 				(arguments, globalScope, triggerScope) -> {

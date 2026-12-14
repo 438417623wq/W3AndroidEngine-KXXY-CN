@@ -4,10 +4,14 @@ import static com.etheller.warsmash.parsers.jass.ai.AIUnits.distance;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
+import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitClassification;
@@ -19,6 +23,13 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.hero.CAbi
  */
 final class AIMapKnowledge {
 	private static final float CAMP_LINK_DISTANCE = 600f;
+	/**
+	 * Measured: a Murloc this close to a neutral structure (a Murloc Hut) is in no camp and is never named; the same
+	 * kinds farther off, and a Forest Troll at the same distance, are in one.
+	 */
+	private static final float STRUCTURE_CREEP_DISTANCE = 190f;
+	private static final War3ID[] STRUCTURE_CREEPS = { War3ID.fromString("nmrl"), War3ID.fromString("nmrm"),
+			War3ID.fromString("nmrr") };
 
 	private AIMapKnowledge() {
 	}
@@ -28,7 +39,8 @@ final class AIMapKnowledge {
 		final List<CUnit> members = new ArrayList<>();
 		int level;
 		boolean flyers;
-		CUnit strongest;
+		/** The creep the camp is named by: the first one still alive in the order the creeps were placed. */
+		CUnit first;
 		float x;
 		float y;
 	}
@@ -53,6 +65,22 @@ final class AIMapKnowledge {
 		return creep.isGuarding() ? creep.getGuardY() : creep.getY();
 	}
 
+	private static boolean isStructureCreep(final CUnit creep, final List<CUnit> structures) {
+		boolean kind = false;
+		for (final War3ID typeId : STRUCTURE_CREEPS) {
+			kind |= typeId.equals(creep.getUnitType().getTypeId());
+		}
+		if (!kind) {
+			return false;
+		}
+		for (final CUnit structure : structures) {
+			if (distance(spotX(creep), spotY(creep), structure.getX(), structure.getY()) < STRUCTURE_CREEP_DISTANCE) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** The camps do not change within a tick, so the grouping is made once per tick and reused. */
 	private static List<Camp> campsOf(final AIController ai) {
 		final int tick = ai.simulation.getGameTurnTick();
@@ -60,11 +88,28 @@ final class AIMapKnowledge {
 			return ai.campCache;
 		}
 		final List<CUnit> creeps = new ArrayList<>();
+		final List<CUnit> structures = new ArrayList<>();
 		for (final CUnit unit : ai.simulation.getUnits()) {
-			if (!unit.isDead() && !unit.isHidden() && ai.simulation.isNeutralAggressive(unit.getPlayerIndex())
-					&& !unit.isBuilding()) {
+			if (unit.isDead() || unit.isHidden()) {
+				continue;
+			}
+			if (unit.isBuilding()) {
+				if (ai.simulation.isNeutralPassive(unit.getPlayerIndex())) {
+					structures.add(unit);
+				}
+			}
+			else if (ai.simulation.isNeutralAggressive(unit.getPlayerIndex())) {
 				creeps.add(unit);
 			}
+		}
+		for (final Iterator<CUnit> iterator = creeps.iterator(); iterator.hasNext();) {
+			if (isStructureCreep(iterator.next(), structures)) {
+				iterator.remove();
+			}
+		}
+		final Map<CUnit, Integer> placed = new IdentityHashMap<>();
+		for (int i = 0; i < creeps.size(); i++) {
+			placed.put(creeps.get(i), i);
 		}
 		// Creeps are bucketed by cell so that linking only looks at the neighbouring cells; candidates are still
 		// visited in list order, so the groups come out exactly as an all-pairs scan would make them.
@@ -108,15 +153,13 @@ final class AIMapKnowledge {
 					}
 				}
 			}
+			camp.sort(Comparator.comparingInt(placed::get));
+			result.first = camp.get(0);
 			float x = 0;
 			float y = 0;
 			for (final CUnit member : camp) {
 				result.level += member.getUnitType().getLevel();
 				result.flyers |= member.getUnitType().getMovementType() == PathingGrid.MovementType.FLY;
-				if ((result.strongest == null)
-						|| (member.getUnitType().getLevel() > result.strongest.getUnitType().getLevel())) {
-					result.strongest = member;
-				}
 				x += spotX(member);
 				y += spotY(member);
 			}
@@ -129,12 +172,27 @@ final class AIMapKnowledge {
 		return camps;
 	}
 
+	/**
+	 * Measured: the camps come in the order of how far their creeps have to be walked to from the town, on the average
+	 * of the creeps still alive; a camp across the map's pathing, which has no way, counts by its straight distance.
+	 */
+	private static float campDistance(final Camp camp, final AIWalking walking, final float homeX,
+			final float homeY) {
+		float sum = 0;
+		for (final CUnit member : camp.members) {
+			final float walk = walking.distanceTo(spotX(member), spotY(member));
+			sum += walk >= 0 ? walk : distance(homeX, homeY, spotX(member), spotY(member));
+		}
+		return sum / camp.members.size();
+	}
+
 	static CUnit getCreepCamp(final AIController ai, final int minLevel, final int maxLevel, final boolean flyersOk) {
 		final float homeX = ai.attackCaptain.getHomeX();
 		final float homeY = ai.attackCaptain.getHomeY();
 		List<CUnit> enemyBuildings = null;
 		CUnit best = null;
 		float bestDistance = Float.MAX_VALUE;
+		AIWalking walking = null;
 		for (final Camp camp : campsOf(ai)) {
 			if ((camp.level < minLevel) || (camp.level > maxLevel) || (camp.flyers && !flyersOk)) {
 				continue;
@@ -146,19 +204,47 @@ final class AIMapKnowledge {
 			if (!reachable) {
 				continue;
 			}
+			if (walkingBeyond(camp, homeX, homeY, bestDistance)) {
+				continue;
+			}
 			if (enemyBuildings == null) {
 				enemyBuildings = enemyBuildings(ai);
 			}
 			if (nearEnemyBase(enemyBuildings, camp.x, camp.y)) {
 				continue;
 			}
-			final float d = distance(homeX, homeY, camp.x, camp.y);
+			if (walking == null) {
+				walking = AIWalking.of(ai, homeX, homeY);
+			}
+			if (walking.distanceTo(spotX(camp.first), spotY(camp.first), 0) < 0) {
+				continue;
+			}
+			final float d = campDistance(camp, walking, homeX, homeY);
 			if (d < bestDistance) {
 				bestDistance = d;
-				best = camp.strongest;
+				best = camp.first;
 			}
 		}
 		return best;
+	}
+
+	/**
+	 * A walk is never shorter than the straight line between the cells it joins, and those lie less than this far from
+	 * the town and the creep (the town's open cell up to eight cells off, the creep's up to three).
+	 */
+	private static final float WALK_SLACK = 600f;
+
+	/** Whether even the straight distances put the camp farther than the best one found, whatever the walk is. */
+	private static boolean walkingBeyond(final Camp camp, final float homeX, final float homeY,
+			final float bestDistance) {
+		if (bestDistance == Float.MAX_VALUE) {
+			return false;
+		}
+		float sum = 0;
+		for (final CUnit member : camp.members) {
+			sum += distance(homeX, homeY, spotX(member), spotY(member));
+		}
+		return ((sum / camp.members.size()) - WALK_SLACK) > (bestDistance + 1f);
 	}
 
 	private static List<CUnit> enemyBuildings(final AIController ai) {

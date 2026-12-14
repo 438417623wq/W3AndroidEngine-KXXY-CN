@@ -25,8 +25,6 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.C
  * Camera, camera setup and cinematic filter natives.
  */
 final class CameraNatives extends CommonNatives {
-	/** How long reads go to the render thread after a command that moves the camera at its own rate. */
-	private static final float UNTIMED_MOVE_SECONDS = 8f;
 	private static final float FOLLOW_SECONDS = 30f;
 	private boolean cameraAllowsHotkeyTargetLock = true;
 
@@ -54,6 +52,7 @@ final class CameraNatives extends CommonNatives {
 		copy.setField(CCameraField.LOCAL_PITCH, setup.getLocalPitch());
 		copy.setField(CCameraField.LOCAL_YAW, setup.getLocalYaw());
 		copy.setField(CCameraField.LOCAL_ROLL, setup.getLocalRoll());
+		copy.setField(CCameraField.ZABSOLUTE, setup.getZAbsolute());
 		copy.setDestPositionX(setup.getDestPositionX());
 		copy.setDestPositionY(setup.getDestPositionY());
 		copy.setLabel(setup.getLabel());
@@ -158,7 +157,7 @@ final class CameraNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final float x = arguments.get(0).visit(RealJassValueVisitor.getInstance()).floatValue();
 					final float y = arguments.get(1).visit(RealJassValueVisitor.getInstance()).floatValue();
-					this.link.sendCamera(() -> meleeUI.getCameraManager().panTo(x, y), UNTIMED_MOVE_SECONDS);
+					this.link.sendCameraUntilSettled(() -> meleeUI.getCameraManager().panTo(x, y));
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetCameraQuickPosition",
@@ -182,10 +181,10 @@ final class CameraNatives extends CommonNatives {
 					final float y = arguments.get(1).visit(RealJassValueVisitor.getInstance()).floatValue();
 					final float zOffsetDest = arguments.get(2).visit(RealJassValueVisitor.getInstance())
 							.floatValue();
-					this.link.sendCamera(() -> {
+					this.link.sendCameraUntilSettled(() -> {
 						meleeUI.getCameraManager().panTo(x, y);
 						meleeUI.getCameraManager().setTargetZOffset(zOffsetDest);
-					}, UNTIMED_MOVE_SECONDS);
+					});
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("PanCameraToTimedWithZ",
@@ -394,8 +393,8 @@ final class CameraNatives extends CommonNatives {
 					final boolean doPan = arguments.get(1).visit(BooleanJassValueVisitor.getInstance());
 					final boolean panTimed = arguments.get(2).visit(BooleanJassValueVisitor.getInstance());
 					final CustomCameraSetup applied = appliedSetup(cameraSetup);
-					this.link.sendCamera(() -> meleeUI.getCameraManager().applyCameraSetup(applied, doPan, panTimed),
-							UNTIMED_MOVE_SECONDS);
+					this.link
+							.sendCameraUntilSettled(() -> meleeUI.getCameraManager().applyCameraSetup(applied, doPan, panTimed));
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("CameraSetupApplyWithZ",
@@ -404,10 +403,10 @@ final class CameraNatives extends CommonNatives {
 							ObjectJassValueVisitor.getInstance());
 					final float zOffset = arguments.get(1).visit(RealJassValueVisitor.getInstance()).floatValue();
 					final CustomCameraSetup applied = appliedSetup(cameraSetup);
-					this.link.sendCamera(() -> {
+					this.link.sendCameraUntilSettled(() -> {
 						meleeUI.getCameraManager().applyCameraSetup(applied, true, true);
 						meleeUI.getCameraManager().setTargetZOffset(zOffset);
-					}, UNTIMED_MOVE_SECONDS);
+					});
 					return null;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("CameraSetupApplyForceDuration",

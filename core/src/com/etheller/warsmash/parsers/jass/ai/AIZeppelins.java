@@ -54,9 +54,16 @@ final class AIZeppelins {
 			}
 			if (isOwnZeppelin(ai, unit) && !isZeppelinBusy(ai, unit)) {
 				final AIZepWave wave = new AIZepWave(unit, x, y);
-				final int capacity = unit.getCargoData().getCargoCapacity() - unit.getCargoData().getCargoCount();
-				for (int i = 0; (i < capacity) && !waiting.isEmpty(); i++) {
-					wave.cargo.add(waiting.remove(0));
+				int free = unit.getCargoData().getCargoCapacity() - unit.getCargoData().getCargoSlotsUsed();
+				for (int i = 0; (free > 0) && (i < waiting.size());) {
+					final int size = waiting.get(i).getUnitType().getCargoSize();
+					if ((size > 0) && (size <= free)) {
+						free -= size;
+						wave.cargo.add(waiting.remove(i));
+					}
+					else {
+						i++;
+					}
 				}
 				if (!wave.cargo.isEmpty()) {
 					ai.zepWaves.add(wave);

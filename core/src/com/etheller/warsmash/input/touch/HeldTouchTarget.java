@@ -131,8 +131,8 @@ public final class HeldTouchTarget implements TouchTarget {
 	}
 
 	@Override
-	public void screenToWorld(final int screenX, final int screenY, final float[] out) {
-		this.game.screenToWorld(screenX, screenY, out);
+	public boolean screenToWorld(final int screenX, final int screenY, final float[] out) {
+		return this.game.screenToWorld(screenX, screenY, out);
 	}
 
 	@Override

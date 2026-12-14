@@ -80,6 +80,11 @@ public class CAbilityShadowmeld extends CAbilityNoTargetSpellBase {
 	}
 
 	@Override
+	public boolean firesSpellEvents() {
+		return false;
+	}
+
+	@Override
 	public boolean isMagic() {
 		return false;
 	}

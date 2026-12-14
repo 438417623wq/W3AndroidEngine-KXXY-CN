@@ -29,6 +29,8 @@ import java.util.zip.ZipException;
  *   CHECKSUM varint step, int checksum of the game; format 8 on, the one made in the steps up to that step
  *   CACHE    varint step, varint length + 1 (0: no file), the bytes the game caches were read from
  *   LOCAL    varint step, float: a value only this player's program has (the camera) as a script read it
+ *   FINAL    varint step, int checksum of the whole game at that step; format 11 on, the last checksum of a game that
+ *            ended after a step, written just before END (the game's end is rarely a multiple of the interval)
  *   END      varint step the game ended at
  * </pre>
  *
@@ -38,17 +40,18 @@ import java.util.zip.ZipException;
 public final class CReplay {
 	public static final int MAGIC = ('W' << 24) | ('S' << 16) | ('R' << 8) | 'P';
 	/** A replay of another format version is refused rather than played wrong. */
-	public static final int FORMAT_VERSION = 10;
+	public static final int FORMAT_VERSION = 11;
 	/**
 	 * The rules a recorded game is played back by. It goes up by one with every change that makes the simulation play
 	 * the same commands differently; a replay of another one, or of a format before 9 that does not tell it, desyncs
 	 * and is never played.
 	 */
-	public static final int SIMULATION_VERSION = 1;
+	public static final int SIMULATION_VERSION = 2;
 	/**
 	 * Format 4 has no keyboard and mouse mask in its header, formats before 6 no authorship line, formats before 7 no campaign game mark (the map's folder tells), and the checksums of formats before 8 are made
 	 * all at once at their step, not spread over the steps before it; formats before 9 do not tell their simulation
-	 * version, formats before 10 the game's start time (their scripts' dates started from the same one every time).
+	 * version, formats before 10 the game's start time (their scripts' dates started from the same one every time), formats
+	 * before 11 the final checksum.
 	 * The rest is the same, so they are still read.
 	 */
 	static final int OLDEST_FORMAT_VERSION = 4;
@@ -59,6 +62,7 @@ public final class CReplay {
 	static final int CHECKSUM = 2;
 	static final int CACHE = 3;
 	static final int LOCAL = 4;
+	static final int FINAL = 5;
 
 	private final CReplayHeader header;
 	private final List<Command> commands;
@@ -66,15 +70,17 @@ public final class CReplay {
 	private final List<CacheRead> cacheReads;
 	private final List<LocalValue> localValues;
 	private final int endTick;
+	private final Checksum finalChecksum;
 
 	CReplay(final CReplayHeader header, final List<Command> commands, final List<Checksum> checksums,
-			final List<CacheRead> cacheReads, final List<LocalValue> localValues, final int endTick) {
+			final List<CacheRead> cacheReads, final List<LocalValue> localValues, final int endTick, final Checksum finalChecksum) {
 		this.header = header;
 		this.commands = Collections.unmodifiableList(commands);
 		this.checksums = Collections.unmodifiableList(checksums);
 		this.cacheReads = Collections.unmodifiableList(cacheReads);
 		this.localValues = Collections.unmodifiableList(localValues);
 		this.endTick = endTick;
+		this.finalChecksum = finalChecksum;
 	}
 
 	public CReplayHeader getHeader() {
@@ -87,6 +93,11 @@ public final class CReplay {
 
 	public List<Checksum> getChecksums() {
 		return this.checksums;
+	}
+
+	/** The checksum of the whole game at the step it ended at, or null when the replay has none. */
+	public Checksum getFinalChecksum() {
+		return this.finalChecksum;
 	}
 
 	public List<CacheRead> getCacheReads() {
@@ -143,6 +154,7 @@ public final class CReplay {
 		final List<CacheRead> cacheReads = new ArrayList<>();
 		final List<LocalValue> localValues = new ArrayList<>();
 		int endTick = -1;
+		Checksum finalChecksum = null;
 		final Inflater inflater = new Inflater();
 		try (DataInputStream in = new DataInputStream(new InflaterInputStream(headerIn, inflater))) {
 			boolean reading = true;
@@ -185,6 +197,9 @@ public final class CReplay {
 					case LOCAL:
 						localValues.add(new LocalValue(readVarInt(in), in.readFloat()));
 						break;
+					case FINAL:
+						finalChecksum = new Checksum(readVarInt(in), in.readInt());
+						break;
 					case END:
 						endTick = readVarInt(in);
 						reading = false;
@@ -202,7 +217,7 @@ public final class CReplay {
 		finally {
 			inflater.end();
 		}
-		return new CReplay(header, commands, checksums, cacheReads, localValues, endTick);
+		return new CReplay(header, commands, checksums, cacheReads, localValues, endTick, finalChecksum);
 	}
 
 	/** A damaged length must not become an allocation of that size; nothing a game records comes near this. */

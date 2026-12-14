@@ -160,8 +160,6 @@
     <string name="data_folder_import_language">%1$s · Sprache %2$s · %3$s Dateien · %4$s</string>
     <string name="options_files_unreadable">%1$s · %2$d nicht lesbar</string>
     <string name="shortcut_game_data">Spieldaten</string>
-    <string name="launcher_preparing">Vorbereitung</string>
-    <string name="launcher_art">Launcher-Grafik · %1$d / %2$d</string>
     <string name="launcher_reading">Spieldaten werden gelesen…</string>
     <string name="launcher_failed">Die Launcher-Grafik konnte nicht vorbereitet werden: %1$s</string>
     <string name="launcher_other_source">Andere Quelle wählen</string>
@@ -480,6 +478,7 @@ Android installiert die Release-Version nicht über diese Kopie, weil sie mit ei
     <string name="map_issue_no_single_player">Diese Karte unterstützt keinen Einzelspielermodus.</string>
     <string name="map_issue_old_script">Diese Karte nutzt Skripttricks älterer Warcraft-III-Versionen (1.26-1.28) und kann nicht ausgeführt werden.</string>
     <string name="map_issue_newer_data">Diese Karte benötigt neuere Spieldaten: Ihr Skript ruft Funktionen auf, die diese Spieldateien nicht haben.</string>
+    <string name="map_issue_needs_de">Diese Karte ist nur für die DE-Grafik gemacht, und die Spieldaten enthalten keine DE-Grafik.</string>
     <string name="map_tag_lua">Lua-Skript</string>
     <string name="map_tag_no_script">Kein Skript</string>
     <string name="map_tag_protected">Geschützt</string>
@@ -488,6 +487,7 @@ Android installiert die Release-Version nicht über diese Kopie, weil sie mit ei
     <string name="map_tag_no_single_player">Nur Mehrspieler</string>
     <string name="map_tag_old_script">Altes Skript</string>
     <string name="map_tag_newer_data">Neuere Daten</string>
+    <string name="map_tag_needs_de">Nur DE</string>
     <string name="game_cannot_load">Dieses Spiel kann nicht geladen werden</string>
     <string name="game_delete_save">Gespeichertes Spiel \'%1$s\' löschen?</string>
     <string name="game_import_map">Karte importieren…</string>
@@ -509,6 +509,7 @@ Android installiert die Release-Version nicht über diese Kopie, weil sie mit ei
     <string name="game_delete_imported_done">%1$d importierte Karten wurden gelöscht.</string>
     <string name="game_map_problem_unreadable">Keine gültige Kartendatei</string>
     <string name="game_map_problem_information">Karteninformationen fehlen</string>
+    <string name="game_map_folder_up">Eine Ebene höher</string>
     <string name="game_save_damaged">Der Spielstand ist beschädigt.</string>
     <string name="game_save_other_version">Von einer anderen Engine-Version gespeichert.</string>
     <string name="game_save_other_scripts">Mit anderen Kartenskripten gespeichert.</string>
@@ -878,11 +879,8 @@ Android installiert die Release-Version nicht über diese Kopie, weil sie mit ei
     <string name="import_fail_io">Der Vorgang wurde wegen eines Fehlers angehalten.</string>
     <string name="import_seconds">%1$d s</string>
     <string name="import_minutes">%1$d min</string>
-    <string name="setup_found_title">Warcraft III gefunden</string>
     <string name="setup_looking">Dein Warcraft III wird angesehen…</string>
     <string name="setup_searching_line">Searching this device</string>
-    <string name="setup_checking_title">Dein Warcraft III wird geprüft…</string>
-    <string name="setup_checking_line">Es wird nichts kopiert.</string>
     <string name="setup_title">Warcraft III wird eingerichtet</string>
     <string name="setup_step_looking">Warcraft III wird gesucht</string>
     <string name="setup_step_check">Spieldateien werden geprüft</string>

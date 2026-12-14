@@ -307,7 +307,8 @@ public class CommandCardPopulatingAbilityVisitor implements CAbilityVisitor<Void
 		}
 		if ((this.menuBaseOrderId == 0) && ability.isIconShowing()) {
 			final AbilityUI abilityUI = this.abilityDataUI.getUI(ability.getAlias());
-			if (abilityUI != null) {
+			// A passive whose data names no place on the card (Item Life Regeneration, a map's helper aura) has no button.
+			if ((abilityUI != null) && abilityUI.hasButtonPosition()) {
 				addCommandButton(ability, abilityUI.getOnIconUI(ability.getLevel() - 1), ability.getHandleId(), 0, 0,
 						false, false);
 			}
@@ -808,13 +809,14 @@ public class CommandCardPopulatingAbilityVisitor implements CAbilityVisitor<Void
 				}
 			}
 		} else {
-			// In a group the button only shows while there are points to spend, so a touch player can level the
-			// active hero without first selecting it alone.
-			if (this.multiSelect && (ability.getSkillPoints() == 0)) {
+			final int skillPoints = ability.getSkillPoints();
+			// Measured: the button is there, without a number when no points are left, while a skill is below its top
+			// level, and gone once every skill is at the top. In a group it only shows while there are points to
+			// spend, so a touch player can level the active hero without first selecting it alone.
+			if (this.multiSelect && (skillPoints == 0)) {
 				return null;
 			}
-			if (this.menuBaseOrderId == 0 && ability.isIconShowing()) {
-				final int skillPoints = ability.getSkillPoints();
+			if (this.menuBaseOrderId == 0 && ability.isIconShowing() && ability.hasSkillToLearn(this.game, this.unit)) {
 				addCommandButton(ability, this.abilityDataUI.getSelectSkillUI(), ability.getHandleId(),
 						OrderIds.skillmenu, 0, false, true, 0, 0, 0, 0, skillPoints != 0 ? skillPoints : -1);
 			}

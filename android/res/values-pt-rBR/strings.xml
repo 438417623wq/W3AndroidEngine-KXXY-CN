@@ -160,8 +160,6 @@
     <string name="data_folder_import_language">%1$s · idioma %2$s · %3$s arquivos · %4$s</string>
     <string name="options_files_unreadable">%1$s · %2$d não podem ser lidos</string>
     <string name="shortcut_game_data">Dados do jogo</string>
-    <string name="launcher_preparing">Preparando</string>
-    <string name="launcher_art">Arte do launcher · %1$d / %2$d</string>
     <string name="launcher_reading">Lendo os dados do jogo…</string>
     <string name="launcher_failed">Não foi possível preparar a arte do launcher: %1$s</string>
     <string name="launcher_other_source">Escolher outra fonte</string>
@@ -480,6 +478,7 @@ O Android não instalará a versão oficial sobre esta cópia, pois ela é assin
     <string name="map_issue_no_single_player">Este mapa não suporta o modo para um jogador.</string>
     <string name="map_issue_old_script">Este mapa usa truques de script de versões antigas do Warcraft III (1.26-1.28) e não pode ser executado.</string>
     <string name="map_issue_newer_data">Este mapa precisa de dados de jogo mais recentes: o script chama funções que estes arquivos não têm.</string>
+    <string name="map_issue_needs_de">Este mapa é feito apenas para os gráficos DE, e os dados do jogo não têm gráficos DE.</string>
     <string name="map_tag_lua">Script Lua</string>
     <string name="map_tag_no_script">Sem script</string>
     <string name="map_tag_protected">Protegido</string>
@@ -488,6 +487,7 @@ O Android não instalará a versão oficial sobre esta cópia, pois ela é assin
     <string name="map_tag_no_single_player">Somente multijogador</string>
     <string name="map_tag_old_script">Script antigo</string>
     <string name="map_tag_newer_data">Dados novos</string>
+    <string name="map_tag_needs_de">Somente DE</string>
     <string name="game_cannot_load">Não é possível carregar este jogo</string>
     <string name="game_delete_save">Excluir o jogo salvo \'%1$s\'?</string>
     <string name="game_import_map">Importar mapa…</string>
@@ -509,6 +509,7 @@ O Android não instalará a versão oficial sobre esta cópia, pois ela é assin
     <string name="game_delete_imported_done">%1$d mapas importados foram excluídos.</string>
     <string name="game_map_problem_unreadable">Não é um arquivo de mapa válido</string>
     <string name="game_map_problem_information">Informações do mapa ausentes</string>
+    <string name="game_map_folder_up">Subir um nível</string>
     <string name="game_save_damaged">O jogo salvo está danificado.</string>
     <string name="game_save_other_version">Salvo por outra versão do motor.</string>
     <string name="game_save_other_scripts">Salvo com outros scripts de mapa.</string>
@@ -878,11 +879,8 @@ O Android não instalará a versão oficial sobre esta cópia, pois ela é assin
     <string name="import_fail_io">O processo parou por um erro.</string>
     <string name="import_seconds">%1$d s</string>
     <string name="import_minutes">%1$d min</string>
-    <string name="setup_found_title">Warcraft III encontrado</string>
     <string name="setup_looking">Verificando seu Warcraft III…</string>
     <string name="setup_searching_line">Searching this device</string>
-    <string name="setup_checking_title">Conferindo seu Warcraft III…</string>
-    <string name="setup_checking_line">Nada é copiado.</string>
     <string name="setup_title">Configurando Warcraft III</string>
     <string name="setup_step_looking">Procurando Warcraft III</string>
     <string name="setup_step_check">Verificando os arquivos do jogo</string>

@@ -152,6 +152,18 @@ final class CUnitPlacement {
 				self.unitType.getCollisionSize(), self.getMovementType());
 	}
 
+	static float[] findFreePointBeyond(final CUnit self, final float x, final float y, final CSimulation game,
+			final int skipCells) {
+		if (self.placement.collisionRectangle != null) {
+			CWidget.tempRect.set(self.placement.collisionRectangle);
+		}
+		else {
+			CWidget.tempRect.setSize(16, 16);
+		}
+		return findFreeCellBeyond(self, x, y, game.getWorldCollision(), game.getPathingGrid(),
+				self.unitType.getCollisionSize(), self.getMovementType(), skipCells);
+	}
+
 	static boolean fitsAt(final CUnit self, final float x, final float y, final CWorldCollision collision,
 			final PathingGrid pathingGrid, final float collisionSize, final MovementType movementType) {
 		return !blockedByUnit(self, x, y, collision, pathingGrid, collisionSize, movementType)
@@ -188,6 +200,27 @@ final class CUnitPlacement {
 		if (fitsAt(self, x, y, collision, pathingGrid, collisionSize, movementType)) {
 			return new float[] { x, y };
 		}
+		final float[] free = findFreeCellBeyond(self, x, y, collision, pathingGrid, collisionSize, movementType, 0);
+		return free != null ? free : new float[] { x, y };
+	}
+
+	/** Whether the unit may stand on the 32 cell whose lower left corner is given. */
+	interface CellTest {
+		boolean free(float cellX, float cellY);
+	}
+
+	/**
+	 * The first free cell of the same spiral that is more than skipCells cells (either axis) from the cell of the point,
+	 * the point itself not tried; null when the spiral holds none.
+	 */
+	static float[] findFreeCellBeyond(final CUnit self, final float x, final float y, final CWorldCollision collision,
+			final PathingGrid pathingGrid, final float collisionSize, final MovementType movementType,
+			final int skipCells) {
+		return firstFreeCellBeyond(x, y, skipCells, (cx, cy) -> !blockedByUnit(self, cx + 16f, cy + 16f, collision,
+				pathingGrid, collisionSize, movementType) && pathingGrid.isPathable(cx, cy, movementType, collisionSize));
+	}
+
+	static float[] firstFreeCellBeyond(final float x, final float y, final int skipCells, final CellTest test) {
 		final float baseX = (float) Math.floor(x / 32f) * 32f;
 		final float baseY = (float) Math.floor(y / 32f) * 32f;
 		final int[] stepX = { 0, 1, 0, -1 };
@@ -203,8 +236,7 @@ final class CUnitPlacement {
 					visited++;
 					final float cx = baseX + (cellX * 32f);
 					final float cy = baseY + (cellY * 32f);
-					if (!blockedByUnit(self, cx + 16f, cy + 16f, collision, pathingGrid, collisionSize, movementType)
-							&& pathingGrid.isPathable(cx, cy, movementType, collisionSize)) {
+					if ((Math.abs(cellX) > skipCells || Math.abs(cellY) > skipCells) && test.free(cx, cy)) {
 						return new float[] { cx + 16f, cy + 16f };
 					}
 					cellX += stepX[direction];
@@ -213,7 +245,7 @@ final class CUnitPlacement {
 				direction = (direction + 1) % 4;
 			}
 		}
-		return new float[] { x, y };
+		return null;
 	}
 
 	/**
@@ -480,6 +512,31 @@ final class CUnitPlacement {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Measured on 1.29: a zero-range spell on a unit starts once the cells the caster stands on come within one cell of
+	 * the cells the target stands on (a Peasant on a Peasant at 71, on an Ogre at 103, an Ogre on an Ogre at once from
+	 * 125 away), the reach of a building from its pathing: floor(range / 32) + 1 cells, corners rounded off.
+	 */
+	static boolean canReachByFootprint(final CUnit self, final CUnit target, final PathingGrid pathingGrid,
+			final float range) {
+		if (target.isBuilding()) {
+			return false;
+		}
+		final int selfCells = footprintCells(self);
+		final int targetCells = footprintCells(target);
+		final int gapX = cellGap(pathingGrid.getFootprintCellX(self.getX(), selfCells), selfCells,
+				pathingGrid.getFootprintCellX(target.getX(), targetCells), targetCells);
+		final int gapY = cellGap(pathingGrid.getFootprintCellY(self.getY(), selfCells), selfCells,
+				pathingGrid.getFootprintCellY(target.getY(), targetCells), targetCells);
+		final int reachCells = (int) Math.floor(range / 32f) + 1;
+		return ((gapX * gapX) + (gapY * gapY)) <= (reachCells * reachCells);
+	}
+
+	/** Cells between two runs of cells: 0 when they overlap, 1 when they touch. */
+	private static int cellGap(final int firstA, final int cellsA, final int firstB, final int cellsB) {
+		return Math.max(0, Math.max(firstA - (firstB + cellsB - 1), firstB - (firstA + cellsA - 1)));
 	}
 
 	/** The cells a ground unit stands on in each direction; flyers and unit types without collision stand on one. */

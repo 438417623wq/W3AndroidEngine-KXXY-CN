@@ -208,7 +208,7 @@ final class MapViewerEffects {
 
 			modelInstance.setScene(viewer.worldScene);
 			viewer.projectiles.add(new RenderAttackInstant(modelInstance, viewer,
-					(float) Math.toRadians(renderUnit.getSimulationUnit().getFacing())));
+					(float) Math.toRadians(renderUnit.getFacing())));
 		}
 	}
 

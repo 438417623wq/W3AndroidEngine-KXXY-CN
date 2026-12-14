@@ -86,8 +86,9 @@ public final class CCampaignProgress {
 		}
 	}
 
-	private static final Map<CampaignList, Progress> PROGRESS = new EnumMap<>(CampaignList.class);
-	private static CampaignList campaignList = CampaignList.COMBINED;
+	// Scripts of the simulation thread and the launcher both reach the progress; an ordered map keeps the file as it was.
+	private static final Map<CampaignList, Progress> PROGRESS = new java.util.concurrent.ConcurrentSkipListMap<>();
+	private static volatile CampaignList campaignList = CampaignList.COMBINED;
 	private static final String STORE_FILE = "Campaigns.w3v";
 	private static final int STORE_VERSION = 6;
 	/**
@@ -97,16 +98,17 @@ public final class CCampaignProgress {
 	private static final int MENU_ORDER_MARK = 0x4D454E55;
 	private static final int MENU_CLASSIC = 1;
 	private static final int MENU_EXPANSION = 2;
-	private static boolean loaded;
+	private static volatile boolean loaded;
 	/**
 	 * A custom campaign keeps its own progress, apart from the game's campaign lists: its scripts show its mission
 	 * buttons by their place in its own list.
 	 */
 	public static final String CUSTOM_STORE_FILE = "CustomCampaigns.w3v";
-	private static final Map<String, Progress> CUSTOM_PROGRESS = new HashMap<>();
+	// Scripts of the simulation thread and the launcher's saves both reach it.
+	private static final Map<String, Progress> CUSTOM_PROGRESS = new java.util.concurrent.ConcurrentHashMap<>();
 	/** The custom campaign the scripts' progress goes to, by {@code War3Campaign.keyOf}; null for the game's own. */
-	private static String customCampaign;
-	private static boolean customLoaded;
+	private static volatile String customCampaign;
+	private static volatile boolean customLoaded;
 	/** Test builds open every mission and campaign in the menus; the saved progress stays as it is. */
 	private static volatile boolean allMissionsOpen;
 
@@ -123,12 +125,13 @@ public final class CCampaignProgress {
 	}
 
 	private static Progress current() {
-		if (customCampaign != null) {
+		final String custom = customCampaign;
+		if (custom != null) {
 			if (!customLoaded) {
 				customLoaded = true;
 				CSaveStorage.read(CSaveStorage.profileFile(CUSTOM_STORE_FILE), CCampaignProgress::readAllCustom);
 			}
-			return CUSTOM_PROGRESS.computeIfAbsent(customCampaign, key -> new Progress());
+			return CUSTOM_PROGRESS.computeIfAbsent(custom, key -> new Progress());
 		}
 		loadOnce();
 		return PROGRESS.computeIfAbsent(campaignList, list -> new Progress());

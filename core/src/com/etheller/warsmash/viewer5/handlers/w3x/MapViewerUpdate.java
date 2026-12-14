@@ -21,6 +21,9 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
  * The frame of a map viewer: simulation steps, fast forward, and drawing the world.
  */
 final class MapViewerUpdate {
+	/** The game work of a frame after which a game that fell behind makes no more extra steps. */
+	static final long EXTRA_STEP_BUDGET_NANOS = 3_000_000L;
+
 	private MapViewerUpdate() {
 	}
 
@@ -54,6 +57,18 @@ final class MapViewerUpdate {
 		final long frameStart = System.nanoTime();
 		final long frameEnd = frameStart + War3MapViewer.FAST_FORWARD_FRAME_NANOS;
 		viewer.updateTime = 0;
+		viewer.beginSimulationFrame();
+		// with the thread on the skip makes its steps there one by one, the thread makes none of its own meanwhile
+		viewer.beginFastForwardFrame();
+		try {
+			fastForwardFrame(viewer, frameStart, frameEnd);
+		}
+		finally {
+			viewer.endFastForwardFrame();
+		}
+	}
+
+	private static void fastForwardFrame(final War3MapViewer viewer, final long frameStart, final long frameEnd) {
 		boolean blocked = viewer.worldHidden;
 		while (!blocked && (viewer.simulation.getGameTurnTick() < viewer.fastForwardTarget)) {
 			if (viewer.gameEnded
@@ -63,11 +78,11 @@ final class MapViewerUpdate {
 			}
 			viewer.renderController
 					.setPresenting(!War3MapViewer.NO_RENDER && ((viewer.simulation.getGameTurnTick() + 1) >= viewer.fastForwardTarget));
-			viewer.simulation.update();
+			viewer.runSimulationUpdate();
 			viewer.fastForwardSteps++;
-			viewer.gameTurnManager.turnCompleted(viewer.simulation.getGameTurnTick());
+			viewer.runTurnCompleted();
 			MapViewerSaves.runPendingSaveRequests(viewer);
-			if (viewer.isGamePaused() || (System.nanoTime() >= frameEnd)) {
+			if (viewer.isGamePausedOnSimulation() || (System.nanoTime() >= frameEnd)) {
 				break;
 			}
 		}
@@ -92,7 +107,7 @@ final class MapViewerUpdate {
 	 */
 	static int playOpeningSteps(final War3MapViewer viewer, final int count) {
 		int played = 0;
-		while ((played < count) && !viewer.gameEnded && !viewer.worldHidden && !viewer.isGamePaused()
+		while ((played < count) && !viewer.gameEnded && !viewer.worldHidden && !viewer.isGamePausedOnSimulation()
 				&& (viewer.gameTurnManager.getLatestCompletedTurn() >= viewer.simulation.getGameTurnTick())) {
 			viewer.simulation.update();
 			viewer.gameTurnManager.turnCompleted(viewer.simulation.getGameTurnTick());
@@ -103,34 +118,84 @@ final class MapViewerUpdate {
 	}
 
 	static void stepSimulationWithoutRender(final War3MapViewer viewer) {
-		if (viewer.isGamePaused()) {
+		viewer.beginSimulationFrame();
+		if (viewer.isSimulationThreaded()) {
+			stepThreadedWithoutRender(viewer);
+			return;
+		}
+		if (viewer.isGamePausedOnSimulation()) {
 			MapViewerSaves.runPendingSaveRequests(viewer);
-			viewer.gameTurnManager.whilePaused();
+			viewer.runWhilePaused();
 			return;
 		}
 		if (viewer.worldHidden || viewer.gameEnded) {
 			return;
 		}
-		viewer.updateTime += Gdx.graphics.getRawDeltaTime() * viewer.timeScale;
-		viewer.liveCatchUpBudget.begin(viewer.gameTurnManager.liveCatchUpSteps());
-		while ((viewer.updateTime >= WarsmashConstants.SIMULATION_STEP_TIME || viewer.liveCatchUpBudget.available()) && !viewer.gameEnded
-				&& !viewer.isGamePaused()
+		if (viewer.frameTimeDropped) {
+			viewer.frameTimeDropped = false;
+		}
+		else {
+			viewer.updateTime += Gdx.graphics.getRawDeltaTime() * viewer.timeScale;
+		}
+		final long simulationStart = System.nanoTime();
+		while ((viewer.updateTime >= WarsmashConstants.SIMULATION_STEP_TIME) && !viewer.gameEnded
+				&& !viewer.isGamePausedOnSimulation()
 				&& (viewer.gameTurnManager.getLatestCompletedTurn() >= viewer.simulation.getGameTurnTick())
-				&& !viewer.isGamePaused()) {
-			if (viewer.updateTime >= WarsmashConstants.SIMULATION_STEP_TIME) {
-				viewer.updateTime -= WarsmashConstants.SIMULATION_STEP_TIME;
-			}
-			else {
-				viewer.liveCatchUpBudget.completed();
-			}
-			viewer.simulation.update();
-			viewer.gameTurnManager.turnCompleted(viewer.simulation.getGameTurnTick());
+				&& !viewer.isGamePausedOnSimulation()) {
+			viewer.updateTime -= WarsmashConstants.SIMULATION_STEP_TIME;
+			viewer.runSimulationUpdate();
+			viewer.runTurnCompleted();
 			MapViewerSaves.runPendingSaveRequests(viewer);
 		}
 		if (viewer.updateTime > (WarsmashConstants.SIMULATION_STEP_TIME * 3)) {
 			viewer.gameTurnManager.framesSkipped(viewer.updateTime / WarsmashConstants.SIMULATION_STEP_TIME);
 			viewer.updateTime = 0;
 		}
+		if (!viewer.gameEnded) {
+			playExtraSteps(viewer, simulationStart);
+		}
+	}
+
+	/**
+	 * A game that fell behind the turns it was given plays a few more steps this frame, while the frame's game work
+	 * stays short. The frame pace alone only keeps up with the host, so without them a game that once fell behind
+	 * would apply every later command that much later. A step is never cut short, and a device too slow for the extra
+	 * steps simply makes none (the game runs slower, as it does alone).
+	 */
+	static void playExtraSteps(final War3MapViewer viewer, final long simulationStart) {
+		for (int extra = viewer.gameTurnManager.extraSteps(); extra > 0; extra--) {
+			if (viewer.isGamePaused() || viewer.gameEnded
+					|| ((System.nanoTime() - simulationStart) >= EXTRA_STEP_BUDGET_NANOS)) {
+				return;
+			}
+			PerfStats.stepMark();
+			if ((viewer.gameTurnManager.getLatestCompletedTurn() < viewer.simulation.getGameTurnTick())
+					|| viewer.isGamePaused()) {
+				return;
+			}
+			PerfStats.stepEnd(PerfStats.Step.TURN);
+			viewer.playStep();
+		}
+	}
+
+	/**
+	 * A game not drawn, with the thread on: the frame's steps are made there and waited for, as there is nothing else
+	 * to do meanwhile. A pause, a turn not there yet or the game's end stop them there, as the loop above does here.
+	 */
+	private static void stepThreadedWithoutRender(final War3MapViewer viewer) {
+		if (viewer.isGamePausedOnSimulation() || viewer.worldHidden || viewer.gameEnded) {
+			viewer.runGrantedSteps(0);
+			return;
+		}
+		if (viewer.frameTimeDropped) {
+			viewer.frameTimeDropped = false;
+		}
+		else {
+			viewer.updateTime += Gdx.graphics.getRawDeltaTime() * viewer.timeScale;
+		}
+		final int due = (int) (viewer.updateTime / WarsmashConstants.SIMULATION_STEP_TIME);
+		viewer.updateTime -= due * WarsmashConstants.SIMULATION_STEP_TIME;
+		viewer.runGrantedSteps(due);
 	}
 
 	/**
@@ -140,19 +205,15 @@ final class MapViewerUpdate {
 	 */
 	private static float beginScaledWorld(final War3MapViewer viewer, final boolean allowed) {
 		float scale = 1f;
-		// The overlay's own render scale only ever lowers what the graphics options asked for, so a player who set the
-		// game to draw at half size for speed does not get it raised again from inside a match.
-		final float wanted = Math.min(viewer.renderScale,
-				com.etheller.warsmash.input.touch.RtsOverlayState.get().renderScalePercent() / 100f);
-		if (allowed && (wanted < 1f)) {
+		if (allowed && (viewer.renderScale < 1f)) {
 			final Rectangle rect = viewer.worldScene.camera.rect;
 			final int width = Math.max(Gdx.graphics.getBackBufferWidth(), (int) Math.ceil(rect.x + rect.width));
 			final int height = Math.max(Gdx.graphics.getBackBufferHeight(), (int) Math.ceil(rect.y + rect.height));
-			if (viewer.renderScaler.begin(width, height, wanted)) {
-				scale = wanted;
+			if (viewer.renderScaler.begin(width, height, viewer.renderScale)) {
+				scale = viewer.renderScale;
 			}
 		}
-		else if (wanted >= 1f) {
+		else if (viewer.renderScale >= 1f) {
 			viewer.renderScaler.dispose();
 		}
 		viewer.worldScene.setRenderScale(scale);
@@ -202,6 +263,14 @@ final class MapViewerUpdate {
 	}
 
 	static void updateUnitIndicators(final War3MapViewer viewer, final float deltaTime) {
+		if (viewer.unitIndicators.isEmpty()) {
+			return;
+		}
+		// the pulse is around the colour the simulation has for the unit; a frame a step runs, the pulse waits
+		viewer.tryWhileSimulationHeld(() -> pulseUnitIndicators(viewer, deltaTime));
+	}
+
+	private static void pulseUnitIndicators(final War3MapViewer viewer, final float deltaTime) {
 		for (final Iterator<UnitIndicator> iterator = viewer.unitIndicators.iterator(); iterator.hasNext();) {
 			final UnitIndicator indicator = iterator.next();
 			indicator.elapsed += deltaTime;
@@ -284,18 +353,24 @@ final class MapViewerUpdate {
 			}
 
 			final List<Scene> scenes = viewer.scenes;
-			for (final Scene scene : scenes) {
-				if (!fullScreenCinematic && (scene != worldScene) && (scene != viewer.skyScene)) {
-					scene.startFrame();
-					PerfStats.count(PerfStats.Count.UI_SCENES, 1);
-					PerfStats.count(PerfStats.Count.UI_INSTANCES, scene.instances.size());
-					if (viewer.debugDepth > 8) {
-						scene.renderOpaque();
-					}
-					if (viewer.debugDepth > 9) {
-						scene.renderTranslucent();
+			viewer.scenePass++;
+			try {
+				for (final Scene scene : scenes) {
+					if (!fullScreenCinematic && (scene != worldScene) && (scene != viewer.skyScene)) {
+						scene.startFrame();
+						PerfStats.count(PerfStats.Count.UI_SCENES, 1);
+						PerfStats.count(PerfStats.Count.UI_INSTANCES, scene.instances.size());
+						if (viewer.debugDepth > 8) {
+							scene.renderOpaque();
+						}
+						if (viewer.debugDepth > 9) {
+							scene.renderTranslucent();
+						}
 					}
 				}
+			}
+			finally {
+				viewer.scenePass--;
 			}
 			PerfStats.end(PerfStats.Section.INTERFACE);
 

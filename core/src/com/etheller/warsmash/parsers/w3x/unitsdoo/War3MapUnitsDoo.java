@@ -40,8 +40,10 @@ public class War3MapUnitsDoo {
 
 		// The header tells the layout for most files, but a Reforged save of an older map has other optional fields
 		// than its version says; the layout that takes exactly the whole file is the right one.
-		final Unit.Layout expected = Unit.Layout.of(this.version, mapInformation);
+		final Unit.Layout expected = Unit.Layout.of(this.version, this.unknown, mapInformation);
 		List<Unit> parsed = null;
+		List<Unit> firstFit = null;
+		Unit.Layout firstFitLayout = null;
 		for (final Unit.Layout layout : candidates(expected)) {
 			try {
 				final List<Unit> units = new ArrayList<>();
@@ -53,14 +55,25 @@ public class War3MapUnitsDoo {
 					units.add(unit);
 				}
 				if (input.available() == 0) {
-					this.layout = layout;
-					parsed = units;
-					break;
+					if (plausible(units)) {
+						this.layout = layout;
+						parsed = units;
+						break;
+					}
+					if (firstFit == null) {
+						firstFit = units;
+						firstFitLayout = layout;
+					}
 				}
 			}
 			catch (final IOException e) {
 				// Not this layout.
 			}
+		}
+		if ((parsed == null) && (firstFit != null)) {
+			// Some layout takes exactly the whole file, but none of those reads units that look right.
+			this.layout = firstFitLayout;
+			parsed = firstFit;
 		}
 		if (parsed == null) {
 			// No layout fits: read as the header says, which keeps what is there or fails as it always did.
@@ -78,12 +91,22 @@ public class War3MapUnitsDoo {
 		return true;
 	}
 
+	private static boolean plausible(final List<Unit> units) {
+		for (final Unit unit : units) {
+			if (!unit.isPlausible()) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	/** The layout the header tells first, then every other combination of the optional fields. */
 	private static List<Unit.Layout> candidates(final Unit.Layout expected) {
 		final List<Unit.Layout> layouts = new ArrayList<>();
 		layouts.add(expected);
-		for (int bits = 0; bits < 8; bits++) {
-			final Unit.Layout layout = new Unit.Layout((bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0);
+		for (int bits = 0; bits < 16; bits++) {
+			final Unit.Layout layout = new Unit.Layout((bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0,
+					(bits & 8) != 0);
 			if (!layout.sameAs(expected)) {
 				layouts.add(layout);
 			}
@@ -101,7 +124,7 @@ public class War3MapUnitsDoo {
 	}
 
 	public void save(final LittleEndianDataOutputStream stream, final War3MapW3i mapInformation) throws IOException {
-		final Unit.Layout saved = this.layout != null ? this.layout : Unit.Layout.of(this.version, mapInformation);
+		final Unit.Layout saved = this.layout != null ? this.layout : Unit.Layout.of(this.version, this.unknown, mapInformation);
 		ParseUtils.writeWar3ID(stream, MAGIC_NUMBER);
 		stream.writeInt(this.version);
 		ParseUtils.writeUInt32(stream, this.unknown);
@@ -113,7 +136,7 @@ public class War3MapUnitsDoo {
 	}
 
 	public int getByteLength() {
-		final Unit.Layout saved = this.layout != null ? this.layout : Unit.Layout.of(this.version, false);
+		final Unit.Layout saved = this.layout != null ? this.layout : Unit.Layout.of(this.version, this.unknown, false);
 		int size = 16;
 
 		for (final Unit unit : this.units) {

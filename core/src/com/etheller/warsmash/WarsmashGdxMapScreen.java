@@ -28,6 +28,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.TimeUtils;
+import com.etheller.interpreter.ast.util.JassProfiler;
 import com.etheller.warsmash.units.HashedGameObject;
 import com.etheller.warsmash.util.SessionResources;
 import com.etheller.warsmash.input.touch.SliderHost;
@@ -74,6 +75,7 @@ import com.etheller.warsmash.viewer5.handlers.mdx.MdxModel;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.camera.CameraPreset;
 import com.etheller.warsmash.viewer5.handlers.w3x.camera.CameraRates;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.pathing.PathingProfile;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerUnitOrderListener;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedGame;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerGameResult;
@@ -177,7 +179,8 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 	public WarsmashGdxMapScreen(final War3MapViewer mapViewer, final WarsmashGdxMultiScreenGame screenManager,
 			final WarsmashGdxMenuScreen menuScreen, final CPlayerUnitOrderListener uiOrderListener) {
 		this.viewer = mapViewer;
-		this.touchTarget = new HeldTouchTarget(new GameTouchTarget(), action -> this.viewer.whileSimulationHeld(action));
+		this.touchTarget = new HeldTouchTarget(new GameTouchTarget(), action -> this.viewer.whileSimulationHeld(PerfStats.Micro.HOLD_TOUCH,
+				PerfStats.Count.HOLDS_TOUCH, action));
 		this.screenManager = screenManager;
 		this.menuScreen = menuScreen;
 		this.uiOrderListener = uiOrderListener;
@@ -372,6 +375,7 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		// What the loading shared between object fields is not needed once the data is built.
 		HashedGameObject.releaseSharedValues();
 		PerfStats.showDone(showStart, this.setupNanos, this.setupFrames, this.longestSetupFrameNanos);
+		PerfStats.loadMark("game screen shown", false);
 	}
 
 	private void buildInterface() {
@@ -461,7 +465,7 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 								WarsmashGdxMapScreen.this.viewer.simulation.takeQueuedCinematics(),
 								Gdx.graphics.getWidth());
 						if (movies.isEmpty()) {
-							leaveGame();
+							WarsmashGdxMapScreen.this.viewer.leaveGameAfterServedCall(this::leaveGame);
 						}
 						else {
 							// The game's music ends with the game, not under its movies.
@@ -512,13 +516,27 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 											WarsmashGdxMapScreen.this.scriptFailureIssue);
 						}
 						CGameCache.dropUnsaved();
+						final WarsmashGdxMenuScreen menu = WarsmashGdxMapScreen.this.menuScreen;
 						if (exit.getNextReplay() != null) {
-							WarsmashGdxMapScreen.this.menuScreen.startReplay(exit.getNextReplay(),
-									exit.getNextReplayStartTick(), exit.isNextReplayForced());
+							afterDispose(() -> menu.startReplay(exit.getNextReplay(), exit.getNextReplayStartTick(),
+									exit.isNextReplayForced()));
 						}
 						else if (exit.hasNextLevel()) {
-							WarsmashGdxMapScreen.this.menuScreen.startMap(exit.getNextLevel(),
-									exit.getNextComputerSlots(), exit.getSavedGame(), exit.isSavedGameLoadedByScript());
+							afterDispose(() -> menu.startMap(exit.getNextLevel(), exit.getNextComputerSlots(),
+									exit.getSavedGame(), exit.isSavedGameLoadedByScript()));
+						}
+					}
+
+					/**
+					 * The next game starts once this one is taken apart: leaving the screen queued its dispose, which
+					 * runs first, or ran it already when the application closes.
+					 */
+					private void afterDispose(final Runnable start) {
+						if (WarsmashGdxMapScreen.this.disposed) {
+							start.run();
+						}
+						else {
+							Gdx.app.postRunnable(start);
 						}
 					}
 				});
@@ -822,6 +840,8 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		this.disposed = true;
 		endSession();
 		DataErrors.logReport("map end");
+		PathingProfile.gameEnded();
+		JassProfiler.dump();
 		this.meleeUI.dispose();
 		this.batch.dispose();
 		this.shapeRenderer.dispose();
@@ -1078,6 +1098,11 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		return this.baseMeleeUI != null && this.baseMeleeUI.commandCardScreenPoint(column, row, out);
 	}
 
+	/** Test input: the middle of a part of the Hero Arena console in window pixels, y down; false when not shown. */
+	public boolean arenaPartScreenPoint(final String part, final int index, final float[] out) {
+		return false;
+	}
+
 	/** Back from a platform that delivers it as an action rather than a key: the same as the Back key. */
 	public void backPressed() {
 		keyDown(Input.Keys.BACK);
@@ -1323,8 +1348,8 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		}
 
 		@Override
-		public void screenToWorld(final int screenX, final int screenY, final float[] out) {
-			WarsmashGdxMapScreen.this.meleeUI.screenToWorld(screenX, screenY, out);
+		public boolean screenToWorld(final int screenX, final int screenY, final float[] out) {
+			return WarsmashGdxMapScreen.this.meleeUI.screenToWorld(screenX, screenY, out);
 		}
 
 		@Override
@@ -1498,6 +1523,8 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 			this.viewer.setGamePaused(War3MapViewer.PauseSource.BACKGROUND, true);
 			// a step the simulation thread is in ends before the app goes away (a lost context saves the game)
 			this.viewer.parkSimulation(BACKGROUND_PARK_MILLIS);
+			PathingProfile.flush();
+			JassProfiler.dump();
 			Gdx.app.log("Warsmash", "Game paused in the background at step " + gameStep());
 		}
 		if ((Gdx.app.getType() == ApplicationType.Android) && (this.viewer != null)

@@ -5,6 +5,7 @@ import java.util.List;
 
 import com.etheller.warsmash.units.GameObject;
 import com.etheller.warsmash.util.War3ID;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedDefault;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.CAbilityNoTargetSpellBase;
@@ -32,6 +33,9 @@ public class CAbilityStormEarthAndFire extends CAbilityNoTargetSpellBase {
 
 	private final List<CUnit> spirits = new ArrayList<>();
 	private int endTick;
+	// A game saved before the field existed lasts as long as it did then: every spirit dead counts as killed.
+	@SavedDefault("Infinity")
+	private double endTime;
 	private float lastX;
 	private float lastY;
 	private boolean allDied;
@@ -87,6 +91,7 @@ public class CAbilityStormEarthAndFire extends CAbilityNoTargetSpellBase {
 		caster.addStateModBuff(HIDDEN_INVULNERABLE);
 		caster.computeUnitState(simulation, StateModBuffType.INVULNERABLE);
 		this.endTick = simulation.getGameTurnTick() + CTimer.wholeSteps(getDuration());
+		this.endTime = CTimer.currentTime(simulation) + CTimer.exactLength(getDuration());
 		return true;
 	}
 
@@ -102,7 +107,9 @@ public class CAbilityStormEarthAndFire extends CAbilityNoTargetSpellBase {
 			}
 		}
 		if (!anyAlive) {
-			this.allDied = true;
+			// The spirits' own time ends at the exact end of the split, a step before the channel notices it; that
+			// is the split running out, not every spirit being killed.
+			this.allDied = CTimer.currentTime(simulation) < (this.endTime - END_TIME_SLACK);
 			return false;
 		}
 		return simulation.getGameTurnTick() < this.endTick;
@@ -133,5 +140,6 @@ public class CAbilityStormEarthAndFire extends CAbilityNoTargetSpellBase {
 		}
 	}
 
+	private static final double END_TIME_SLACK = 1e-6;
 	private static final double SPIRIT_ANGLE_OFFSET = StrictMath.toRadians(90);
 }

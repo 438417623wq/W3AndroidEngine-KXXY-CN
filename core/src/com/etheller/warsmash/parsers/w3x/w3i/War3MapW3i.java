@@ -1,10 +1,12 @@
 package com.etheller.warsmash.parsers.w3x.w3i;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
 import com.etheller.warsmash.util.ParseUtils;
+import com.google.common.io.ByteStreams;
 import com.google.common.io.LittleEndianDataInputStream;
 import com.google.common.io.LittleEndianDataOutputStream;
 
@@ -72,7 +74,11 @@ public class War3MapW3i {
 		}
 	}
 
-	private void load(final LittleEndianDataInputStream stream) throws IOException {
+	private void load(final LittleEndianDataInputStream source) throws IOException {
+		// The tables at the end are optional; what is left of the file tells whether one follows, which a stream
+		// does not tell exactly.
+		final ByteArrayInputStream bytes = new ByteArrayInputStream(ByteStreams.toByteArray(source));
+		final LittleEndianDataInputStream stream = new LittleEndianDataInputStream(bytes);
 		this.version = stream.readInt();
 		this.saves = stream.readInt();
 		this.editorVersion = stream.readInt();
@@ -175,11 +181,9 @@ public class War3MapW3i {
 			this.forces.add(force);
 		}
 
-		if (stream.available() == 1) {
-			// some kind of really stupid protected map???
-			return;
-		}
-		if (stream.available() > 0) {
+		// The optional tables may end the file early; what is left of a file is either a table count or a lone byte that
+		// protected maps put there (the editor writes 0xFF).
+		if (bytes.available() >= 4) {
 			for (int i = 0, l = stream.readInt(); i < l; i++) {
 				final UpgradeAvailabilityChange upgradeAvailabilityChange = new UpgradeAvailabilityChange();
 
@@ -189,7 +193,7 @@ public class War3MapW3i {
 			}
 		}
 
-		if (stream.available() > 0) {
+		if (bytes.available() >= 4) {
 			for (int i = 0, l = stream.readInt(); i < l; i++) {
 				final TechAvailabilityChange techAvailabilityChange = new TechAvailabilityChange();
 
@@ -199,7 +203,7 @@ public class War3MapW3i {
 			}
 		}
 
-		if (stream.available() > 0) {
+		if (bytes.available() >= 4) {
 			for (int i = 0, l = stream.readInt(); i < l; i++) {
 				final RandomUnitTable randomUnitTable = new RandomUnitTable();
 
@@ -210,7 +214,7 @@ public class War3MapW3i {
 		}
 
 		if (this.version > 24) {
-			if (stream.available() > 0) {
+			if (bytes.available() >= 4) {
 				for (int i = 0, l = stream.readInt(); i < l; i++) {
 					final RandomItemTable randomItemTable = new RandomItemTable();
 
@@ -244,6 +248,9 @@ public class War3MapW3i {
 		ParseUtils.writeUInt32(stream, this.flags);
 		stream.write((byte) this.tileset);
 		stream.writeInt(this.campaignBackground);
+		if (this.version >= 39) {
+			stream.writeInt(this.raceHud);
+		}
 
 		if (this.version > 24) {
 			ParseUtils.writeWithNullTerminator(stream, this.loadingScreenModel);
@@ -287,11 +294,25 @@ public class War3MapW3i {
 			ParseUtils.writeUInt32(stream, this.supportedModes);
 			ParseUtils.writeUInt32(stream, this.gameDataVersion);
 		}
+		if (this.version >= 32) {
+			stream.writeInt(this.cameraZoom[0]);
+			stream.writeInt(this.cameraZoom[1]);
+		}
+		if (this.version >= 33) {
+			stream.writeInt(this.cameraZoom[2]);
+		}
+		if (this.version >= 39) {
+			ParseUtils.writeInt32Array(stream, this.hdWater);
+			ParseUtils.writeUInt8Array(stream, this.hdWaterOverrideColor);
+			stream.writeInt(this.hdWaterEnvmapReflectivity);
+			ParseUtils.writeUInt8Array(stream, this.alphaTileMinimapColor);
+		}
 
+		final boolean playerRaceHud = (this.version >= 39) && (this.editorVersion > 6127);
 		ParseUtils.writeUInt32(stream, this.players.size());
 
 		for (final Player player : this.players) {
-			player.save(stream);
+			player.save(stream, this.version, playerRaceHud);
 		}
 
 		ParseUtils.writeUInt32(stream, this.forces.size());

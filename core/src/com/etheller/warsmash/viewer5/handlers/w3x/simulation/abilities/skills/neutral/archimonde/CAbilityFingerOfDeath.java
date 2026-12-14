@@ -40,6 +40,12 @@ public class CAbilityFingerOfDeath extends CAbilityTargetSpellBase implements Sa
 		super(handleId, alias);
 	}
 
+	// Measured on 1.29: unlike the spells below level 6, an order at a magic-immune unit is accepted.
+	@Override
+	protected boolean isResistedByMagicImmunity() {
+		return false;
+	}
+
 	@Override
 	public int getBaseOrderId() {
 		return OrderIds.fingerofdeath;

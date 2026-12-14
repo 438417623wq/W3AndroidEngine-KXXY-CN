@@ -2,11 +2,16 @@ package com.etheller.warsmash.viewer5.handlers.w3x.ui.menu;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.BufferedReader;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
 import java.util.function.IntFunction;
@@ -61,6 +66,10 @@ public final class CampaignCatalog {
 		private String customPicture;
 		/** Whether a custom campaign is played on the difficulty chosen; else it has the one it was made for. */
 		private boolean variableDifficulty = true;
+		/** Whether the campaign names a background model of its own instead of the look of a game campaign. */
+		private boolean ownBackground;
+		/** The look of the chapters the campaign gives a background of their own, by the chapter's lower-case title. */
+		private Map<String, Entry> chapterLooks = Collections.emptyMap();
 
 		private Entry(final CampaignMenuData data, final int number, final String section) {
 			this.data = data;
@@ -80,6 +89,20 @@ public final class CampaignCatalog {
 
 		public String getCustomPicture() {
 			return this.customPicture;
+		}
+
+		/** Whether the campaign's scene is its own background model; no recording of a game campaign then fits. */
+		public boolean hasOwnBackground() {
+			return this.ownBackground;
+		}
+
+		/**
+		 * The entry whose look (background, fog and scene) the missions of a chapter are shown in: the one the campaign
+		 * names for the chapter, else the campaign itself.
+		 */
+		public Entry lookOfChapter(final String chapter) {
+			final Entry look = chapter == null ? null : this.chapterLooks.get(chapter.trim().toLowerCase(Locale.ROOT));
+			return look != null ? look : this;
 		}
 
 		/** Whether the difficulty chosen is played; a custom campaign may be made for one difficulty only. */
@@ -327,13 +350,59 @@ public final class CampaignCatalog {
 			visible[i] = button.isVisibleFromStart();
 		}
 		final String author = campaign.text(info.getAuthor());
+		final String model = info.getBackgroundModel();
+		final boolean ownModel = (model != null) && !model.trim().isEmpty();
 		final CampaignMenuData data = new CampaignMenuData(author.isEmpty() ? campaign.text(info.getDifficulty()) : author,
-				campaign.getName(), look != null ? look.data : null, missions);
+				campaign.getName(), look != null ? look.data : null, ownModel ? model.trim() : null, missions);
 		final String picture = info.getPreviewImage();
 		final Entry entry = customEntry(data, look != null ? look.section : "", campaign.getFile(), visible, progress,
 				(picture != null) && !picture.isEmpty() && campaign.getContents().has(picture) ? picture : null);
 		entry.variableDifficulty = info.isVariableDifficulty();
+		entry.ownBackground = ownModel;
+		entry.chapterLooks = chapterLooks(campaign, entry);
 		return entry;
+	}
+
+	/** The optional member of a custom campaign that gives chapters a look of their own. */
+	public static final String CHAPTER_LOOKS_FILE = "campaignbackdrops.txt";
+
+	/**
+	 * The chapters a custom campaign gives the look of a game campaign (or a background model of the game's skin) in
+	 * {@link #CHAPTER_LOOKS_FILE}: one "chapter title = campaign section or background field" line each; the other
+	 * chapters keep the campaign's look.
+	 */
+	private Map<String, Entry> chapterLooks(final War3Campaign campaign, final Entry own) {
+		if (!campaign.getContents().has(CHAPTER_LOOKS_FILE)) {
+			return Collections.emptyMap();
+		}
+		final Map<String, Entry> looks = new HashMap<>();
+		try (BufferedReader in = new BufferedReader(new InputStreamReader(
+				campaign.getContents().getResourceAsStream(CHAPTER_LOOKS_FILE), StandardCharsets.UTF_8))) {
+			String line;
+			while ((line = in.readLine()) != null) {
+				line = line.trim();
+				final int equals = line.indexOf('=');
+				if (line.isEmpty() || line.startsWith("//") || line.startsWith("[") || (equals <= 0)) {
+					continue;
+				}
+				final String chapter = campaign.text(line.substring(0, equals).trim()).trim().toLowerCase(Locale.ROOT);
+				final String value = line.substring(equals + 1).trim();
+				final Entry game = entryOfSection(value);
+				if (game != null) {
+					looks.put(chapter, game);
+				}
+				else if (!value.isEmpty()) {
+					final Entry field = new Entry(new CampaignMenuData(own.data.getHeader(), own.data.getName(), own.data,
+							value, own.data.getMissions()), CUSTOM_CAMPAIGN, "");
+					field.ownBackground = true;
+					looks.put(chapter, field);
+				}
+			}
+		}
+		catch (final IOException | RuntimeException e) {
+			return Collections.emptyMap();
+		}
+		return looks;
 	}
 
 	/** The game's campaign of a section, or null; a custom campaign borrows its look. */

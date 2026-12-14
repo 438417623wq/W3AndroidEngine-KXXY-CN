@@ -136,7 +136,7 @@ public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 
 	boolean isPlacingBuilding();
 
-	void screenToWorld(int screenX, int screenY, float[] out);
+	boolean screenToWorld(int screenX, int screenY, float[] out);
 
 	void worldToScreen(float[] world, float[] out);
 
@@ -272,4 +272,6 @@ public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 
 	void removeTimerDialog(CTimerDialog dialog);
 
+
+	default boolean mayNameFrame(final String name) { return true; }
 }

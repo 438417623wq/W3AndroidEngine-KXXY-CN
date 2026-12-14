@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 
+import com.etheller.warsmash.datasources.AssetPathFallback;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.units.GameObject;
 import com.etheller.warsmash.units.ObjectData;
@@ -27,6 +28,11 @@ public abstract class RenderWidgetTypeData<T> {
 	/** The types made so far. */
 	protected final Iterable<T> allTypes() {
 		return this.unitIdToTypeData.values();
+	}
+
+	/** The type if it was made already, else null; nothing is loaded. */
+	protected final T peek(final War3ID key) {
+		return this.unitIdToTypeData.get(key);
 	}
 
 	public final T get(War3ID key) {
@@ -54,7 +60,8 @@ public abstract class RenderWidgetTypeData<T> {
 		if (!this.dataSource.has(shadowTexture)) {
 			shadowTexture = "ReplaceableTextures\\Shadows\\" + unitShadow + ".dds"; // fallback
 			if (!this.dataSource.has(shadowTexture)) {
-				shadowTexture = null;
+				shadowTexture = AssetPathFallback.find(this.dataSource,
+						"ReplaceableTextures\\Shadows\\" + unitShadow + ".blp");
 			}
 		}
 		this.shadowTextures.put(unitShadow, shadowTexture);

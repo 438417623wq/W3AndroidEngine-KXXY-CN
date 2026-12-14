@@ -42,7 +42,10 @@ public enum ArithmeticSigns implements ArithmeticSign {
 
 		@Override
 		public JassValue apply(final String left, final String right) {
-			// A null string joins as "" (Java would write "null").
+			// A null string joins as "" (Java would write "null"); two of them stay null.
+			if ((left == null) && (right == null)) {
+				return new StringJassValue(null);
+			}
 			return new StringJassValue(JassStrings.concat(left == null ? "" : left, right == null ? "" : right));
 		}
 

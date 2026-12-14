@@ -17,7 +17,8 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.C
  * Wand of Illusion: creates one illusion of the target unit for the caster's player beside it.
  */
 public class CAbilityWandOfIllusion extends CAbilityTargetSpellBase {
-	private static final float OFFSET = 100;
+	private static final float RADIUS = 200;
+	private static final float CELL = 32;
 	private float damageDealtFactor;
 	private float damageTakenFactor;
 	private War3ID buffId;
@@ -44,14 +45,27 @@ public class CAbilityWandOfIllusion extends CAbilityTargetSpellBase {
 		if (targetUnit == null) {
 			return false;
 		}
-		final double angle = simulation.getSeededRandom().nextDouble() * 2 * Math.PI;
-		final CUnit image = CIllusions.create(simulation, targetUnit, caster.getPlayerIndex(),
-				targetUnit.getX() + (float) (StrictMath.cos(angle) * OFFSET),
-				targetUnit.getY() + (float) (StrictMath.sin(angle) * OFFSET), targetUnit.getFacing(),
-				this.damageDealtFactor, this.damageTakenFactor, getDurationForTarget(targetUnit), this.buffId);
+		final double angle = StrictMath.toRadians(targetUnit.getFacing());
+		final float x = cellCentre(targetUnit.getX() + (float) (StrictMath.cos(angle) * RADIUS));
+		final float y = cellCentre(targetUnit.getY() + (float) (StrictMath.sin(angle) * RADIUS));
+		final CUnit image = CIllusions.create(simulation, targetUnit, caster.getPlayerIndex(), x, y,
+				targetUnit.getFacing(), this.damageDealtFactor, this.damageTakenFactor,
+				getDurationForTarget(targetUnit), this.buffId);
 		if (image != null) {
+			// Measured: the copy never stands on the cell ahead of the target nor on the eight round it; it takes the
+			// first free cell of the placement spiral outside them, which is one cell west and two south of that cell
+			// where nothing else is in the way.
+			// When no cell of the spiral is free the copy stays where its creation put it.
+			final float[] free = image.findFreePointBeyond(x, y, simulation, 1);
+			if (free != null) {
+				image.setPointAndCheckUnstuck(free[0], free[1], simulation);
+			}
 			simulation.createTemporarySpellEffectOnUnit(image, getAlias(), CEffectType.TARGET);
 		}
 		return false;
+	}
+
+	private static float cellCentre(final float value) {
+		return ((float) StrictMath.floor(value / CELL) * CELL) + (CELL / 2);
 	}
 }

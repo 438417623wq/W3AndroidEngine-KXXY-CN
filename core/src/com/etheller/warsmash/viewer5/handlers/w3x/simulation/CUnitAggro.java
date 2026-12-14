@@ -14,6 +14,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttack;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttackListener;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttackMove;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CAttackType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.CUnitAttack;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.data.CUnitRace;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
@@ -38,7 +39,8 @@ final class CUnitAggro {
 	 * a moment later and stops 48 short of its spot, still fighting back when hit on the way. A guard that has been
 	 * fighting beyond GuardDistance gives up about GuardReturnTime + 1.5 s after crossing it, unless it was hit within
 	 * the last GuardReturnTime while not beyond MaxGuardDistance; it then walks to the spot itself, ignoring attacks.
-	 * MaxGuardDistance does not cut a chase short. Guards that never fought (woken, moved) stay where they are.
+	 * MaxGuardDistance ends the chase of a creep that is beyond it whoever hits it, but not the chase of any other unit.
+	 * Guards that never fought (woken, moved) stay where they are.
 	 */
 	static void updateGuard(final CUnit self, final CSimulation game) {
 		if ((self.moveBehavior == null) || self.isMovementDisabled()) {
@@ -78,7 +80,7 @@ final class CUnitAggro {
 			}
 			else if (!self.aggro.postFightFromArea && ((tick - self.aggro.guardAwayTick) >= CUnit.secondsToTicks(
 					constants.getGuardReturnTime() + CUnit.GUARD_GIVE_UP_EXTRA_SECONDS))
-					&& ((fromHome > constants.getMaxGuardDistance())
+					&& ((self.aggro.guarding && (fromHome > constants.getMaxGuardDistance()))
 							|| ((tick - self.aggro.lastHurtTick) >= CUnit.secondsToTicks(constants.getGuardReturnTime())))) {
 				walkToGuardSpot(self, game, CUnit.GUARD_RETURN_GIVE_UP, self.aggro.guardX, self.aggro.guardY);
 			}
@@ -146,6 +148,18 @@ final class CUnitAggro {
 		if (!self.aggro.guarding) {
 			self.aggro.postSet = false;
 		}
+	}
+
+	/**
+	 * Measured on 1.29: a unit whose attack is taken away while it chases (Polymorph, Hex) stays where it is; it does
+	 * not count the end of the chase as a lost target and does not walk back to its post.
+	 */
+	static void endFightWithoutReturn(final CUnit self) {
+		self.aggro.postFight = false;
+		self.aggro.postFightFromArea = false;
+		self.aggro.guardEngaged = false;
+		self.aggro.guardAwayTick = -1;
+		self.aggro.fightFromHelpCall = false;
 	}
 
 	static double distanceFromGuardSpot(final CUnit self) {
@@ -274,7 +288,10 @@ final class CUnitAggro {
 		if (help) {
 			source = nearestHelpTarget(self, simulation, source);
 		}
-		final boolean foundMatchingReturnFireAttack = attackBack(self, simulation, source);
+		// Measured on 1.29: a unit whose automatic attacks are off (Wind Walk) does not answer a hit; it runs. It
+		// still answers a call for help.
+		final boolean foundMatchingReturnFireAttack = (self.auto.autoAttack || help || !wasHit)
+				&& attackBack(self, simulation, source);
 		if (help && foundMatchingReturnFireAttack) {
 			self.aggro.fightFromHelpCall = true;
 		}
@@ -304,7 +321,8 @@ final class CUnitAggro {
 				&& (self.orders.defaultBehavior != self.holdPositionBehavior)) {
 			if ((distance == FLEE_DISTANCE) && simulation.castsSpellsByItself(self.playerIndex)
 					&& !simulation.isNeutralAggressive(self.playerIndex)) {
-				simulation.getHarmfulAreas().runFrom(simulation, self, source);
+				simulation.getHarmfulAreas().runFrom(simulation, self, source,
+						attackBlockedByImmunity(self, simulation, source));
 				return;
 			}
 			// Measured on 1.29: the run is a real move order (order events fire, the current order is move) to a
@@ -315,6 +333,14 @@ final class CUnitAggro {
 			final double sin = StrictMath.sin(angleTo);
 			final AbilityPointTarget fleePoint = new AbilityPointTarget((float) (self.getX() + (distance * cos)),
 					(float) (self.getY() + (distance * sin)));
+			// Measured on 1.29: a polymorphed unit of a human player, and one whose automatic attacks are off (Wind Walk),
+			// runs under an attack order, not a move order.
+			if ((self.isUnitType(CUnitTypeJass.POLYMORPHED) && !simulation.castsSpellsByItself(self.playerIndex))
+					|| !self.auto.autoAttack) {
+				self.beginBehavior(simulation, self.moveBehavior.reset(OrderIds.attack, fleePoint), true);
+				self.aggro.fleeMoveResetCount = self.moveBehavior.getResetCount();
+				return;
+			}
 			if (!self.order(simulation, OrderIds.move, fleePoint)) {
 				self.beginBehavior(simulation, self.moveBehavior.reset(OrderIds.move, fleePoint), true);
 			} else if (self.orders.currentBehavior == self.moveBehavior) {
@@ -324,6 +350,23 @@ final class CUnitAggro {
 				self.aggro.fleeMoveResetCount = self.moveBehavior.getResetCount();
 			}
 		}
+	}
+
+	/**
+	 * Measured on 1.29: a computer player's unit whose attack could reach the attacker but cannot hurt it (a Priest
+	 * against a Spell Breaker) runs away like one that cannot reach it, but only for a short time.
+	 */
+	private static boolean attackBlockedByImmunity(final CUnit self, final CSimulation simulation, final CUnit source) {
+		if ((self.getAttackBehavior() == null)) {
+			return false;
+		}
+		for (final CUnitAttack attack : self.getCurrentAttacks()) {
+			if (cannotHurt(simulation, attack, source) && source.canBeTargetedBy(simulation, self, true,
+					attack.getTargetsAllowed(), new BooleanAbilityTargetCheckReceiver<CWidget>(), true)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	static boolean isFleeing(final CUnit self) {
@@ -374,6 +417,19 @@ final class CUnitAggro {
 		self.aggro.spellMissileSource = caster;
 	}
 
+	/**
+	 * Measured on 1.29: a spell with a missile (Parasite) raises the damaged event once at its effect as well, besides
+	 * the events of the missile landing.
+	 */
+	static void raiseSpellEffectHitEvents(final CUnit self, final CSimulation simulation, final CUnit caster,
+			final int count) {
+		if ((caster != null) && !self.isDead() && (caster.getPlayerIndex() != self.playerIndex)) {
+			for (int i = 0; i < count; i++) {
+				CUnitDamage.fireSpellHitEvent(self, simulation, caster);
+			}
+		}
+	}
+
 	static void onSpellEffect(final CUnit self, final CSimulation simulation, final CUnit caster,
 			final CAbility ability) {
 		if (self.aggro.spellMissileSource == caster) {
@@ -381,7 +437,10 @@ final class CUnitAggro {
 		}
 		if ((caster != null) && !self.isDead() && (caster.getPlayerIndex() != self.playerIndex)
 				&& raisesHitEventAtEffect(simulation, ability)) {
-			CUnitDamage.fireSpellHitEvent(self, simulation, caster);
+			final int hitEvents = hitEventsAtEffect(simulation, ability);
+			for (int i = 0; i < hitEvents; i++) {
+				CUnitDamage.fireSpellHitEvent(self, simulation, caster);
+			}
 		}
 		onTargetedBySpell(self, simulation, caster);
 	}
@@ -398,6 +457,12 @@ final class CUnitAggro {
 		final GameObject data = simulation.getAbilityData().getEditorData(ability.getAlias().asStringValue());
 		return (data != null) && (data.getField("Missileart").isEmpty() || (ability instanceof CAbilityPossession))
 				&& !"chainlightning".equalsIgnoreCase(data.getField("Order"));
+	}
+
+	/** Measured on 1.29: Purge raises the event twice. */
+	private static int hitEventsAtEffect(final CSimulation simulation, final CAbility ability) {
+		final GameObject data = simulation.getAbilityData().getEditorData(ability.getAlias().asStringValue());
+		return ("purge".equalsIgnoreCase(data.getField("Order")) || "AIlp".equals(ability.getAlias().asStringValue())) ? 2 : 1;
 	}
 
 	static void resolveSpellAnswer(final CUnit self, final CSimulation simulation) {
@@ -443,7 +508,7 @@ final class CUnitAggro {
 		for (final CUnitAttack attack : self.getCurrentAttacks()) {
 			// 1.29 (creep-wake-sleep r1): an attacker out of sight in the fog is still chased.
 			if (source.canBeTargetedBy(simulation, self, true, attack.getTargetsAllowed(),
-					new BooleanAbilityTargetCheckReceiver<CWidget>(), true)) {
+					new BooleanAbilityTargetCheckReceiver<CWidget>(), true) && !cannotHurt(simulation, attack, source)) {
 				return attack;
 			}
 		}
@@ -451,14 +516,27 @@ final class CUnitAggro {
 	}
 
 	/**
+	 * Measured on 1.29: an attacked unit does not answer an attacker its attack cannot hurt (a Priest hit by a Spell
+	 * Breaker); like one with no attack, it runs when it can flee.
+	 */
+	private static boolean cannotHurt(final CSimulation simulation, final CUnitAttack attack, final CUnit target) {
+		return (target.isUnitType(CUnitTypeJass.ETHEREAL) && (attack.getAttackType() != CAttackType.MAGIC)
+				&& (attack.getAttackType() != CAttackType.SPELLS))
+				|| (simulation.getGameplayConstants().isMagicImmuneResistsDamage()
+						&& target.isUnitType(CUnitTypeJass.MAGIC_IMMUNE) && (attack.getAttackType() == CAttackType.MAGIC));
+	}
+
+	/**
 	 * Measured on 1.29: a unit called for help does not go for the attacker that called it but
-	 * for the enemy nearest to itself, even one that has not attacked; the attacker when nothing is nearer.
+	 * for the enemy nearest to itself, even one that has not attacked, but never one that ranks below the attacker
+	 * (a paused unit before a fighting one); the attacker when nothing qualifies.
 	 */
 	static CUnit nearestHelpTarget(final CUnit self, final CSimulation simulation, final CUnit attacker) {
 		final float reach = (float) self.distance(attacker);
 		final CPlayer owner = simulation.getPlayer(self.playerIndex);
 		final CUnit[] nearest = { attacker };
 		final double[] nearestDistance = { reach };
+		final int[] nearestRank = { CUnitAcquisition.acquireRank(simulation, self, attacker) };
 		CUnit.callForHelpRect.set(self.getX() - reach, self.getY() - reach, reach * 2, reach * 2);
 		simulation.getWorldCollision().enumUnitsInRectReadOnly(CUnit.callForHelpRect, (unit) -> {
 			if ((unit == self) || (unit == attacker) || owner.hasAlliance(unit.getPlayerIndex(), CAllianceType.PASSIVE)
@@ -467,13 +545,18 @@ final class CUnitAggro {
 				return false;
 			}
 			final double unitDistance = self.distance(unit);
-			if (unitDistance >= nearestDistance[0]) {
+			if (unitDistance >= reach) {
+				return false;
+			}
+			final int rank = CUnitAcquisition.acquireRank(simulation, self, unit);
+			if ((rank < nearestRank[0]) || ((rank == nearestRank[0]) && (unitDistance >= nearestDistance[0]))) {
 				return false;
 			}
 			for (final CUnitAttack attack : self.getCurrentAttacks()) {
 				if (unit.canBeTargetedBy(simulation, self, attack.getTargetsAllowed())) {
 					nearest[0] = unit;
 					nearestDistance[0] = unitDistance;
+					nearestRank[0] = rank;
 					break;
 				}
 			}
@@ -538,6 +621,9 @@ final class CUnitAggro {
 		if (self.aggro.creepCamp == null) {
 			// Given to Neutral Hostile after it was made.
 			joinCreepCamp(self, simulation);
+			if (self.aggro.creepCamp == null) {
+				return;
+			}
 		}
 		final List<CUnit> joined = new ArrayList<>();
 		final List<CUnit> members = self.aggro.creepCamp.members;
@@ -597,6 +683,10 @@ final class CUnitAggro {
 	 * living member, and the camp still answers together.
 	 */
 	static void joinCreepCamp(final CUnit self, final CSimulation simulation) {
+		// Measured on 1.29: a hero made as a creep joins no camp, whatever its distance from the camp's founder.
+		if (self.getHeroData() != null) {
+			return;
+		}
 		final float collisionSize = self.unitType.getCollisionSize();
 		final float reach = CUnit.CREEP_ALERT_RADIUS + collisionSize;
 		final CUnit[] founder = { null };
@@ -624,8 +714,9 @@ final class CUnitAggro {
 	static void summonHelpers(final CUnit self, final CSimulation simulation, final CUnit attacker, final float radius) {
 		for (final CUnit helper : helpersInRange(self, simulation, radius)) {
 			helper.wakeUp(simulation);
-			// Measured on 1.29: a unit that cannot attack by itself (Wind Walk) does not answer a call for help.
-			if (!helper.auto.autoAttack) {
+			// Measured on 1.29: a unit that cannot attack by itself (Wind Walk) does not answer a call for help, once it
+			// is invisible; before that it still does.
+			if (!helper.auto.autoAttack && (helper.visibility.invisLevels > 0)) {
 				continue;
 			}
 			if (helper.isIdleForAttack() || (helper.isFleeing() && helper.isCritter())) {

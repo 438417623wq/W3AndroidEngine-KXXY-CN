@@ -18,6 +18,7 @@ import net.warsmash.lan.LanGameSetup;
 import net.warsmash.lan.RejoinKey;
 import net.warsmash.lan.TurnArchive;
 import net.warsmash.lan.maps.MapRules;
+import net.warsmash.lan.maps.MapSeats;
 import net.warsmash.lan.protocol.LanData;
 import net.warsmash.lan.protocol.LanData.ChecksumGroup;
 import net.warsmash.lan.protocol.LanData.CmdEntry;
@@ -89,6 +90,8 @@ public final class LanHost {
 		 * which is what a map numbering its players from 0 without a gap needs.
 		 */
 		public int playerMask;
+		/** What the map says of its seats (teams, races, computers); null when it says nothing. */
+		public MapSeats seats;
 		public int port = LanProtocol.DEFAULT_PORT;
 		public int portTries = LanProtocol.PORT_TRIES;
 		public int turnSteps = 2;
@@ -116,6 +119,7 @@ public final class LanHost {
 			c.syncWarning = this.syncWarning;
 			c.maxSlots = this.maxSlots;
 			c.playerMask = this.playerMask;
+			c.seats = this.seats;
 			c.port = this.port;
 			c.portTries = this.portTries;
 			c.turnSteps = this.turnSteps;
@@ -339,11 +343,40 @@ public final class LanHost {
 			final SlotInfo s = new SlotInfo();
 			s.index = i;
 			s.color = i;
-			s.team = rank(config.playerMask, i);
-			if (!defined(config.playerMask, i)) {
-				s.kind = LanProtocol.SLOT_UNUSED;
-			}
+			s.kind = !defined(config.playerMask, i) ? LanProtocol.SLOT_UNUSED : LanProtocol.SLOT_OPEN;
+			seat(s, config.playerMask, config.seats, true);
 			this.slots.add(s);
+		}
+	}
+
+	/**
+	 * Puts the map's seat on a lobby slot: the team (the seat's force on a map that groups its players), the race and
+	 * what the map fixes. {@code fresh} is a slot that was not offered before: it is also made the computer the map
+	 * makes of it.
+	 */
+	private static void seat(final SlotInfo s, final int playerMask, final MapSeats seats, final boolean fresh) {
+		s.team = seats == null ? rank(playerMask, s.index) : seats.teamOf(s.index, rank(playerMask, s.index));
+		s.fixed = 0;
+		if ((seats == null) || !defined(playerMask, s.index)) {
+			return;
+		}
+		final int race = seats.fixedRaceOf(s.index);
+		if (race != 0) {
+			s.race = race;
+			s.fixed |= SlotInfo.FIXED_RACE;
+		}
+		if (seats.fixed) {
+			s.fixed |= SlotInfo.FIXED_TEAM;
+		}
+		if (seats.computer(s.index)) {
+			if (fresh && (s.kind == LanProtocol.SLOT_OPEN)) {
+				s.kind = LanProtocol.SLOT_COMPUTER;
+				s.computerLevel = 1;
+				s.name = "Computer";
+			}
+			if (seats.fixed && (s.kind == LanProtocol.SLOT_COMPUTER)) {
+				s.fixed |= SlotInfo.FIXED_CONTROLLER;
+			}
 		}
 	}
 
@@ -395,7 +428,8 @@ public final class LanHost {
 	 * (and get ready again) for it. {@code file} is served to those who lack it.
 	 */
 	public void setMap(final LanData.MapInfo info, final File file) {
-		changeMap(info, file, this.config.maxSlots, this.config.playerMask, this.config.syncWarning);
+		changeMap(info, file, this.config.maxSlots, this.config.playerMask, this.config.seats,
+				this.config.syncWarning);
 	}
 
 	/**
@@ -412,6 +446,12 @@ public final class LanHost {
 	/** As above, for a map that defines only the slots of {@code playerMask} (see {@link Config#playerMask}). */
 	public boolean changeMap(final LanData.MapInfo info, final File file, final int maxSlots, final int playerMask,
 			final boolean syncWarning) {
+		return changeMap(info, file, maxSlots, playerMask, null, syncWarning);
+	}
+
+	/** As above, for a map that says what its seats are like (see {@link MapSeats}). */
+	public boolean changeMap(final LanData.MapInfo info, final File file, final int maxSlots, final int playerMask,
+			final MapSeats seats, final boolean syncWarning) {
 		if (file != null && file.length() != info.size) {
 			throw new IllegalArgumentException("map file does not have the announced size");
 		}
@@ -425,13 +465,14 @@ public final class LanHost {
 					return false;
 				}
 				final int count = Math.max(1, Math.min(maxSlots, LanProtocol.MAX_SLOTS));
-				if (!resizeSlots(count, playerMask)) {
+				if (!resizeSlots(count, playerMask, seats)) {
 					return false;
 				}
 				LanHost.this.config.map = info;
 				LanHost.this.config.mapFile = file;
 				LanHost.this.config.maxSlots = count;
 				LanHost.this.config.playerMask = playerMask;
+				LanHost.this.config.seats = seats;
 				LanHost.this.config.syncWarning = syncWarning;
 				LanHost.this.maps.setMap(file, info.size);
 				for (final Participant p : LanHost.this.participants.values()) {
@@ -453,17 +494,20 @@ public final class LanHost {
 	 * Gives the lobby this many slots, those of {@code mask} defined by the map; the players of the slots that go move
 	 * to open ones. False when they do not fit.
 	 */
-	private boolean resizeSlots(final int count, final int mask) {
+	private boolean resizeSlots(final int count, final int mask, final MapSeats seats) {
 		int moving = 0;
 		for (final SlotInfo s : this.slots) {
-			if (s.kind == LanProtocol.SLOT_HUMAN && !(s.index < count && defined(mask, s.index))) {
+			if (s.kind == LanProtocol.SLOT_HUMAN
+					&& !(s.index < count && defined(mask, s.index) && !computerKept(mask, seats, s.index))) {
 				moving++;
 			}
 		}
 		int spare = 0;
 		for (int i = 0; i < count; i++) {
+			final boolean offeredBefore = (i < this.slots.size()) && (this.slots.get(i).kind != LanProtocol.SLOT_UNUSED);
 			if (defined(mask, i) && (i >= this.slots.size() || this.slots.get(i).kind == LanProtocol.SLOT_OPEN
-					|| this.slots.get(i).kind == LanProtocol.SLOT_UNUSED)) {
+					|| this.slots.get(i).kind == LanProtocol.SLOT_UNUSED) && !computerKept(mask, seats, i)
+					&& (offeredBefore || (seats == null) || !seats.computer(i))) {
 				spare++;
 			}
 		}
@@ -481,8 +525,17 @@ public final class LanHost {
 		final List<SlotInfo> free = new ArrayList<SlotInfo>();
 		for (int i = 0; i < count; i++) {
 			final SlotInfo s = this.slots.get(i);
-			if (defined(mask, i) && s.kind == LanProtocol.SLOT_UNUSED) {
+			if (defined(mask, i) && ((i >= before) || (s.kind == LanProtocol.SLOT_UNUSED))) {
 				s.kind = LanProtocol.SLOT_OPEN;
+			}
+			// A seat the map makes a computer is one from the start; with fixed settings it stays one.
+			if (defined(mask, i) && (seats != null) && seats.computer(i)) {
+				if (computerKept(mask, seats, i) && (s.kind == LanProtocol.SLOT_CLOSED)) {
+					s.kind = LanProtocol.SLOT_OPEN;
+				}
+				if (s.kind == LanProtocol.SLOT_OPEN) {
+					seat(s, mask, seats, true);
+				}
 			}
 			if (defined(mask, i) && s.kind == LanProtocol.SLOT_OPEN) {
 				free.add(s);
@@ -490,10 +543,12 @@ public final class LanHost {
 		}
 		for (int i = 0; i < Math.max(before, count); i++) {
 			final SlotInfo gone = this.slots.get(i);
-			if (i < count && defined(mask, i)) {
+			final boolean kept = (i < count) && defined(mask, i);
+			if (kept && !computerKept(mask, seats, i)) {
 				continue;
 			}
-			if (gone.kind == LanProtocol.SLOT_HUMAN) {
+			final boolean person = gone.kind == LanProtocol.SLOT_HUMAN;
+			if (person) {
 				final SlotInfo to = free.remove(0);
 				to.kind = LanProtocol.SLOT_HUMAN;
 				to.participantId = gone.participantId;
@@ -506,15 +561,31 @@ public final class LanHost {
 					p.slot = to.index;
 				}
 			}
+			if (kept && !person) {
+				continue;
+			}
 			if (i < count) {
-				gone.kind = LanProtocol.SLOT_UNUSED;
+				gone.kind = kept ? LanProtocol.SLOT_OPEN : LanProtocol.SLOT_UNUSED;
 				gone.participantId = LanProtocol.NO_PARTICIPANT;
 				gone.name = "";
 				gone.ready = false;
+				if (kept) {
+					seat(gone, mask, seats, true);
+				}
 			}
 		}
 		while (this.slots.size() > count) {
 			this.slots.remove(this.slots.size() - 1);
+		}
+		// The map's teams and races go on every seat of the new map; a map that says nothing leaves the players'
+		// and computers' own, and fixes nothing.
+		for (final SlotInfo s : this.slots) {
+			if (seats == null) {
+				s.fixed = 0;
+			}
+			else {
+				seat(s, mask, seats, false);
+			}
 		}
 		// A team is named by a number up to the slot count; the computers keep theirs through the change.
 		final int teams = Math.max(1, offeredSlots());
@@ -522,6 +593,11 @@ public final class LanHost {
 			s.team = Math.min(s.team, teams - 1);
 		}
 		return true;
+	}
+
+	/** A seat the map makes a computer and fixes as one: a person cannot sit there and the host cannot change it. */
+	private static boolean computerKept(final int mask, final MapSeats seats, final int seat) {
+		return (seats != null) && seats.fixed && seats.computer(seat) && defined(mask, seat);
 	}
 
 	/** The wanted color when no other slot in play has it, else the lowest one nobody has. */
@@ -1768,7 +1844,10 @@ public final class LanHost {
 				p.slot = target.index;
 				p.role = LanProtocol.ROLE_PLAYER;
 			}
-			applySetup(target, r.race, r.team, r.color, r.handicap);
+			// A player who moves to a seat of a map that groups its players takes the seat's team.
+			final MapSeats seats = this.config.seats;
+			final int team = own || (seats == null) ? r.team : seats.teamOf(target.index, r.team);
+			applySetup(target, r.race, team, r.color, r.handicap);
 			p.ready = false;
 		}
 		else {
@@ -1778,8 +1857,11 @@ public final class LanHost {
 		broadcastLobby();
 	}
 
-	private void applySetup(final SlotInfo target, final int race, final int team, final int color,
+	private void applySetup(final SlotInfo target, final int requestedRace, final int requestedTeam, final int color,
 			final int handicap) {
+		// What the map fixes of a seat is not the player's to choose.
+		final int race = (target.fixed & SlotInfo.FIXED_RACE) != 0 ? target.race : requestedRace;
+		final int team = (target.fixed & SlotInfo.FIXED_TEAM) != 0 ? target.team : requestedTeam;
 		boolean colorTaken = false;
 		for (final SlotInfo s : this.slots) {
 			if (s != target && s.kind != LanProtocol.SLOT_OPEN && s.kind != LanProtocol.SLOT_CLOSED
@@ -1831,6 +1913,9 @@ public final class LanHost {
 			return;
 		}
 		final SlotInfo s = this.slots.get(a.slot);
+		if (((s.fixed & SlotInfo.FIXED_CONTROLLER) != 0) && (a.action != LanProtocol.ACTION_KICK)) {
+			return;
+		}
 		switch (a.action) {
 		case LanProtocol.ACTION_OPEN:
 			if (s.kind == LanProtocol.SLOT_CLOSED || s.kind == LanProtocol.SLOT_COMPUTER) {

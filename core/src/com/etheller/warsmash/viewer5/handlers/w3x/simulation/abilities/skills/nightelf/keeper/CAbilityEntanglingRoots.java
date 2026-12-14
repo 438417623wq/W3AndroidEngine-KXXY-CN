@@ -68,10 +68,8 @@ public class CAbilityEntanglingRoots extends CAbilityTargetSpellBase {
 		@Override
 		public void onTick(final CSimulation game, final CUnit unit) {
 			final int tick = game.getGameTurnTick();
-			if (this.nextDamageTick < 0) {
-				this.nextDamageTick = tick + TICKS_PER_SECOND;
-			}
-			else if (tick >= this.nextDamageTick) {
+			// Measured on 1.29: the first damage comes when the roots take hold, then once a second.
+			if ((this.nextDamageTick < 0) || (tick >= this.nextDamageTick)) {
 				this.nextDamageTick = tick + TICKS_PER_SECOND;
 				unit.damage(game, this.source, CAbilitySpellBase.DAMAGE_FLAGS, CAttackType.SPELLS,
 						CDamageType.UNIVERSAL, CWeaponSoundTypeJass.WHOKNOWS.name(), this.damagePerSecond);

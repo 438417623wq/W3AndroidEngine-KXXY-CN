@@ -38,6 +38,13 @@ public class DataTable implements ObjectData {
 		return this.worldEditStrings.getString(key);
 	}
 
+	/** Packs the fields of every object, once the tables are final. */
+	void compactFields() {
+		for (final Element element : this.dataTable.values()) {
+			element.fields.compact();
+		}
+	}
+
 	@Override
 	public Set<String> keySet() {
 		final Set<String> outputKeySet = new HashSet<>();

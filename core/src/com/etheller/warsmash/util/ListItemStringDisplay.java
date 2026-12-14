@@ -12,9 +12,11 @@ import com.etheller.warsmash.parsers.fdf.frames.SingleStringFrame;
 public class ListItemStringDisplay extends AbstractListItemDisplay {
 
     private SingleStringFrame stringFrame;
+    private final ListBoxFrame rootList;
 
     public ListItemStringDisplay(ListBoxFrame rootList, String name, GameUI gameUI, Viewport viewport) {
         super(ListItemEnum.ITEM_STRING, name, rootList, gameUI, viewport);
+        this.rootList = rootList;
         
         stringFrame = new SingleStringFrame(null, parentFrame, Color.WHITE, TextJustify.LEFT, TextJustify.MIDDLE, rootList.getFrameFont());
         stringFrame.addSetPoint(new SetPoint(FramePoint.TOPLEFT, super.parentFrame, FramePoint.LEFT, 0, 0));
@@ -32,7 +34,7 @@ public class ListItemStringDisplay extends AbstractListItemDisplay {
         if (!this.compareType(itemProperty)) return;
 
         String val = ((ListItemStringProperty) itemProperty).getRawValue();
-        stringFrame.setText(val); 
+        stringFrame.setText(TextFit.cut(rootList.getFrameFont(), val, rootList.getTextRoom()));
         Color color = ((ListItemStringProperty) itemProperty).getColor();
         stringFrame.setColor(color == null ? Color.WHITE : color);
     }

@@ -7,16 +7,19 @@ import java.util.List;
 public interface LanNetwork {
 	boolean isNetworkAvailable();
 
-	/** Own LAN or VPN addresses, for display and for telling other participants where to reach this one. */
+	/** Own site-local addresses, for display and for telling other participants where to reach this one. */
 	List<InetAddress> localAddresses();
-
-	/** Changes when network routes or addresses change, so discovery can reopen its socket. */
-	default long revision() {
-		return 0;
-	}
 
 	/** Destinations for discovery datagrams (limited broadcast plus the broadcast address of every interface). */
 	List<InetAddress> broadcastAddresses();
+
+	/**
+	 * Changes whenever the networks the phone is on change (Wi-Fi switch, VPN up or down). Sockets opened earlier keep
+	 * the old network, so whoever holds one compares this with the value it was opened under and reopens it.
+	 */
+	default int networkRevision() {
+		return 0;
+	}
 
 	/** Held while searching or announcing (Android MulticastLock). */
 	void acquireDiscoveryLock();

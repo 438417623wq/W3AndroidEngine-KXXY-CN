@@ -23,12 +23,14 @@ public abstract class AbstractUIFrame extends AbstractRenderableFrame implements
 			return;
 		}
 		this.childFrames.add(levelIndex(levelOf(childFrame)), childFrame);
+		notifyWatcher();
 	}
 
 	/** Puts a child whose level changed among its siblings, over those of its level that were there before. */
 	public void placeByLevel(final UIFrame childFrame) {
 		if (this.childFrames.remove(childFrame)) {
 			this.childFrames.add(levelIndex(levelOf(childFrame)), childFrame);
+			notifyWatcher();
 		}
 	}
 
@@ -49,6 +51,7 @@ public abstract class AbstractUIFrame extends AbstractRenderableFrame implements
 			return;
 		}
 		this.childFrames.add(index, childFrame);
+		notifyWatcher();
 	}
 
 	public void remove(final UIFrame childFrame) {
@@ -56,6 +59,7 @@ public abstract class AbstractUIFrame extends AbstractRenderableFrame implements
 			return;
 		}
 		this.childFrames.remove(childFrame);
+		notifyWatcher();
 	}
 
 	public ListIterator<UIFrame> getChildIterator() {
@@ -94,7 +98,8 @@ public abstract class AbstractUIFrame extends AbstractRenderableFrame implements
 			final ListIterator<UIFrame> reverseIterator = this.childFrames.listIterator(this.childFrames.size());
 			while (reverseIterator.hasPrevious()) {
 				final UIFrame childFrame = reverseIterator.previous();
-				if ((childFrame instanceof AbstractRenderableFrame) && ((AbstractRenderableFrame) childFrame).isHiddenByAncestor()) {
+				if ((childFrame instanceof AbstractRenderableFrame) && (((AbstractRenderableFrame) childFrame).isHiddenByAncestor()
+						|| ((AbstractRenderableFrame) childFrame).isTransparent())) {
 					continue;
 				}
 				final UIFrame clickedChild = childFrame.touchDown(AbstractRenderableFrame.childX(this, childFrame, screenX),
@@ -116,7 +121,8 @@ public abstract class AbstractUIFrame extends AbstractRenderableFrame implements
 			final ListIterator<UIFrame> reverseIterator = this.childFrames.listIterator(this.childFrames.size());
 			while (reverseIterator.hasPrevious()) {
 				final UIFrame childFrame = reverseIterator.previous();
-				if ((childFrame instanceof AbstractRenderableFrame) && ((AbstractRenderableFrame) childFrame).isHiddenByAncestor()) {
+				if ((childFrame instanceof AbstractRenderableFrame) && (((AbstractRenderableFrame) childFrame).isHiddenByAncestor()
+						|| ((AbstractRenderableFrame) childFrame).isTransparent())) {
 					continue;
 				}
 				final UIFrame clickedChild = childFrame.touchUp(AbstractRenderableFrame.childX(this, childFrame, screenX),
@@ -138,7 +144,8 @@ public abstract class AbstractUIFrame extends AbstractRenderableFrame implements
 			final ListIterator<UIFrame> reverseIterator = this.childFrames.listIterator(this.childFrames.size());
 			while (reverseIterator.hasPrevious()) {
 				final UIFrame childFrame = reverseIterator.previous();
-				if ((childFrame instanceof AbstractRenderableFrame) && ((AbstractRenderableFrame) childFrame).isHiddenByAncestor()) {
+				if ((childFrame instanceof AbstractRenderableFrame) && (((AbstractRenderableFrame) childFrame).isHiddenByAncestor()
+						|| ((AbstractRenderableFrame) childFrame).isTransparent())) {
 					continue;
 				}
 				final UIFrame clickedChild = childFrame.getFrameChildUnderMouse(AbstractRenderableFrame.childX(this, childFrame, screenX),

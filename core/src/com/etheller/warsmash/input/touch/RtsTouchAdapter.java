@@ -95,10 +95,13 @@ public final class RtsTouchAdapter implements GestureListener {
 	}
 
 	private void putGhost(final TouchTarget target, final float x, final float y) {
+		if (!target.screenToWorld(Math.round(x), Math.round(y), this.ghostWorld)) {
+			// Off the map: the ghost stays where it last was.
+			return;
+		}
 		this.ghostX = x;
 		this.ghostY = y;
 		this.ghostPlaced = true;
-		target.screenToWorld(Math.round(x), Math.round(y), this.ghostWorld);
 	}
 
 	/** Called once a frame after the gestures of the frame. */

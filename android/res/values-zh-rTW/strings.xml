@@ -160,8 +160,6 @@
     <string name="data_folder_import_language">%1$s · %2$s 語言 · %3$s 個檔案 · %4$s</string>
     <string name="options_files_unreadable">%1$s · %2$d 個無法讀取</string>
     <string name="shortcut_game_data">遊戲資料</string>
-    <string name="launcher_preparing">準備中</string>
-    <string name="launcher_art">啟動器圖像 · %1$d / %2$d</string>
     <string name="launcher_reading">正在讀取遊戲資料…</string>
     <string name="launcher_failed">無法準備啟動器圖像：%1$s</string>
     <string name="launcher_other_source">選擇其他來源</string>
@@ -502,6 +500,7 @@
     <string name="map_issue_no_single_player">此地圖不支援單人遊戲。</string>
     <string name="map_issue_old_script">此地圖使用了舊版魔獸爭霸 III（1.26-1.28）的腳本技巧，無法執行。</string>
     <string name="map_issue_newer_data">此地圖需要更新的遊戲資料：其腳本呼叫了這些遊戲檔案中沒有的函式。</string>
+    <string name="map_issue_needs_de">此地圖僅適用於 DE 圖形，而遊戲資料中沒有 DE 圖形。</string>
     <string name="map_tag_lua">Lua 腳本</string>
     <string name="map_tag_no_script">無腳本</string>
     <string name="map_tag_protected">受保護</string>
@@ -510,6 +509,7 @@
     <string name="map_tag_no_single_player">僅限多人</string>
     <string name="map_tag_old_script">舊版腳本</string>
     <string name="map_tag_newer_data">需新資料</string>
+    <string name="map_tag_needs_de">僅限 DE</string>
     <string name="game_cannot_load">無法載入此遊戲</string>
     <string name="game_delete_save">要刪除存檔「%1$s」嗎？</string>
     <string name="game_import_map">匯入地圖…</string>
@@ -531,6 +531,7 @@
     <string name="game_delete_imported_done">已刪除 %1$d 張已匯入的地圖。</string>
     <string name="game_map_problem_unreadable">不是有效的地圖檔案</string>
     <string name="game_map_problem_information">缺少地圖資訊</string>
+    <string name="game_map_folder_up">上一層</string>
     <string name="game_save_damaged">存檔已損毀。</string>
     <string name="game_save_other_version">由其他引擎版本儲存。</string>
     <string name="game_save_other_scripts">以其他地圖腳本儲存。</string>
@@ -900,11 +901,8 @@
     <string name="import_fail_io">製作因錯誤而停止。</string>
     <string name="import_seconds">%1$d 秒</string>
     <string name="import_minutes">%1$d 分鐘</string>
-    <string name="setup_found_title">已找到魔獸爭霸 III</string>
     <string name="setup_looking">正在檢視你的魔獸爭霸 III…</string>
     <string name="setup_searching_line">Searching this device</string>
-    <string name="setup_checking_title">正在檢查你的魔獸爭霸 III…</string>
-    <string name="setup_checking_line">不會複製任何內容。</string>
     <string name="setup_title">正在設定魔獸爭霸 III</string>
     <string name="setup_step_looking">正在尋找魔獸爭霸 III</string>
     <string name="setup_step_check">正在檢查遊戲檔案</string>

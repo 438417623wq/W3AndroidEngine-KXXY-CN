@@ -5,29 +5,37 @@ import com.etheller.warsmash.viewer5.handlers.w3x.SequenceUtils;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTargetStillAliveVisitor;
 
 public class CBehaviorFollow extends CAbstractRangedBehavior {
 
-	// Measured on 1.29: a smart order on an ally closes to this distance between the two centres, much nearer than
-	// a move order onto it (FollowRange).
-	private static final float SMART_ALLY_FOLLOW_RANGE = 136f;
+	// Measured on 1.29: an ally already within FollowRange when the order comes does not stand still: the unit walks
+	// until the distance between the two centres is half what it was plus this much (every unit type alike), then
+	// stands; a smart order and a move order onto the ally alike.
+	private static final float APPROACH_REMAINING_PLUS = 30f;
 
 	private int higlightOrderId;
-	private boolean smart;
+	/** Centre distance at which a unit that began inside FollowRange stands; 0 once it has stood or when it began outside. */
+	private float approachStop;
 
 	public CBehaviorFollow(final CUnit unit) {
 		super(unit);
 	}
 
 	public CBehavior reset(CSimulation game, final int higlightOrderId, final CWidget target) {
-		return reset(game, higlightOrderId, target, false);
+		this.higlightOrderId = higlightOrderId;
+		this.approachStop = 0f;
+		if (isAllyTarget(game, target) && this.unit.canReach(target, game.getGameplayConstants().getFollowRange())) {
+			this.approachStop = (float) (0.5 * StrictMath.hypot(target.getX() - this.unit.getX(),
+					target.getY() - this.unit.getY())) + APPROACH_REMAINING_PLUS;
+		}
+		return innerReset(game, target);
 	}
 
-	public CBehavior reset(CSimulation game, final int higlightOrderId, final CWidget target, final boolean smart) {
-		this.higlightOrderId = higlightOrderId;
-		this.smart = smart;
-		return innerReset(game, target);
+	private boolean isAllyTarget(final CSimulation simulation, final AbilityTarget target) {
+		return (target instanceof CUnit)
+				&& ((CUnit) target).isUnitAlly(simulation.getPlayer(this.unit.getPlayerIndex()));
 	}
 
 	@Override
@@ -42,15 +50,25 @@ public class CBehaviorFollow extends CAbstractRangedBehavior {
 		// followed up to touching it.
 		final boolean ally = (this.target instanceof CUnit)
 				&& ((CUnit) this.target).isUnitAlly(simulation.getPlayer(this.unit.getPlayerIndex()));
-		if (ally && this.smart) {
-			return StrictMath.hypot(this.target.getX() - this.unit.getX(),
-					this.target.getY() - this.unit.getY()) <= SMART_ALLY_FOLLOW_RANGE;
+		if (this.approachStop > 0f) {
+			if (StrictMath.hypot(this.target.getX() - this.unit.getX(),
+					this.target.getY() - this.unit.getY()) > this.approachStop) {
+				return false;
+			}
+			this.approachStop = 0f;
 		}
 		return this.unit.canReach(this.target, ally ? simulation.getGameplayConstants().getFollowRange() : 0f);
 	}
 
 	@Override
 	protected CBehavior update(final CSimulation simulation, final boolean withinFacingWindow) {
+		// Measured on 1.29: a unit that has come up to an ally it follows looks for targets as an idle unit does and
+		// fights what it finds, its order still the follow; it goes back to following once the fight is over. An ally
+		// that walks on is followed without a look around.
+		if (isAllyTarget(simulation, this.target) && !((CUnit) this.target).isMoving()
+				&& this.unit.autoAcquireIdleTargets(simulation, false)) {
+			return this.unit.getCurrentBehavior();
+		}
 
 		this.unit.getUnitAnimationListener().playAnimation(false, PrimaryTag.STAND, SequenceUtils.EMPTY, 1.0f, false);
 		return this;

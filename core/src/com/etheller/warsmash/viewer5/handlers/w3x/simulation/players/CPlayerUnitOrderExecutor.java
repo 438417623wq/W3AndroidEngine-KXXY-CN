@@ -161,6 +161,9 @@ public class CPlayerUnitOrderExecutor implements CPlayerUnitOrderListener {
 		if ((this.playerIndex == unit.getPlayerIndex()) || sharedControl(unit)) {
 			noteCommand(unit, abilityHandleId, orderId);
 			if (abilityHandleId == 0) {
+				if (unit.isChannelOrdersLocked() && ((orderId == OrderIds.stop) || (orderId == OrderIds.holdposition))) {
+					return;
+				}
 				if (orderId == OrderIds.stop) {
 					// Measured on 1.29: a stop fires the order events like any other order.
 					if (!unit.isDead()) {

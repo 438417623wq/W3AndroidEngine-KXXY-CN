@@ -408,6 +408,11 @@ public class CBehaviorAbilityBuilderNoTarget implements ABBehavior {
 		return this.ability.getBaseOrderId();
 	}
 
+	/** Whether the unit took this cast up by itself (autocast) rather than by an order. */
+	public boolean isAutoOrder() {
+		return this.autoOrder;
+	}
+
 	public void setCastId(int castId) {
 		if (castId != this.castId) {
 			ABLocalStoreKeys.cleanUpEndedCast(this.localStore, this.castId);

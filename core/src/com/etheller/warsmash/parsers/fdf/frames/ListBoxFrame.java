@@ -126,6 +126,16 @@ public class ListBoxFrame extends ControlFrame
 		return this.listBoxBorder;
 	}
 
+	/** How wide a row's text may be: the row inside the borders, short of the scroll bar. */
+	public float getTextRoom() {
+		float room = this.renderBounds.width - (2 * this.listBoxBorder);
+		if (this.scrollBarFrame != null) {
+			room -= Math.max(this.scrollBarFrame.getRenderBounds().width, this.scrollBarFrame.getAssignedWidth())
+					+ this.listBoxBorder;
+		}
+		return room;
+	}
+
 	public void setFrameFont(final BitmapFont frameFont) {
 		this.frameFont = frameFont;
 	}

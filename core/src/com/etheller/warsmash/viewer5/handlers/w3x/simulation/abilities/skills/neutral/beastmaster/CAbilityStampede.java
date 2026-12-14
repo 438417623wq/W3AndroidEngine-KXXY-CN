@@ -23,7 +23,9 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CDamageType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CEffectType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CWeaponSoundTypeJass;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.AbilityTargetCheckReceiver;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.BooleanAbilityTargetCheckReceiver;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.CommandStringErrorKeys;
 
 /**
  * Stampede: while the Beastmaster channels, thunder lizards run in the direction he faces and explode on the first
@@ -66,6 +68,18 @@ public class CAbilityStampede extends CAbilityPointTargetSpellBase {
 		this.damageDelay = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_E + level, 0);
 		this.areaOfEffect = worldEditorAbility.getFieldAsFloat(AbilityFields.AREA_OF_EFFECT + level, 0);
 		this.projectileSpeed = worldEditorAbility.getFieldAsFloat(AbilityFields.PROJECTILE_SPEED, 0);
+	}
+
+	// Measured on 1.29: a point order at ground that cannot be walked on is refused.
+	@Override
+	protected void innerCheckCanTargetSpell(final CSimulation game, final CUnit unit, final int orderId,
+			final AbilityPointTarget target, final AbilityTargetCheckReceiver<AbilityPointTarget> receiver) {
+		if (game.isTerrainWalkable(target.x, target.y)) {
+			super.innerCheckCanTargetSpell(game, unit, orderId, target, receiver);
+		}
+		else {
+			receiver.targetCheckFailed(CommandStringErrorKeys.UNABLE_TO_TARGET_THERE);
+		}
 	}
 
 	@Override

@@ -160,8 +160,6 @@
     <string name="data_folder_import_language">%1$s · язык %2$s · файлов: %3$s · %4$s</string>
     <string name="options_files_unreadable">%1$s · не читается: %2$d</string>
     <string name="shortcut_game_data">Данные игры</string>
-    <string name="launcher_preparing">Подготовка</string>
-    <string name="launcher_art">Оформление лаунчера · %1$d / %2$d</string>
     <string name="launcher_reading">Чтение данных игры…</string>
     <string name="launcher_failed">Не удалось подготовить оформление лаунчера: %1$s</string>
     <string name="launcher_other_source">Выбрать другой источник</string>
@@ -480,6 +478,7 @@ Android не установит релиз поверх этой копии, т�
     <string name="map_issue_no_single_player">Эта карта не поддерживает одиночную игру.</string>
     <string name="map_issue_old_script">Эта карта использует скриптовые приёмы старых версий Warcraft III (1.26-1.28) и не может быть запущена.</string>
     <string name="map_issue_newer_data">Для этой карты нужны более новые данные игры: её скрипт вызывает функции, которых нет в этих файлах.</string>
+    <string name="map_issue_needs_de">Эта карта создана только для графики DE, а в данных игры нет графики DE.</string>
     <string name="map_tag_lua">Скрипт Lua</string>
     <string name="map_tag_no_script">Нет скрипта</string>
     <string name="map_tag_protected">Защищена</string>
@@ -488,6 +487,7 @@ Android не установит релиз поверх этой копии, т�
     <string name="map_tag_no_single_player">Только сетевая игра</string>
     <string name="map_tag_old_script">Старый скрипт</string>
     <string name="map_tag_newer_data">Новые данные</string>
+    <string name="map_tag_needs_de">Только DE</string>
     <string name="game_cannot_load">Не удаётся загрузить эту игру</string>
     <string name="game_delete_save">Удалить сохранённую игру \'%1$s\'?</string>
     <string name="game_import_map">Импорт карты…</string>
@@ -509,6 +509,7 @@ Android не установит релиз поверх этой копии, т�
     <string name="game_delete_imported_done">Удалено импортированных карт: %1$d.</string>
     <string name="game_map_problem_unreadable">Недопустимый файл карты</string>
     <string name="game_map_problem_information">Нет информации о карте</string>
+    <string name="game_map_folder_up">На уровень выше</string>
     <string name="game_save_damaged">Сохранённая игра повреждена.</string>
     <string name="game_save_other_version">Сохранено другой версией движка.</string>
     <string name="game_save_other_scripts">Сохранено с другими скриптами карты.</string>
@@ -878,11 +879,8 @@ Android не установит релиз поверх этой копии, т�
     <string name="import_fail_io">Процесс остановлен из-за ошибки.</string>
     <string name="import_seconds">%1$d с</string>
     <string name="import_minutes">%1$d мин</string>
-    <string name="setup_found_title">Warcraft III найден</string>
     <string name="setup_looking">Осмотр вашей Warcraft III…</string>
     <string name="setup_searching_line">Searching this device</string>
-    <string name="setup_checking_title">Проверка вашей Warcraft III…</string>
-    <string name="setup_checking_line">Ничего не копируется.</string>
     <string name="setup_title">Настройка Warcraft III</string>
     <string name="setup_step_looking">Поиск Warcraft III</string>
     <string name="setup_step_check">Проверка файлов игры</string>

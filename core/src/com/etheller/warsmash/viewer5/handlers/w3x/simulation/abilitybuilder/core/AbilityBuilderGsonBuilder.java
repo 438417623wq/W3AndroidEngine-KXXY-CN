@@ -869,6 +869,7 @@ public abstract class AbilityBuilderGsonBuilder {
 				.registerSubtype(ABConditionDoesUnitHaveBuff.class, "doesUnitHaveBuff")
 				.registerSubtype(ABConditionDoesUnitHaveBuffMatchingCondition.class, "doesUnitHaveBuffMatchingCondition")
 				.registerSubtype(ABConditionIsUnitMaxHp.class, "isUnitMaxHp")
+				.registerSubtype(ABConditionCanUnitRestoreLife.class, "canUnitRestoreLife")
 				.registerSubtype(ABConditionIsUnitLifeMissingAtLeast.class, "isUnitLifeMissingAtLeast")
 				.registerSubtype(ABConditionIsNoOtherInjuredAllyFree.class, "isNoOtherInjuredAllyFree")
 				.registerSubtype(ABConditionIsUnitTargetedByOtherCaster.class, "isUnitTargetedByOtherCaster")
@@ -908,6 +909,7 @@ public abstract class AbilityBuilderGsonBuilder {
 				.registerSubtype(ABConditionIsLocationDeepWater.class, "isLocationDeepWater")
 				.registerSubtype(ABConditionIsLocationShallowWater.class, "isLocationShallowWater")
 				.registerSubtype(ABConditionIsLocationWalkable.class, "isLocationWalkable")
+				.registerSubtype(ABConditionIsLocationTerrainWalkable.class, "isLocationTerrainWalkable")
 				.registerSubtype(ABConditionIsLocationWalkableNonWater.class, "isLocationWalkableNonWater")
 				.registerSubtype(ABConditionIsLocationFlyingOnly.class, "isLocationFlyingOnly")
 
@@ -1034,6 +1036,7 @@ public abstract class AbilityBuilderGsonBuilder {
 				.registerSubtype(ABActionAddStunBuff.class, "addStunBuff")
 				.registerSubtype(ABActionAddSlowBuff.class, "addSlowBuff")
 				.registerSubtype(ABActionKillUnit.class, "killUnit")
+				.registerSubtype(ABActionRaiseSpellHitEvents.class, "raiseSpellHitEvents")
 				.registerSubtype(ABActionRemoveUnit.class, "removeUnit")
 				.registerSubtype(ABActionHideUnit.class, "hideUnit")
 				.registerSubtype(ABActionUnhideUnit.class, "unhideUnit")
@@ -1090,6 +1093,7 @@ public abstract class AbilityBuilderGsonBuilder {
 				.registerSubtype(ABActionAbilityRunEndCastingActions.class, "abilityRunEndCastingActions")
 				.registerSubtype(ABActionSendStartCastingEvents.class, "sendStartCastingEvents")
 				.registerSubtype(ABActionSetPreventEndEvents.class, "setPreventEndEvents")
+				.registerSubtype(ABActionSetQuietTransformEvents.class, "setQuietTransformEvents")
 				
 
 				.registerSubtype(ABActionCreateTimer.class, "createTimer")

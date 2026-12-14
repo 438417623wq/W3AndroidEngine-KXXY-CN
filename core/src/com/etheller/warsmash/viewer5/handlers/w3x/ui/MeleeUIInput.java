@@ -2352,13 +2352,15 @@ final class MeleeUIInput {
 		}
 	}
 
-	public void screenToWorld(final int screenX, final int screenY, final float[] out) {
-		this.ui.war3MapViewer.getClickLocation(MeleeUI.clickLocationTemp, screenX,
-				(int) (this.ui.war3MapViewer.canvas.getHeight() - screenY),
-				false, false);
+	public boolean screenToWorld(final int screenX, final int screenY, final float[] out) {
+		if (!this.ui.war3MapViewer.getClickLocation(MeleeUI.clickLocationTemp, screenX,
+				(int) (this.ui.war3MapViewer.canvas.getHeight() - screenY), false, false)) {
+			return false;
+		}
 		out[0] = MeleeUI.clickLocationTemp.x;
 		out[1] = MeleeUI.clickLocationTemp.y;
 		out[2] = MeleeUI.clickLocationTemp.z;
+		return true;
 	}
 
 	public void worldToScreen(final float[] world, final float[] out) {

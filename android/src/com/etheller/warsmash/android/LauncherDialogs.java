@@ -40,6 +40,8 @@ final class LauncherDialogs extends LauncherViews {
 	private View dialogField;
 	/** Where the keyboard leaves no room for the whole dialog, these buttons take the place of the folded view. */
 	View dialogFold;
+	/** Where the buttons stand while the fold is on, in design pixels from the box top; negative: at the folded view. */
+	float dialogFoldTop = -1;
 	View[] dialogButtons;
 	/** A dialog that only its own buttons close (the first profile). */
 	boolean dialogLocked;
@@ -316,6 +318,7 @@ final class LauncherDialogs extends LauncherViews {
 		this.openBox = null;
 		this.dialogField = null;
 		this.dialogFold = null;
+		this.dialogFoldTop = -1;
 		this.dialogButtons = null;
 		this.dialogLocked = false;
 		final Runnable next = this.queuedQuestions.poll();
@@ -367,16 +370,19 @@ final class LauncherDialogs extends LauncherViews {
 		final int top = at[1] - Math.round(box.getTranslationY());
 		final int margin = px(this.activity.board.tablet ? 32 : 12);
 		// The field itself stays on the screen even where the buttons cannot fit above the keyboard too.
-		final int maxLift = Math.max(0, (top + this.dialogField.getTop()) - margin);
+		// A dialog with a fold keeps its title in sight, too: the box never rises above the screen's top.
+		final int maxLift = Math.max(0, this.dialogFold != null ? top : (top + this.dialogField.getTop()) - margin);
 		int bottom = top + box.getHeight();
+		final int foldTop = (this.dialogFold == null) ? 0
+				: this.dialogFoldTop >= 0 ? px(this.dialogFoldTop) : this.dialogFold.getTop();
 		final boolean fold = (covered > 0) && (this.dialogFold != null)
 				&& (((bottom + margin) - keyboardTop) > maxLift);
 		if (this.dialogFold != null) {
 			this.dialogFold.setVisibility(fold ? View.INVISIBLE : View.VISIBLE);
 			for (final View button : this.dialogButtons) {
-				button.setTranslationY(fold ? this.dialogFold.getTop() - button.getTop() : 0);
+				button.setTranslationY(fold ? foldTop - button.getTop() : 0);
 				if (fold) {
-					bottom = top + this.dialogFold.getTop() + button.getHeight();
+					bottom = top + foldTop + button.getHeight();
 				}
 			}
 		}

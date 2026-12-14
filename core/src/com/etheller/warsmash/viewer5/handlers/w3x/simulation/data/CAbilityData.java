@@ -18,6 +18,7 @@ import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.channel.ChannelSpell;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityGenericDoNothing;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityGenericSelfTargetOrder;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.cargohold.CAbilityDropInstant;
@@ -218,7 +219,10 @@ public class CAbilityData {
 	private final List<String> abilityCompatibility;
 	private final Map<String, Integer> customOrderNameToId = new HashMap<>();
 	private final Map<Integer, String> customOrderIdToName = new HashMap<>();
+	private final Map<Integer, Integer> channelOrderFirstTargetType = new HashMap<>();
 	private final Map<War3ID, Set<Integer>> aliasToCustomOrderIds = new HashMap<>();
+	/** Built-in names of newer games' orders (past the 1.29 table) that an ability of the loaded data names. */
+	private final Set<String> newerOrderNames = new HashSet<>();
 
 	public CAbilityData(final ObjectData abilityData, final int mapGameVersion,
 			final List<String> abilityCompatibility) {
@@ -240,10 +244,23 @@ public class CAbilityData {
 			if (gameObject == null) {
 				continue;
 			}
+			for (final String field : new String[] { "Order", "Orderon", "Orderoff", "Unorder" }) {
+				final String named = gameObject.getField(field);
+				if ((named != null) && OrderIdUtils.isNewerThan129(named.trim())) {
+					this.newerOrderNames.add(named.trim().toLowerCase(Locale.ROOT));
+				}
+			}
 			// Measured on 1.29: a name only the order string field of another ability gives (Serpent Ward's
 			// "Serpentward") is no order; such an ability answers to its built-in order alone.
 			if (!"ANcl".equals(gameObject.readSLKTag("code"))) {
 				continue;
+			}
+			// Measured on 1.29: the first Channel ability of the map (by id, not the stock ANcl) that answers to an order
+			// gives the order its target type; a point order to a Channel ability is refused when that first one has no
+			// target.
+			if (!"ANcl".equals(key)) {
+				this.channelOrderFirstTargetType.putIfAbsent(ChannelSpell.baseOrderId(gameObject, 1),
+						ChannelSpell.targetType(gameObject));
 			}
 			final List<String> names = new ArrayList<>();
 			for (final String field : new String[] { "Order", "Orderon", "Orderoff", "Unorder" }) {
@@ -279,7 +296,9 @@ public class CAbilityData {
 	 */
 	public int getOrderId(final String orderString) {
 		final int builtIn = OrderIdUtils.getOrderId(orderString);
-		if (builtIn != 0) {
+		if ((builtIn != 0) && (OrderIdUtils.hasScriptName(builtIn)
+				|| ((builtIn > OrderIdUtils.LAST_ORDER_ID_1_29)
+						&& this.newerOrderNames.contains(orderString.toLowerCase(Locale.ROOT))))) {
 			return builtIn;
 		}
 		final Integer custom = orderString == null ? null
@@ -289,13 +308,19 @@ public class CAbilityData {
 
 	public String getOrderString(final int orderId) {
 		final String custom = this.customOrderIdToName.get(orderId);
-		return custom != null ? custom : OrderIdUtils.getStringFromOrderId(orderId);
+		return custom != null ? custom : OrderIdUtils.getScriptString(orderId);
 	}
 
 	/** Whether the id is the id of a name that this ability's data gives (not built in). */
 	public boolean isCustomOrderOf(final War3ID alias, final int orderId) {
 		final Set<Integer> ids = this.aliasToCustomOrderIds.get(alias);
 		return (ids != null) && ids.contains(orderId);
+	}
+
+	/** Whether the first Channel ability to answer to the order has no target (see registerCustomOrderNames). */
+	public boolean isChannelPointOrderRefused(final int baseOrderId) {
+		final Integer first = this.channelOrderFirstTargetType.get(baseOrderId);
+		return (first != null) && (first == ChannelSpell.TARGET_NONE);
 	}
 
 	public boolean isCustomOrderId(final int orderId) {
@@ -652,7 +677,7 @@ public class CAbilityData {
 		this.codeToAbilityTypeDefinition.put(War3ID.fromString("AIrb"), new CAbilityTypeDefinitionSpellBase(
 				(handleId, alias) -> new CAbilityItemRebirth(handleId, alias)));
 		this.codeToAbilityTypeDefinition.put(War3ID.fromString("AIfa"), new CAbilityTypeDefinitionSpellBase(
-				(handleId, alias) -> new CAbilityAreaDetection(handleId, alias, OrderIds.itemflaregun, true)));
+				(handleId, alias) -> new CAbilityAreaDetection(handleId, alias, OrderIds.itemflaregun, false)));
 		this.codeToAbilityTypeDefinition.put(War3ID.fromString("AIda"),
 				new CAbilityTypeDefinitionSpellBase((handleId, alias) -> new CAbilityItemAreaBuff(handleId, alias,
 						OrderIds.itemdefenseaoe, NonStackingStatBuffType.DEF)));

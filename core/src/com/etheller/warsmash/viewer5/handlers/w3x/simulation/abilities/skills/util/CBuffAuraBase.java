@@ -64,6 +64,7 @@ public abstract class CBuffAuraBase extends AbstractCBuff {
 				}
 			}
 			else if (!this.auraSourceUnit.getAbilities().contains(this.auraSourceAbility)
+					|| !this.auraSourceUnit.bestowsAuras(game)
 					|| !this.auraSourceUnit.canReach(unit, this.auraSourceAbility.getAreaOfEffect())) {
 				unit.remove(game, this);
 			}

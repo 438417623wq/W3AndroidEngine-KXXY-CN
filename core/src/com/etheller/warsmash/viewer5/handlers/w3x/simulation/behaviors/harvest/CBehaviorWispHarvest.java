@@ -66,16 +66,15 @@ public class CBehaviorWispHarvest extends CAbstractRangedBehavior {
 		CDestructable nearest = null;
 		double nearestDistance = this.abilityWispHarvest.getCastRange() * this.abilityWispHarvest.getCastRange();
 		for (final CDestructable tree : simulation.getDestructables()) {
-			if ((tree != exclude) && !tree.isDead() && !simulation.isTreeOwned(tree)
+			final double distance = tree.distanceSquaredNoCollision(this.unit);
+			// Measured on 1.29: of two trees equally near, the Wisp takes the southern one.
+			if (((distance < nearestDistance)
+					|| ((distance == nearestDistance) && (nearest != null) && (tree.getY() < nearest.getY())))
+					&& (tree != exclude) && !tree.isDead() && !simulation.isTreeOwned(tree)
 					&& tree.canBeTargetedBy(simulation, this.unit, CAbilityWispHarvest.TREE_ALIVE_TYPE_ONLY)
 					&& (!withinReachOnly || this.unit.canReach(tree, 0))) {
-				final double distance = tree.distanceSquaredNoCollision(this.unit);
-				// Measured on 1.29: of two trees equally near, the Wisp takes the southern one.
-				if ((distance < nearestDistance)
-						|| ((distance == nearestDistance) && (nearest != null) && (tree.getY() < nearest.getY()))) {
-					nearestDistance = distance;
-					nearest = tree;
-				}
+				nearestDistance = distance;
+				nearest = tree;
 			}
 		}
 		return nearest;
@@ -202,13 +201,11 @@ public class CBehaviorWispHarvest extends CAbstractRangedBehavior {
 		CDestructable nearestMine = null;
 		double nearestMineDistance = abilityHarvest.getCastRange() * abilityHarvest.getCastRange();
 		for (final CDestructable unit : simulation.getDestructables()) {
-			if (!unit.isDead() && !simulation.isTreeOwned(unit)
+			final double distance = unit.distanceSquaredNoCollision(toObject);
+			if ((distance < nearestMineDistance) && !unit.isDead() && !simulation.isTreeOwned(unit)
 					&& unit.canBeTargetedBy(simulation, worker, CAbilityWispHarvest.TREE_ALIVE_TYPE_ONLY)) {
-				final double distance = unit.distanceSquaredNoCollision(toObject);
-				if (distance < nearestMineDistance) {
-					nearestMineDistance = distance;
-					nearestMine = unit;
-				}
+				nearestMineDistance = distance;
+				nearestMine = unit;
 			}
 		}
 		return nearestMine;

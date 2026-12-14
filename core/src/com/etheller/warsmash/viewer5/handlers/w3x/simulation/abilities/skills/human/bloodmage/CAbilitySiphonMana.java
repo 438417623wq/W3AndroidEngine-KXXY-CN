@@ -86,9 +86,15 @@ public class CAbilitySiphonMana extends CAbilityTargetSpellBase {
 	protected void innerCheckCanTargetSpell(final CSimulation game, final CUnit unit, final int orderId,
 			final CWidget target, final AbilityTargetCheckReceiver<CWidget> receiver) {
 		final CUnit targetUnit = target.visit(AbilityTargetVisitor.UNIT);
-		if ((targetUnit != null) && isFriendly(game, unit, targetUnit) && isFullForTransfer(targetUnit)) {
-			receiver.targetCheckFailed(CommandStringErrorKeys.ALREADY_AT_FULL_MANA);
-			return;
+		if ((targetUnit != null) && isFriendly(game, unit, targetUnit)) {
+			if (!transfersLife(game) && !transfersMana(game)) {
+				receiver.targetCheckFailed(CommandStringErrorKeys.UNABLE_TO_TARGET_THIS_UNIT);
+				return;
+			}
+			if (isFullForTransfer(targetUnit)) {
+				receiver.targetCheckFailed(CommandStringErrorKeys.ALREADY_AT_FULL_MANA);
+				return;
+			}
 		}
 		super.innerCheckCanTargetSpell(game, unit, orderId, target, receiver);
 	}
@@ -122,8 +128,10 @@ public class CAbilitySiphonMana extends CAbilityTargetSpellBase {
 	}
 
 	private void startBonus(final CSimulation simulation, final CUnit caster, final int kind) {
-		final boolean lifeBonus = (kind != KIND_MANA) && (this.bonusLifeFactor > 0);
-		final boolean manaBonus = (kind != KIND_LIFE) && (this.bonusManaFactor > 0);
+		final boolean lifeBonus = (kind != KIND_MANA) && (this.bonusLifeFactor > 0)
+				&& simulation.getGameplayConstants().isDrainGivesBonusLife();
+		final boolean manaBonus = (kind != KIND_LIFE) && (this.bonusManaFactor > 0)
+				&& simulation.getGameplayConstants().isDrainGivesBonusMana();
 		if (!lifeBonus && !manaBonus) {
 			return;
 		}
@@ -194,10 +202,12 @@ public class CAbilitySiphonMana extends CAbilityTargetSpellBase {
 		if (tick >= this.nextDrainTick) {
 			this.nextDrainTick = tick + ticks(this.interval);
 			if (isFriendly(simulation, caster, targetUnit)) {
-				final float given = Math.min(caster.getMana(), this.manaTransferredPerSecond * this.interval);
-				caster.setMana(caster.getMana() - given);
-				targetUnit.setMana(Math.min(targetUnit.getMaximumMana(), targetUnit.getMana() + given));
-				if (this.lifeTransferredPerSecond > 0) {
+				if (transfersMana(simulation)) {
+					final float given = Math.min(caster.getMana(), this.manaTransferredPerSecond * this.interval);
+					caster.setMana(caster.getMana() - given);
+					targetUnit.setMana(Math.min(targetUnit.getMaximumMana(), targetUnit.getMana() + given));
+				}
+				if (transfersLife(simulation)) {
 					final float life = Math.min(caster.getLife() - 1,
 							this.lifeTransferredPerSecond * this.interval);
 					if (life > 0) {
@@ -265,6 +275,14 @@ public class CAbilitySiphonMana extends CAbilityTargetSpellBase {
 
 	private boolean hasBonus(final CUnit caster) {
 		return (this.bonus != null) && caster.getAbilities().contains(this.bonus);
+	}
+
+	private boolean transfersMana(final CSimulation simulation) {
+		return (this.manaTransferredPerSecond > 0) && simulation.getGameplayConstants().isDrainTransfersMana();
+	}
+
+	private boolean transfersLife(final CSimulation simulation) {
+		return (this.lifeTransferredPerSecond > 0) && simulation.getGameplayConstants().isDrainTransfersLife();
 	}
 
 	private boolean isFullForTransfer(final CUnit ally) {

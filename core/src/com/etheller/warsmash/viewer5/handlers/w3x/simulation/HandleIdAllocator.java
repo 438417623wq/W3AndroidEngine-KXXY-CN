@@ -13,6 +13,7 @@ import com.etheller.interpreter.ast.util.CHandle;
 import com.etheller.warsmash.viewer5.handlers.w3x.TextTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedAddedFields;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedTransient;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CImage;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.ScriptHandleTable;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.SimulationRenderComponentLightning;
@@ -132,6 +133,8 @@ public class HandleIdAllocator implements SavedAddedFields, HandleIdSource {
 	 * local variable kept it by the end of the step.
 	 */
 	public void release(final CAllocatedHandle handle) {
+		// the release listener (a script's Lua side) runs here, so this is simulation work
+		SimThreadGuard.assertSim();
 		if ((handle != null) && handle.releaseHandle()) {
 			if (this.releaseListener != null) {
 				this.releaseListener.accept(handle);

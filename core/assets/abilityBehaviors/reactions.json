@@ -756,6 +756,14 @@
 				"type": "rawBoolean",
 				"value": "true"
 			},
+			"castlessStopsLooking": {
+				"type": "rawBoolean",
+				"value": "true"
+			},
+			"castlessStopsOrder": {
+				"type": "rawBoolean",
+				"value": "true"
+			},
 			"noSpellEvents": {
 				"type": "rawBoolean",
 				"value": "true"

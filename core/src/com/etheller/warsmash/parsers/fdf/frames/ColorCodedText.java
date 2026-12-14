@@ -8,12 +8,13 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.utils.Align;
+import com.etheller.warsmash.util.LineBreaks;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 
 /**
  * Text drawn straight with a font, outside of a frame, with its color codes: "|cAARRGGBB" starts a color, "|r" goes
- * back to the base color and "|n" breaks the line. Lines longer than the wrap width break at their last space, or
- * inside a word that does not fit alone. The layout is kept until the text, the font or the sizes change.
+ * back to the base color and "|n" breaks the line. Lines longer than the wrap width break at their last space or
+ * between full width characters, or inside a word that does not fit alone. The layout is kept until the text, the font or the sizes change.
  */
 public final class ColorCodedText {
 	private final List<Piece> pieces = new ArrayList<>();
@@ -99,7 +100,18 @@ public final class ColorCodedText {
 					continue;
 				}
 				final int space = lineText.lastIndexOf(" ", end - 1);
-				if (space > start) {
+				int between = -1;
+				for (int i = end - 1; i > start; i--) {
+					if (LineBreaks.canBreakBetween(lineText.charAt(i - 1), lineText.charAt(i))) {
+						between = i;
+						break;
+					}
+				}
+				if ((between > start) && (between > (space + 1))) {
+					addPieces(lineText, lineColors, start, between, line, pen, glyphLayout);
+					start = between;
+				}
+				else if (space > start) {
 					addPieces(lineText, lineColors, start, space, line, pen, glyphLayout);
 					start = space + 1;
 				}

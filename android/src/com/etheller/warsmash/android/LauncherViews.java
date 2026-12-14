@@ -39,7 +39,9 @@ import android.widget.TextView;
 
 import com.etheller.warsmash.launcher.GlueText;
 import com.etheller.warsmash.launcher.LauncherBoard;
+import com.etheller.warsmash.launcher.MapFolders;
 import com.etheller.warsmash.launcher.MapIssue;
+import com.etheller.warsmash.launcher.MapListCache;
 import com.etheller.warsmash.launcher.SkinArt;
 import com.etheller.warsmash.launcher.SmallCaps;
 
@@ -181,6 +183,31 @@ abstract class LauncherViews {
 				textSize * this.activity.scale);
 		button.setText(label);
 		button.setOnClickListener(listener);
+		// A label longer than the button shrinks to leave the frame's rim free instead of running into it.
+		final int rim = Math.round(px(height) * 0.18f);
+		button.setPadding(rim, 0, rim, 0);
+		button.setHorizontallyScrolling(false);
+		final int fullSize = Math.round(textSize * this.activity.scale);
+		button.setAutoSizeTextTypeUniformWithConfiguration(Math.max(1, Math.round(fullSize * 0.6f)), fullSize, 1,
+				TypedValue.COMPLEX_UNIT_PX);
+		return button;
+	}
+
+	/** The height of an action button with its holder in the Classic skin; the blue button keeps the given height. */
+	float actionH(final float inner) {
+		return this.activity.art.reforged() || (this.activity.art.bitmap(SkinArt.HOLDER) == null) ? inner
+				: inner / (1 - (2 * SkinArt.HOLDER_RIM));
+	}
+
+	/** A dialog or card action button: in the Classic skin it sits in the stone holder, whose place is {@link #actionH}. */
+	LauncherKit.GlueButton actionButton(final CharSequence label, final float inner, final float textSize,
+			final View.OnClickListener listener) {
+		final LauncherKit.GlueButton button = button(label, actionH(inner), textSize, listener);
+		button.setHolder();
+		if (button.holderRim() > 0) {
+			final int rim = Math.round(button.holderRim() + (px(inner) * 0.18f));
+			button.setPadding(rim, 0, rim, 0);
+		}
 		return button;
 	}
 
@@ -225,6 +252,7 @@ abstract class LauncherViews {
 			final IntConsumer open) {
 		final LauncherBoard b = this.activity.board;
 		final int slots = Math.max(6, labels.length);
+		final java.util.List<TextView> buttons = new java.util.ArrayList<>();
 		final float tabW = (b.contentW - ((slots - 1) * b.tabGap)) / slots;
 		final float radius = px(b.tablet ? 14 : 9);
 		final int stroke = Math.max(2, px(b.tablet ? 3 : 2));
@@ -237,6 +265,18 @@ abstract class LauncherViews {
 			button.setSelected(i == selected);
 			onTap(button, false, v -> open.accept(tab));
 			place(content, button, i * (tabW + b.tabGap), 0, tabW, b.tabH);
+			buttons.add(button);
+		}
+		// The tabs of a row share one text size: the one that lets the longest label fit between the rims.
+		float widest = 0;
+		for (final TextView button : buttons) {
+			widest = Math.max(widest, button.getPaint().measureText(button.getText().toString()));
+		}
+		final float room = px(tabW) - (2 * Math.round(px(b.tabH) * 0.18f));
+		final float fit = widest > room ? Math.max(0.6f, room / widest) : 1;
+		for (final TextView button : buttons) {
+			button.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE);
+			button.setTextSize(TypedValue.COMPLEX_UNIT_PX, button.getTextSize() * fit);
 		}
 		return b.tabH + (b.tablet ? 40 : 14);
 	}
@@ -245,6 +285,15 @@ abstract class LauncherViews {
 		final LauncherBoard b = this.activity.board;
 		final FrameLayout content = new FrameLayout(this.activity);
 		place(view, content, b.contentX, b.contentY, b.contentW, b.contentH + extraHeight);
+		return content;
+	}
+
+	/** A page that carries the profile itself: it starts where the profile chip would stand. */
+	FrameLayout contentLifted(final FrameLayout view, final float extraHeight) {
+		final LauncherBoard b = this.activity.board;
+		final FrameLayout content = new FrameLayout(this.activity);
+		place(view, content, b.contentX, b.contentY - b.profileLift(), b.contentW,
+				b.contentH + extraHeight + b.profileLift());
 		return content;
 	}
 
@@ -301,10 +350,17 @@ abstract class LauncherViews {
 	/** Scrolls a list so that its chosen row is in view. */
 	static void reveal(final View row) {
 		row.post(() -> {
-			final ScrollView scroll = (ScrollView) row.getParent().getParent();
+			// The row may lie in a list nested in the scrolled one: its top is counted up to the scrolled child.
+			View child = row;
+			int top = 0;
+			while (!(child.getParent() instanceof ScrollView)) {
+				top += child.getTop();
+				child = (View) child.getParent();
+			}
+			final ScrollView scroll = (ScrollView) child.getParent();
 			final int visible = scroll.getHeight();
-			if ((row.getTop() < scroll.getScrollY()) || ((row.getBottom()) > (scroll.getScrollY() + visible))) {
-				scroll.scrollTo(0, Math.max(0, row.getTop() - ((visible - row.getHeight()) / 2)));
+			if ((top < scroll.getScrollY()) || ((top + row.getHeight()) > (scroll.getScrollY() + visible))) {
+				scroll.scrollTo(0, Math.max(0, top - ((visible - row.getHeight()) / 2)));
 			}
 		});
 	}
@@ -331,6 +387,89 @@ abstract class LauncherViews {
 		row.addView(view, params);
 		row.setContentDescription(title);
 		return row;
+	}
+
+	/**
+	 * A folder row of a map list: the way down to the open folder (the open one in front of the others, which go back to
+	 * their level), the way up, or a folder with the number of its maps. The folder goes to its id through go.
+	 */
+	void addFolderRow(final LinearLayout rows, final MapFolders.Row folder, final boolean openOne, final float rowH,
+			final Consumer<String> go) {
+		final boolean way = folder.kind == MapFolders.Kind.PATH;
+		final LinearLayout row = new LinearLayout(this.activity);
+		row.setGravity(Gravity.CENTER_VERTICAL);
+		final float line = Math.min(rowH * 0.86f, 84);
+		row.setPadding(px(6 + ((this.activity.board.tablet ? 18 : 12) * folder.indent)), 0, px(8), 0);
+		// A folder stands where a map's number of players does, as the original list draws it: its own icon.
+		final float icon = line * (way ? 0.6f : 0.82f);
+		final View mark = this.activity.art.has(SkinArt.ICON_FOLDER) ? image(SkinArt.ICON_FOLDER, ImageView.ScaleType.FIT_CENTER)
+				: new LauncherKit.FolderMark(this.activity, openOne);
+		row.addView(mark, new LinearLayout.LayoutParams(px(icon), px(icon)));
+		final String title = folder.kind == MapFolders.Kind.UP ? getString(R.string.game_map_folder_up) : folder.title;
+		final TextView view = fitWidth(text(title, line * (way || (folder.kind == MapFolders.Kind.UP) ? 0.46f : 0.56f),
+				folder.kind == MapFolders.Kind.UP ? this.activity.art.text2()
+						: way && !openOne ? this.activity.art.gold() : this.activity.art.text()),
+				0.7f);
+		if (openOne) {
+			view.setTypeface(view.getTypeface(), android.graphics.Typeface.BOLD);
+		}
+		final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+		params.leftMargin = px(18);
+		row.addView(view, params);
+		if (folder.count >= 0) {
+			final TextView count = text(Integer.toString(folder.count), line * 0.4f, this.activity.art.text2());
+			final LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(
+					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			countParams.leftMargin = px(10);
+			row.addView(count, countParams);
+		}
+		row.setContentDescription(folder.count >= 0 ? title + ", " + folder.count : title);
+		if (!openOne) {
+			onTap(row, false, v -> go.accept(folder.target));
+		}
+		rows.addView(row, new LinearLayout.LayoutParams(MATCH, px(way ? rowH * 0.55f : rowH)));
+	}
+
+	/**
+	 * Fills a map list with the open folder: the folder kept under the key (else the chosen map's folder, else the top),
+	 * and in it the rows of its way, its folders, then the rows the callers make for its maps and for its files that
+	 * are not maps (null where there are none). Answers the row of the chosen map when it is among them.
+	 */
+	View fillFolderList(final LinearLayout list, final MapFolders.Folder top, final String key, final String chosen,
+			final float rowH, final java.util.function.Function<GameCatalog.MapEntry, View> mapRows,
+			final java.util.function.Function<MapListCache.Skipped, View> skippedRows) {
+		final MapFolders.Folder open = MapFolders.open(top, this.activity.preferences.getString(key, null), chosen);
+		list.removeAllViews();
+		View chosenRow = null;
+		for (final MapFolders.Row line : MapFolders.view(open, MapFolders::all)) {
+			if (line.kind == MapFolders.Kind.MAP) {
+				final View row = mapRows.apply(line.map);
+				list.addView(row, new LinearLayout.LayoutParams(MATCH, px(rowH)));
+				if (line.map.path.equals(chosen)) {
+					chosenRow = row;
+				}
+			}
+			else if (line.kind == MapFolders.Kind.SKIPPED) {
+				if (skippedRows != null) {
+					list.addView(skippedRows.apply(line.left), new LinearLayout.LayoutParams(MATCH, px(rowH)));
+				}
+			}
+			else {
+				addFolderRow(list, line, (line.kind == MapFolders.Kind.PATH) && line.target.equals(open.id), rowH,
+						id -> {
+							this.activity.preferences.edit().putString(key, id).apply();
+							fillFolderList(list, top, key, chosen, rowH, mapRows, skippedRows);
+							View scrolled = list;
+							while ((scrolled != null) && !(scrolled instanceof ScrollView)) {
+								scrolled = scrolled.getParent() instanceof View ? (View) scrolled.getParent() : null;
+							}
+							if (scrolled != null) {
+								scrolled.scrollTo(0, 0);
+							}
+						});
+			}
+		}
+		return chosenRow;
 	}
 
 	/** Reforged's own magnifying glass, else one drawn in the skin's text colour (the classic art is another picture). */

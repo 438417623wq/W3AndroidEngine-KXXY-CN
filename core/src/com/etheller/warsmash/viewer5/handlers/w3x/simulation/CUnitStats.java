@@ -154,6 +154,10 @@ final class CUnitStats {
 				isDisableAttack = true;
 				isDisableSpells = true;
 			}
+			// Measured on 1.29: a polymorphed unit stops attacking, a fight under way ends and none is taken up.
+			if (isPolymorphed) {
+				isDisableAttack = true;
+			}
 //			CAbility attack = this.getFirstAbilityOfType(CAbilityAttack.class);
 //			if (attack != null) {
 //				attack.setDisabled(isDisableAttack, CAbilityDisableType.ATTACKDISABLED);
@@ -191,8 +195,13 @@ final class CUnitStats {
 			}
 			self.setUnitSpecificCurrentAttacks(newAttackList);
 			self.notifyAttacksChanged();
-			if ((self.orders.currentBehavior instanceof CBehaviorAttack)
-					&& !newAttackList.contains(((CBehaviorAttack) self.orders.currentBehavior).getUnitAttack())) {
+			// A chase is a move behavior that hands over to the attack in reach, so the attack is looked for there too.
+			final CBehavior fightBehavior = ((self.orders.currentBehavior == self.moveBehavior) && (self.moveBehavior != null))
+					? self.moveBehavior.getRangedBehavior()
+					: self.orders.currentBehavior;
+			if ((fightBehavior instanceof CBehaviorAttack)
+					&& !newAttackList.contains(((CBehaviorAttack) fightBehavior).getUnitAttack())) {
+				CUnitAggro.endFightWithoutReturn(self);
 				self.performDefaultBehavior(game);
 			}
 			switch (type) {

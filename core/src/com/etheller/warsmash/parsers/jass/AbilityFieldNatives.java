@@ -261,7 +261,7 @@ final class AbilityFieldNatives {
 		if ((item != null) && (item.getContainedUnit() != null)) {
 			return item.getContainedUnit();
 		}
-		for (final CUnit unit : simulation.getUnitsIncludingNew()) {
+		for (final CUnit unit : simulation.viewUnitsIncludingNew()) {
 			if (unit.getAbilities().contains(ability)) {
 				return unit;
 			}

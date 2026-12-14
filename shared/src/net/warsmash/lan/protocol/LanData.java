@@ -21,6 +21,15 @@ public final class LanData {
 		public boolean ready;
 		public int pingMs;
 		public int controlScheme;
+		/** What the map fixes of this seat, {@code FIXED_*} bits: the lobby does not let it be changed. */
+		public int fixed;
+
+		/** The seat's team is the map's. */
+		public static final int FIXED_TEAM = 1;
+		/** The seat is a computer the map makes: it is neither opened nor closed. */
+		public static final int FIXED_CONTROLLER = 2;
+		/** The seat's race is the map's. */
+		public static final int FIXED_RACE = 4;
 
 		public SlotInfo copy() {
 			final SlotInfo s = new SlotInfo();
@@ -36,13 +45,14 @@ public final class LanData {
 			s.ready = this.ready;
 			s.pingMs = this.pingMs;
 			s.controlScheme = this.controlScheme;
+			s.fixed = this.fixed;
 			return s;
 		}
 
 		public void write(final ByteWriter w) throws LanProtocolException {
 			w.u8(this.index).u8(this.kind).u8(this.participantId).string(this.name, LanProtocol.MAX_PLAYER_NAME)
 					.u8(this.computerLevel).u8(this.race).u8(this.team).u8(this.color).u8(this.handicap)
-					.bool(this.ready).u16(this.pingMs).u8(this.controlScheme);
+					.bool(this.ready).u16(this.pingMs).u8(this.controlScheme).u8(this.fixed);
 		}
 
 		public static SlotInfo read(final ByteReader r) throws LanProtocolException {
@@ -59,6 +69,7 @@ public final class LanData {
 			s.ready = r.bool();
 			s.pingMs = r.u16();
 			s.controlScheme = r.u8(1);
+			s.fixed = r.u8(SlotInfo.FIXED_TEAM | SlotInfo.FIXED_CONTROLLER | SlotInfo.FIXED_RACE);
 			return s;
 		}
 	}

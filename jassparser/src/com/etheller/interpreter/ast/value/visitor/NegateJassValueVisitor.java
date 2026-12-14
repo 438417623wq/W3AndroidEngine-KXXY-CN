@@ -27,7 +27,8 @@ public class NegateJassValueVisitor implements JassValueVisitor<JassValue> {
 
 	@Override
 	public JassValue accept(final RealJassValue value) {
-		return new RealJassValue(-value.getValue());
+		// The original game's reals have no negative zero: -0.0 is 0.0.
+		return new RealJassValue(0.0 - value.getValue());
 	}
 
 	@Override

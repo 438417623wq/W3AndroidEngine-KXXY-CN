@@ -110,8 +110,7 @@ public final class TouchInputRouter {
 
 	/** A pending mode change cannot keep the old arena HUD or its camera/order hooks alive. */
 	public static boolean isHeroArenaActive() {
-		final TouchInputRouter router = installed;
-		return (router != null) && router.arenaActive();
+		return false;
 	}
 
 	private boolean arenaActive() {
@@ -139,7 +138,7 @@ public final class TouchInputRouter {
 
 	/** The Hero Arena scheme gives the left thumb to the stick and leaves no Shift. */
 	public static boolean shiftShownFor(final TouchLayout layout) {
-		return layout != TouchLayout.HERO_ARENA;
+		return true;
 	}
 
 	/** Whether the touch debug log is on, which also writes the orders the player gives. */

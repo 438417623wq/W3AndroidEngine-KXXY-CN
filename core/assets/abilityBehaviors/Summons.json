@@ -1446,6 +1446,12 @@
 	},{
 		"ids": [{"id":"ANto", "castId": "tornado"}],
 		"type": "NORMAL_POINTTARGET",
+		"extraTargetConditions": [{
+			"type": "isLocationTerrainWalkable",
+			"location": {
+				"type": "getTargetedLocation"
+			}
+		}],
 		"onAddDisabledAbility": [{
 				"type": "createStateModBuff",
 				"buffType": "INVULNERABLE"

@@ -68,6 +68,7 @@ public final class GameCameraManager extends CameraManager {
 	private boolean anyFieldBlockedFromInput;
 	private final CameraSetup inputBlockedSetup = new CameraSetup(0, 0, 0, 0, 0, 0, 0, 0);
 	private int cameraType;
+	private static final int CAMERA_TYPE_ABSOLUTE = 1;
 	private CameraRates customCameraRates;
 	private Vector2 panDestination;
 	private Vector2 panRate;
@@ -79,8 +80,13 @@ public final class GameCameraManager extends CameraManager {
 	private final Vector3 noisyTarget = new Vector3();
 	private final MovingState renderState = new MovingState();
 	private IntSupplier stepClock;
+	/** The step the picture shows; with a simulation thread the simulation's own step may be ahead of it. */
+	private IntSupplier presentedClock;
+	private boolean stepPinned;
 	private GroundHeight groundHeight;
 	private int steppedTick;
+	private int lastPresentedTick;
+	private int lastSimulationTick;
 	private float renderLead;
 	private float roll;
 	private float localPitch;
@@ -185,20 +191,73 @@ public final class GameCameraManager extends CameraManager {
 		updateView();
 	}
 
+	/** The interface moves the camera with the step the picture shows, not the simulation's own. */
+	public void setPresentedClock(final IntSupplier presentedClock) {
+		this.presentedClock = presentedClock;
+	}
+
 	/**
-	 * Brings the camera up to the current game step. The camera natives call it before they read.
+	 * Brings the camera up to the step the picture shows. Every camera call of the interface makes it first, so the
+	 * camera is never read from the simulation's own step.
 	 */
 	public void syncToGameStep() {
 		if (this.stepClock == null) {
 			return;
 		}
-		final int tick = this.stepClock.getAsInt();
+		final int tick = (this.presentedClock != null ? this.presentedClock : this.stepClock).getAsInt();
+		if (tick < this.lastPresentedTick) {
+			// a game loaded or restarted: the steps start over
+			this.steppedTick = Math.min(this.steppedTick, tick);
+		}
+		this.lastPresentedTick = tick;
+		syncToTick(tick);
+	}
+
+	/**
+	 * Brings the camera up to the simulation's current step. The camera natives call it before they read, on the thread
+	 * the simulation waits on, so a script sees the camera as of its own step.
+	 */
+	public void syncToSimulationStep() {
+		if (this.stepClock != null) {
+			final int tick = this.stepClock.getAsInt();
+			if (tick < this.lastSimulationTick) {
+				this.steppedTick = Math.min(this.steppedTick, tick);
+			}
+			this.lastSimulationTick = tick;
+			syncToTick(tick);
+		}
+	}
+
+	private void syncToTick(final int tick) {
+		if (this.stepPinned) {
+			return;
+		}
 		while (this.steppedTick < tick) {
 			advance(WarsmashConstants.SIMULATION_STEP_TIME);
 			this.steppedTick++;
 			this.renderLead = Math.max(0, this.renderLead - WarsmashConstants.SIMULATION_STEP_TIME);
 		}
-		this.steppedTick = tick;
+	}
+
+	/**
+	 * Runs what a script asked of the camera at the step it asked it in, whenever the interface gets to it: the camera
+	 * is brought to that step and stays there until the command is done.
+	 */
+	public void runAtStep(final int tick, final Runnable command) {
+		syncToTick(tick);
+		final boolean wasPinned = this.stepPinned;
+		this.stepPinned = true;
+		try {
+			command.run();
+		}
+		finally {
+			this.stepPinned = wasPinned;
+		}
+	}
+
+	/** {@link #runAtStep} for a command made on the thread of the simulation itself. */
+	public void runAtSimulationStep(final Runnable command) {
+		runAtStep(this.stepClock == null ? this.steppedTick : this.stepClock.getAsInt(), command);
 	}
 
 	/**
@@ -256,10 +315,10 @@ public final class GameCameraManager extends CameraManager {
 		}
 		final boolean drawn = this.renderState.saved;
 		// The game follows the unit where the game has it; a frame follows the unit where it is drawn.
-		this.target.x = (drawn ? this.targetControllerUnit.getX()
-				: this.targetControllerUnit.getSimulationUnit().getX()) + this.targetControllerXOffset;
-		this.target.y = (drawn ? this.targetControllerUnit.getY()
-				: this.targetControllerUnit.getSimulationUnit().getY()) + this.targetControllerYOffset;
+		this.target.x = (drawn ? this.targetControllerUnit.getX() : this.targetControllerUnit.getPresentedX())
+				+ this.targetControllerXOffset;
+		this.target.y = (drawn ? this.targetControllerUnit.getY() : this.targetControllerUnit.getPresentedY())
+				+ this.targetControllerYOffset;
 	}
 
 	private void moveFields(final CameraSetup cameraPreset, final CameraRates cameraRate, final float deltaTime) {
@@ -281,16 +340,13 @@ public final class GameCameraManager extends CameraManager {
 		}
 		this.horizontalAngle = applyAtRateAngle(this.horizontalAngle, newHorizontalAngle,
 				(float) Math.toRadians(cameraRate.rotation), deltaTime);
-		this.distance = applyAtRate(this.distance, Math.max(MIN_DISTANCE, cameraPreset.getDistance()),
-				cameraRate.distance, deltaTime);
-		this.verticalAngle = applyAtRateAngle(this.verticalAngle, (float) Math.toRadians(cameraPreset.getAoa() - 270),
+		this.distance = applyAtRate(this.distance, distanceOf(cameraPreset), cameraRate.distance, deltaTime);
+		this.verticalAngle = applyAtRateAngle(this.verticalAngle, verticalAngleOf(cameraPreset),
 				(float) Math.toRadians(cameraRate.aoa), deltaTime);
-		final float farZTarget = Math.max(MIN_FAR_Z, cameraPreset.getFarZ());
+		final float farZTarget = farZOf(cameraPreset);
 		this.farZ = (this.farZ < 0) || (cameraRate == CameraRates.INFINITY) ? farZTarget
 				: applyAtRate(this.farZ, farZTarget, this.farZRate, deltaTime);
-		final float fovDegrees = Math.min(MAX_FOV, Math.max(MIN_FOV, cameraPreset.getFov()));
-		this.fov = applyAtRate(this.fov, (float) Math.toRadians(fovDegrees / 2),
-				(float) Math.toRadians(cameraRate.fov / 2), deltaTime);
+		this.fov = applyAtRate(this.fov, fovOf(cameraPreset), (float) Math.toRadians(cameraRate.fov / 2), deltaTime);
 		this.roll = applyAtRateAngle(this.roll, localRadians(cameraPreset.getRoll()),
 				(float) Math.toRadians(cameraRate.roll), deltaTime);
 		this.localPitch = applyAtRateAngle(this.localPitch, localRadians(cameraPreset.getLocalPitch()),
@@ -301,6 +357,49 @@ public final class GameCameraManager extends CameraManager {
 				(float) Math.toRadians(cameraRate.localRoll), deltaTime);
 	}
 
+	private float horizontalAngleOf(final CameraSetup cameraPreset) {
+		if (this.targetControllerInheritOrientation && (this.targetControllerUnit != null)) {
+			return (float) Math.toRadians(this.targetControllerUnit.getPresentedFacing() - 90);
+		}
+		return (float) Math.toRadians(cameraPreset.getRotation() - 90);
+	}
+
+	private static float distanceOf(final CameraSetup cameraPreset) {
+		return Math.max(MIN_DISTANCE, cameraPreset.getDistance());
+	}
+
+	private static float verticalAngleOf(final CameraSetup cameraPreset) {
+		return (float) Math.toRadians(cameraPreset.getAoa() - 270);
+	}
+
+	private static float farZOf(final CameraSetup cameraPreset) {
+		return Math.max(MIN_FAR_Z, cameraPreset.getFarZ());
+	}
+
+	private static float fovOf(final CameraSetup cameraPreset) {
+		final float fovDegrees = Math.min(MAX_FOV, Math.max(MIN_FOV, cameraPreset.getFov()));
+		return (float) Math.toRadians(fovDegrees / 2);
+	}
+
+	/**
+	 * Whether everything a script's camera call sets in motion has arrived: no pan or height change under way, no
+	 * model camera playing, and every field at the value of the setup it moves towards. Read where the camera is
+	 * stepped; a camera at rest reads the same at every later step until the next call.
+	 */
+	public boolean isSettled() {
+		if (!this.started || (this.panDestination != null) || (this.zOffsetDestination != null)
+				|| (this.cinematicCamera != null)) {
+			return false;
+		}
+		final CameraSetup setup = getCurrentSetup();
+		return (this.horizontalAngle == horizontalAngleOf(setup)) && (this.distance == distanceOf(setup))
+				&& (this.verticalAngle == verticalAngleOf(setup)) && ((this.farZ < 0) || (this.farZ == farZOf(setup)))
+				&& (this.fov == fovOf(setup)) && (this.roll == localRadians(setup.getRoll()))
+				&& (this.localPitch == localRadians(setup.getLocalPitch()))
+				&& (this.localYaw == localRadians(setup.getLocalYaw()))
+				&& (this.localRoll == localRadians(setup.getLocalRoll()));
+	}
+
 	private static float localRadians(final float degrees) {
 		return (float) Math.toRadians(normalizeDegrees(degrees));
 	}
@@ -309,7 +408,10 @@ public final class GameCameraManager extends CameraManager {
 	 * Eye and target where the camera natives report them, from the camera's current values.
 	 */
 	private void updateView() {
-		if (this.groundHeight != null) {
+		if (this.cameraType == CAMERA_TYPE_ABSOLUTE) {
+			this.target.z = this.targetZOffset;
+		}
+		else if (this.groundHeight != null) {
 			this.target.z = this.groundHeight.at(this.target.x, this.target.y)
 					+ this.presets[this.currentPreset].getHeight() + this.targetZOffset;
 		}
@@ -421,9 +523,9 @@ public final class GameCameraManager extends CameraManager {
 	/** The eye on the unit, looking the way the unit faces, with the game camera's angle of attack. */
 	private void orientView(final Vector3 eye, final Vector3 lookAt) {
 		final boolean drawn = this.renderState.saved;
-		final float unitX = drawn ? this.orientUnit.getX() : this.orientUnit.getSimulationUnit().getX();
-		final float unitY = drawn ? this.orientUnit.getY() : this.orientUnit.getSimulationUnit().getY();
-		final double facing = Math.toRadians(this.orientUnit.getSimulationUnit().getFacing());
+		final float unitX = drawn ? this.orientUnit.getX() : this.orientUnit.getPresentedX();
+		final float unitY = drawn ? this.orientUnit.getY() : this.orientUnit.getPresentedY();
+		final double facing = Math.toRadians(this.orientUnit.getPresentedFacing());
 		final double cosFacing = StrictMath.cos(facing);
 		final double sinFacing = StrictMath.sin(facing);
 		final float x = unitX + (float) ((this.orientXOffset * cosFacing) - (this.orientYOffset * sinFacing));
@@ -1167,9 +1269,19 @@ public final class GameCameraManager extends CameraManager {
 			return this.localYaw;
 		case LOCAL_ROLL:
 			return this.localRoll;
+		case ZABSOLUTE:
+			return this.target.z;
 		default:
 			return 0;
 		}
+	}
+
+	/**
+	 * The target height a setup gives: above the ground (its z offset) for the usual camera, above the map's zero (its
+	 * absolute z) for a camera of type 1, which the 3.0 cinematics use (BlzCameraSetupSetCameraType).
+	 */
+	private static float setupHeight(final CustomCameraSetup setup) {
+		return setup.getCameraType() == CAMERA_TYPE_ABSOLUTE ? setup.getZAbsolute() : setup.getHeight();
 	}
 
 	/**
@@ -1287,7 +1399,7 @@ public final class GameCameraManager extends CameraManager {
 		}
 		this.customSetup = cameraSetup;
 		this.cameraType = cameraSetup.getCameraType();
-		setTargetZOffset(cameraSetup.getHeight(), forceDuration);
+		setTargetZOffset(setupHeight(cameraSetup), forceDuration);
 		this.farZRate = farZRateTowards(cameraSetup.getFarZ(), forceDuration);
 		if (forceDuration > 0) {
 			this.customCameraRates = ratesTowards(cameraSetup, forceDuration);
@@ -1347,7 +1459,7 @@ public final class GameCameraManager extends CameraManager {
 		// Measured on 1.29: the angles, distance and field of view are the setup's in the same call, the height of the
 		// setup's target a step later.
 		moveFields(cameraSetup, CameraRates.INFINITY, 0);
-		setTargetZOffset(cameraSetup.getHeight(), ZOFFSET_APPLY_SECONDS);
+		setTargetZOffset(setupHeight(cameraSetup), ZOFFSET_APPLY_SECONDS);
 		if (doPan) {
 			if (panTimed) {
 				panTo(cameraSetup.getDestPositionX(), cameraSetup.getDestPositionY());
@@ -1370,6 +1482,11 @@ public final class GameCameraManager extends CameraManager {
 			this.cinematicModel = null;
 		}
 		clearCustomSetup();
+		if (this.cameraType == CAMERA_TYPE_ABSOLUTE) {
+			// the target goes back onto the ground at once; the absolute height is no offset to move from
+			this.cameraType = 0;
+			setTargetZOffset(0);
+		}
 		setTargetZOffset(0, duration);
 		if (duration == 0) {
 			this.customCameraRates = new CameraRates(9999, 9999, 9999, 9999, this.cameraRates.forward,

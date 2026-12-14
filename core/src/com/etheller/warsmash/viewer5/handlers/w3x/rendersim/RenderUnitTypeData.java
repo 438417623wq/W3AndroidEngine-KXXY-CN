@@ -220,10 +220,22 @@ public class RenderUnitTypeData extends RenderWidgetTypeData<RenderUnitType> {
 		return row == null ? null : getBuildingPathingPixelMap(row);
 	}
 
+	/** Whether a colour chosen for a placed unit of the type is used; read from the data, without making the render type. */
+	public boolean isAllowCustomTeamColor(final War3ID key) {
+		final GameObject row = this.objectData.get(key);
+		return (row != null) && row.getFieldAsBoolean(ALLOW_CUSTOM_TEAM_COLOR, 0);
+	}
+
 	private ArgbImage getBuildingPathingPixelMap(final GameObject row) {
 		final String pathingTexture = row.getFieldAsString(UNIT_PATHING, 0);
 		final ArgbImage buildingPathingPixelMap = this.mapViewer.loadPathingTexture(pathingTexture);
 		return buildingPathingPixelMap;
+	}
+
+	/** Whether the type is made and its model loaded; nothing is loaded by asking. */
+	public boolean isModelReady(final War3ID key) {
+		final RenderUnitType type = peek(key);
+		return (type != null) && type.isModelReady();
 	}
 
 	/**

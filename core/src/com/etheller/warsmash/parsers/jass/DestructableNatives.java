@@ -144,7 +144,7 @@ final class DestructableNatives extends CommonNatives {
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("KillDestructable",
 				(arguments, globalScope, triggerScope) -> {
-					final CDestructable dest = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
+					final CDestructable dest = inGame(nullable(arguments, 0, ObjectJassValueVisitor.getInstance()));
 					if (dest != null) {
 						dest.setLife(this.simulation, 0f);
 					}
@@ -152,7 +152,7 @@ final class DestructableNatives extends CommonNatives {
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("RemoveDestructable",
 				(arguments, globalScope, triggerScope) -> {
-					final CDestructable dest = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
+					final CDestructable dest = inGame(nullable(arguments, 0, ObjectJassValueVisitor.getInstance()));
 					if (dest == null) {
 						return null;
 					}
@@ -171,7 +171,7 @@ final class DestructableNatives extends CommonNatives {
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetDestructableInvulnerable",
 				(arguments, globalScope, triggerScope) -> {
-					final CDestructable whichWidget = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
+					final CDestructable whichWidget = inGame(arguments.get(0).visit(ObjectJassValueVisitor.getInstance()));
 					if (whichWidget == null) {
 						return null;
 					}
@@ -190,8 +190,8 @@ final class DestructableNatives extends CommonNatives {
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetDestructableLife",
 				(arguments, globalScope, triggerScope) -> {
-					final CDestructable whichDestructable = nullable(arguments, 0,
-							ObjectJassValueVisitor.getInstance());
+					final CDestructable whichDestructable = inGame(nullable(arguments, 0,
+							ObjectJassValueVisitor.getInstance()));
 					if (whichDestructable == null) {
 						return RealJassValue.ZERO;
 					}
@@ -199,8 +199,8 @@ final class DestructableNatives extends CommonNatives {
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("SetDestructableLife",
 				(arguments, globalScope, triggerScope) -> {
-					final CDestructable whichDestructable = nullable(arguments, 0,
-							ObjectJassValueVisitor.getInstance());
+					final CDestructable whichDestructable = inGame(nullable(arguments, 0,
+							ObjectJassValueVisitor.getInstance()));
 					final float life = arguments.get(1).visit(RealJassValueVisitor.getInstance()).floatValue();
 					if (whichDestructable == null) {
 						return RealJassValue.ZERO;
@@ -210,8 +210,8 @@ final class DestructableNatives extends CommonNatives {
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetDestructableMaxLife",
 				(arguments, globalScope, triggerScope) -> {
-					final CDestructable whichDestructable = nullable(arguments, 0,
-							ObjectJassValueVisitor.getInstance());
+					final CDestructable whichDestructable = inGame(nullable(arguments, 0,
+							ObjectJassValueVisitor.getInstance()));
 					if (whichDestructable == null) {
 						return RealJassValue.ZERO;
 					}

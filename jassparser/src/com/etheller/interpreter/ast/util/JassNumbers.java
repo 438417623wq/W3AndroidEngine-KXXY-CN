@@ -40,7 +40,8 @@ public final class JassNumbers {
 	 * float range and NaN read as zero.
 	 */
 	public static double round(final double value) {
-		if (Double.isNaN(value)) {
+		// The original game's reals have no negative zero, whatever the operation that gave the zero.
+		if (Double.isNaN(value) || (value == 0)) {
 			return 0;
 		}
 		final double magnitude = Math.abs(value);
@@ -228,16 +229,16 @@ public final class JassNumbers {
 			digits = 0;
 		}
 		final StringBuilder builder = new StringBuilder();
-		if (value < 0) {
-			builder.append('-');
-		}
 		builder.append(whole);
 		for (int i = 0; i < zeros; i++) {
 			builder.append('0');
 		}
 		builder.append('.');
+		// The field holds the digits only: the sign comes before it, and with no decimals the closing zero is written
+		// after the padding.
+		String closing = "";
 		if (precision == 0) {
-			builder.append('0');
+			closing = "0";
 		}
 		else {
 			final String digitText = Long.toString(digits);
@@ -246,7 +247,7 @@ public final class JassNumbers {
 			}
 			builder.append(digitText);
 		}
-		return pad(builder.toString(), width);
+		return (value < 0 ? "-" : "") + pad(builder.toString(), width) + closing;
 	}
 
 	private static String pad(final String text, final int width) {

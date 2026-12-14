@@ -774,7 +774,8 @@ public class MdxModel extends com.etheller.warsmash.viewer5.Model<MdxHandler> {
 				final List<Layer> layers = new ArrayList<>();
 
 				for (final MdlxLayer layer : material.getLayers()) {
-					final Layer vLayer = new Layer(model, layer, this.layerId++, material.getPriorityPlane());
+					final Layer vLayer = new Layer(model, layer, this.layerId++, material.getPriorityPlane(),
+							parser.getTextures().size());
 					// The original draws team colour at full strength day and night, whatever the layer's flags.
 					if ("".equals(material.shader) && (layer.getTextureId() >= 0)
 							&& (layer.getTextureId() < parser.getTextures().size())

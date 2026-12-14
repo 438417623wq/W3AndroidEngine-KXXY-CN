@@ -21,6 +21,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.mine.CAbi
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityAttack;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.human.archmage.CAbilityMassTeleport;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.CAbilityPointTargetSpellBase;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.inventory.CAbilityInventory;
@@ -443,8 +444,7 @@ final class OrderNatives extends CommonNatives {
 					final CPlayerUnitOrderExecutor defaultPlayerUnitOrderExecutor = this.simulation
 							.getDefaultPlayerUnitOrderExecutor(whichUnit.getPlayerIndex());
 					final BooleanAbilityActivationReceiver activationReceiver = new BooleanAbilityActivationReceiver();
-					final int orderId = scriptOrderId(
-							"itemuse" + String.format(Locale.ROOT, "%02d", item.getContainedInventory().getSlot(item)));
+					final int orderId = itemUseOrderId(item);
 					int abilityHandleId = 0;
 					boolean itemUsable = false;
 					for (final CAbility ability : whichUnit.getAbilities()) {
@@ -495,14 +495,13 @@ final class OrderNatives extends CommonNatives {
 				return BooleanJassValue.FALSE;
 			}
 			CWidget whichTarget = arguments.get(2).visit(ObjectJassValueVisitor.getInstance());
-			if (whichTarget == null) {
+			if ((whichTarget == null) || isRemovalPending(whichTarget)) {
 				return BooleanJassValue.FALSE;
 			}
 			final CPlayerUnitOrderExecutor defaultPlayerUnitOrderExecutor = this.simulation
 					.getDefaultPlayerUnitOrderExecutor(whichUnit.getPlayerIndex());
 			final BooleanAbilityActivationReceiver activationReceiver = new BooleanAbilityActivationReceiver();
-			final int orderId = OrderIdUtils
-					.getOrderId("itemuse" + String.format(Locale.ROOT, "%02d", item.getContainedInventory().getSlot(item)));
+			final int orderId = itemUseOrderId(item);
 			int abilityHandleId = 0;
 			for (final CAbility ability : whichUnit.getAbilities()) {
 				ability.checkCanUse(this.simulation, whichUnit, whichUnit.getPlayerIndex(), orderId, false,
@@ -558,8 +557,7 @@ final class OrderNatives extends CommonNatives {
 					final CPlayerUnitOrderExecutor defaultPlayerUnitOrderExecutor = this.simulation
 							.getDefaultPlayerUnitOrderExecutor(whichUnit.getPlayerIndex());
 					final BooleanAbilityActivationReceiver activationReceiver = new BooleanAbilityActivationReceiver();
-					final int orderId = scriptOrderId(
-							"itemuse" + String.format(Locale.ROOT, "%02d", item.getContainedInventory().getSlot(item)));
+					final int orderId = itemUseOrderId(item);
 					int abilityHandleId = 0;
 					AbilityPointTarget targetAsPoint = new AbilityPointTarget(whichLocation.x, whichLocation.y);
 					for (final CAbility ability : whichUnit.getAbilities()) {
@@ -754,8 +752,8 @@ final class OrderNatives extends CommonNatives {
 		return this.simulation.getUnitData().getUnitType(new War3ID(id)) != null;
 	}
 
-	// Measured (1.29): a held item's ability (Dagger of Escape) does not take a script order by its own order
-	// string; the item is used through the item-use orders.
+	// Measured (1.29): a held item's ability (Dagger of Escape, Wand of Lightning Shield, Staff of Silence) takes no
+	// script order of its own, whatever its target type; the item is used through the item-use orders.
 	private static boolean isHeldItemAbility(final CUnit unit, final CAbility ability) {
 		final CAbilityInventory inventory = unit.getFirstAbilityOfType(CAbilityInventory.class);
 		return (inventory != null) && (ability != inventory) && inventory.isHeldItemAbility(ability);
@@ -770,6 +768,16 @@ final class OrderNatives extends CommonNatives {
 		final CPlayer owner = this.simulation.getPlayer(unit.getPlayerIndex());
 		return (owner != null) && !this.simulation.isNeutralPlayer(owner.getId())
 				&& (fogState(owner, x, y) == CFogState.MASKED);
+	}
+
+	private static boolean isRemovalPending(final CWidget widget) {
+		return (widget instanceof CUnit) && ((CUnit) widget).isRemovalPending();
+	}
+
+	/** The order of the slot an item is held in; the item orders have ids but no script names. */
+	private int itemUseOrderId(final CItem item) {
+		return OrderIds.itemUseFirst(this.simulation.getGameData().isUseNineItemInventory())
+				+ item.getContainedInventory().getSlot(item);
 	}
 
 	private int scriptOrderId(final String orderString) {
@@ -894,6 +902,7 @@ final class OrderNatives extends CommonNatives {
 			final int scriptOrderId, CWidget whichTarget, final boolean queue) {
 		final int orderId = abilityOrderId(whichUnit, scriptOrderId);
 		if ((whichTarget == null) || (this.simulation.getWidget(whichTarget.getHandleId()) == null)
+				|| ((scriptOrderId != OrderIds.attack) && isRemovalPending(whichTarget))
 				|| whichUnit.isLoaded() || CAbilityMirrorImage.isHidingCaster(whichUnit)) {
 			return false;
 		}
@@ -902,9 +911,21 @@ final class OrderNatives extends CommonNatives {
 		this.simulation.setScriptOrder(orderId == OrderIds.attack);
 		this.simulation.setScriptTargetOrder(true);
 		try {
+			if ((orderId == OrderIds.attack) && CAbilityAttack.isFollowedAsPoint(this.simulation, whichUnit, whichTarget)) {
+				// Measured (1.29): a target the unit's weapons cannot hit is not attacked or closed in on; the order
+				// becomes an attack-move to where it stands.
+				this.simulation.setScriptPointOrder(true);
+				try {
+					return issuePointOrderChecked(orderingPlayerIndex, whichUnit, orderId, whichTarget.getX(),
+							whichTarget.getY(), queue);
+				}
+				finally {
+					this.simulation.setScriptPointOrder(false);
+				}
+			}
 			final BooleanAbilityActivationReceiver activationReceiver = new BooleanAbilityActivationReceiver();
 			for (final CAbility ability : whichUnit.getAbilities()) {
-				if (isMenuSpell(ability)) {
+				if (isMenuSpell(ability) || isHeldItemAbility(whichUnit, ability)) {
 					continue;
 				}
 				ability.checkCanUse(this.simulation, whichUnit, orderingPlayerIndex, orderId, false, 
@@ -943,7 +964,7 @@ final class OrderNatives extends CommonNatives {
 		int abilityHandleId = 0;
 		AbilityPointTarget targetAsPoint = new AbilityPointTarget(whichTarget.getX(), whichTarget.getY());
 		for (final CAbility ability : whichUnit.getAbilities()) {
-			if (isMenuSpell(ability) || (!(ability instanceof CAbilitySpell)
+			if (isMenuSpell(ability) || isHeldItemAbility(whichUnit, ability) || (!(ability instanceof CAbilitySpell)
 					&& !(ability instanceof AbilityBuilderActiveAbility)
 					&& !(ability instanceof CAbilityCarrionSwarmDummy))
 					// A living unit that Mass Teleport refuses is not a point to cast it at; trees, items and corpses are.
@@ -1011,7 +1032,7 @@ final class OrderNatives extends CommonNatives {
 		int abilityHandleId = 0;
 		boolean targetOrderAccepted = false;
 		for (final CAbility ability : whichUnit.getAbilities()) {
-			if (isMenuSpell(ability)) {
+			if (isMenuSpell(ability) || isHeldItemAbility(whichUnit, ability)) {
 				continue;
 			}
 			if (ability instanceof CAbilityReviveHero) {

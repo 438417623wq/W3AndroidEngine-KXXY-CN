@@ -103,9 +103,25 @@ final class MemoryState {
 		SAMPLER.execute(() -> note(app, event));
 	}
 
-	/** Keeps the highest process total, off the calling thread. */
+	private static final java.util.concurrent.atomic.AtomicBoolean SAMPLE_QUEUED = new java.util.concurrent.atomic.AtomicBoolean();
+
+	/**
+	 * Keeps the highest process total, off the calling thread. The load watcher asks every second for minutes; the
+	 * detailed read allocates a statistics object and its strings each time, in the heap a load is filling, so this
+	 * one reads only the total, and no second sample is queued while one is still waiting.
+	 */
 	static void samplePeakAsync() {
-		SAMPLER.execute(MemoryState::pssKb);
+		if (!SAMPLE_QUEUED.compareAndSet(false, true)) {
+			return;
+		}
+		SAMPLER.execute(() -> {
+			try {
+				peakPssKb = Math.max(peakPssKb, Debug.getPss());
+			}
+			finally {
+				SAMPLE_QUEUED.set(false);
+			}
+		});
 	}
 
 	/** Logs and keeps one event with the memory state. Never throws; may take a few tens of milliseconds. */

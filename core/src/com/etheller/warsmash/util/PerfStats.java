@@ -3,9 +3,10 @@ package com.etheller.warsmash.util;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicLongArray;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.files.FileHandle;
 
 /**
  * Frame time split by section, logged every few seconds while the "warsmash.perf" system property is set or, where
@@ -21,16 +22,33 @@ public final class PerfStats {
 		UNITS, PROJECTILES, PATHING, TIMERS, JASS, AI, FOG, POST, TAIL, TURN, SAVES
 	}
 
+	/**
+	 * What the simulation thread spends its time on while it runs on its own thread. These are kept apart from
+	 * {@link Section} (which belongs to the render thread's frame) and are reported per simulation step.
+	 */
+	public enum SimSection {
+		STEP, ORDERS, PUBLISH, WAIT
+	}
+
 	/** Parts inside the render sections, timed by the code itself (microseconds a frame in the report). */
 	public enum Micro {
 		INSTANCE_UPDATE, INSTANCE_SORT, BONE_PACK, EMITTER_UPDATE, OPAQUE_MODELS, TRANSLUCENT_MODELS,
-		TRANSLUCENT_EMITTERS, NODE_UPDATE, BATCH_UPDATE, EMITTER_STAGING, EMITTER_UPLOAD, EMITTER_DRAW
+		TRANSLUCENT_EMITTERS, NODE_UPDATE, BATCH_UPDATE, EMITTER_STAGING, EMITTER_UPLOAD, EMITTER_DRAW,
+		/** The render thread waiting for the step that runs, to hold the simulation. */
+		SIM_HOLD_WAIT,
+		/** The simulation held by the render thread, from asking to letting go (the wait included). */
+		SIM_HOLD,
+		/** Part of {@link #SIM_HOLD}: what each interface path that still holds the simulation spends on it. */
+		HOLD_THINK, HOLD_ROSTER, HOLD_SHOP, HOLD_TOUCH, HOLD_TIMERS,
+		/** The simulation thread's own time for the Hero Arena console's part of a frame (roster, think, reading). */
+		SIM_ARENA
 	}
 
 	/** Things counted inside a frame (a frame's average in the report). */
 	public enum Count {
 		VISIBLE_INSTANCES, EMITTER_GROUPS, EMITTER_GROUPS_DRAWN, MODEL_GROUPS, MODEL_GROUPS_SKIPPED, BATCH_DRAWS,
-		NODES, NODES_RECALCULATED, INSTANCES_UPDATED, EMITTER_PARTICLES, EMITTERS_DRAWN, UI_SCENES, UI_INSTANCES
+		NODES, NODES_RECALCULATED, INSTANCES_UPDATED, EMITTER_PARTICLES, EMITTERS_DRAWN, UI_SCENES, UI_INSTANCES, SIM_HOLDS,
+		HOLDS_THINK, HOLDS_ROSTER, HOLDS_SHOP, HOLDS_TOUCH, HOLDS_TIMERS
 	}
 
 	public static boolean ENABLED = System.getProperty("warsmash.perf") != null;
@@ -41,17 +59,14 @@ public final class PerfStats {
 	public static final String SWITCH_FILE = "warsmash.perf";
 
 	private static final long REPORT_NANOS = 5_000_000_000L;
-	/** Android's logcat ring buffer is small, so reports are also appended to this file in the local files dir. */
-	private static final String LOG_FILE = "warsmash-perf.log";
-	private static final long LOG_FILE_LIMIT = 512 * 1024;
-	private static BoundedPerfLog logWriter;
 	private static final long[] TOTALS = new long[Section.values().length];
 	private static final long[] STEP_TOTALS = new long[Step.values().length];
 	private static final int SECTION_COUNT = Section.values().length;
 	private static final long[] FRAME_SECTIONS = new long[SECTION_COUNT + Step.values().length];
 	private static final long[] WORST_SECTIONS = new long[FRAME_SECTIONS.length];
-	private static final long[] MICROS = new long[Micro.values().length];
-	private static final long[] COUNTS = new long[Count.values().length];
+	// The scene update's worker threads count too.
+	private static final AtomicLongArray MICROS = new AtomicLongArray(Micro.values().length);
+	private static final AtomicLongArray COUNTS = new AtomicLongArray(Count.values().length);
 	private static long stepStart;
 	private static long frameStart;
 	private static long sectionStart;
@@ -107,28 +122,18 @@ public final class PerfStats {
 	private static int evictedModels;
 	private static long slowestLoadNanos;
 	private static String slowestLoad;
-
-	private static FileHandle perfLog() {
-		return (Gdx.files == null) ? null : Gdx.files.local(LOG_FILE);
-	}
-
-	/** Appends one report line to the local file, if the application has a writable local files dir. Never throws. */
-	private static synchronized void record(final String line) {
-        try {
-            if (logWriter == null) {
-                final FileHandle file = perfLog();
-                if (file == null) return;
-                logWriter = new BoundedPerfLog(file.file(), LOG_FILE_LIMIT, task -> {
-                    final Thread worker = new Thread(task, "WarsmashPerfLog");
-                    worker.setDaemon(true);
-                    worker.start();
-                });
-            }
-            logWriter.offer(System.currentTimeMillis() + " " + line);
-        } catch (RuntimeException ignored) {
-            // Logging is optional.
-        }
-    }
+	// Written by the simulation thread (sections) or the render thread (the rest) and read at the report, so atomic.
+	private static final AtomicLongArray SIM_THREAD_TOTALS = new AtomicLongArray(SimSection.values().length);
+	private static final AtomicLong SIM_THREAD_STEPS = new AtomicLong();
+	private static final AtomicLong SIM_LEAD_SUM = new AtomicLong();
+	private static final AtomicLong STARVED_FRAMES = new AtomicLong();
+	private static final AtomicLong SLOWED_NANOS = new AtomicLong();
+	private static final AtomicLong EXTRAPOLATED_NANOS = new AtomicLong();
+	private static final AtomicLong LATE_PEERS = new AtomicLong();
+	private static final AtomicLong EVENTS_APPLIED = new AtomicLong();
+	private static final AtomicLong LEAD_FRAMES = new AtomicLong();
+	/** Set by the first simulation thread call; until then the report keeps exactly its single-thread form. */
+	private static volatile boolean simThreadSeen;
 
 	/** The memory the game's model textures hold and how many were let go so far, for the next report. */
 	public static void textures(final long bytes, final int evicted, final int evictedModelCount) {
@@ -156,15 +161,13 @@ public final class PerfStats {
 			for (final long step : steps) {
 				total += step;
 			}
-			final String line = "Screen setup: total " + (total / 1_000_000) + " ms in " + frames
+			System.err.println("Screen setup: total " + (total / 1_000_000) + " ms in " + frames
 					+ " frames, longest " + (longestFrame / 1_000_000) + " ms (interface build " + (steps[0] / 1_000_000)
 					+ " ms, interface main " + (steps[1] / 1_000_000) + " ms, after interface "
 					+ (steps[2] / 1_000_000) + " ms, script load " + (steps[3] / 1_000_000)
 					+ " ms, script start or save load " + (steps[4] / 1_000_000) + " ms, sound preload "
 					+ (steps[5] / 1_000_000) + " ms, opening steps " + (steps[6] / 1_000_000) + " ms), switch "
-					+ ((end - start) / 1_000_000) + " ms";
-			System.err.println(line);
-			record(line);
+					+ ((end - start) / 1_000_000) + " ms");
 			if (lastLoadingFrame != 0) {
 				worstLoadingFrame = Math.max(worstLoadingFrame, end - lastLoadingFrame);
 			}
@@ -201,6 +204,45 @@ public final class PerfStats {
 			}
 			lastLoadingFrame = now;
 			loadingFrames++;
+		}
+	}
+
+	/** When the game being loaded began to load, 0 while none does. */
+	private static long loadStartNanos;
+
+	/**
+	 * A point in the time a game takes to load, from the menu's start of it to the game screen's first frame, so that
+	 * the report says where a load that takes long goes.
+	 *
+	 * @param first whether this is the start of a load
+	 */
+	public static void loadMark(final String what, final boolean first) {
+		checkSwitchFile();
+		if (ENABLED) {
+			final long now = System.nanoTime();
+			if (first || (loadStartNanos == 0)) {
+				loadStartNanos = now;
+			}
+			System.err.println("Load mark: " + what + " at " + ((now - loadStartNanos) / 1_000_000) + " ms");
+		}
+	}
+
+	/** The time one kind of task of the map loader took in all, with how often it ran and its longest run. */
+	public static void loadTaskTotals(final java.util.Map<String, long[]> totals, final long wallNanos) {
+		if (ENABLED) {
+			final java.util.List<java.util.Map.Entry<String, long[]>> sorted = new java.util.ArrayList<>(totals.entrySet());
+			sorted.sort((a, b) -> Long.compare(b.getValue()[0], a.getValue()[0]));
+			long sum = 0;
+			for (final long[] value : totals.values()) {
+				sum += value[0];
+			}
+			System.err.println("Map loader: " + (wallNanos / 1_000_000) + " ms from the first task to the last, tasks "
+					+ (sum / 1_000_000) + " ms");
+			for (final java.util.Map.Entry<String, long[]> entry : sorted) {
+				final long[] value = entry.getValue();
+				System.err.println("Map loader task " + entry.getKey() + ": " + (value[0] / 1_000_000) + " ms in "
+						+ value[1] + " runs, longest " + (value[2] / 1_000_000) + " ms");
+			}
 		}
 	}
 
@@ -292,7 +334,6 @@ public final class PerfStats {
 					// the file is only a switch; unreadable means no options
 				}
 			}
-
 		}
 	}
 
@@ -414,13 +455,27 @@ public final class PerfStats {
 
 	public static void micro(final Micro part, final long start) {
 		if (ENABLED) {
-			MICROS[part.ordinal()] += System.nanoTime() - start;
+			MICROS.addAndGet(part.ordinal(), System.nanoTime() - start);
+		}
+	}
+
+	private static final boolean HOLD_SITES = ENABLED && (System.getProperty("warsmash.perf.holdsites") != null);
+	private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger> SITES = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** With -Dwarsmash.perf.holdsites: counts which code asked for a hold of the simulation (desktop runs only). */
+	public static void holdSite(final int skip) {
+		if (HOLD_SITES) {
+			final StackTraceElement[] trace = new Throwable().getStackTrace();
+			final StackTraceElement at = trace[Math.min(trace.length - 1, skip)];
+			SITES.computeIfAbsent(at.getClassName().substring(at.getClassName().lastIndexOf('.') + 1) + "."
+					+ at.getMethodName() + ":" + at.getLineNumber(), k -> new java.util.concurrent.atomic.AtomicInteger())
+					.incrementAndGet();
 		}
 	}
 
 	public static void count(final Count what, final int amount) {
 		if (ENABLED) {
-			COUNTS[what.ordinal()] += amount;
+			COUNTS.addAndGet(what.ordinal(), amount);
 		}
 	}
 
@@ -601,15 +656,88 @@ public final class PerfStats {
 		interfaceDraws += draws;
 	}
 
-	/** Logs an individual simulation timer firing that took 30 ms or more when warsmash.perf is enabled. */
-	public static void slowTimer(final int tick, final Object timer, final String detail, final long nanos) {
-		if (!ENABLED) {
-			return;
+	/** Simulation thread: time spent in one part of a step. */
+	public static void simThreadSection(final SimSection section, final long nanos) {
+		if (ENABLED) {
+			simThreadSeen = true;
+			SIM_THREAD_TOTALS.addAndGet(section.ordinal(), nanos);
 		}
-		final String line = String.format("slow_timer tick=%d ms=%.1f type=%s%s", tick, nanos / 1e6,
-				timer.getClass().getSimpleName(), (detail == null || detail.isEmpty()) ? "" : (" detail=" + detail));
-		Gdx.app.log("PERF", line);
-		record(line);
+	}
+
+	/** Simulation thread: one step finished. */
+	public static void simThreadStep() {
+		if (ENABLED) {
+			simThreadSeen = true;
+			SIM_THREAD_STEPS.incrementAndGet();
+		}
+	}
+
+	/** Render thread, once per frame: how far the newest simulation time is ahead of the presentation time. */
+	public static void simLead(final long millis) {
+		if (ENABLED) {
+			simThreadSeen = true;
+			SIM_LEAD_SUM.addAndGet(millis);
+			LEAD_FRAMES.incrementAndGet();
+		}
+	}
+
+	/** Render thread: a frame that had to hold the picture because the simulation had nothing newer. */
+	public static void starvedFrame() {
+		if (ENABLED) {
+			simThreadSeen = true;
+			STARVED_FRAMES.incrementAndGet();
+		}
+	}
+
+	/** Render thread: presentation time lost to running slower than real time while waiting for a step. */
+	public static void slowed(final long nanos) {
+		if (ENABLED) {
+			simThreadSeen = true;
+			SLOWED_NANOS.addAndGet(nanos);
+		}
+	}
+
+	/** Render thread: presentation time spent past the last frame, moving units along their paths. */
+	public static void extrapolated(final long nanos) {
+		if (ENABLED) {
+			simThreadSeen = true;
+			EXTRAPOLATED_NANOS.addAndGet(nanos);
+		}
+	}
+
+	/** Render thread: a unit whose model was not ready when its creation event came due. */
+	public static void latePeer(final String type) {
+		if (ENABLED) {
+			simThreadSeen = true;
+			LATE_PEERS.incrementAndGet();
+			if (Gdx.app != null) {
+				Gdx.app.log("PERF", "late peer " + type);
+			}
+		}
+	}
+
+	/** Render thread: events applied from frames in this render frame. */
+	public static void eventsApplied(final int count) {
+		if (ENABLED) {
+			simThreadSeen = true;
+			EVENTS_APPLIED.addAndGet(count);
+		}
+	}
+
+	/** The simulation thread's part of the report; only once something on that thread was measured. */
+	private static void appendSimThread(final StringBuilder line, final long frameCount) {
+		final long steps = SIM_THREAD_STEPS.getAndSet(0);
+		final long leadFrames = LEAD_FRAMES.getAndSet(0);
+		line.append(String.format(Locale.ROOT, " | simthread: sim_lead_ms=%.1f starved_frames=%d slowed_ms=%d extrapolated_ms=%d late_peer=%d events_per_frame=%.1f",
+				leadFrames == 0 ? 0 : SIM_LEAD_SUM.getAndSet(0) / (double) leadFrames, STARVED_FRAMES.getAndSet(0),
+				SLOWED_NANOS.getAndSet(0) / 1_000_000L, EXTRAPOLATED_NANOS.getAndSet(0) / 1_000_000L,
+				LATE_PEERS.getAndSet(0), frameCount == 0 ? 0 : EVENTS_APPLIED.getAndSet(0) / (double) frameCount));
+		line.append(String.format(Locale.ROOT, " sim_steps=%d", steps));
+		for (final SimSection section : SimSection.values()) {
+			line.append(' ').append("sim_").append(section.name().toLowerCase(Locale.ROOT)).append('=')
+					.append(String.format(Locale.ROOT, "%.2f",
+							steps == 0 ? 0 : SIM_THREAD_TOTALS.getAndSet(section.ordinal(), 0) / 1e6 / steps));
+		}
 	}
 
 	private static void report(final long now) {
@@ -670,14 +798,18 @@ public final class PerfStats {
 		line.append(" | micro:");
 		for (final Micro micro : Micro.values()) {
 			line.append(' ').append(micro.name().toLowerCase(Locale.ROOT)).append('=')
-					.append(String.format(Locale.ROOT, "%.2f", frames == 0 ? 0 : MICROS[micro.ordinal()] / 1e6 / frames));
-			MICROS[micro.ordinal()] = 0;
+					.append(String.format(Locale.ROOT, "%.2f", frames == 0 ? 0 : MICROS.get(micro.ordinal()) / 1e6 / frames));
+			MICROS.set(micro.ordinal(), 0);
 		}
 		line.append(" | count:");
 		for (final Count count : Count.values()) {
 			line.append(' ').append(count.name().toLowerCase(Locale.ROOT)).append('=')
-					.append(String.format(Locale.ROOT, "%.1f", frames == 0 ? 0 : (double) COUNTS[count.ordinal()] / frames));
-			COUNTS[count.ordinal()] = 0;
+					.append(String.format(Locale.ROOT, "%.1f", frames == 0 ? 0 : (double) COUNTS.get(count.ordinal()) / frames));
+			COUNTS.set(count.ordinal(), 0);
+		}
+		if (HOLD_SITES && !SITES.isEmpty()) {
+			line.append(" | hold_sites:");
+			SITES.forEach((site, n) -> line.append(' ').append(site).append('=').append(n.getAndSet(0)));
 		}
 		line.append(" |");
 		for (final Step step : Step.values()) {
@@ -702,8 +834,10 @@ public final class PerfStats {
 						.append(String.format(Locale.ROOT, "%.1f", WORST_SECTIONS[i] / 1e6));
 			}
 		}
+		if (simThreadSeen) {
+			appendSimThread(line, frames);
+		}
 		Gdx.app.log("PERF", line.toString());
-		record(line.toString());
 		frames = 0;
 		frameTotal = 0;
 		worstFrame = 0;

@@ -85,7 +85,7 @@ public final class LanHeadless {
 	private boolean slotRequested;
 	private boolean computersSet;
 	private boolean startRequested;
-	private int expectedComputers;
+	private int[] computerSeats;
 	private final List<long[]> faultSchedule = new ArrayList<long[]>();
 	private int nextFault;
 	private List<CReplay.Command> feed;
@@ -109,6 +109,8 @@ public final class LanHeadless {
 	private int chatAt = -1;
 	private String chatText = "";
 	private boolean resultLogged;
+	private boolean slotsClosed;
+	private int dumpAt = Integer.getInteger("warsmash.lan.dump", -1);
 	private volatile long catchUpSince;
 
 	public static boolean requested() {
@@ -249,13 +251,14 @@ public final class LanHeadless {
 			hc.map = details.info;
 			hc.maxSlots = details.playerSlots;
 			hc.playerMask = details.playerMask;
+			hc.seats = details.seats;
 			final String hostPort = System.getProperty("warsmash.lan.host");
 			hc.port = hostPort.isEmpty() ? LanProtocol.DEFAULT_PORT : Integer.parseInt(hostPort);
 			this.session.setAnnounce("1".equals(System.getProperty("warsmash.lan.announce")));
 			port = this.session.openHost(hc);
 			Log.warn("LAN: hosting on port " + port);
 			if (this.computerSlots != null) {
-				this.expectedComputers = this.computerSlots.split(",").length;
+				this.computerSeats = seatsOf(this.computerSlots);
 			}
 		}
 		else {
@@ -439,7 +442,7 @@ public final class LanHeadless {
 		public void onPromoted(final LanHost host) {
 			Log.warn("LAN: this player took the game over as its host");
 			LanHeadless.this.hosting = true;
-			LanHeadless.this.expectedComputers = -1;
+			LanHeadless.this.computerSeats = null;
 		}
 
 		@Override
@@ -491,6 +494,34 @@ public final class LanHeadless {
 		}
 	}
 
+	private static int[] seatsOf(final String computerSlots) {
+		final String[] parts = computerSlots.split(",");
+		final int[] seats = new int[parts.length];
+		for (int i = 0; i < parts.length; i++) {
+			seats[i] = Integer.parseInt(parts[i].split(":")[0].trim());
+		}
+		return seats;
+	}
+
+	/**
+	 * Whether every seat asked to be a computer has been answered: it is one, or the lobby keeps it as it is (a human
+	 * sits in it, the map fixes its controller, there is no such seat), so that waiting longer changes nothing.
+	 */
+	static boolean computersSettled(final List<SlotInfo> slots, final int[] seats) {
+		for (final int seat : seats) {
+			if (seat >= slots.size()) {
+				continue;
+			}
+			final SlotInfo slot = slots.get(seat);
+			final boolean kept = (slot.kind == LanProtocol.SLOT_HUMAN)
+					|| ((slot.fixed & SlotInfo.FIXED_CONTROLLER) != 0);
+			if ((slot.kind != LanProtocol.SLOT_COMPUTER) && !kept) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	private void lobbyChanged(final LanMessages.LobbyState lobby) {
 		final LanClient client = this.session.client();
 		final int me = client.participantId();
@@ -518,10 +549,22 @@ public final class LanHeadless {
 		if (!this.slotRequested) {
 			this.slotRequested = true;
 			final int defaultRace = this.hosting ? 1 : 2;
-			client.slotRequest(mine.index, Integer.getInteger("warsmash.lan.race", defaultRace),
-					Integer.getInteger("warsmash.lan.team", mine.team),
-					Integer.getInteger("warsmash.lan.color", mine.color), 100);
+			final int seat = Integer.getInteger("warsmash.lan.seat", mine.index);
+			final SlotInfo target = seat < lobby.slots.size() ? lobby.slots.get(seat) : mine;
+			client.slotRequest(seat, Integer.getInteger("warsmash.lan.race", defaultRace),
+					Integer.getInteger("warsmash.lan.team", target.team),
+					Integer.getInteger("warsmash.lan.color", target.color), 100);
 			return;
+		}
+		if (this.hosting && !this.slotsClosed) {
+			this.slotsClosed = true;
+			final String closed = System.getProperty("warsmash.lan.close", "");
+			if (!closed.isEmpty()) {
+				for (final String slot : closed.split(",")) {
+					client.hostSlot(Integer.parseInt(slot.trim()), LanProtocol.ACTION_CLOSE, 0);
+				}
+				return;
+			}
 		}
 		if (this.hosting && !this.computersSet) {
 			this.computersSet = true;
@@ -529,8 +572,8 @@ public final class LanHeadless {
 				for (final String slot : this.computerSlots.split(",")) {
 					client.hostSlot(Integer.parseInt(slot.split(":")[0].trim()), LanProtocol.ACTION_COMPUTER, 1);
 				}
+				return;
 			}
-			return;
 		}
 		if (!mine.ready) {
 			client.setReady(true);
@@ -563,7 +606,7 @@ public final class LanHeadless {
 			return;
 		}
 		if (this.hosting && !this.startRequested && (humanSlots == this.humans) && (readyHumans == humanSlots)
-				&& (this.expectedComputers < 0 || computers == this.expectedComputers)
+				&& (this.computerSeats == null || computersSettled(lobby.slots, this.computerSeats))
 				&& (this.lobbyQuit == 0 || System.getProperty("warsmash.lan.host") == null)) {
 			this.startRequested = true;
 			Log.warn("LAN: starting with " + humanSlots + " players and " + computers + " computers");
@@ -611,6 +654,42 @@ public final class LanHeadless {
 		}
 	}
 
+	private void dumpAllies(final com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation simulation) {
+		final int me = this.start.viewSlot();
+		final StringBuilder allies = new StringBuilder();
+		for (int j = 0; j < 12; j++) {
+			if ((j != me) && simulation.getPlayer(me).hasAlliance(j,
+					com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceType.PASSIVE)) {
+				allies.append(' ').append(j);
+			}
+		}
+		Log.warn("LAN: player " + me + " is allied with" + (allies.length() == 0 ? " nobody" : allies.toString()));
+	}
+
+	private void dumpPlayers(final int tick) {
+		final com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation simulation = this.start.turnManager()
+				.simulation();
+		Log.warn("LAN: dump at step " + tick + ", local slot " + this.start.localSlot() + ", view slot "
+				+ this.start.viewSlot());
+		for (int i = 0; i < 12; i++) {
+			final com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer player = simulation.getPlayer(i);
+			int units = 0;
+			int heroes = 0;
+			for (final com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit unit : simulation.getUnits()) {
+				if (unit.getPlayerIndex() == i) {
+					units++;
+					if (unit.getHeroData() != null) {
+						heroes++;
+					}
+				}
+			}
+			Log.warn("LAN: player " + i + " controller " + player.getController() + " slot "
+					+ player.getSlotState() + " team " + player.getTeam() + " gold " + player.getGold() + " units "
+					+ units + " heroes " + heroes + " name " + player.getName());
+		}
+		dumpAllies(simulation);
+	}
+
 	private void onPausedFrame() {
 		final long now = System.currentTimeMillis();
 		if (this.pausedSince == 0) {
@@ -625,6 +704,10 @@ public final class LanHeadless {
 
 	private void onStep(final int tick) {
 		this.ticks = tick;
+		if ((this.dumpAt >= 0) && (tick >= this.dumpAt)) {
+			this.dumpAt = -1;
+			dumpPlayers(tick);
+		}
 		if (this.pausedSince != 0) {
 			Log.warn("LAN: the game runs again at step " + tick);
 			this.pausedSince = 0;

@@ -8,6 +8,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting
 public class CAbilityProjectile extends CProjectile {
 	private final CAbilityProjectileListener projectileListener;
 	private boolean spellMissile;
+	private int spellHitEvents = 1;
 
 	public CAbilityProjectile(final float x, final float y, final float speed, final AbilityTarget target,
 			boolean homingEnabled, final CUnit source, final CAbilityProjectileListener projectileListener) {
@@ -24,6 +25,11 @@ public class CAbilityProjectile extends CProjectile {
 		this.spellMissile = spellMissile;
 	}
 
+	/** How many damaged events (with no damage) the spell raises on the enemy it lands on. */
+	public void setSpellHitEvents(final int spellHitEvents) {
+		this.spellHitEvents = spellHitEvents;
+	}
+
 	@Override
 	protected void onHitTarget(CSimulation game) {
 		final boolean targetGone = isTargetGone(game);
@@ -35,7 +41,9 @@ public class CAbilityProjectile extends CProjectile {
 		if (this.spellMissile && (targetUnit != null) && !targetGone && (getSource() != null)
 				&& !getSource().isRemovedFromGame() && !game.isRemovalPending(getSource())
 				&& (targetUnit.getPlayerIndex() != getSource().getPlayerIndex())) {
-			targetUnit.fireSpellHitEvent(game, getSource());
+			for (int i = 0; i < this.spellHitEvents; i++) {
+				targetUnit.fireSpellHitEvent(game, getSource());
+			}
 		}
 		projectileListener.onHit(game, this, getTarget());
 		if ((targetUnit != null) && !targetGone) {

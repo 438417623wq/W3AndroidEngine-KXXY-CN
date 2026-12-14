@@ -6,6 +6,14 @@
 			"castlessNoTarget": {
 				"type": "rawBoolean",
 				"value": "true"
+			},
+			"castlessStopsLooking": {
+				"type": "rawBoolean",
+				"value": "true"
+			},
+			"castlessStopsOrder": {
+				"type": "rawBoolean",
+				"value": "true"
 			}
 		},
 		"overrideFields": {
@@ -188,6 +196,10 @@
 				"value": "true"
 			},
 			"castlessNoTarget": {
+				"type": "rawBoolean",
+				"value": "true"
+			},
+			"castlessStopsOrder": {
 				"type": "rawBoolean",
 				"value": "true"
 			}
@@ -1068,6 +1080,14 @@
 		"type": "NORMAL_NOTARGET",
 		"displayFields": {
 			"castlessNoTarget": {
+				"type": "rawBoolean",
+				"value": "true"
+			},
+			"castlessStopsLooking": {
+				"type": "rawBoolean",
+				"value": "true"
+			},
+			"castlessStopsOrder": {
 				"type": "rawBoolean",
 				"value": "true"
 			},

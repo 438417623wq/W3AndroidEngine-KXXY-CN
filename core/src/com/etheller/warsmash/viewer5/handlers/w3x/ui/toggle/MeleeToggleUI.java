@@ -363,8 +363,8 @@ public class MeleeToggleUI implements WarsmashUI {
 	}
 
 	@Override
-	public void screenToWorld(final int screenX, final int screenY, final float[] out) {
-		this.meleeUI.screenToWorld(screenX, screenY, out);
+	public boolean screenToWorld(final int screenX, final int screenY, final float[] out) {
+		return this.meleeUI.screenToWorld(screenX, screenY, out);
 	}
 
 	@Override

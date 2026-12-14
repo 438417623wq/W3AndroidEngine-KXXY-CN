@@ -16,20 +16,32 @@ public abstract class Node extends GenericNode {
 	// instances kept one each.
 	private static final Matrix4 localMatrixHeap = new Matrix4();
 
+	/**
+	 * What the world transform of a node that has not been placed yet is, and the pivot of every node of this kind:
+	 * nothing writes to these, so tens of thousands of model instances that were never in view share one set instead
+	 * of each holding six objects of its own, see {@link #ownWorld()}.
+	 */
+	private static final Vector3 NO_PIVOT = new Vector3();
+	private static final Vector3 UNPLACED_LOCATION = new Vector3();
+	private static final Quaternion UNPLACED_ROTATION = new Quaternion();
+	private static final Vector3 UNPLACED_SCALE = new Vector3(1, 1, 1);
+	private static final Matrix4 UNPLACED_MATRIX = new Matrix4();
+
+	/** Read only until the node is first placed (an unplaced one reads as the origin, turned and scaled by nothing). */
 	public Vector3 worldLocation;
 	public Quaternion worldRotation;
 	public Vector3 worldScale;
 	public Matrix4 worldMatrix;
 
 	public Node() {
-		this.pivot = new Vector3();
+		this.pivot = NO_PIVOT;
 		this.localLocation = new Vector3();
 		this.localRotation = new Quaternion();
 		this.localScale = new Vector3(1, 1, 1);
-		this.worldLocation = new Vector3();
-		this.worldRotation = new Quaternion();
-		this.worldScale = new Vector3(1, 1, 1);
-		this.worldMatrix = new Matrix4();
+		this.worldLocation = UNPLACED_LOCATION;
+		this.worldRotation = UNPLACED_ROTATION;
+		this.worldScale = UNPLACED_SCALE;
+		this.worldMatrix = UNPLACED_MATRIX;
 		this.parent = null;
 		this.dontInheritTranslation = false;
 		this.dontInheritRotation = false;
@@ -236,6 +248,7 @@ public abstract class Node extends GenericNode {
 
 		if (dirty) {
 			this.dirty = false;
+			ownWorld();
 			final float[] previous = previousWorldHeap;
 			RenderMathUtils.copy(this.worldMatrix.val, 0, previous, 0, 16);
 			previous[16] = this.worldRotation.x;
@@ -313,11 +326,22 @@ public abstract class Node extends GenericNode {
 			}
 		}
 
-		// World location
-		this.worldLocation.x = this.worldMatrix.val[Matrix4.M03];
-		this.worldLocation.y = this.worldMatrix.val[Matrix4.M13];
-		this.worldLocation.z = this.worldMatrix.val[Matrix4.M23];
+		// World location; the one of a node that was never placed is the origin already
+		if (this.worldLocation != UNPLACED_LOCATION) {
+			this.worldLocation.x = this.worldMatrix.val[Matrix4.M03];
+			this.worldLocation.y = this.worldMatrix.val[Matrix4.M13];
+			this.worldLocation.z = this.worldMatrix.val[Matrix4.M23];
+		}
+	}
 
+	/** Gives the node its own world transform, with the values the shared one has, before the first one is worked out. */
+	private void ownWorld() {
+		if (this.worldLocation == UNPLACED_LOCATION) {
+			this.worldLocation = new Vector3();
+			this.worldRotation = new Quaternion();
+			this.worldScale = new Vector3(1, 1, 1);
+			this.worldMatrix = new Matrix4();
+		}
 	}
 
 	private boolean sameWorldTransform(final float[] previous) {

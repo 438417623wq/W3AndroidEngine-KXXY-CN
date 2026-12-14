@@ -89,6 +89,7 @@ public class CUnitData {
 	private static final String PROPULSION_WINDOW = "propWin"; // replaced from 'uprw'
 	private static final String TURN_RATE = "turnRate"; // replaced from 'umvr'
 	private static final String ORIENTATION_INTERPOLATION = "orientInterp"; // replaced from 'uori'
+	private static final String CARGO_SIZE = "cargoSize"; // replaced from 'ucar'
 	private static final String IS_BLDG = "isbldg"; // replaced from 'ubdg'
 	private static final String UNIT_SHADOW = "unitShadow"; // replaced from 'ushu'
 	private static final String UBER_SPLAT = "uberSplat"; // replaced from 'uubs'
@@ -810,6 +811,7 @@ public class CUnitData {
 		unitTypeInstance.setHideHeroMinimap(unitType.getFieldAsBoolean(HIDE_HERO_MINIMAP, 0));
 		unitTypeInstance.setHideHeroDeathMsg(unitType.getFieldAsBoolean(HIDE_HERO_DEATH_MSG, 0));
 		unitTypeInstance.setOrientationInterpolation(unitType.getFieldAsInteger(ORIENTATION_INTERPOLATION, 0));
+		unitTypeInstance.setCargoSize(unitType.getFieldAsInteger(CARGO_SIZE, 0));
 		unitTypeInstance.setStock(stockMaxOf(unitType),
 				unitType.getFieldAsInteger(STOCK_REPLENISH_INTERVAL, 0),
 				unitType.getFieldAsInteger(STOCK_START_DELAY, 0), unitType.getFieldAsInteger(STOCK_INITIAL, 0));

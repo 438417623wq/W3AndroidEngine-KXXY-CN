@@ -359,7 +359,7 @@ final class CustomMapNatives {
 
 	private void registerItemsAndDestructables() {
 		add("SetItemPlayer", (arguments, globalScope, triggerScope) -> {
-			final CItem item = object(arguments, 0);
+			final CItem item = CommonNatives.<CItem>inGame(object(arguments, 0));
 			final CPlayer player = object(arguments, 1);
 			if ((item != null) && (player != null)) {
 				item.setPlayerIndex(player.getId());
@@ -367,11 +367,11 @@ final class CustomMapNatives {
 			return null;
 		});
 		add("GetDestructableName", (arguments, globalScope, triggerScope) -> {
-			final CDestructable dest = object(arguments, 0);
+			final CDestructable dest = CommonNatives.<CDestructable>inGame(object(arguments, 0));
 			return StringJassValue.of(dest == null ? "" : dest.getDestType().getName());
 		});
 		add("IsDestructableInvulnerable", (arguments, globalScope, triggerScope) -> {
-			final CDestructable dest = object(arguments, 0);
+			final CDestructable dest = CommonNatives.<CDestructable>inGame(object(arguments, 0));
 			return BooleanJassValue.of((dest != null) && dest.isInvulnerable());
 		});
 	}

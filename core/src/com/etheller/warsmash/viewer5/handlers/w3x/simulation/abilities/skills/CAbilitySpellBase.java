@@ -314,6 +314,11 @@ public abstract class CAbilitySpellBase extends AbstractGenericSingleIconNoSmart
 		return true;
 	}
 
+	/** Whether a cast of this ability raises the spell events; Shadowmeld raises none (measured on 1.29). */
+	public boolean firesSpellEvents() {
+		return true;
+	}
+
 	/**
 	 * Whether the "Cast" field holds the caster between the channel and cast events (generic spells ignore it).
 	 */

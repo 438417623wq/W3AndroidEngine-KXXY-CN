@@ -353,8 +353,9 @@ public abstract class CAbilityAbilityBuilderGenericActive extends AbstractGeneri
 		GameObject editorData = (GameObject) localStore.get(ABLocalStoreKeys.ABILITYEDITORDATA);
 		final int requiredLevel = editorData.getFieldAsInteger(AbilityFields.REQUIRED_LEVEL, 0);
 		this.targetsAllowed = levelDataLevel.getTargetsAllowed();
+		// Measured: an item Purge (neither a magic nor a physical spell) is cast on Spell Breakers and Dryads.
 		if ((requiredLevel < 6 || game.getGameplayConstants().isMagicImmuneResistsUltimates()) && !isPhysical()
-				&& !isUniversal()) {
+				&& !isUniversal() && isMagic()) {
 			this.targetsAllowed.add(CTargetType.NON_MAGIC_IMMUNE);
 			if (isDispel()) {
 				this.targetsAllowed.add(CTargetType.LIMITED_MAGIC_IMMUNE);
@@ -690,7 +691,11 @@ public abstract class CAbilityAbilityBuilderGenericActive extends AbstractGeneri
 	}
 
 	protected ABBehavior createRangedBehavior(CUnit unit) {
-		ABBehavior beh = new CBehaviorAbilityBuilderBase(unit, localStore, this);
+		CBehaviorAbilityBuilderBase beh = new CBehaviorAbilityBuilderBase(unit, localStore, this);
+		if ((this.config.getDisplayFields() != null) && (this.config.getDisplayFields().getEffectAtCastStart() != null)
+				&& this.config.getDisplayFields().getEffectAtCastStart().callback(null, unit, localStore, castId)) {
+			beh.setEffectAtCastStart(true);
+		}
 		if (this.item != null
 				|| (this.config.getDisplayFields() != null && this.config.getDisplayFields().getInstantCast() != null
 						&& this.config.getDisplayFields().getInstantCast().callback(null, unit, localStore, castId))) {

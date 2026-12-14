@@ -22,6 +22,8 @@ public class CAbilityEnsnare extends CAbilityTargetSpellBase {
 	// Measured on 1.29: the net lands on a beat of 0.1 s counted from the cast (the last beat before it would arrive;
 	// a target under 150 away is netted at once), not at the moment it arrives.
 	private static final double MISSILE_BEAT = 0.1;
+	// Measured on 1.29: the net raises the damaged event of the unit it lands on twice, both with no damage.
+	public static final int SPELL_HIT_EVENTS = 2;
 
 	private float airUnitLowerDuration;
 	private float airUnitHeight;
@@ -96,7 +98,7 @@ public class CAbilityEnsnare extends CAbilityTargetSpellBase {
 												CAbilityEnsnare.this.airUnitLowerDuration));
 							}
 						}
-					}, MISSILE_BEAT);
+					}, MISSILE_BEAT, SPELL_HIT_EVENTS);
 		}
 		return false;
 	}

@@ -321,17 +321,24 @@ final class AITowns {
 		return strongestEnemyNear(ai, ai.pendingExpansion.getX(), ai.pendingExpansion.getY(), 1000f);
 	}
 
+	private static float campDistance(final float x, final float y, final CUnit unit) {
+		if (unit.isGuarding()) {
+			return distance(x, y, unit.getGuardX(), unit.getGuardY());
+		}
+		return distance(x, y, unit.getX(), unit.getY());
+	}
+
 	private static CUnit strongestEnemyNear(final AIController ai, final float x, final float y,
 			final float radius) {
 		CUnit best = null;
 		for (final CUnit unit : ai.simulation.getUnits()) {
-			if (ai.isEnemy(unit) && (distance(x, y, unit.getX(), unit.getY()) < radius)) {
+			// A creep belongs to its camp: one drawn away from its spot still counts for the expansion its spot is near.
+			if (ai.isEnemy(unit) && (campDistance(x, y, unit) < radius)) {
 				// Measured: of equal ones the nearest to the expansion, whichever came first.
 				final int level = unit.getUnitType().getLevel();
 				if ((best == null) || (level > best.getUnitType().getLevel())
 						|| ((level == best.getUnitType().getLevel())
-								&& (distance(x, y, unit.getX(), unit.getY()) < distance(x, y, best.getX(),
-										best.getY())))) {
+								&& (campDistance(x, y, unit) < campDistance(x, y, best)))) {
 					best = unit;
 				}
 			}

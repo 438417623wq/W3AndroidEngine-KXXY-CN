@@ -8,6 +8,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 import com.etheller.warsmash.parsers.fdf.GameUI;
+import com.etheller.warsmash.util.InputLatencyProbe;
 import com.etheller.warsmash.util.RenderMathUtils;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.util.WarsmashConstants;
@@ -27,6 +28,9 @@ import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid.Moveme
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.AbilityDataUI;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.commandbuttons.CommandButtonListener;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.commandbuttons.CommandCardPopulatingAbilityVisitor;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.Extrapolator;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.PresentationClock;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.UnitFrameState;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
@@ -45,6 +49,9 @@ public class RenderUnit implements RenderWidget {
 	public static final Color DEFAULT = new Color(1, 1, 1, 1);
 	public static final Quaternion tempQuat = new Quaternion();
 	private static final float[] heapZ = new float[3];
+	// Where the unit shows after the presentation clock ran past the newest frame is corrected over a few frames.
+	private static final float CORRECTION_DECAY = 0.6f;
+	private static final float MAX_CORRECTION = 256f;
 	public MdxComplexInstance instance;
 	public final float[] location = new float[3];
 	// How fast the simulated position itself moved over the last simulation steps, for what a script slides or throws
@@ -71,6 +78,11 @@ public class RenderUnit implements RenderWidget {
 	public SplatMover selectionCircle;
 	public SplatMover selectionPreviewHighlight;
 
+	/** Applies the script's animation speed to this unit's render-side animation listener. */
+	public void setAnimationTimeScale(final float timeScale) {
+		this.unitAnimationListenerImpl.setAnimationTimeScale(timeScale);
+	}
+
 	private float facing;
 
 	private boolean swimming;
@@ -89,12 +101,16 @@ public class RenderUnit implements RenderWidget {
 	private boolean corpse;
 	private boolean boneCorpse;
 	private boolean building;
+	private boolean frameAboveWater;
 	private RenderUnitType typeData;
 	public MdxModel specialArtModel;
 	public SplatMover uberSplat;
 	private boolean decalsRemovedWhileHidden;
 	private SplatMover hiddenUberSplat;
 	private boolean buildingShadowHidden;
+	// The model was replaced while the unit was out of sight: its new instance starts shown, but the shadow and
+	// selection circle are still hidden.
+	private boolean swappedWhileHidden;
 	private boolean shownToLocalPlayer;
 	private RenderFogGhost fogGhost;
 	private int shownTeamColor;
@@ -102,11 +118,37 @@ public class RenderUnit implements RenderWidget {
 	private RenderUnit preferredSelectionReplacement;
 	private float[] currentColor = { 1, 1, 1, 1 };
 
+	// With a presentation clock the unit is shown from the frames of the game, never from the live simulation unit.
+	private int handleId;
+	private int serial;
+	private final MovementType[] movementTypes = MovementType.values();
+	private boolean frameMode;
+	private boolean havePose;
+	private final Extrapolator.UnitPose pose = new Extrapolator.UnitPose();
+	private float poseX;
+	private float poseY;
+	private float poseFacing;
+	private boolean poseDead;
+	private int frameLandmark = LANDMARK_NONE;
+	private boolean frameMinimapIconHidden;
+	private boolean frameUsesAltMinimapIcon;
+	private int frameTeamPlayer;
+	private int frameTeamRelation;
+	private boolean fadeActive;
+	private float fadeRemaining;
+	private float fadeTimeout;
+	private boolean extrapolatedBefore;
+	private float correctionX;
+	private float correctionY;
+
 	public RenderUnit(final War3MapViewer map, final float x, final float y, final float z, final int playerIndex,
 			final CUnit simulationUnit, final RenderUnitType typeData, final BuildingShadow buildingShadow,
 			final float selectionCircleScaleFactor, final float animationWalkSpeed, final float animationRunSpeed,
 			final float scalingValue) {
 		this.simulationUnit = simulationUnit;
+		this.handleId = simulationUnit.getHandleId();
+		this.serial = simulationUnit.getCreationSerial();
+		this.frameMode = map.getPresentation() != null;
 		resetRenderUnit(map, x, y, z, playerIndex, simulationUnit, typeData, true, buildingShadow,
 				selectionCircleScaleFactor, animationWalkSpeed, animationRunSpeed, scalingValue);
 
@@ -130,6 +172,7 @@ public class RenderUnit implements RenderWidget {
 		}
 		this.buildingShadowInstance = buildingShadow;
 		if (this.instance != null) {
+			this.swappedWhileHidden = this.instance.hidden();
 			this.instance.detach();
 		}
 		final MdxComplexInstance instance = (MdxComplexInstance) typeData.getModel().addWaitingInstance();
@@ -147,7 +190,7 @@ public class RenderUnit implements RenderWidget {
 		instance.setTeamColor(this.playerIndex);
 		instance.setScene(map.worldScene);
 		this.unitAnimationListenerImpl = new UnitAnimationListenerImpl(instance, animationWalkSpeed, animationRunSpeed);
-		simulationUnit.setUnitAnimationListener(this.unitAnimationListenerImpl);
+		map.setSimulationAnimationListener(simulationUnit, this.unitAnimationListenerImpl);
 
 		if (typeData != null) {
 			boolean changedAnimProps = false;
@@ -159,6 +202,7 @@ public class RenderUnit implements RenderWidget {
 			if (changedAnimProps) {
 				this.unitAnimationListenerImpl.forceResetCurrentAnimation();
 			}
+			map.simulationAnimationTagsReady(simulationUnit, this.unitAnimationListenerImpl);
 
 			heapZ[2] = simulationUnit.getFlyHeight();
 			this.location[2] += heapZ[2];
@@ -214,15 +258,54 @@ public class RenderUnit implements RenderWidget {
 
 	@Override
 	public void updateAnimations(final War3MapViewer map) {
-		final int teamColor = map.getAllyColorFilter().worldColor(map.simulation, map.getLocalPlayerIndex(),
-				this.simulationUnit.getFakePlayerIndex(), this.playerIndex);
+		final PresentationClock clock = map.getPresentation();
+		final boolean fromFrame = clock != null;
+		final UnitFrameState frameState;
+		final int frameRow;
+		final int frameFlags;
+		final int teamColor;
+		if (fromFrame) {
+			this.frameMode = true;
+			this.havePose = Extrapolator.sampleUnit(clock, this.handleId, this.serial, this.pose);
+			if (!this.havePose) {
+				// no frame has the unit yet, it shows once one has
+				this.instance.hide();
+				return;
+			}
+			frameState = this.pose.state;
+			frameRow = this.pose.row;
+			frameFlags = frameState.flags[frameRow];
+			this.poseX = this.pose.x;
+			this.poseY = this.pose.y;
+			this.poseFacing = this.pose.facing;
+			this.poseDead = (frameFlags & UnitFrameState.DEAD) != 0;
+			this.frameTeamPlayer = frameState.teamPlayer[frameRow];
+			this.frameTeamRelation = frameState.relation[frameRow];
+			this.frameLandmark = frameState.landmark[frameRow];
+			this.frameMinimapIconHidden = (frameFlags & UnitFrameState.HIDE_MINIMAP_ICON) != 0;
+			this.frameAboveWater = (frameFlags & UnitFrameState.ABOVE_WATER) != 0;
+			this.frameUsesAltMinimapIcon = (frameFlags & UnitFrameState.ALT_MINIMAP_ICON) != 0;
+			this.fadeActive = (frameFlags & UnitFrameState.FADING) != 0;
+			this.fadeRemaining = this.pose.fadeRemaining;
+			this.fadeTimeout = frameState.fadeTimeout[frameRow];
+			teamColor = map.getAllyColorFilter().worldColorOfRelation(this.frameTeamRelation, this.playerIndex);
+		}
+		else {
+			frameState = null;
+			frameRow = -1;
+			frameFlags = 0;
+			teamColor = map.getAllyColorFilter().worldColor(map.simulation, map.getLocalPlayerIndex(),
+					this.simulationUnit.getFakePlayerIndex(), this.playerIndex);
+		}
 		if (teamColor != this.shownTeamColor) {
 			this.shownTeamColor = teamColor;
 			this.instance.setTeamColor(teamColor);
 		}
-		this.instance.teamGlowHidden = !this.simulationUnit.isTeamGlowShown();
-		final boolean wasHidden = this.instance.hidden();
-		final boolean removed = this.simulationUnit.isHidden();
+		this.instance.teamGlowHidden = !(fromFrame ? (frameFlags & UnitFrameState.TEAM_GLOW) != 0
+				: this.simulationUnit.isTeamGlowShown());
+		final boolean wasHidden = this.instance.hidden() || this.swappedWhileHidden;
+		this.swappedWhileHidden = false;
+		final boolean removed = fromFrame ? (frameFlags & UnitFrameState.HIDDEN) != 0 : this.simulationUnit.isHidden();
 		if (removed != this.decalsRemovedWhileHidden) {
 			// A hidden building (a gold mine under a Haunted Gold Mine or Entangled Gold Mine) takes its ground
 			// texture and building shadow with it; fog alone keeps them, as for any remembered building.
@@ -230,16 +313,18 @@ public class RenderUnit implements RenderWidget {
 			if (removed) {
 				removeBuildingDecalSplats(map);
 			}
-			else if (this.building && !this.simulationUnit.isDead()) {
+			else if (this.building && !simulationDead()) {
 				createBuildingDecalSplats(map);
 			}
 		}
-		if (this.simulationUnit.isHidden() || !isShownToLocalPlayer(map)) {
+		if (removed || !isShownToLocalPlayer(map, fromFrame, frameFlags)) {
 			if (this.shownToLocalPlayer) {
 				this.shownToLocalPlayer = false;
-				if (!this.dead && (this.fogGhost == null) && !this.simulationUnit.isHidden()
-						&& this.simulationUnit.isBuilding()
-						&& (this.simulationUnit.getPlayerIndex() != map.getLocalPlayerIndex())) {
+				if (!this.dead && (this.fogGhost == null) && !removed
+						&& (fromFrame ? (frameFlags & UnitFrameState.BUILDING) != 0
+								: this.simulationUnit.isBuilding())
+						&& ((fromFrame ? frameState.owner[frameRow] : this.simulationUnit.getPlayerIndex()) != map
+								.getLocalPlayerIndex())) {
 					this.fogGhost = map.addFogGhost(this);
 				}
 			}
@@ -276,57 +361,63 @@ public class RenderUnit implements RenderWidget {
 		}
 		final float prevX = this.location[0];
 		final float prevY = this.location[1];
-		final float simulationX = this.simulationUnit.getX();
-		final float simulationY = this.simulationUnit.getY();
-		final float deltaTime = map.isGamePaused() ? 0 : Gdx.graphics.getDeltaTime();
-		final float simDx = simulationX - this.location[0];
-		final float simDy = simulationY - this.location[1];
-		final float distanceToSimulation = (float) Math.sqrt((simDx * simDx) + (simDy * simDy));
-		final int tick = map.simulation.getGameTurnTick();
-		if (this.lastSimTick < 0) {
-			this.lastSimX = simulationX;
-			this.lastSimY = simulationY;
-			this.lastSimTick = tick;
+		final float deltaTime = Gdx.graphics.getDeltaTime();
+		if (fromFrame) {
+			placeFromFrame();
 		}
-		else if (tick != this.lastSimTick) {
-			final float moveX = simulationX - this.lastSimX;
-			final float moveY = simulationY - this.lastSimY;
-			final int steps = Math.abs(tick - this.lastSimTick);
-			this.simRate = (float) Math.sqrt((moveX * moveX) + (moveY * moveY))
-					/ (steps * WarsmashConstants.SIMULATION_STEP_TIME);
-			this.lastSimX = simulationX;
-			this.lastSimY = simulationY;
-			this.lastSimTick = tick;
-		}
-		// A unit a script moves (SetUnitX/Y, a projectile dummy with a low move speed) is shown following the
-		// simulation at the rate it really moves, not at the speed it could walk; avoid 1.25x overshoot that causes
-		// periodic 20Hz stop-and-go jitter at high speeds.
-		final float baseRate = Math.max(this.simulationUnit.getSpeed(), this.simRate);
-		final float singleStepDist = baseRate * WarsmashConstants.SIMULATION_STEP_TIME * 1.2f;
-		final float excess = Math.max(0f, distanceToSimulation - singleStepDist);
-		final float speedDelta = (baseRate * deltaTime) + (excess * Math.min(1f, deltaTime * 10f));
-		if ((distanceToSimulation > speedDelta) && (deltaTime < 1.0)) {
-			// The 1.0 here says that after 1 second of lag, units just teleport to show
-			// where they actually are
-			this.location[0] += (speedDelta * simDx) / distanceToSimulation;
-			this.location[1] += (speedDelta * simDy) / distanceToSimulation;
-		} else {
-			this.location[0] = simulationX;
-			this.location[1] = simulationY;
+		else {
+			final float simulationX = this.simulationUnit.getX();
+			final float simulationY = this.simulationUnit.getY();
+			final float simDx = simulationX - this.location[0];
+			final float simDy = simulationY - this.location[1];
+			final float distanceToSimulation = (float) Math.sqrt((simDx * simDx) + (simDy * simDy));
+			final int tick = map.simulation.getGameTurnTick();
+			if (this.lastSimTick < 0) {
+				this.lastSimX = simulationX;
+				this.lastSimY = simulationY;
+				this.lastSimTick = tick;
+			}
+			else if (tick != this.lastSimTick) {
+				final float moveX = simulationX - this.lastSimX;
+				final float moveY = simulationY - this.lastSimY;
+				final int steps = Math.abs(tick - this.lastSimTick);
+				this.simRate = (float) Math.sqrt((moveX * moveX) + (moveY * moveY))
+						/ (steps * WarsmashConstants.SIMULATION_STEP_TIME);
+				this.lastSimX = simulationX;
+				this.lastSimY = simulationY;
+				this.lastSimTick = tick;
+			}
+			// A unit a script moves (SetUnitX/Y, a projectile dummy with a low move speed) is shown following the
+			// simulation at the rate it really moves, not at the speed it could walk.
+			final int speed = this.simulationUnit.getSpeed();
+			final float speedDelta = Math.max(speed, this.simRate * 1.25f) * deltaTime;
+			if ((distanceToSimulation > speedDelta) && (deltaTime < 1.0)) {
+				// The 1.0 here says that after 1 second of lag, units just teleport to show
+				// where they actually are
+				this.location[0] += (speedDelta * simDx) / distanceToSimulation;
+				this.location[1] += (speedDelta * simDy) / distanceToSimulation;
+			} else {
+				this.location[0] = simulationX;
+				this.location[1] = simulationY;
+			}
 		}
 		final float dx = this.location[0] - prevX;
 		final float dy = this.location[1] - prevY;
 		final float groundHeight;
 		// Turning off pathing or collision, or holding a unit in place, does not change how it is carried: a ship
 		// keeps floating and a flier keeps flying.
-		final MovementType movementType = this.simulationUnit.getUnitType().getMovementType();
-		final boolean flying = (movementType == MovementType.FLY) && (this.simulationUnit.getFlyHeight() > 0);
+		final MovementType movementType = fromFrame ? this.movementTypes[frameState.movementType[frameRow]]
+				: this.simulationUnit.getUnitType().getMovementType();
+		final boolean flying = (movementType == MovementType.FLY)
+				&& ((fromFrame ? this.pose.z : this.simulationUnit.getFlyHeight()) > 0);
 		final short terrainPathing = map.terrain.pathingGrid.getPathing(this.location[0], this.location[1]);
 		boolean swimming = (movementType == MovementType.AMPHIBIOUS)
 				&& PathingGrid.isPathingFlag(terrainPathing, PathingGrid.PathingType.SWIMMABLE)
 				&& !PathingGrid.isPathingFlag(terrainPathing, PathingGrid.PathingType.WALKABLE);
-		final boolean invisible = (this.simulationUnit.getInvisLevels() & 1) > 0;
-		final boolean working = this.simulationUnit.getBuildQueueTypes()[0] != null;
+		final boolean invisible = ((fromFrame ? frameState.invisLevels[frameRow] : this.simulationUnit.getInvisLevels())
+				& 1) > 0;
+		final boolean working = fromFrame ? (frameFlags & UnitFrameState.BUSY) != 0
+				: this.simulationUnit.getBuildQueueTypes()[0] != null;
 		final float groundHeightTerrain = map.terrain.getGroundHeight(this.location[0], this.location[1]);
 		float groundHeightTerrainAndWater;
 		MdxComplexInstance currentWalkableUnder;
@@ -389,11 +480,13 @@ public class RenderUnit implements RenderWidget {
 		} else if (!invisible && this.invisible) {
 			// show instantly
 			colorNeedsUpdate = true;
-		} else if ((this.simulationUnit.getFadeTimer() != null) && this.simulationUnit.getFadeTimer().isRunning()) {
+		} else if (fromFrame ? this.fadeActive
+				: (this.simulationUnit.getFadeTimer() != null) && this.simulationUnit.getFadeTimer().isRunning()) {
 			colorNeedsUpdate = true;
 		}
-		final boolean illusionTint = this.simulationUnit.isIllusion() && map.simulation
-				.getPlayer(map.getLocalPlayerIndex()).hasAlliance(this.simulationUnit.getPlayerIndex(), CAllianceType.PASSIVE);
+		final boolean illusionTint = fromFrame ? (frameFlags & UnitFrameState.ILLUSION_ALLY) != 0
+				: this.simulationUnit.isIllusion() && map.simulation.getPlayer(map.getLocalPlayerIndex())
+						.hasAlliance(this.simulationUnit.getPlayerIndex(), CAllianceType.PASSIVE);
 		if (illusionTint != this.illusionTint) {
 			this.illusionTint = illusionTint;
 			colorNeedsUpdate = true;
@@ -404,10 +497,12 @@ public class RenderUnit implements RenderWidget {
 		if (colorNeedsUpdate) {
 			updateColor(map);
 		}
-		final boolean dead = this.simulationUnit.isDead();
-		final boolean corpse = this.simulationUnit.isCorpse();
-		final boolean boneCorpse = this.simulationUnit.isBoneCorpse();
-		final boolean building = this.simulationUnit.isBuilding();
+		final boolean dead = fromFrame ? (frameFlags & UnitFrameState.DEAD) != 0 : this.simulationUnit.isDead();
+		final boolean corpse = fromFrame ? (frameFlags & UnitFrameState.CORPSE) != 0 : this.simulationUnit.isCorpse();
+		final boolean boneCorpse = fromFrame ? (frameFlags & UnitFrameState.BONE_CORPSE) != 0
+				: this.simulationUnit.isBoneCorpse();
+		final boolean building = fromFrame ? (frameFlags & UnitFrameState.BUILDING) != 0
+				: this.simulationUnit.isBuilding();
 		// With scene shadows a corpse is geometry lying on the ground and keeps casting until it is gone.
 		this.instance.groundShadow = building ? !dead && map.getDynamicShadowManager().isSceneShadows()
 				: (!dead || map.getDynamicShadowManager().isSceneShadows())
@@ -436,24 +531,28 @@ public class RenderUnit implements RenderWidget {
 			this.building = building;
 		}
 		if (boneCorpse && !this.boneCorpse) {
-			if (this.simulationUnit.getUnitType().isHero()) {
+			final float endingDecayTime = fromFrame ? frameState.decayTime[frameRow]
+					: this.simulationUnit.getEndingDecayTime(map.simulation);
+			if (fromFrame ? (frameFlags & UnitFrameState.HERO) != 0 : this.simulationUnit.getUnitType().isHero()) {
 				this.unitAnimationListenerImpl.playAnimationWithDuration(true, PrimaryTag.DISSIPATE,
-						SequenceUtils.EMPTY, this.simulationUnit.getEndingDecayTime(map.simulation), true);
+						SequenceUtils.EMPTY, endingDecayTime, true);
 			} else {
 				this.unitAnimationListenerImpl.playAnimationWithDuration(true, PrimaryTag.DECAY, SequenceUtils.BONE,
-						this.simulationUnit.getEndingDecayTime(map.simulation), true);
+						endingDecayTime, true);
 			}
 		} else if (corpse && !this.corpse) {
 			this.unitAnimationListenerImpl.playAnimationWithDuration(true, PrimaryTag.DECAY, SequenceUtils.FLESH,
-					map.simulation.getGameplayConstants().getDecayTime(), true);
+					fromFrame ? frameState.decayTime[frameRow]
+							: map.simulation.getGameplayConstants().getDecayTime(),
+					true);
 		}
 		this.dead = dead;
 		this.corpse = corpse;
 		this.boneCorpse = boneCorpse;
-		this.location[2] = this.simulationUnit.getFlyHeight() + groundHeight;
+		this.location[2] = (fromFrame ? this.pose.z : this.simulationUnit.getFlyHeight()) + groundHeight;
 		final float selectionCircleHeight = this.selectionHeight + groundHeight;
 		this.instance.moveTo(this.location);
-		float simulationFacing = this.simulationUnit.getFacing();
+		float simulationFacing = fromFrame ? this.pose.facing : this.simulationUnit.getFacing();
 		if (simulationFacing < 0) {
 			simulationFacing += 360;
 		}
@@ -495,6 +594,9 @@ public class RenderUnit implements RenderWidget {
 		}
 		this.facing = (((this.facing + angleToAdd) % 360) + 360) % 360;
 		this.instance.setLocalRotation(tempQuat.setFromAxis(RenderMathUtils.VEC3_UNIT_Z, this.facing));
+		if (InputLatencyProbe.ENABLED) {
+			InputLatencyProbe.placed(this.handleId, this.location[0], this.location[1], this.facing);
+		}
 
 		final float facingRadians = (float) Math.toRadians(this.facing);
 		final float maxPitch = (float) Math.toRadians(this.typeData.getMaxPitch());
@@ -579,9 +681,12 @@ public class RenderUnit implements RenderWidget {
 					selectionCircleHeight + map.imageWalkableZOffset);
 		}
 		this.unitAnimationListenerImpl.update();
-		this.unitAnimationListenerImpl.updateWalkAnimation(dx, dy,
-				!dead && (deltaTime > 0) && (deltaTime < 1));
-		if (!dead && this.simulationUnit.isConstructingOrUpgrading()) {
+		if (fromFrame) {
+			if (!dead && ((frameFlags & UnitFrameState.CONSTRUCTING) != 0)) {
+				this.instance.setFrameByRatio(this.pose.constructRatio);
+			}
+		}
+		else if (!dead && this.simulationUnit.isConstructingOrUpgrading()) {
 			final War3ID upgradeIdType = this.simulationUnit.getUpgradeIdType();
 			final CUnitType constructedType = upgradeIdType != null
 					? map.simulation.getUnitData().getUnitType(upgradeIdType)
@@ -589,6 +694,68 @@ public class RenderUnit implements RenderWidget {
 			this.instance.setFrameByRatio(
 					this.simulationUnit.getConstructionProgress() / constructedType.getBuildTime());
 		}
+	}
+
+	/** Places the unit where the frames around the presentation time put it. */
+	private void placeFromFrame() {
+		float x = this.pose.x;
+		float y = this.pose.y;
+		if (this.pose.extrapolated) {
+			this.extrapolatedBefore = true;
+		}
+		else if (this.extrapolatedBefore) {
+			// a frame came after the clock ran past the last one: the way back to the real position is walked, not jumped
+			this.extrapolatedBefore = false;
+			final float errorX = this.location[0] - x;
+			final float errorY = this.location[1] - y;
+			if (((errorX * errorX) + (errorY * errorY)) <= (MAX_CORRECTION * MAX_CORRECTION)) {
+				this.correctionX = errorX;
+				this.correctionY = errorY;
+			}
+			else {
+				this.correctionX = 0;
+				this.correctionY = 0;
+			}
+		}
+		x += this.correctionX;
+		y += this.correctionY;
+		this.correctionX *= CORRECTION_DECAY;
+		this.correctionY *= CORRECTION_DECAY;
+		if (((this.correctionX * this.correctionX) + (this.correctionY * this.correctionY)) < 0.01f) {
+			this.correctionX = 0;
+			this.correctionY = 0;
+		}
+		this.location[0] = x;
+		this.location[1] = y;
+	}
+
+	private float simulationX() {
+		return this.frameMode ? (this.havePose ? this.poseX : this.location[0]) : this.simulationUnit.getX();
+	}
+
+	private float simulationY() {
+		return this.frameMode ? (this.havePose ? this.poseY : this.location[1]) : this.simulationUnit.getY();
+	}
+
+	/**
+	 * Where the game has the unit at the step the picture shows (the frame's, never the live simulation's, which with
+	 * a simulation thread is steps ahead and not for this thread to read).
+	 */
+	public float getPresentedX() {
+		return simulationX();
+	}
+
+	public float getPresentedY() {
+		return simulationY();
+	}
+
+	/** The facing the game has for the unit at the step the picture shows, in degrees. */
+	public float getPresentedFacing() {
+		return this.frameMode ? (this.havePose ? this.poseFacing : this.facing) : this.simulationUnit.getFacing();
+	}
+
+	private boolean simulationDead() {
+		return this.frameMode ? this.poseDead : this.simulationUnit.isDead();
 	}
 
 	private void removeSplats(final War3MapViewer map) {
@@ -619,8 +786,8 @@ public class RenderUnit implements RenderWidget {
 	}
 
 	public void createBuildingDecalSplats(final War3MapViewer map) {
-		final float unitX = this.simulationUnit.getX();
-		final float unitY = this.simulationUnit.getY();
+		final float unitX = simulationX();
+		final float unitY = simulationY();
 		if (this.buildingShadowInstance == null) {
 			final String buildingShadow = this.typeData.getBuildingShadow();
 			if (buildingShadow != null) {
@@ -669,14 +836,10 @@ public class RenderUnit implements RenderWidget {
 	}
 
 	public void repositioned(final War3MapViewer map) {
-		// Teleports and reappearing units have no walking distance. Do not infer speed across the discontinuity.
-		this.instance.clearWalkAnimationTime();
-		this.lastSimTick = -1;
-		this.simRate = 0;
 		final float prevX = this.location[0];
 		final float prevY = this.location[1];
-		final float simulationX = this.simulationUnit.getX();
-		final float simulationY = this.simulationUnit.getY();
+		final float simulationX = simulationX();
+		final float simulationY = simulationY();
 		final float dx = simulationX - prevX;
 		final float dy = simulationY - prevY;
 		if (this.shadow != null) {
@@ -691,8 +854,8 @@ public class RenderUnit implements RenderWidget {
 		if (this.building && ((dx != 0) || (dy != 0))) {
 			moveBuildingDecals(map, simulationX, simulationY, dx, dy);
 		}
-		this.location[0] = this.simulationUnit.getX();
-		this.location[1] = this.simulationUnit.getY();
+		this.location[0] = simulationX;
+		this.location[1] = simulationY;
 	}
 
 	@Override
@@ -707,7 +870,7 @@ public class RenderUnit implements RenderWidget {
 
 	@Override
 	public boolean isIntersectedOnMeshAlways() {
-		return this.simulationUnit.isBuilding();
+		return this.frameMode ? this.building : this.simulationUnit.isBuilding();
 	}
 
 	@Override
@@ -790,9 +953,9 @@ public class RenderUnit implements RenderWidget {
 				this.buildingShadowHidden = false;
 				final String buildingShadow = this.typeData.getBuildingShadow();
 				if ((this.buildingShadowInstance == null) && (buildingShadow != null) && this.building
-						&& !this.simulationUnit.isDead()) {
-					this.buildingShadowInstance = map.terrain.addShadow(buildingShadow, this.simulationUnit.getX(),
-							this.simulationUnit.getY());
+						&& !simulationDead()) {
+					this.buildingShadowInstance = map.terrain.addShadow(buildingShadow, simulationX(),
+							simulationY());
 				}
 			}
 		}
@@ -824,9 +987,12 @@ public class RenderUnit implements RenderWidget {
 	/**
 	 * A unit that dies where the local player cannot see stays out of sight, a building as it was last seen.
 	 */
-	public boolean isShownToLocalPlayer(final War3MapViewer map) {
+	private boolean isShownToLocalPlayer(final War3MapViewer map, final boolean fromFrame, final int frameFlags) {
 		if (map.isObserverView()) {
 			return true;
+		}
+		if (fromFrame) {
+			return (frameFlags & UnitFrameState.VISIBLE_TO_LOCAL) != 0;
 		}
 		if (this.simulationUnit.isDead()) {
 			return map.getFogOfWar().isVisible(map.simulation, map.simulation.getPathingGrid(),
@@ -849,6 +1015,9 @@ public class RenderUnit implements RenderWidget {
 	}
 
 	public boolean groupsWith(final RenderUnit selectedUnit) {
+		if (this.frameMode) {
+			return this.typeData == selectedUnit.typeData;
+		}
 		return this.simulationUnit.getUnitType() == selectedUnit.getSimulationUnit().getUnitType();
 	}
 
@@ -868,6 +1037,9 @@ public class RenderUnit implements RenderWidget {
 
 	@Override
 	public boolean isShowSelectionCircleAboveWater() {
+		if (this.frameMode) {
+			return this.frameAboveWater;
+		}
 		final MovementType movementType = this.simulationUnit.getUnitType().getMovementType();
 		return this.simulationUnit.isMovementOnWaterAllowed() || (movementType == MovementType.HOVER)
 				|| (movementType == MovementType.FLY) || (movementType == MovementType.FLOAT);
@@ -878,6 +1050,9 @@ public class RenderUnit implements RenderWidget {
 	 * searched for the mine data, and the minimap asks for every unit every frame.
 	 */
 	public int getMinimapLandmarkKind() {
+		if (this.frameMode) {
+			return this.frameLandmark;
+		}
 		final int abilityCount = this.simulationUnit.getAbilities().size();
 		final CUnitType unitType = this.simulationUnit.getUnitType();
 		if ((abilityCount != this.landmarkAbilityCount) || (unitType != this.landmarkUnitType)) {
@@ -897,6 +1072,23 @@ public class RenderUnit implements RenderWidget {
 			return overlayed instanceof CAbilityEntangledMine ? LANDMARK_ENTANGLED_MINE : LANDMARK_OTHER_OVERLAY_MINE;
 		}
 		return unit.getUnitType().isNeutralBuildingShowMinimapIcon() ? LANDMARK_NEUTRAL_BUILDING : LANDMARK_NONE;
+	}
+
+	/** The player the unit is drawn as, and what the local player takes it for; from the frames of the game. */
+	public int getFrameTeamPlayer() {
+		return this.frameTeamPlayer;
+	}
+
+	public int getFrameTeamRelation() {
+		return this.frameTeamRelation;
+	}
+
+	public boolean isFrameMinimapIconHidden() {
+		return this.frameMinimapIconHidden;
+	}
+
+	public boolean isFrameUsesAltMinimapIcon() {
+		return this.frameUsesAltMinimapIcon;
 	}
 
 	public RenderUnitType getTypeData() {
@@ -923,6 +1115,10 @@ public class RenderUnit implements RenderWidget {
 		float finalAlpha = this.currentColor[3];
 		if (this.invisible) {
 			finalAlpha *= 0.5f;
+		} else if (this.frameMode) {
+			if (this.fadeActive && (this.fadeTimeout > 0)) {
+				finalAlpha *= ((this.fadeRemaining / this.fadeTimeout) * 0.5f) + 0.5f;
+			}
 		} else {
 			final CTimer fadeTimer = this.simulationUnit.getFadeTimer();
 			if ((fadeTimer != null) && fadeTimer.isRunning()) {
@@ -965,10 +1161,6 @@ public class RenderUnit implements RenderWidget {
 		else {
 			this.unitAnimationListenerImpl.queueAnimationNamed(whichAnimation, primaryTag, secondaryTag, true);
 		}
-	}
-
-	public void setAnimationTimeScale(final float timeScale) {
-		this.unitAnimationListenerImpl.setAnimationTimeScale(timeScale);
 	}
 
 	public void playAnimation(final String whichAnimation) {
@@ -1070,5 +1262,16 @@ public class RenderUnit implements RenderWidget {
 	public void resetLookAt() {
 		this.unitAnimationListenerImpl.clearHeadFacing();
 		this.unitAnimationListenerImpl.clearTurretFacing();
+	}
+
+	public boolean isShownToLocalPlayer(final War3MapViewer map) {
+		if (map.isObserverView()) {
+			return true;
+		}
+		if (this.simulationUnit.isDead()) {
+			return map.getFogOfWar().isVisible(map.simulation, map.simulation.getPathingGrid(),
+					this.simulationUnit.getX(), this.simulationUnit.getY());
+		}
+		return map.isShownToViewer(this.simulationUnit);
 	}
 }

@@ -7,8 +7,10 @@ import java.util.function.IntConsumer;
 import com.etheller.warsmash.BuildInfo;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.parsers.w3x.War3Map;
+import com.etheller.warsmash.parsers.w3x.w3i.Force;
 import com.etheller.warsmash.parsers.w3x.w3i.Player;
 import com.etheller.warsmash.parsers.w3x.w3i.War3MapW3i;
+import com.etheller.warsmash.parsers.w3x.w3i.War3MapW3iFlags;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.replay.GameReplays;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CGameStartTime;
@@ -23,6 +25,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.C
 
 import net.warsmash.lan.LanGameSetup;
 import net.warsmash.lan.client.LanClient;
+import net.warsmash.lan.maps.MapSeats;
 import net.warsmash.lan.protocol.LanData;
 import net.warsmash.lan.protocol.LanData.MapInfo;
 import net.warsmash.lan.protocol.LanData.SlotInfo;
@@ -232,7 +235,12 @@ public final class LanGameStart {
 	 * handicap. A slot is the player of the same number. Names come from the lobby, so every machine has the same.
 	 */
 	public void applyTo(final War3MapConfig config, final CRaceManager raceManager) {
-		for (final SlotInfo slot : this.setup.slots) {
+		applySlots(this.setup.slots, config, raceManager);
+	}
+
+	static void applySlots(final java.util.List<SlotInfo> slots, final War3MapConfig config,
+			final CRaceManager raceManager) {
+		for (final SlotInfo slot : slots) {
 			if ((slot.index >= config.getMaxPlayers()) || (slot.kind == LanProtocol.SLOT_UNUSED)) {
 				continue;
 			}
@@ -243,10 +251,15 @@ public final class LanGameStart {
 				player.setSlotState(CPlayerSlotState.PLAYING);
 				player.setAIDifficulty(human ? null : AIDifficulty.VALUES[Math.min(slot.computerLevel, 2)]);
 				player.setName(slot.name);
-				final CRace race = slot.race == 0 ? null : raceManager.getRace(slot.race);
-				player.setRacePref(race == null ? raceManager.getRandomRacePreference()
-						: raceManager.getRacePreferenceForRace(race));
-				player.setTeam(slot.team);
+				// What the map fixes of a seat stays as its script made it.
+				if ((slot.fixed & SlotInfo.FIXED_RACE) == 0) {
+					final CRace race = slot.race == 0 ? null : raceManager.getRace(slot.race);
+					player.setRacePref(race == null ? raceManager.getRandomRacePreference()
+							: raceManager.getRacePreferenceForRace(race));
+				}
+				if ((slot.fixed & SlotInfo.FIXED_TEAM) == 0) {
+					player.setTeam(slot.team);
+				}
 				player.setColor(slot.color);
 				player.setHandicap(slot.handicap / 100f);
 			}
@@ -397,6 +410,8 @@ public final class LanGameStart {
 		public int playerSlots;
 		/** The slots of the lobby that are the map's players, bit by bit; 0 when the map defines none. */
 		public int playerMask;
+		/** What the map says of its seats: their teams, races and computers. */
+		public MapSeats seats;
 	}
 
 	/**
@@ -418,6 +433,40 @@ public final class LanGameStart {
 		return new int[] { count, mask };
 	}
 
+	/**
+	 * What a map says of the seats of its lobby: the force each player is in (the lobby's team), the race it has, the
+	 * computers it makes, and whether it fixes all that ("fixed player settings").
+	 */
+	public static MapSeats seats(final War3MapW3i mapInfo) {
+		final MapSeats seats = new MapSeats();
+		seats.customForces = mapInfo.hasFlag(War3MapW3iFlags.USE_CUSTOM_FORCES);
+		// Measured as in the single player lobby: melee maps carry the flag without custom forces and fix nothing.
+		seats.fixed = seats.customForces && mapInfo.hasFlag(War3MapW3iFlags.FIXED_PLAYER_SETTINGS_FOR_CUSTOM_FORCES);
+		for (final Player player : mapInfo.getPlayers()) {
+			final int id = player.getId();
+			if (((player.getType() != 1) && (player.getType() != 2)) || (id < 0) || (id >= LanProtocol.MAX_SLOTS)) {
+				continue;
+			}
+			// The map's computers start as computers (all of them with fixed settings, else the first one), the same
+			// as in the single player lobby.
+			if ((player.getType() == 2) && (seats.fixed || (seats.computers == 0))) {
+				seats.computers |= 1 << id;
+			}
+			if ((player.getRace() >= 1) && (player.getRace() <= 4)) {
+				seats.race[id] = player.getRace();
+			}
+			int team = 0;
+			for (final Force force : mapInfo.getForces()) {
+				if ((force.getPlayerMasks() & (1L << id)) != 0) {
+					seats.team[id] = team;
+					break;
+				}
+				team++;
+			}
+		}
+		return seats;
+	}
+
 	public static MapDetails mapDetails(final DataSource dataSource, final String mapFile) throws IOException {
 		final MapDetails details = new MapDetails();
 		final long[] checksum = GameReplays.mapChecksum(dataSource, mapFile);
@@ -431,6 +480,7 @@ public final class LanGameStart {
 			final int[] layout = playerLayout(mapInfo);
 			details.playerSlots = layout[0] > 0 ? layout[0] : mapInfo.getPlayers().size();
 			details.playerMask = layout[1];
+			details.seats = seats(mapInfo);
 		}
 		finally {
 			map.close();

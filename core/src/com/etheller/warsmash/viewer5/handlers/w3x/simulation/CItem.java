@@ -271,7 +271,11 @@ public class CItem extends CWidget {
 	}
 
 	public void setCharges(final int charges) {
+		final boolean changed = this.charges != charges;
 		this.charges = charges;
+		if (changed && (this.containedUnit != null)) {
+			this.containedUnit.onItemChargesChanged();
+		}
 	}
 
 	public void setContainedInventory(final CAbilityInventory containedInventory, final CUnit containedUnit) {

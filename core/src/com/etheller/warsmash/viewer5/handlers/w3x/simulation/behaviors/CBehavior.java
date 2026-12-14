@@ -1,5 +1,6 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors;
 
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 
 public interface CBehavior {
@@ -24,6 +25,16 @@ public interface CBehavior {
 	/** Whether the unit is in the channel of a spell whose effect is done (it is held in the cast until the channel ends). */
 	default boolean isChanneling() {
 		return false;
+	}
+
+	/** Whether the unit took this order up by itself (autocast) rather than by an order it was given. */
+	default boolean isAutoOrder() {
+		return false;
+	}
+
+	/** The ability whose cast this behavior runs, or null when it is not a spell cast. */
+	default CAbility getCastAbility() {
+		return null;
 	}
 
 	/**

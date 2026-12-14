@@ -1,7 +1,6 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -13,13 +12,11 @@ import com.etheller.warsmash.util.Quadtree;
 import com.etheller.warsmash.util.QuadtreeIntersector;
 import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid;
 import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid.MovementType;
-import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedAddedFields;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedTransient;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceType;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedAddedFields;
 
 public class CWorldCollision implements SavedAddedFields {
-	/** The highest owner index the owner masks of the upstream cache speak of. */
-	public static final int MAX_OWNER_MASK_BIT = 31;
 	private static final float MINIMUM_COLLISION_SIZE = 0.001f /* THIS IS TO STOP QUADTREE FROM BUSTING */;
 	private static final Rectangle tempFootprintArea = new Rectangle();
 	private static final int ANY_TREE = 1;
@@ -38,16 +35,24 @@ public class CWorldCollision implements SavedAddedFields {
 	private final Quadtree<CUnit> airUnitCollision;
 	private final Quadtree<CUnit> seaUnitCollision;
 	private final Quadtree<CUnit> buildingUnitCollision;
+	private Quadtree.LeafMasks<CUnit> ownerMasks = newOwnerMasks();
 	private final Quadtree<CUnit> anyUnitEnumerableCollision;
 	private final Quadtree<CDestructable> destructablesForEnum;
 	private final Quadtree<CItem> itemsForEnum;
+	/** Owners from this index on share one bit, which a walk never skips. */
+	public static final int MAX_OWNER_MASK_BIT = 31;
 	private final float maxCollisionRadius;
 	// The largest footprint (in cells) of any unit that was put in: units above MaxCollisionRadius have a square
 	// clamped to it, but their footprint is not.
 	private int maxRegisteredCells = 1;
+	/** Counts the units put in, taken out and moved, so that what was gathered from the trees can tell it is stale. */
+	@SavedTransient
+	private int unitChanges;
 	private final List<List<CUnit>> foundLists = new ArrayList<>();
 	private int foundListDepth;
 	private final EnumCollector enumCollector = new EnumCollector();
+	private DirectWalker directWalker = new DirectWalker();
+	private DirectWalker buildingWalker = new DirectWalker();
 	private final RangeMatcher rangeMatcher = new RangeMatcher();
 	private long enumStampCounter;
 	private final List<Set<Object>> otherEnumSets = new ArrayList<>();
@@ -55,15 +60,6 @@ public class CWorldCollision implements SavedAddedFields {
 	private final AnyUnitExceptTwoIntersector anyUnitExceptTwoIntersector;
 	private final EachUnitOnlyOnceIntersector eachUnitOnlyOnceIntersector;
 	private final ItemEnumIntersectorBoolean itemEnumIntersectorBoolean;
-	private final List<CUnit> groundTrackers = new ArrayList<>();
-	private final List<CUnit> seaTrackers = new ArrayList<>();
-	@SavedTransient
-	private FootprintCache groundFootprintCache = new FootprintCache();
-	@SavedTransient
-	private FootprintCache amphibiousFootprintCache = new FootprintCache();
-	private boolean inPathingPhase;
-	// Bumped whenever a position or a registration changes, so the footprint buckets know to rebuild.
-	private int unitChanges;
 
 	public CWorldCollision(final Rectangle entireMapBounds, final float maxCollisionRadius) {
 		this.deadUnitCollision = new Quadtree<>(entireMapBounds);
@@ -72,13 +68,48 @@ public class CWorldCollision implements SavedAddedFields {
 		this.airUnitCollision = new Quadtree<>(entireMapBounds);
 		this.seaUnitCollision = new Quadtree<>(entireMapBounds);
 		this.buildingUnitCollision = new Quadtree<>(entireMapBounds);
-		this.anyUnitEnumerableCollision = new Quadtree<>(entireMapBounds);
+		this.anyUnitEnumerableCollision = new Quadtree<>(entireMapBounds, false, this.ownerMasks);
 		this.destructablesForEnum = new Quadtree<>(entireMapBounds);
 		this.itemsForEnum = new Quadtree<>(entireMapBounds);
 		this.maxCollisionRadius = maxCollisionRadius;
 		this.anyUnitExceptTwoIntersector = new AnyUnitExceptTwoIntersector();
 		this.eachUnitOnlyOnceIntersector = new EachUnitOnlyOnceIntersector();
 		this.itemEnumIntersectorBoolean = new ItemEnumIntersectorBoolean();
+	}
+
+	private static Quadtree.LeafMasks<CUnit> newOwnerMasks() {
+		return new Quadtree.LeafMasks<>(new OwnerBit());
+	}
+
+	/** A class and not a lambda: a save does not give a lambda back, and the masks would come back without it. */
+	private static final class OwnerBit implements java.util.function.ToIntFunction<CUnit> {
+		@Override
+		public int applyAsInt(final CUnit unit) {
+			return 1 << Math.min(unit.playerIndex, MAX_OWNER_MASK_BIT);
+		}
+	}
+
+	/**
+	 * Saved objects come back without their constructor, so what a save from before a field existed lacks is made here:
+	 * the tree of the dead that leave no corpse (empty: such a save kept them elsewhere), the owner masks of the unit
+	 * tree, which its nodes lost with them, and the walker.
+	 */
+	@Override
+	public void initAddedFields(final Set<String> fieldNames) {
+		if (fieldNames.contains("dyingUnitCollision")) {
+			this.dyingUnitCollision = new Quadtree<>(this.deadUnitCollision.getBounds());
+		}
+		if (fieldNames.contains("ownerMasks")) {
+			this.ownerMasks = newOwnerMasks();
+			// The nodes of that save have no masks either: the field lives in Quadtree, which was added with it.
+			this.anyUnitEnumerableCollision.attachMasks(this.ownerMasks);
+		}
+		if (fieldNames.contains("directWalker")) {
+			this.directWalker = new DirectWalker();
+		}
+		if (fieldNames.contains("buildingWalker")) {
+			this.buildingWalker = new DirectWalker();
+		}
 	}
 
 	public void addUnit(final CUnit unit) {
@@ -115,11 +146,9 @@ public class CWorldCollision implements SavedAddedFields {
 		}
 		if ((trees & SEA_TREE) != 0) {
 			this.seaUnitCollision.add(unit, bounds);
-			addTracker(this.seaTrackers, unit);
 		}
 		if ((trees & GROUND_TREE) != 0) {
 			this.groundUnitCollision.add(unit, bounds);
-			addTracker(this.groundTrackers, unit);
 		}
 		if ((trees & AIR_TREE) != 0) {
 			this.airUnitCollision.add(unit, bounds);
@@ -184,11 +213,9 @@ public class CWorldCollision implements SavedAddedFields {
 		}
 		if ((trees & SEA_TREE) != 0) {
 			this.seaUnitCollision.remove(unit, bounds);
-			removeTracker(this.seaTrackers, unit);
 		}
 		if ((trees & GROUND_TREE) != 0) {
 			this.groundUnitCollision.remove(unit, bounds);
-			removeTracker(this.groundTrackers, unit);
 		}
 		if ((trees & AIR_TREE) != 0) {
 			this.airUnitCollision.remove(unit, bounds);
@@ -233,22 +260,52 @@ public class CWorldCollision implements SavedAddedFields {
 	}
 
 	/**
-	 * The units {@link #enumUnitsInRect} calls for, in the same order. The host cache walks the tree into a list first,
-	 * so the copy of every unit found is still made; the callbacks that use this read the world and change nothing.
-	 * Leaves whose units all belong to the owners in skipOwners (bit n for owner n) may be left out upstream; here the
-	 * same units are visited and the callback rejects them, which gives the same result at a higher cost.
+	 * The units {@link #enumUnitsInRect} calls for, in the same order, called while the tree is walked instead of after a
+	 * list is made, which saves the copy of every unit found. Leaves whose units all belong to the owners in
+	 * skipOwners (bit n for owner n, below {@link #MAX_OWNER_MASK_BIT}) are left out: for a callback that rejects
+	 * those units anyway, a crowd of them costs nothing. The callback must read the world and change nothing, and must
+	 * start no enumeration of its own; one that does falls back to the snapshot walk.
 	 */
-	public void enumUnitsInRectReadOnly(final Rectangle rect, final CUnitEnumFunction callback) {
-		enumUnitsInRectReadOnly(rect, callback, 0);
+	public void enumUnitsInRectReadOnly(final Rectangle rect, final CUnitEnumFunction callback, final int skipOwners) {
+		if (this.directWalker.callback != null) {
+			enumSnapshot(rect, callback, true, false, false);
+			return;
+		}
+		final DirectWalker walker = this.directWalker;
+		walker.stamp = ++this.enumStampCounter;
+		walker.callback = callback;
+		try {
+			this.anyUnitEnumerableCollision.intersectSkipping(rect, walker,
+					skipOwners & ~(1 << MAX_OWNER_MASK_BIT));
+		}
+		finally {
+			walker.callback = null;
+		}
 	}
 
-	public void enumUnitsInRectReadOnly(final Rectangle rect, final CUnitEnumFunction callback,
-			final int skipOwners) {
-		enumSnapshot(rect, callback, true, false, false);
+	/**
+	 * The buildings (living or dead) touching the rect, each once; the callback must read the world and change
+	 * nothing. Buildings are few, so a wide rect costs next to nothing.
+	 */
+	public void enumBuildingsInRectReadOnly(final Rectangle rect, final CUnitEnumFunction callback) {
+		final DirectWalker walker = this.buildingWalker;
+		if (walker.callback != null) {
+			enumSnapshot(rect, callback, true, false, false);
+			return;
+		}
+		walker.stamp = ++this.enumStampCounter;
+		walker.callback = callback;
+		try {
+			this.buildingUnitCollision.intersect(rect, walker);
+		}
+		finally {
+			walker.callback = null;
+		}
 	}
 
-	/** A unit changed owner while in the world; the host cache keeps no per-owner index to rebuild. */
+	/** A unit changed owner while in the world. */
 	public void ownerChanged() {
+		this.ownerMasks.invalidate();
 	}
 
 	public void enumCorpsesInRect(final Rectangle rect, final CUnitEnumFunction callback) {
@@ -302,6 +359,20 @@ public class CWorldCollision implements SavedAddedFields {
 		finally {
 			found.clear();
 			this.foundListDepth--;
+		}
+	}
+
+	private static final class DirectWalker implements QuadtreeIntersector<CUnit> {
+		private long stamp;
+		private CUnitEnumFunction callback;
+
+		@Override
+		public boolean onIntersect(final CUnit unit) {
+			if (unit.isHidden() || unit.isUnenumerable() || (unit.enumStamp == this.stamp)) {
+				return false;
+			}
+			unit.enumStamp = this.stamp;
+			return this.callback.call(unit);
 		}
 	}
 
@@ -571,88 +642,9 @@ public class CWorldCollision implements SavedAddedFields {
 				NOT_A_TICK);
 	}
 
-	/**
-	 * Marks a pathing phase where unit positions, visibility, and walking ticks do not change, so footprint lookups
-	 * can share a flat per-cell cache across every unit's path search in the step.
-	 */
-	private FootprintCache footprintCache(final boolean amphibious) {
-		if (amphibious) {
-			if (this.amphibiousFootprintCache == null) {
-				this.amphibiousFootprintCache = new FootprintCache();
-			}
-			return this.amphibiousFootprintCache;
-		}
-		if (this.groundFootprintCache == null) {
-			this.groundFootprintCache = new FootprintCache();
-		}
-		return this.groundFootprintCache;
-	}
-
-	public void beginPathingPhase() {
-		this.inPathingPhase = true;
-		if (this.groundFootprintCache != null) {
-			this.groundFootprintCache.invalidate();
-		}
-		if (this.amphibiousFootprintCache != null) {
-			this.amphibiousFootprintCache.invalidate();
-		}
-	}
-
-	public void endPathingPhase() {
-		this.inPathingPhase = false;
-		if (this.groundFootprintCache != null) {
-			this.groundFootprintCache.invalidate();
-		}
-		if (this.amphibiousFootprintCache != null) {
-			this.amphibiousFootprintCache.invalidate();
-		}
-	}
-
-	private static void addTracker(final List<CUnit> list, final CUnit unit) {
-		if (!list.contains(unit)) {
-			list.add(unit);
-		}
-	}
-
-	private static void removeTracker(final List<CUnit> list, final CUnit unit) {
-		for (int i = list.size() - 1; i >= 0; i--) {
-			if (list.get(i) == unit) {
-				final int last = list.size() - 1;
-				if (i != last) {
-					list.set(i, list.get(last));
-				}
-				list.remove(last);
-				return;
-			}
-		}
-	}
-
-	/** Old saves already contain the collision trees, but not the derived tracker lists. */
-	@Override
-	public void initAddedFields(final Set<String> fieldNames) {
-		if (fieldNames.contains("dyingUnitCollision") && (this.dyingUnitCollision == null)) {
-			// A save made before the dying tree existed: it is made again over the same bounds as the other trees.
-			this.dyingUnitCollision = new Quadtree<>(this.deadUnitCollision.getBounds());
-		}
-		final Rectangle all = new Rectangle(-Float.MAX_VALUE / 4, -Float.MAX_VALUE / 4,
-				Float.MAX_VALUE / 2, Float.MAX_VALUE / 2);
-		if (fieldNames.contains("groundTrackers")) {
-			collectTrackers(this.groundUnitCollision, all, this.groundTrackers);
-		}
-		if (fieldNames.contains("seaTrackers")) {
-			collectTrackers(this.seaUnitCollision, all, this.seaTrackers);
-		}
-	}
-
-	private static void collectTrackers(final Quadtree<CUnit> tree, final Rectangle bounds, final List<CUnit> units) {
-		final Set<CUnit> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-		units.clear();
-		tree.intersect(bounds, unit -> {
-			if (seen.add(unit)) {
-				units.add(unit);
-			}
-			return false;
-		});
+	/** The unit that made the last intersectsFootprintOtherThan call true, null when it was false. */
+	public CUnit getFootprintBlocker() {
+		return this.anyUnitExceptTwoIntersector.footprintHit;
 	}
 
 	/** As above, but units walking at gameTurnTick do not count. */
@@ -661,16 +653,8 @@ public class CWorldCollision implements SavedAddedFields {
 			final MovementType movementType, final int gameTurnTick) {
 		final int firstX = pathingGrid.getFootprintCellX(x, footprintCells);
 		final int firstY = pathingGrid.getFootprintCellY(y, footprintCells);
-		if (this.inPathingPhase) {
-			final boolean amphibious = movementType == MovementType.AMPHIBIOUS;
-			final FootprintCache cache = footprintCache(amphibious);
-			final int hit = cache.intersects(pathingGrid, firstX, firstY, footprintCells, sourceUnitToIgnore,
-					sourceSecondUnitToIgnore, gameTurnTick, amphibious, this.groundTrackers, this.seaTrackers);
-			if (hit >= 0) {
-				return hit > 0;
-			}
-		}
 		final float reach = footprintReach(footprintCells);
+		this.anyUnitExceptTwoIntersector.footprintHit = null;
 		final Rectangle area = tempFootprintArea;
 		area.set(x - reach, y - reach, reach * 2, reach * 2);
 		final AnyUnitExceptTwoIntersector intersector = this.anyUnitExceptTwoIntersector;
@@ -776,8 +760,7 @@ public class CWorldCollision implements SavedAddedFields {
 		if (bounds != null) {
 			// Also the trees it belongs in now: one put in while it could not move goes into the ground tree once it
 			// moves again. A dead one stays where it was put.
-			final int previousTrees = unit.placement.collisionTrees;
-			final int trees = unit.isDead() ? registeredTrees(unit) : previousTrees | treesFor(unit);
+			final int trees = unit.isDead() ? registeredTrees(unit) : unit.placement.collisionTrees | treesFor(unit);
 			unit.placement.collisionTrees = trees;
 			final float oldX = bounds.x;
 			final float oldY = bounds.y;
@@ -795,15 +778,9 @@ public class CWorldCollision implements SavedAddedFields {
 			}
 			if ((trees & SEA_TREE) != 0) {
 				translateIn(this.seaUnitCollision, unit, bounds, oldX, oldY, xShift, yShift);
-				if ((previousTrees & SEA_TREE) == 0) {
-					addTracker(this.seaTrackers, unit);
-				}
 			}
 			if ((trees & GROUND_TREE) != 0) {
 				translateIn(this.groundUnitCollision, unit, bounds, oldX, oldY, xShift, yShift);
-				if ((previousTrees & GROUND_TREE) == 0) {
-					addTracker(this.groundTrackers, unit);
-				}
 			}
 			if ((trees & AIR_TREE) != 0) {
 				translateIn(this.airUnitCollision, unit, bounds, oldX, oldY, xShift, yShift);
@@ -828,171 +805,6 @@ public class CWorldCollision implements SavedAddedFields {
 
 	private static final int NOT_A_TICK = Integer.MIN_VALUE;
 
-	/**
-	 * Flat stamped per-cell grid of standing unit footprints, rebuilt once per pathing phase so A* expands nodes in
-	 * O(footprint) instead of walking the quadtree on every step.
-	 */
-	private static final class FootprintCache {
-		private static final long MEMORY_BUDGET = Math.min(16L * 1024 * 1024,
-				Runtime.getRuntime().maxMemory() / 32);
-		private PathingGrid builtGrid;
-		private int builtTick = NOT_A_TICK;
-		private boolean built;
-		private boolean hasOutOfBoundsUnits;
-		private int width;
-		private int height;
-		private int[] cellStamp;
-		private int[] cellCount;
-		private CUnit[] cellUnit0;
-		private CUnit[] cellUnit1;
-		private int[] occupiedCells;
-		private int occupiedCount;
-		private int stamp;
-
-		void invalidate() {
-			for (int i = 0; i < this.occupiedCount; i++) {
-				final int cell = this.occupiedCells[i];
-				this.cellUnit0[cell] = null;
-				this.cellUnit1[cell] = null;
-			}
-			this.occupiedCount = 0;
-			this.built = false;
-		}
-
-		int intersects(final PathingGrid pathingGrid, final int firstX, final int firstY, final int footprintCells,
-				final CUnit ignore1, final CUnit ignore2, final int walkingTick, final boolean includeSea,
-				final List<CUnit> groundTrackers, final List<CUnit> seaTrackers) {
-			// Each cell has three ints (including the occupied index) and two references. Large grids use
-			// allocating an unbounded pair of caches on phones; either path answers the same collision query.
-			final long cells = (long) pathingGrid.getWidth() * pathingGrid.getHeight();
-			if ((cells <= 0) || ((cells * 28) > MEMORY_BUDGET)) {
-				return -1;
-			}
-			if (!this.built || (this.builtGrid != pathingGrid) || (this.builtTick != walkingTick)) {
-				rebuild(pathingGrid, walkingTick, includeSea, groundTrackers, seaTrackers);
-			}
-			final int lastX = (firstX + footprintCells) - 1;
-			final int lastY = (firstY + footprintCells) - 1;
-			// Outside units may not be present in the quadtree at all; use its exact rules at map edges.
-			if (this.hasOutOfBoundsUnits) {
-				return -1;
-			}
-			final int minX = Math.max(0, firstX);
-			final int minY = Math.max(0, firstY);
-			final int maxX = Math.min(this.width - 1, lastX);
-			final int maxY = Math.min(this.height - 1, lastY);
-			for (int cy = minY; cy <= maxY; cy++) {
-				final int row = cy * this.width;
-				for (int cx = minX; cx <= maxX; cx++) {
-					final int idx = row + cx;
-					if (this.cellStamp[idx] != this.stamp) {
-						continue;
-					}
-					final int count = this.cellCount[idx];
-					if (count >= 3) {
-						return 1;
-					}
-					final CUnit u0 = this.cellUnit0[idx];
-					if ((u0 != ignore1) && (u0 != ignore2)) {
-						return 1;
-					}
-					if (count == 2) {
-						final CUnit u1 = this.cellUnit1[idx];
-						if ((u1 != ignore1) && (u1 != ignore2)) {
-							return 1;
-						}
-					}
-				}
-			}
-			return 0;
-		}
-
-		private void rebuild(final PathingGrid pathingGrid, final int walkingTick, final boolean includeSea,
-				final List<CUnit> groundTrackers, final List<CUnit> seaTrackers) {
-			invalidate();
-			final int w = pathingGrid.getWidth();
-			final int h = pathingGrid.getHeight();
-			final int size = w * h;
-			if ((this.cellStamp == null) || (this.cellStamp.length < size)) {
-				this.cellStamp = new int[size];
-				this.cellCount = new int[size];
-				this.cellUnit0 = new CUnit[size];
-				this.cellUnit1 = new CUnit[size];
-				this.occupiedCells = new int[size];
-				this.stamp = 0;
-			}
-			else if (this.stamp == Integer.MAX_VALUE) {
-				Arrays.fill(this.cellStamp, 0);
-				this.stamp = 0;
-			}
-			this.width = w;
-			this.height = h;
-			this.builtGrid = pathingGrid;
-			this.builtTick = walkingTick;
-			this.built = true;
-			this.hasOutOfBoundsUnits = false;
-			this.stamp++;
-			stampList(pathingGrid, walkingTick, groundTrackers, false);
-			if (includeSea) {
-				stampList(pathingGrid, walkingTick, seaTrackers, true);
-			}
-		}
-
-		private void stampList(final PathingGrid pathingGrid, final int walkingTick, final List<CUnit> units,
-				final boolean skipAmphibious) {
-			for (int i = 0, n = units.size(); i < n; i++) {
-				final CUnit unit = units.get(i);
-				// A snared amphibious unit still belongs to both trees even though its movement is DISABLED.
-				if (skipAmphibious && ((registeredTrees(unit) & GROUND_TREE) != 0)) {
-					continue;
-				}
-				if (unit.isHidden() || unit.isUnenumerable()
-						|| (MovementType.FOOT_NO_COLLISION.equals(unit.getMovementType()) && !unit.isPathingDisabled())
-						|| unit.isNoUnitCollision()) {
-					continue;
-				}
-				if ((walkingTick != NOT_A_TICK) && unit.isWalking(walkingTick)) {
-					continue;
-				}
-				final float collisionSize = unit.getUnitType().getCollisionSize();
-				if (collisionSize <= 0f) {
-					continue;
-				}
-				final int cells = PathingGrid.getFootprintCells(collisionSize);
-				final int otherX = pathingGrid.getFootprintCellX(unit.getX(), cells);
-				final int otherY = pathingGrid.getFootprintCellY(unit.getY(), cells);
-				final int endX = (otherX + cells) - 1;
-				final int endY = (otherY + cells) - 1;
-				if ((otherX < 0) || (otherY < 0) || (endX >= this.width) || (endY >= this.height)) {
-					this.hasOutOfBoundsUnits = true;
-				}
-				final int minX = Math.max(0, otherX);
-				final int minY = Math.max(0, otherY);
-				final int maxX = Math.min(this.width - 1, endX);
-				final int maxY = Math.min(this.height - 1, endY);
-				for (int cy = minY; cy <= maxY; cy++) {
-					final int row = cy * this.width;
-					for (int cx = minX; cx <= maxX; cx++) {
-						final int idx = row + cx;
-						if (this.cellStamp[idx] != this.stamp) {
-							this.occupiedCells[this.occupiedCount++] = idx;
-							this.cellStamp[idx] = this.stamp;
-							this.cellCount[idx] = 1;
-							this.cellUnit0[idx] = unit;
-						}
-						else {
-							final int count = this.cellCount[idx];
-							if (count == 1) {
-								this.cellUnit1[idx] = unit;
-							}
-							this.cellCount[idx] = count + 1;
-						}
-					}
-				}
-			}
-		}
-	}
-
 	private static final class AnyUnitExceptTwoIntersector implements QuadtreeIntersector<CUnit> {
 		private CUnit firstUnit;
 		private CUnit secondUnit;
@@ -1005,6 +817,7 @@ public class CWorldCollision implements SavedAddedFields {
 		private int footprintX;
 		private int footprintY;
 		private int footprintCells;
+		private CUnit footprintHit;
 
 		public void footprint(final PathingGrid pathingGrid, final int firstX, final int firstY, final int cells) {
 			this.footprintGrid = pathingGrid;
@@ -1059,8 +872,12 @@ public class CWorldCollision implements SavedAddedFields {
 			final int cells = PathingGrid.getFootprintCells(collisionSize);
 			final int otherX = this.footprintGrid.getFootprintCellX(intersectingObject.getX(), cells);
 			final int otherY = this.footprintGrid.getFootprintCellY(intersectingObject.getY(), cells);
-			return (otherX < (this.footprintX + this.footprintCells)) && (this.footprintX < (otherX + cells))
+			final boolean shares = (otherX < (this.footprintX + this.footprintCells)) && (this.footprintX < (otherX + cells))
 					&& (otherY < (this.footprintY + this.footprintCells)) && (this.footprintY < (otherY + cells));
+			if (shares) {
+				this.footprintHit = intersectingObject;
+			}
+			return shares;
 		}
 	}
 

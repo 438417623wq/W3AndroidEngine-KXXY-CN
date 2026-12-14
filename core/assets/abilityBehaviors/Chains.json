@@ -190,11 +190,27 @@
 				"value": 0
 			},
 			"targetCondition": {
-				"type": "setCantUseReasonOnFailure",
-				"condition": {
-					"type": "not",
+				"type": "and",
+				"conditions": [{
+					"type": "setCantUseReasonOnFailure",
 					"condition": {
-						"type": "isUnitMaxHp",
+						"type": "not",
+						"condition": {
+							"type": "isUnitMaxHp",
+							"unit": {
+								"type": "argumentUnit",
+								"name": {
+									"type": "rawString",
+									"value": "checkUnit"
+								}
+							}
+						}
+					},
+					"reason": "ALREADY_AT_FULL_HEALTH"
+				},{
+					"type": "setCantUseReasonOnFailure",
+					"condition": {
+						"type": "canUnitRestoreLife",
 						"unit": {
 							"type": "argumentUnit",
 							"name": {
@@ -202,9 +218,9 @@
 								"value": "checkUnit"
 							}
 						}
-					}
-				},
-				"reason": "ALREADY_AT_FULL_HEALTH"
+					},
+					"reason": "UNABLE_TO_TARGET_ILLUSIONS"
+				}]
 			},
 			"jumpCondition": {
 				"type": "and",

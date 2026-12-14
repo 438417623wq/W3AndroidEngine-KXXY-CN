@@ -409,6 +409,10 @@ final class ConversionNatives {
 				// Where the power of a negative base is not real, the original game uses the positive base: Pow(-2, 0.5) is 1.414.
 				result = StrictMath.pow(Math.abs(y), x);
 			}
+			else if (Double.isInfinite(result)) {
+				// A power past the double range reads as zero in the original game, as a NaN does.
+				result = 0;
+			}
 			return RealJassValue.of(result);
 		});
 		jassProgramVisitor.getJassNativeManager().createNative("I2R", (arguments, globalScope, triggerScope) -> {

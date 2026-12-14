@@ -223,6 +223,34 @@ public final class CampaignChoice {
 		return version < 0 ? background : background + "_V" + version;
 	}
 
+	/** The scene behind a campaign's pages: the recording of its look, or the live model of a campaign's own background. */
+	public static String campaignScene(final CampaignCatalog.Entry look) {
+		return look.hasOwnBackground() ? OWN_BACKGROUND_SCENE : campaignScene(look.getSection());
+	}
+
+	/** A scene no recording exists of: the model of the campaign's own background is shown live. */
+	public static final String OWN_BACKGROUND_SCENE = "campaign_model";
+
+	/** The entry whose look a mission's page stands in front of: its chapter's look in a custom campaign, else its own. */
+	public static CampaignCatalog.Entry lookOfMission(final CampaignCatalog.Entry entry, final int mission) {
+		if (!entry.isCustom()) {
+			return entry;
+		}
+		final List<CampaignMission> missions = entry.getMissions(false);
+		return (mission >= 0) && (mission < missions.size()) ? entry.lookOfChapter(missions.get(mission).getHeader())
+				: entry;
+	}
+
+	/**
+	 * Whether a mission opens a group of the custom campaign's list, headed by its chapter: the first mission, and each
+	 * one whose chapter differs from the one before it. Game campaigns head every row with its chapter instead.
+	 */
+	public static boolean startsChapter(final CampaignCatalog.Entry entry, final CampaignMission previous,
+			final CampaignMission mission) {
+		return entry.isCustom() && !mission.getHeader().trim().isEmpty()
+				&& ((previous == null) || !previous.getHeader().trim().equals(mission.getHeader().trim()));
+	}
+
 	/** The scene behind a campaign's pages: the recorded model its Background names. */
 	public static String campaignScene(final String section) {
 		switch (section.toLowerCase(Locale.ROOT)) {

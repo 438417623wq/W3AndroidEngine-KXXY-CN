@@ -24,6 +24,7 @@ import com.badlogic.gdx.utils.Align;
 import com.etheller.warsmash.launcher.GlueText;
 import com.etheller.warsmash.launcher.LauncherBoard;
 import com.etheller.warsmash.launcher.SkinArt;
+import com.etheller.warsmash.launcher.TabGlow;
 import com.etheller.warsmash.launcher.SmallCaps;
 
 /**
@@ -36,6 +37,10 @@ final class Gui {
 	static final int TONE_CONFIRM = 2;
 	static final int TONE_DANGER = 3;
 	static final int TONE_OFF = 4;
+	/** A tab that is the page shown: lit (classic) or bright (Reforged). */
+	static final int TONE_CHOSEN = 5;
+	/** A tab that is not the page shown: Reforged's dark button, the classic one as it is. */
+	static final int TONE_TAB = 6;
 
 	static final int HOVER = 1;
 	static final int HELD = 2;
@@ -48,6 +53,9 @@ final class Gui {
 	final SpriteBatch batch = new SpriteBatch();
 	private final Texture white;
 	private final TextureRegion whiteRegion;
+	private Texture glow;
+	private LauncherArt.Frame holder;
+	private Texture holderTexture;
 	private final GlyphLayout layout = new GlyphLayout();
 	private final Matrix4 projection = new Matrix4();
 	private final Color color = new Color();
@@ -315,6 +323,9 @@ final class Gui {
 	void dispose() {
 		this.batch.dispose();
 		this.white.dispose();
+		if (this.glow != null) {
+			this.glow.dispose();
+		}
 	}
 
 	// ---------------------------------------------------------------- input
@@ -477,6 +488,23 @@ final class Gui {
 		setColor(argb, 1);
 		this.batch.draw(this.whiteRegion, x, y, w, h);
 		this.batch.setColor(Color.WHITE);
+	}
+
+	/** A folder of a map list, drawn from boxes: closed, or open with its front flap tilted. */
+	void folderMark(final float x, final float y, final float size, final boolean open) {
+		fill(x, y + (size * 0.2f), size * 0.38f, size * 0.13f, 0xFFB8860B);
+		fill(x, y + (size * 0.32f), size, size * 0.56f, 0xFFB8860B);
+		if (!open) {
+			fill(x, y + (size * 0.4f), size, size * 0.48f, 0xFFF2C94C);
+			return;
+		}
+		final int strips = 6;
+		final float top = size * 0.46f;
+		final float step = (size * 0.88f - top) / strips;
+		for (int i = 0; i < strips; i++) {
+			final float shift = size * 0.16f * (1 - ((i + 0.5f) / strips));
+			fill(x + shift, y + top + (i * step), size * 0.84f, step + 0.5f, 0xFFF2C94C);
+		}
 	}
 
 	/** A gradient from one colour to another, down or to the right. */
@@ -913,14 +941,17 @@ final class Gui {
 		final int state = off ? 0 : hit(id, x, y, w, h);
 		final boolean held = (state & HELD) != 0;
 		drawButton(x, y, w, h, held ? TONE_DOWN : tone);
+		if ((tone == TONE_CHOSEN) && !this.art.reforged) {
+			drawGlow(x, y, w, h);
+		}
 		if ((state & HOVER) != 0) {
 			additive(true);
 			// The pressed look and the colored buttons are dark: their light has to be stronger to show.
-			drawButton(x, y, w, h, held ? TONE_DOWN : tone, tone == TONE_NORMAL ? 0.22f : 0.5f);
+			drawButton(x, y, w, h, held ? TONE_DOWN : tone, (tone == TONE_NORMAL) || (tone == TONE_TAB) ? 0.22f : 0.5f);
 			additive(false);
 		}
 		final int textColour = off ? SkinArt.Palette.DISABLED
-				: (tone == TONE_DOWN) || held || (tone == TONE_CONFIRM) || (tone == TONE_DANGER) ? 0xFFFFFFFF
+				: (tone == TONE_DOWN) || (tone == TONE_CHOSEN) || held || (tone == TONE_CONFIRM) || (tone == TONE_DANGER) ? 0xFFFFFFFF
 						: this.palette.buttonText;
 		final float dy = held ? h * 0.03f : 0;
 		final boolean cut = text(label, x + (h * 0.2f), y + dy, w - (h * 0.4f), h, size, textColour, Align.center);
@@ -928,6 +959,26 @@ final class Gui {
 			tip(GlueText.plain(label));
 		}
 		return (state & CLICK) != 0;
+	}
+
+	/**
+	 * A glue button in the classic skin's stone holder, as the original draws its menu buttons: the frame stretched to the
+	 * place and the blue button in its middle. The Reforged skin has no holder; the button fills the place.
+	 */
+	boolean framedButton(final Object id, final String label, final float x, final float y, final float w,
+			final float h, final float size, final int tone) {
+		final TextureRegion region = this.art.reforged ? null : this.art.image(SkinArt.HOLDER);
+		if (region == null) {
+			return button(id, label, x, y, w, h, size, tone);
+		}
+		if (this.holderTexture != region.getTexture()) {
+			this.holderTexture = region.getTexture();
+			final int corner = Math.round(this.holderTexture.getHeight() * SkinArt.HOLDER_CORNER);
+			this.holder = new LauncherArt.Frame(this.holderTexture, corner, true);
+		}
+		nine(this.holder, x, y, w, h, h * SkinArt.HOLDER_CORNER);
+		final float rim = h * SkinArt.HOLDER_RIM;
+		return button(id, label, x + rim, y + rim, w - (2 * rim), h - (2 * rim), size, tone);
 	}
 
 	/**
@@ -958,8 +1009,30 @@ final class Gui {
 		drawButton(x, y, w, h, tone, 1);
 	}
 
-	void drawButton(final float x, final float y, final float w, final float h, final int tone,
+	/** The light inside the classic skin's chosen tab. */
+	private void drawGlow(final float x, final float y, final float w, final float h) {
+		if (this.glow == null) {
+			final int width = 64;
+			final int height = 16;
+			final int[] pixels = TabGlow.pixels(width, height);
+			final Pixmap pixmap = new Pixmap(width, height, Pixmap.Format.RGBA8888);
+			for (int i = 0; i < pixels.length; i++) {
+				final int argb = pixels[i];
+				pixmap.drawPixel(i % width, i / width, ((argb & 0x00FFFFFF) << 8) | 0xFF);
+			}
+			this.glow = new Texture(pixmap);
+			this.glow.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+			pixmap.dispose();
+		}
+		final float inset = Math.max(4, h * 0.22f) * 0.8f;
+		this.batch.setColor(Color.WHITE);
+		this.batch.draw(this.glow, x + inset, y + inset, w - (2 * inset), h - (2 * inset));
+	}
+
+	void drawButton(final float x, final float y, final float w, final float h, final int shown,
 			final float alpha) {
+		final int tone = (shown == TONE_CHOSEN) ? (this.art.reforged ? TONE_NORMAL : TONE_DOWN)
+				: (shown == TONE_TAB) ? (this.art.reforged ? TONE_OFF : TONE_NORMAL) : shown;
 		if (this.art.reforged) {
 			final String name;
 			switch (tone) {

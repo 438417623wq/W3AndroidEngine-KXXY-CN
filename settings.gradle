@@ -1,4 +1,13 @@
-include 'desktop', 'core', 'server', 'shared', 'fdfparser', 'jassparser', 'android', 'lua'
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        google()
+        mavenCentral()
+    }
+}
+
+// :lua is used by the desktop client and tests too, so it must be present on every platform.
+include 'desktop', 'core', 'server', 'shared', 'fdfparser', 'jassparser', 'lua'
 
 // The game data packer is a library of its own, pinned by version in build.gradle. To work against a checkout of it,
 // name the checkout as w3packer.dir in local.properties (never committed) or with -Pw3packer.dir=...; a build without
@@ -15,4 +24,39 @@ if (packerCheckout) {
             substitute module("com.github.nikoltu:W3AndroidEngine_Extractor_toolkit") using project(":packer")
         }
     }
+}
+
+def isValidDir = { String path ->
+    if (!path?.trim()) return false
+    def dir = new File(path.trim())
+    if (!dir.isAbsolute()) {
+        dir = new File(settingsDir, path.trim())
+    }
+    return dir.isDirectory()
+}
+
+def hasAndroidSdk = { ->
+    def localPropsFile = new File(settingsDir, "local.properties")
+    if (localPropsFile.isFile()) {
+        def props = new Properties()
+        localPropsFile.withInputStream { props.load(it) }
+        if (isValidDir(props.getProperty("sdk.dir")) || isValidDir(props.getProperty("android.dir"))) {
+            return true
+        }
+    }
+    for (envName in ["ANDROID_HOME", "ANDROID_SDK_ROOT"]) {
+        if (isValidDir(System.getenv(envName))) {
+            return true
+        }
+    }
+    if (isValidDir(System.getProperty("android.home"))) {
+        return true
+    }
+    return false
+}()
+
+// Without an Android SDK the android module is left out of the build, so android:* tasks do not exist and Gradle
+// reports a missing project; set sdk.dir in local.properties or ANDROID_HOME to get them back.
+if (hasAndroidSdk) {
+    include 'android'
 }

@@ -57,7 +57,7 @@ public interface TouchTarget {
 	boolean isPlacingBuilding();
 
 	/** Writes the map point under the screen point (x, y, z) to out. */
-	void screenToWorld(int screenX, int screenY, float[] out);
+	boolean screenToWorld(int screenX, int screenY, float[] out);
 
 	/** Writes the screen point of the map point to out (x, y); it may lie outside the screen. */
 	void worldToScreen(float[] world, float[] out);

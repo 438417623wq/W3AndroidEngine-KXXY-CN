@@ -35,13 +35,14 @@ class HeldTouchTargetTest {
 	/** What reads or changes the game's units: only while the simulation is held. */
 	private static final Set<String> GAME_READS = new HashSet<>(Arrays.asList("pointKindAt", "selectionRoles",
 			"isOwnOrderTargetAt", "selectControlGroupSlot", "assignControlGroupSlot",
-			"dragControlGroupSlot", "touchCenterOnHero", "touchStick", "touchArenaTap", "touchSelectArenaHero", "touchClearSelection", "touchArenaHud"));
+			"dragControlGroupSlot", "touchCenterOnHero", "touchArenaTap", "touchSelectArenaHero", "touchClearSelection", "touchArenaHud",
+			"touchItemPickup"));
 	/** What only reads the interface, the camera or the frame on screen, some of it on every pointer move. */
 	private static final Set<String> INTERFACE_ONLY = new HashSet<>(Arrays.asList("isOverClickableUi",
 			"isOverInventorySlot", "inventorySlotAt", "isCarryingItem", "cancelCarriedItem", "isOverInterface",
 			"isOverAutocastButton", "hasActiveCommand", "isPlacingBuilding", "screenToWorld", "worldToScreen",
 			"touchOverlaySlotAt", "cancelPointerDrag", "endTouchHover", "skipCinematic", "hasOrderableSelection",
-			"touchScrollBounds", "touchScroll", "touchRing", "touchCameraAwayFromHero", "touchArenaSlotAt",
+			"touchScrollBounds", "touchScroll", "touchRing", "touchStick", "touchCameraAwayFromHero", "touchArenaSlotAt",
 			"touchArenaHold"));
 	private static final int SLOT_X = 900;
 	private static final int OWN_TARGET_X = 300;
@@ -135,6 +136,48 @@ class HeldTouchTargetTest {
 		}
 
 		@Override
+		public void touchStick(final float right, final float up, final boolean held) {
+			// works from the frame's copy: no unit is read, the game holds the simulation itself when it must
+			this.reads.add("touchStick");
+		}
+
+		@Override
+		public boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
+				final float screenY, final long timeMillis) {
+			read("touchArenaHud");
+			return false;
+		}
+
+		@Override
+		public boolean touchItemPickup(final PointerEvent.Action action, final int pointerId, final float screenX,
+				final float screenY) {
+			read("touchItemPickup");
+			return false;
+		}
+
+		@Override
+		public void touchCenterOnHero() {
+			read("touchCenterOnHero");
+		}
+
+		@Override
+		public void touchArenaTap(final int slot) {
+			read("touchArenaTap");
+		}
+
+		@Override
+		public boolean touchSelectArenaHero() {
+			read("touchSelectArenaHero");
+			return true;
+		}
+
+		@Override
+		public boolean touchClearSelection() {
+			read("touchClearSelection");
+			return true;
+		}
+
+		@Override
 		public int selectionRoles() {
 			read("selectionRoles");
 			return this.roles;
@@ -159,6 +202,11 @@ class HeldTouchTargetTest {
 		@Override
 		public boolean hasOrderableSelection() {
 			return this.roles != 0;
+		}
+
+		@Override
+		public void dragControlGroupSlot(final int slot, final int screenX, final int screenY, final boolean drop) {
+			read("dragControlGroupSlot");
 		}
 
 		@Override
@@ -192,7 +240,8 @@ class HeldTouchTargetTest {
 		}
 
 		@Override
-		public void screenToWorld(final int screenX, final int screenY, final float[] out) {
+		public boolean screenToWorld(final int screenX, final int screenY, final float[] out) {
+			return true;
 		}
 
 		@Override
@@ -341,6 +390,17 @@ class HeldTouchTargetTest {
 		longPress(SLOT_X + 50, 4000);
 		start(TouchLayout.DOUBLE_TAP);
 		tap(100, 6000);
+		// the drag of a control group off the bar is made by the one finger gestures of the layouts, whose recognizer
+		// needs the slot overlay of a real screen; the wrapper's hold is asked for directly
+		this.screen.target.dragControlGroupSlot(3, SLOT_X + 50, 100, false);
+		// the Hero Arena scheme's stick and centring are given by the router only with a ring on screen
+		this.screen.target.touchStick(0.5f, 0.5f, true);
+		this.screen.target.touchCenterOnHero();
+		this.screen.target.touchArenaTap(0);
+		this.screen.target.touchSelectArenaHero();
+		this.screen.target.touchClearSelection();
+		this.screen.target.touchArenaHud(PointerEvent.Action.DOWN, 0, 0f, 0f, 0L);
+		this.screen.target.touchItemPickup(PointerEvent.Action.DOWN, 0, 0f, 0f);
 	}
 
 	@Test

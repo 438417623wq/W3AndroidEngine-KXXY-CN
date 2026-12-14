@@ -102,8 +102,11 @@ public class ABTimedTransformationBuff extends ABGenericTimedBuff {
 			visibleOrderId = addAlternateTagAfter ? actabil.getBaseOrderId() : actabil.getOffOrderId();
 			transformId = actabil.getBaseOrderId();
 		}
-		unit.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_CHANNEL, this.abil, null);
-		unit.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_CAST, this.abil, null);
+		final boolean quiet = Boolean.TRUE.equals(localStore.get(ABLocalStoreKeys.QUIET_TRANSFORM_EVENTS));
+		if (!quiet) {
+			unit.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_CHANNEL, this.abil, null);
+			unit.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_CAST, this.abil, null);
+		}
 		unit.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_EFFECT, this.abil, null);
 		if (instantTransformation) {
 			if (dur > 0) {
@@ -114,8 +117,10 @@ public class ABTimedTransformationBuff extends ABGenericTimedBuff {
 				TransformationHandler.instantTransformation(game, localStore, unit, targetType, keepRatios, actions,
 						abil, addAlternateTagAfter, perm, true);
 			}
-			unit.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_FINISH, this.abil, null);
-			unit.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_ENDCAST, this.abil, null);
+			if (!quiet) {
+				unit.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_FINISH, this.abil, null);
+				unit.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_ENDCAST, this.abil, null);
+			}
 		} else {
 			this.localStore.put(ABLocalStoreKeys.PREVIOUSBEHAVIOR, unit.getCurrentBehavior());
 			unit.order(game, new COrderStartTransformation(

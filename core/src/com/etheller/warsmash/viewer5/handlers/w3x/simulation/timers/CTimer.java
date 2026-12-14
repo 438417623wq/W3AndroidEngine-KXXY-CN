@@ -27,16 +27,15 @@ public abstract class CTimer {
 	private float pausedRemaining;
 	private int resumedFiresLeft;
 	private int generation;
-	// Older saves have no membership flag. A conservative true permits the first removal to search the queue.
-	@com.etheller.warsmash.viewer5.handlers.w3x.save.SavedDefault("true")
-	private boolean inActiveQueue;
+	private byte queueState;
 
-	public boolean isInActiveQueue() {
-		return this.inActiveQueue;
+	/** Where the simulation keeps this timer: {@link CSimulation#TIMER_NOT_QUEUED} and its siblings; set only by it. */
+	public byte getQueueState() {
+		return this.queueState;
 	}
 
-	public void setInActiveQueue(final boolean inActiveQueue) {
-		this.inActiveQueue = inActiveQueue;
+	public void setQueueState(final byte queueState) {
+		this.queueState = queueState;
 	}
 
 	public void setTimeoutTime(final float timeoutTime) {

@@ -105,7 +105,7 @@ public class CCollisionProjectile extends CProjectile {
 			if (this.collisionRadius != this.finalCollisionRadius) {
 				this.collisionRadius = this.startingCollisionRadius
 						+ (this.finalCollisionRadius - this.startingCollisionRadius)
-								* (1 - (c / this.distanceToTarget));
+								* (this.distanceToTarget > 0 ? 1 - (c / this.distanceToTarget) : 1);
 			}
 			AbilityPointTarget loc = new AbilityPointTarget(this.x, this.y);
 			this.projectileListener.setCurrentLocation(loc);

@@ -25,6 +25,9 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
  * Drunken Haze: a missile to the target unit drenches the enemies around it.
  */
 public class CAbilityDrunkenHaze extends CAbilityTargetSpellBase {
+	// Measured on 1.29: the flask raises the damaged event of the unit it was thrown at twice, both with no damage.
+	private static final int SPELL_HIT_EVENTS = 2;
+
 	private float missChance;
 	private float moveSpeedReduction;
 	private float attackSpeedReduction;
@@ -81,7 +84,7 @@ public class CAbilityDrunkenHaze extends CAbilityTargetSpellBase {
 						final float y = hitUnit != null ? hitUnit.getY() : projectile.getY();
 						drench(game, caster, x, y);
 					}
-				});
+				}, 0, SPELL_HIT_EVENTS);
 		return false;
 	}
 

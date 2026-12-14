@@ -25,6 +25,7 @@ import com.badlogic.gdx.utils.TimeUtils;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.launcher.lan.LanText;
 import com.etheller.warsmash.parsers.fdf.FontGeneratorHolder;
+import com.etheller.warsmash.util.LineBreaks;
 import com.etheller.warsmash.util.Log;
 
 /**
@@ -1063,11 +1064,21 @@ final class ReforgedLoadingScreen {
 		return space == null ? font.getSpaceXadvance() : space.xadvance * font.getScaleX();
 	}
 
-	/** The lines a text breaks into at spaces and line breaks within a width. */
+	/** The lines a text breaks into at spaces, between full width characters and at line breaks within a width. */
 	private static List<String> wrap(final BitmapFont font, final String text, final float tracking,
 			final float maxWidth) {
 		final List<String> lines = new ArrayList<>();
 		for (final String paragraph : text.split("\n", -1)) {
+			if (LineBreaks.hasBreakable(paragraph)) {
+				lines.addAll(LineBreaks.wrap(paragraph, maxWidth, shown -> {
+					float shownWidth = 0;
+					for (int i = 0; i < shown.length(); i++) {
+						shownWidth += advance(font, shown.charAt(i)) + tracking;
+					}
+					return shownWidth;
+				}));
+				continue;
+			}
 			final StringBuilder current = new StringBuilder();
 			float currentWidth = 0;
 			for (final String word : paragraph.split(" ")) {

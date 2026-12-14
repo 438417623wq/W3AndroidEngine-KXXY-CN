@@ -199,6 +199,10 @@
 									"type": "rawFloat",
 									"value": 1
 								},
+								"initialTick": {
+									"type": "rawBoolean",
+									"value": "true"
+								},
 								"unique": {
 									"type": "getUnitHandleAsString",
 									"unit": {
@@ -485,6 +489,8 @@
 				"id": {
 					"type": "getAlias"
 				},
+				"hitEvents": 2,
+				"effectHitEvents": 1,
 				"onHit": [{
 					"type": "checkAbilityProjReaction",
 					"target": {
@@ -587,6 +593,10 @@
 										"delaySeconds": {
 											"type": "rawFloat",
 											"value": 1
+										},
+										"initialTick": {
+											"type": "rawBoolean",
+											"value": "true"
 										},
 										"unique": {
 											"type": "getUnitHandleAsString",

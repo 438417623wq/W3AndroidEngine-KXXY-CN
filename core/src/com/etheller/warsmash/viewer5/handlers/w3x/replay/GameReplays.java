@@ -244,15 +244,14 @@ public final class GameReplays {
 	/** @param campaignGame whether the replay is of a campaign's game, as its header says */
 	public static GraphicsSet playbackGraphics(final DataSource base, final DataTable ini, final String mapFile,
 			final boolean campaignGame) {
-		boolean reforgedMap = false;
+		GraphicsSet mapGraphics = null;
 		try {
-			reforgedMap = War3MapViewer
-					.isReforgedGraphicsMap(War3MapViewer.beginLoadingMap(base, mapFile).readMapInformation());
+			mapGraphics = War3MapViewer.mapGraphics(War3MapViewer.beginLoadingMap(base, mapFile).readMapInformation());
 		}
 		catch (final IOException | RuntimeException e) {
 			// the map check names a map that cannot be read
 		}
-		return GraphicsSettings.gameGraphics(ini, campaignGame, false, reforgedMap);
+		return GraphicsSettings.gameGraphics(ini, campaignGame, false, mapGraphics);
 	}
 
 	/** Why this engine cannot play the replay on the game data as the options set the graphics, or null. */

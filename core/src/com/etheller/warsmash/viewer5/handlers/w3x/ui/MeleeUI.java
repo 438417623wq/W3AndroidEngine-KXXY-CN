@@ -1008,6 +1008,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 
 	@Override
 	public void update(final float deltaTime) {
+		showScoreScreenAfterLeave();
 		if (this.rpg != null) {
 			this.rpg.update(deltaTime);
 		}
@@ -1331,7 +1332,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 				// a timer is read at the simulation's time, which the simulation thread moves on
 				this.war3MapViewer.whileSimulationHeld(() -> {
 					for (final CTimerDialog timerDialog : this.timerDialogs) {
-						timerDialog.update(this.rootFrame, this.war3MapViewer.simulation);
+						timerDialog.update(this.rootFrame, (int) timerDialog.getRemainingSeconds(this.war3MapViewer.simulation));
 					}
 				});
 			}
@@ -2464,8 +2465,8 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	}
 
 	@Override
-	public void screenToWorld(final int screenX, final int screenY, final float[] out) {
-		this.input.screenToWorld(screenX, screenY, out);
+	public boolean screenToWorld(final int screenX, final int screenY, final float[] out) {
+		return this.input.screenToWorld(screenX, screenY, out);
 	}
 
 	@Override
@@ -3843,7 +3844,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	boolean isScriptDialogPause() {
 		final CScriptDialog dialog = this.pausingScriptDialog;
 		return (dialog != null) && dialog.isVisible() && !this.war3MapViewer.isLanGame()
-				&& !this.war3MapViewer.isReplayPlayback()
+				&& !this.war3MapViewer.isReplayPlayback() && !localPlayerLeft()
 				&& (this.war3MapViewer.simulation.getGameTurnTick() >= (dialog.getShownTick()
 						+ SCRIPT_DIALOG_PAUSE_STEPS));
 	}
@@ -4065,5 +4066,29 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	@Override
 	public void enableUserControl(final boolean value) {
 		this.cinematics.enableUserControl(value);
+	}
+
+	private static final int LEAVE_WAIT_FRAMES = 300;
+	private int leaveWaitFrames = -1;
+
+	void endGameAfterLeave() {
+		this.leaveWaitFrames = 0;
+	}
+
+	private void showScoreScreenAfterLeave() {
+		if (this.leaveWaitFrames < 0) {
+			return;
+		}
+		final boolean[] left = new boolean[1];
+		this.war3MapViewer.whileSimulationHeld(() -> left[0] = localPlayerLeft());
+		if (left[0] || (++this.leaveWaitFrames >= LEAVE_WAIT_FRAMES)) {
+			this.leaveWaitFrames = -1;
+			endGame(true);
+		}
+	}
+
+	private boolean localPlayerLeft() {
+		return this.war3MapViewer.simulation.getPlayer(this.war3MapViewer.getLocalPlayerIndex())
+				.getRemovedResult() != null;
 	}
 }

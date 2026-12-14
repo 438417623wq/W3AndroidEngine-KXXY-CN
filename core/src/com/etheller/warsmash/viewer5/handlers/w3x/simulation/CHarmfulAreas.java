@@ -25,6 +25,8 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimer;
 public class CHarmfulAreas {
 	private static final float ESCAPE_DISTANCE = 700;
 	private static final int THINK_TICKS = CTimer.wholeSteps(1.0f / 3);
+	/** Measured on 1.29: a run from an attacker that the unit's attack cannot hurt lasts 1.35 s, then it thinks again. */
+	private static final int SHORT_RUN_TICKS = CTimer.wholeSteps(1.35f);
 
 	public static final class Area {
 		private final CUnit source;
@@ -63,6 +65,7 @@ public class CHarmfulAreas {
 		private float homeY;
 		private int restoreSpeed = -1;
 		private boolean speedRaised;
+		private int cutTick = -1;
 	}
 
 	private final List<Area> areas = new ArrayList<>();
@@ -135,6 +138,17 @@ public class CHarmfulAreas {
 			this.escapes.keySet().removeIf((gone) -> gone.isDead() || gone.isRemovedFromGame());
 		}
 		final Escape escape = this.escapes.get(unit);
+		if ((escape != null) && (escape.cutTick >= 0) && (tick >= escape.cutTick)) {
+			escape.cutTick = -1;
+			final CBehavior running = unit.getCurrentBehavior();
+			if (escape.escaping && !escape.returning && !escape.stopped && (running != null)
+					&& (running.getBehaviorCategory() == CBehaviorCategory.MOVEMENT)) {
+				unit.performDefaultBehavior(game);
+				unit.acquisition.nextIdleAutocastScanTick = tick;
+				unit.acquisition.nextIdleAcquireScanTick = tick;
+				escape.nextThinkTick = tick + 1;
+			}
+		}
 		if ((escape != null) && (tick < escape.nextThinkTick)) {
 			return;
 		}
@@ -218,6 +232,7 @@ public class CHarmfulAreas {
 			fromX = inside.x - unit.getX();
 			fromY = inside.y - unit.getY();
 		}
+		current.cutTick = -1;
 		beginEscape(game, unit, current, fromX, fromY);
 	}
 
@@ -226,7 +241,7 @@ public class CHarmfulAreas {
 	 * unreachable or invulnerable attacker, a spell's caster) runs the same 700 away from it and walks back when
 	 * it is out of reach, instead of the short run of a unit of a human player.
 	 */
-	public void runFrom(final CSimulation game, final CUnit unit, final CUnit source) {
+	public void runFrom(final CSimulation game, final CUnit unit, final CUnit source, final boolean shortRun) {
 		final int tick = game.getGameTurnTick();
 		Escape current = this.escapes.get(unit);
 		if (current == null) {
@@ -244,6 +259,7 @@ public class CHarmfulAreas {
 			return;
 		}
 		beginEscape(game, unit, current, unit.getX() - source.getX(), unit.getY() - source.getY());
+		current.cutTick = shortRun ? (tick + SHORT_RUN_TICKS) : -1;
 	}
 
 	/** Measured (1.29): a unit on its way to a spell target keeps the order; the area does not send it away. */

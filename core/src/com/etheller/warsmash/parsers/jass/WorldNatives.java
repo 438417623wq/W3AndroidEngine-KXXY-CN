@@ -184,7 +184,7 @@ final class WorldNatives extends CommonNatives {
 					if (!war3MapViewer.hasWeatherType(weatherId)) {
 						return new HandleJassValue(weathereffectType, SimulationRenderComponentWeather.DO_NOTHING);
 					}
-					final PendingWeather pending = new PendingWeather();
+					final PendingWeather pending = new PendingWeather(link.commands(), weatherId, minX, minY, maxX, maxY);
 					link.commands().send(
 							() -> pending.attach(war3MapViewer.createWeatherEffect(weatherId, minX, minY, maxX, maxY)));
 					return new HandleJassValue(weathereffectType, pending);
@@ -194,7 +194,10 @@ final class WorldNatives extends CommonNatives {
 					final SimulationRenderComponentWeather weather = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
 					final boolean enable = arguments.get(1).visit(BooleanJassValueVisitor.getInstance());
-					if (weather != null) {
+					if (weather instanceof PendingWeather) {
+						weather.setEnabled(enable);
+					}
+					else if (weather != null) {
 						render.post(RenderSide.WORLD, () -> weather.setEnabled(enable));
 					}
 					return null;
@@ -203,7 +206,10 @@ final class WorldNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final SimulationRenderComponentWeather weather = nullable(arguments, 0,
 							ObjectJassValueVisitor.getInstance());
-					if (weather != null) {
+					if (weather instanceof PendingWeather) {
+						weather.remove();
+					}
+					else if (weather != null) {
 						render.post(RenderSide.WORLD, weather::remove);
 					}
 					return null;
@@ -563,7 +569,7 @@ final class WorldNatives extends CommonNatives {
 	 */
 	private int tournamentScore(final int playerIndex) {
 		int score = 0;
-		for (final CUnit unit : this.simulation.getUnitsIncludingNew()) {
+		for (final CUnit unit : this.simulation.viewUnitsIncludingNew()) {
 			if ((unit.getPlayerIndex() != playerIndex) || unit.isDead()) {
 				continue;
 			}

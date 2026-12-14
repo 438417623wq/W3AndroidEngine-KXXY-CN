@@ -29,6 +29,10 @@ public class ABActionCreateUnitTargetedProjectile implements ABSingleAction {
 	private ABAttackSettingsCallback settings;
 	private ABFloatCallback speed;
 	private ABBooleanCallback homing;
+	// Damaged events (no damage) the missile raises on an enemy it lands on, and the ones raised on it with the spell
+	// effect event that follows the launch.
+	private int hitEvents = 1;
+	private int effectHitEvents;
 
 	private List<ABAction> onLaunch;
 	private List<ABAction> onHit;
@@ -61,7 +65,10 @@ public class ABActionCreateUnitTargetedProjectile implements ABSingleAction {
 			proj = game.createProjectile(theSource, this.id.callback(game, caster, localStore, castId),
 					sourceLocation.getX(), sourceLocation.getY(),
 					(float) AbilityTarget.angleBetween(sourceLocation, theTarget), theSpeed, isHoming, theTarget,
-					listener);
+					listener, 0, this.hitEvents);
+			if (this.effectHitEvents > 0) {
+				theTarget.raiseSpellEffectHitEvents(game, caster, this.effectHitEvents);
+			}
 		} else if (settings != null) {
 			proj = game.createProjectile(theSource, this.settings.callback(game, caster, localStore, castId),
 					sourceLocation.getX(), sourceLocation.getY(),

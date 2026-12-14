@@ -8,6 +8,7 @@ import java.util.List;
 
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.Ray;
 import com.etheller.warsmash.util.RenderMathUtils;
 import com.etheller.warsmash.util.Vector4;
 
@@ -300,6 +301,21 @@ public abstract class ModelInstance extends Node {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Whether the line of a ray passes farther from the instance's bounds sphere (the one the visibility test uses,
+	 * grown by growth) than its radius, so that nothing the instance is drawn with can be hit by the ray.
+	 */
+	public boolean lineMissesBoundsSphere(final Ray ray, final float growth) {
+		final Bounds bounds = this.model.bounds;
+		if ((bounds == null) || this.dirty) {
+			return false;
+		}
+		float sx = this.worldScale.x;
+		sx = Math.max(sx, Math.max(this.worldScale.y, this.worldScale.z));
+		return PickReach.lineMissesSphere(ray, this.worldLocation.x + bounds.x, this.worldLocation.y + bounds.y,
+				this.worldLocation.z + bounds.z, bounds.r * sx * growth);
 	}
 
 	/** Whether particles this instance made are still alive. */

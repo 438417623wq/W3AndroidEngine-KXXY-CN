@@ -1188,4 +1188,17 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 	private static boolean nineSlots(final CSimulation game) {
 		return game.getGameData().isUseNineItemInventory();
 	}
+
+	public boolean canStackWith(final CSimulation game, final CItem item) {
+		final int stackMax = game.getGameplayConstants().isItemStackingEnabled() ? item.getStackMax() : 0;
+		if ((stackMax <= 0) || (item.getCharges() <= 0)) {
+			return false;
+		}
+		for (final CItem held : this.itemsHeld) {
+			if ((held != null) && held.getTypeId().equals(item.getTypeId()) && (held.getCharges() < stackMax)) {
+				return true;
+			}
+		}
+		return false;
+	}
 }

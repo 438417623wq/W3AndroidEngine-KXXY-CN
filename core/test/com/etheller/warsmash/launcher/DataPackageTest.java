@@ -523,4 +523,16 @@ class DataPackageTest {
 		assertTrue(MapListContainer.isTestMap("ProbeMaps\\test.w3x"));
 		assertFalse(MapListContainer.isTestMap("Maps\\Campaign\\probemaps.w3x"));
 	}
+
+	@Test
+	void anImportStoppedBetweenItsRenamesGivesTheOldFolderBack() throws IOException {
+		final File target = new File(this.temp, "data");
+		final File old = new File(this.temp, "data.old");
+		old.mkdirs();
+		Files.write(new File(old, "kept.txt").toPath(), new byte[] { 1 });
+		assertTrue(DataPackage.restoreInterrupted(target));
+		assertTrue(new File(target, "kept.txt").isFile());
+		assertFalse(old.exists());
+		assertFalse(DataPackage.restoreInterrupted(target));
+	}
 }

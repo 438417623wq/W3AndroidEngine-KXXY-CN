@@ -133,6 +133,12 @@ public final class LayeredDataSource implements DataSource {
 		return data instanceof LayeredDataSource ? ((LayeredDataSource) data).graphics : GraphicsSet.CLASSIC;
 	}
 
+	/** Whether the game data has the first package of these graphics (its "_de.w3mod" for DE). */
+	public static boolean holdsGraphics(final DataSource data, final GraphicsSet graphics) {
+		final String[] packages = graphics.getPackages();
+		return (packages.length > 0) && data.has(packages[0] + "\\" + GraphicsSet.PACKAGE_MARK);
+	}
+
 	private static String[] layers(final DataSource data, final String[] packages, final String[] locales) {
 		final List<String> layers = new ArrayList<>();
 		for (final String graphicsPackage : packages) {

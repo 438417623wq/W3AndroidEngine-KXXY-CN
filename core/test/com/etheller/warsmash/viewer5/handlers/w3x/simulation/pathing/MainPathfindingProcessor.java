@@ -2234,7 +2234,10 @@ public class MainPathfindingProcessor {
 					}
 				}
 				final float distanceToGoal = (float) distance(currentX, currentY, job.goalX, job.goalY);
-				if (distanceToGoal < job.bestDistance) {
+				// Measured on 1.29: of two points equally near the goal (a unit-ringed goal has such pairs) the one
+				// on the higher row is the end of the partial path, whichever the search met first.
+				if ((distanceToGoal < job.bestDistance)
+						|| ((distanceToGoal == job.bestDistance) && (current > job.bestCell))) {
 					job.bestDistance = distanceToGoal;
 					job.bestCell = current;
 				}

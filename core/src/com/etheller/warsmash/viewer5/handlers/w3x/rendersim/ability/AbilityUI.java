@@ -17,11 +17,13 @@ public class AbilityUI {
 	private final List<String> lightningEffects;
 	private final String effectSound;
 	private final String effectSoundLooped;
+	private final boolean hasButtonPosition;
 
 	public AbilityUI(IconUI learnIconUI, List<IconUI> onIconUIs, List<IconUI> offIconUIs,
 			List<EffectAttachmentUI> casterArt, List<EffectAttachmentUI> targetArt, List<EffectAttachmentUI> specialArt,
 			List<EffectAttachmentUI> effectArt, List<EffectAttachmentUI> areaEffectArt,
-			List<EffectAttachmentUIMissile> missileArt, List<String> lightningEffects, String effectSound, String effectSoundLooped) {
+			List<EffectAttachmentUIMissile> missileArt, List<String> lightningEffects, String effectSound, String effectSoundLooped,
+			boolean hasButtonPosition) {
 		this.learnIconUI = learnIconUI;
 		this.onIconUIs = onIconUIs;
 		this.offIconUIs = offIconUIs;
@@ -34,6 +36,12 @@ public class AbilityUI {
 		this.lightningEffects = lightningEffects;
 		this.effectSound = effectSound;
 		this.effectSoundLooped = effectSoundLooped;
+		this.hasButtonPosition = hasButtonPosition;
+	}
+
+	/** Whether the ability's data names a place on the command card; one that does not has no button. */
+	public boolean hasButtonPosition() {
+		return this.hasButtonPosition;
 	}
 
 	public int getLevelCount() {

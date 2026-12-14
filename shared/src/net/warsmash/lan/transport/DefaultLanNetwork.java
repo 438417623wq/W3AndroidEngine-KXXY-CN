@@ -16,9 +16,29 @@ public class DefaultLanNetwork implements LanNetwork {
 		return true;
 	}
 
-	/** Platforms may also accept overlay addresses outside the private IPv4 ranges. */
-	protected boolean acceptLocalAddress(final InetAddress address) {
-		return address instanceof Inet4Address && address.isSiteLocalAddress();
+	/** Whether the address of an accepted interface may carry LAN play; platforms add overlay ranges. */
+	protected boolean acceptAddress(final NetworkInterface ni, final InetAddress address) {
+		return address.isSiteLocalAddress();
+	}
+
+	/** Whether broadcasts may go out on this address's subnet; a VPN's far-away subnet is not a LAN to shout into. */
+	protected boolean acceptBroadcast(final NetworkInterface ni, final InetAddress address) {
+		return true;
+	}
+
+	private volatile int revision;
+
+	@Override
+	public int networkRevision() {
+		return this.revision;
+	}
+
+	/** Platforms call this when the networks change; the cached interface lists are dropped with it. */
+	protected void networkChanged() {
+		synchronized (this) {
+			this.snapshot = null;
+		}
+		this.revision++;
 	}
 
 	/**
@@ -34,10 +54,11 @@ public class DefaultLanNetwork implements LanNetwork {
 		final List<InetAddress> local = new ArrayList<InetAddress>();
 		final List<InetAddress> broadcast = new ArrayList<InetAddress>();
 		final long taken = System.nanoTime();
-		final long revision;
 
-		Snapshot(final long revision) {
-			this.revision = revision;
+		boolean sameAddresses(final Snapshot other) {
+			return new java.util.HashSet<InetAddress>(this.local).equals(new java.util.HashSet<InetAddress>(other.local))
+					&& new java.util.HashSet<InetAddress>(this.broadcast)
+							.equals(new java.util.HashSet<InetAddress>(other.broadcast));
 		}
 	}
 
@@ -49,8 +70,7 @@ public class DefaultLanNetwork implements LanNetwork {
 		synchronized (this) {
 			current = this.snapshot;
 		}
-		final long ageMs = current == null || current.revision != revision() ? Long.MAX_VALUE
-				: (System.nanoTime() - current.taken) / 1000000;
+		final long ageMs = current == null ? Long.MAX_VALUE : (System.nanoTime() - current.taken) / 1000000;
 		if (ageMs < FRESH_MS) {
 			return current;
 		}
@@ -63,8 +83,15 @@ public class DefaultLanNetwork implements LanNetwork {
 
 	private Snapshot renew() {
 		final Snapshot s = take();
+		boolean moved = false;
 		synchronized (this) {
+			// Without an operating-system callback (desktop) a different set of addresses is the only sign that the
+			// network changed; a dropped snapshot (platform callback) already bumped the revision.
+			moved = this.snapshot != null && !this.snapshot.sameAddresses(s);
 			this.snapshot = s;
+		}
+		if (moved) {
+			this.revision++;
 		}
 		return s;
 	}
@@ -94,7 +121,7 @@ public class DefaultLanNetwork implements LanNetwork {
 	}
 
 	private Snapshot take() {
-		final Snapshot result = new Snapshot(revision());
+		final Snapshot result = new Snapshot();
 		try {
 			result.broadcast.add(InetAddress.getByAddress(new byte[] { -1, -1, -1, -1 }));
 			final Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
@@ -104,11 +131,14 @@ public class DefaultLanNetwork implements LanNetwork {
 						continue;
 					}
 					for (final InetAddress a : Collections.list(ni.getInetAddresses())) {
-						if (acceptLocalAddress(a)) {
+						if (a instanceof Inet4Address && acceptAddress(ni, a)) {
 							result.local.add(a);
 						}
 					}
 					for (final InterfaceAddress ia : ni.getInterfaceAddresses()) {
+						if (!acceptBroadcast(ni, ia.getAddress())) {
+							continue;
+						}
 						// Android reports no broadcast address for some interfaces; the prefix gives it.
 						final InetAddress b = ia.getBroadcast() != null ? ia.getBroadcast()
 								: broadcastOf(ia.getAddress(), ia.getNetworkPrefixLength());

@@ -377,7 +377,7 @@ final class ProfileMatchesPage extends ProfileViews {
 		}
 
 		final float bodyY = inset + mark + d(30, 12);
-		final float buttonY = h - inset - b.buttonH;
+		final float buttonY = h - inset - actionH(b.buttonH);
 		final float bodyH = buttonY - bodyY - d(24, 10);
 		final ScrollView scroll = new ScrollView(this.activity);
 		scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -477,7 +477,7 @@ final class ProfileMatchesPage extends ProfileViews {
 		endAt(body, y + d(10, 4));
 
 		final float buttonW = d(520, 300);
-		final LauncherKit.GlueButton view = button(glueLabel("KEY_VIEW_REPLAY"), b.buttonH, b.buttonText, v -> {
+		final LauncherKit.GlueButton view = actionButton(glueLabel("KEY_VIEW_REPLAY"), b.buttonH, b.buttonText, v -> {
 			final com.etheller.warsmash.launcher.GameCatalog.ReplayEntry entry = replayOf(game);
 			if (entry != null) {
 				this.activity.dialogs.closeDialog();
@@ -485,9 +485,10 @@ final class ProfileMatchesPage extends ProfileViews {
 			}
 		});
 		view.setEnabled(false);
-		place(box, view, inset, buttonY, buttonW, b.buttonH);
-		place(box, button(glueLabel("OK", getString(R.string.game_ok)), b.buttonH, b.buttonText,
-				v -> this.activity.dialogs.closeDialog()), w - inset - d(400, 240), buttonY, d(400, 240), b.buttonH);
+		place(box, view, inset, buttonY, buttonW, actionH(b.buttonH));
+		place(box, actionButton(glueLabel("OK", getString(R.string.game_ok)), b.buttonH, b.buttonText,
+				v -> this.activity.dialogs.closeDialog()), w - inset - d(400, 240), buttonY, d(400, 240),
+				actionH(b.buttonH));
 		withReplays(() -> {
 			final com.etheller.warsmash.launcher.GameCatalog.ReplayEntry entry = replayOf(game);
 			view.setEnabled((entry != null) && (entry.playable() || entry.canTryAnyway()));

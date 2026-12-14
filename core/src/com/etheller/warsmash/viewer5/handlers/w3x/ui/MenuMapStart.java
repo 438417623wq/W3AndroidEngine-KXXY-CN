@@ -24,6 +24,7 @@ import com.etheller.warsmash.datasources.GameLanguage;
 import com.etheller.warsmash.datasources.GraphicsSet;
 import com.etheller.warsmash.datasources.GpuMemory;
 import com.etheller.warsmash.datasources.GraphicsSettings;
+import com.etheller.warsmash.datasources.LayeredDataSource;
 import com.etheller.warsmash.launcher.CustomCampaigns;
 import com.etheller.warsmash.launcher.GameResult;
 import com.etheller.warsmash.launcher.MapIssue;
@@ -53,6 +54,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.replay.GameReplays;
 import com.etheller.warsmash.viewer5.handlers.w3x.replay.ReplayPlayback;
 import com.etheller.warsmash.viewer5.handlers.w3x.replay.ReplayRecording;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedGame;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadMode;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.ChecksumSteps;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.ai.AIDifficulty;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CSaveStorage;
@@ -115,8 +117,9 @@ final class MenuMapStart {
 	 * to the map's folder.
 	 */
 	private Boolean campaignGame;
-	/** The map prepared last when it is made for the Reforged graphics alone, else null. */
+	/** The map prepared last when it is made for one graphics set alone, else null; and that set. */
 	private String reforgedGraphicsMap;
+	private GraphicsSet reforgedGraphicsMapSet;
 	/** The start locations of a LAN game come from its shared seed, so every player's game has the same ones. */
 	private Random startLocationRandomOverride;
 
@@ -290,7 +293,7 @@ final class MenuMapStart {
 
 	private GraphicsSet gameGraphics(final String mapFilename) {
 		return GraphicsSettings.gameGraphics(this.menu.warsmashIni, isCampaignGame(mapFilename), this.reforgedCampaign,
-				mapFilename.equals(this.reforgedGraphicsMap));
+				mapFilename.equals(this.reforgedGraphicsMap) ? this.reforgedGraphicsMapSet : null);
 	}
 
 	/** One line per game start that says what the device and the settings made of the run, for a report of a problem. */
@@ -298,14 +301,14 @@ final class MenuMapStart {
 			final GraphicsSet graphics) {
 		final java.nio.IntBuffer maxTexture = com.badlogic.gdx.utils.BufferUtils.newIntBuffer(16);
 		Gdx.gl.glGetIntegerv(GL20.GL_MAX_TEXTURE_SIZE, maxTexture);
-		final String simulationThread = System.getProperty("warsmash.simthread");
+		final String simulationThread = SimThreadMode.current().name().toLowerCase(java.util.Locale.ROOT);
 		Gdx.app.log("Warsmash",
 				"Game start: memory tier " + memoryTier + ", device RAM " + GraphicsSettings.deviceMemoryMb()
 						+ " MB, texture size limit " + viewer.getTextureSizeLimit() + " (GL max " + maxTexture.get(0)
 						+ "), levels skipped " + memoryTier.skippedLevels() + ", texture budget "
 						+ (memoryTier.textureBudget() >> 20) + " MB, GL renderer " + Gdx.gl.glGetString(GL20.GL_RENDERER)
 						+ ", GL version " + Gdx.gl.glGetString(GL20.GL_VERSION) + ", simulation thread "
-						+ (simulationThread == null ? "off" : simulationThread) + ", data " + graphics.getIniName()
+						+ simulationThread + ", data " + graphics.getIniName()
 						+ ", language " + GameLanguage.effective(this.menu.warsmashIni) + ", perf log "
 						+ (PerfStats.ENABLED ? "on" : "off"));
 	}
@@ -314,6 +317,7 @@ final class MenuMapStart {
 		if (this.pendingSavedGame != null) {
 			continueSavedCampaign(this.pendingSavedGame, this.pendingSavedGameByScript);
 		}
+		PerfStats.loadMark("start of the load", true);
 		this.menu.loadingScreen.beginLoading();
 		final DataSource codebase = GraphicsSettings.gameData(
 				this.menu.gameData != null ? this.menu.gameData
@@ -383,6 +387,7 @@ final class MenuMapStart {
 			final WTS wts = viewer.preloadWTS(map);
 			this.menu.loadingScreen.showMap(map, mapInfo, worldEditData, wts, localPlayerIndex);
 			this.loadingMap = new LoadingMap(viewer, map, mapInfo);
+			PerfStats.loadMark("map file, info, world edit data and strings read", false);
 
 		}
 		catch (final IOException e) {
@@ -454,6 +459,7 @@ final class MenuMapStart {
 						return true;
 					}
 					loadingScreen.markMapStarted();
+					PerfStats.loadMark("map loaded, game screen made", false);
 					CPlayerUnitOrderListener uiOrderListener;
 					final WarsmashClient warsmashClient;
 					if (beginGameInformation.hostInetAddress != null) {
@@ -500,7 +506,7 @@ final class MenuMapStart {
 						final CPlayerUnitOrderListenerDelaying delayingListener = new CPlayerUnitOrderListenerDelaying(
 								new CPlayerCommandRecorder(this.loadingMap.viewer.simulation, localPlayerIndex,
 										executor));
-						uiOrderListener = delayingListener;
+						uiOrderListener = mapViewer.threadedOrderListener(delayingListener, localPlayerIndex);
 						warsmashClient = null;
 						final ReplayRecording recording = startRecording(mapViewer);
 						mapViewer.setGameTurnManager(new GameTurnManager() {
@@ -581,6 +587,7 @@ final class MenuMapStart {
 		final WarsmashClient warsmashClient = this.startingClient;
 		this.startingScreen = null;
 		this.startingClient = null;
+		PerfStats.loadMark("game screen set up", false);
 		this.menu.screenManager.setScreen(starting);
 		this.loadingMap = null;
 		this.menu.beginGameInformation = null;
@@ -922,7 +929,12 @@ final class MenuMapStart {
 			throw new MapIssueException(MapIssue.MISSING, mapFilename);
 		}
 		final War3MapW3i mapInfo = map.readMapInformation();
-		this.reforgedGraphicsMap = War3MapViewer.isReforgedGraphicsMap(mapInfo) ? mapFilename : null;
+		this.reforgedGraphicsMapSet = War3MapViewer.mapGraphics(mapInfo);
+		if ((this.reforgedGraphicsMapSet == GraphicsSet.DE) && !LayeredDataSource.holdsGraphics(this.menu.dataSource,
+				GraphicsSet.DE)) {
+			throw new MapIssueException(MapIssue.NEEDS_DE, mapFilename);
+		}
+		this.reforgedGraphicsMap = this.reforgedGraphicsMapSet != null ? mapFilename : null;
 		requireJassScript(map, mapFilename);
 		final WTS wtsFile = Warcraft3MapObjectData.loadWTS(map);
 		this.menu.rootFrame.setMapStrings(wtsFile);
@@ -981,19 +993,28 @@ final class MenuMapStart {
 	/**
 	 * Melee games start as free for all: each player on a team of their own until the lobby joins them.
 	 *
-	 * @return how many players take random start locations, 0 when the map fixes them
+	 * @return the slots of the players that take random start locations, none when the map fixes them; the map lists
+	 *         its players with their own numbers, which need not start at 0 or follow each other
 	 */
-	static int prepareMeleeLobby(final War3MapConfig config, final War3MapW3i mapInfo) {
+	static int[] prepareMeleeLobby(final War3MapConfig config, final War3MapW3i mapInfo) {
 		if (!mapInfo.hasFlag(War3MapW3iFlags.MELEE_MAP)
 				|| mapInfo.hasFlag(War3MapW3iFlags.FIXED_PLAYER_SETTINGS_FOR_CUSTOM_FORCES)) {
-			return 0;
+			return new int[0];
 		}
-		final int playerCount = Math.min(WarsmashConstants.MAX_PLAYERS, mapInfo.getPlayers().size());
-		for (int i = 0; i < playerCount; i++) {
-			config.getPlayer(i).setTeam(i);
+		final int[] slots = new int[Math.min(WarsmashConstants.MAX_PLAYERS, mapInfo.getPlayers().size())];
+		int count = 0;
+		for (final com.etheller.warsmash.parsers.w3x.w3i.Player player : mapInfo.getPlayers()) {
+			final int id = player.getId();
+			if ((count < slots.length) && (id >= 0) && (id < WarsmashConstants.MAX_PLAYERS)) {
+				slots[count++] = config.toSlot(id);
+			}
+		}
+		final int[] result = java.util.Arrays.copyOf(slots, count);
+		for (int i = 0; i < result.length; i++) {
+			config.getPlayer(result[i]).setTeam(result[i]);
 		}
 		config.setLobbyTeams(true);
-		return playerCount;
+		return result;
 	}
 
 	/** With a fixed game seed the random start locations are the same in every run too. */
@@ -1007,31 +1028,31 @@ final class MenuMapStart {
 	 * game setup does; the map script itself gives each player its own. With teams together, the players of a team
 	 * take the free locations nearest to their first member's.
 	 */
-	static void shuffleStartLocations(final War3MapConfig config, final int playerCount) {
-		shuffleStartLocations(config, playerCount, startLocationRandom());
+	static void shuffleStartLocations(final War3MapConfig config, final int[] slots) {
+		shuffleStartLocations(config, slots, startLocationRandom());
 	}
 
-	static void shuffleStartLocations(final War3MapConfig config, final int playerCount, final Random random) {
+	static void shuffleStartLocations(final War3MapConfig config, final int[] slots, final Random random) {
 		// Measured: a script's SetGamePlacement(MAP_PLACEMENT_FIXED) keeps each player on the start location its
 		// SetPlayerStartLocation gave it.
 		if (config.getPlacement() == CMapPlacement.FIXED) {
 			return;
 		}
 		final List<Integer> locations = new ArrayList<>();
-		for (int i = 0; i < playerCount; i++) {
-			locations.add(config.getPlayer(i).getStartLocationIndex());
+		for (final int slot : slots) {
+			locations.add(config.getPlayer(slot).getStartLocationIndex());
 		}
 		Collections.shuffle(locations, random);
 		if (config.getPlacement() != CMapPlacement.TEAMS_TOGETHER) {
-			for (int i = 0; i < playerCount; i++) {
-				config.getPlayer(i).setStartLocationIndex(locations.get(i));
+			for (int i = 0; i < slots.length; i++) {
+				config.getPlayer(slots[i]).setStartLocationIndex(locations.get(i));
 			}
 			return;
 		}
 		final Map<Integer, List<Integer>> teams = new LinkedHashMap<>();
 		final List<Integer> order = new ArrayList<>();
-		for (int i = 0; i < playerCount; i++) {
-			order.add(i);
+		for (final int slot : slots) {
+			order.add(slot);
 		}
 		Collections.shuffle(order, random);
 		for (final int i : order) {

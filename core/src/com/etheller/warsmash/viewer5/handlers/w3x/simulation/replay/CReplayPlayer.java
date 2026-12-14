@@ -84,21 +84,28 @@ public final class CReplayPlayer {
 	public void afterStep() {
 		final boolean finished = this.checksum.afterStep(this.game);
 		final int tick = this.game.getGameTurnTick();
+		final CReplay.Checksum last = this.replay.getFinalChecksum();
+		if ((last != null) && (last.getTick() == tick) && this.checksum.canFinish()) {
+			compare(tick, last.getValue(), this.checksum.finalValue(this.game));
+		}
 		final List<CReplay.Checksum> checksums = this.replay.getChecksums();
 		while ((this.nextChecksum < checksums.size()) && (checksums.get(this.nextChecksum).getTick() < tick)) {
 			this.nextChecksum++;
 		}
 		if (finished && (this.nextChecksum < checksums.size()) && (checksums.get(this.nextChecksum).getTick() == tick)) {
 			final int recorded = checksums.get(this.nextChecksum++).getValue();
-			final int now = this.checksum.value();
-			this.checksumsCompared++;
-			if (now != recorded) {
-				this.desyncs++;
-				if (this.desyncTick < 0) {
-					this.desyncTick = tick;
-					Log.warn("Replay desync at step " + tick + ": recorded "
-							+ Integer.toHexString(recorded) + ", played " + Integer.toHexString(now));
-				}
+			compare(tick, recorded, this.checksum.value());
+		}
+	}
+
+	private void compare(final int tick, final int recorded, final int now) {
+		this.checksumsCompared++;
+		if (now != recorded) {
+			this.desyncs++;
+			if (this.desyncTick < 0) {
+				this.desyncTick = tick;
+				Log.warn("Replay desync at step " + tick + ": recorded " + Integer.toHexString(recorded) + ", played "
+						+ Integer.toHexString(now));
 			}
 		}
 	}
@@ -181,7 +188,8 @@ public final class CReplayPlayer {
 		return "result=" + (this.desyncTick < 0 ? "OK" : "DESYNC") + " steps=" + this.game.getGameTurnTick()
 				+ " lastStep=" + this.replay.getLastTick() + " complete=" + this.replay.isComplete() + " commands="
 				+ this.nextCommand + "/" + this.replay.getCommands().size() + " checksums=" + this.checksumsCompared
-				+ "/" + this.replay.getChecksums().size() + " desyncStep=" + this.desyncTick + " desyncs="
+				+ "/" + (this.replay.getChecksums().size() + (this.replay.getFinalChecksum() == null ? 0 : 1))
+				+ " desyncStep=" + this.desyncTick + " desyncs="
 				+ this.desyncs;
 	}
 }

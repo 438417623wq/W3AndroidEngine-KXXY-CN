@@ -69,8 +69,8 @@ public class CAbilityItemStaffHome extends CAbilityTargetSpellBase {
 	private static CUnit findTownHall(final CSimulation game, final int playerIndex, final float x, final float y) {
 		CUnit best = null;
 		int bestLeft = 0;
-		for (final CUnit unit : game.getUnitsIncludingNew()) {
-			if ((unit.getPlayerIndex() == playerIndex) && !unit.isDead() && !unit.isConstructingOrUpgrading()
+		for (final CUnit unit : game.viewUnitsIncludingNew()) {
+			if ((unit.getPlayerIndex() == playerIndex) && !unit.isDead() && !unit.isRemovalPending() && !unit.isConstructingOrUpgrading()
 					&& unit.getClassifications().contains(CUnitClassification.TOWNHALL)) {
 				final int left = upgradesLeft(game, unit.getUnitType(), 4);
 				if ((best == null) || (left <= bestLeft)) {

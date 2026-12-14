@@ -357,25 +357,29 @@ final class OptionsPage extends LauncherViews {
 						if (router != null) {
 							router.setTouchLayout(layout);
 						}
+						// The box hold time below belongs to the layouts whose finger drags the camera.
+						showOptions(TAB_TOUCH);
 					}, null, null, layoutTexts(layouts, "_tip"));
 			holdTip(rows, R.string.options_touch_layout, getString(R.string.options_touch_layout_tip));
-			final int[] steps = ControlTips.boxHoldSteps();
-			final int boxIndex = ControlTips.boxHoldIndex(engine.boxHoldMs());
-			final TextView boxShown = text(getString(R.string.options_ms, steps[boxIndex]),
-					this.activity.board.small, this.activity.art.text());
-			sliderRow(rows, R.string.options_box_hold,
-					Math.round((boxIndex * 100f) / (steps.length - 1)), null, null, (value, done) -> {
-						final int next = Math.round((value * (steps.length - 1)) / 100f);
-						boxShown.setText(getString(R.string.options_ms, steps[next]));
-						if (done) {
-							engine.setTouch("BoxHoldMs", Integer.toString(steps[next]));
-							final TouchInputRouter router = TouchInputRouter.installedRouter();
-							if (router != null) {
-								router.setBoxHoldMs(steps[next]);
+			if (engine.touchLayout().oneFingerCamera()) {
+				final int[] steps = ControlTips.boxHoldSteps();
+				final int boxIndex = ControlTips.boxHoldIndex(engine.boxHoldMs());
+				final TextView boxShown = text(getString(R.string.options_ms, steps[boxIndex]),
+						this.activity.board.small, this.activity.art.text());
+				sliderRow(rows, R.string.options_box_hold,
+						Math.round((boxIndex * 100f) / (steps.length - 1)), null, null, (value, done) -> {
+							final int next = Math.round((value * (steps.length - 1)) / 100f);
+							boxShown.setText(getString(R.string.options_ms, steps[next]));
+							if (done) {
+								engine.setTouch("BoxHoldMs", Integer.toString(steps[next]));
+								final TouchInputRouter router = TouchInputRouter.installedRouter();
+								if (router != null) {
+									router.setBoxHoldMs(steps[next]);
+								}
 							}
-						}
-					}, boxShown);
-			holdTip(rows, R.string.options_box_hold, getString(R.string.options_box_hold_tip));
+						}, boxShown);
+				holdTip(rows, R.string.options_box_hold, getString(R.string.options_box_hold_tip));
+			}
 		}
 		touchRow(rows, R.string.options_tap_slop, engine, "TapSlopDp", 10, 4, 24, R.string.options_dp);
 		holdTip(rows, R.string.options_tap_slop, getString(R.string.options_tap_slop_tip));

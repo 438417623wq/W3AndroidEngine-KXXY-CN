@@ -16,6 +16,8 @@ public final class AssetPathFallback {
 	private static final String[] GRAPHICS_PACKAGES = { "_de.w3mod", "_hd.w3mod" };
 	private static final String IMPORT_FOLDER = "war3mapimported\\";
 	private static final String DIFFUSE_SUFFIX = "_diffuse";
+	private static final String SHORT_DIFFUSE_SUFFIX = "_dif";
+	private static final String TEXTURES_FOLDER = "textures\\";
 	private static final String ART_FOLDER = "\\assets\\art\\";
 	private static final String BUILD_FOLDER = "\\bz\\";
 	private static final String GAME_FOLDER = "\\war3.w3mod\\";
@@ -46,6 +48,22 @@ public final class AssetPathFallback {
 				}
 			}
 		}
+		if (isTexturePath(normalized)) {
+			// Models name shared textures (the gore of the skeletons) by the folder of the artists' build tree, but the
+			// game ships them flat in Textures.
+			final String name = normalized.substring(normalized.lastIndexOf('\\') + 1);
+			for (final String candidate : textureNames(TEXTURES_FOLDER + name)) {
+				if (dataSource.has(candidate)) {
+					return candidate;
+				}
+				for (final String graphicsPackage : GRAPHICS_PACKAGES) {
+					final String packaged = graphicsPackage + "\\" + candidate;
+					if (dataSource.has(packaged)) {
+						return packaged;
+					}
+				}
+			}
+		}
 		return null;
 	}
 
@@ -59,14 +77,35 @@ public final class AssetPathFallback {
 			return new String[] { path };
 		}
 		final String extension = path.substring(dotIndex).toLowerCase(Locale.US);
-		if (!".blp".equals(extension) && !".dds".equals(extension) && !".tga".equals(extension)) {
+		if (!".blp".equals(extension) && !".dds".equals(extension) && !".tga".equals(extension)
+				&& !isSourceImage(extension)) {
 			return new String[] { path };
 		}
 		final String base = path.substring(0, dotIndex);
 		if (base.toLowerCase(Locale.US).endsWith(DIFFUSE_SUFFIX)) {
 			return new String[] { path, base + ".dds" };
 		}
+		if (base.toLowerCase(Locale.US).endsWith(SHORT_DIFFUSE_SUFFIX)) {
+			// some models keep the artists' short name of the colour map ("_dif")
+			return new String[] { path, base + ".dds", base + "fuse.dds" };
+		}
 		return new String[] { path, base + ".dds", base + DIFFUSE_SUFFIX + ".dds" };
+	}
+
+	private static boolean isTexturePath(final String path) {
+		final int dotIndex = path.lastIndexOf('.');
+		if ((dotIndex == -1) || (dotIndex < path.lastIndexOf('\\'))) {
+			return false;
+		}
+		final String extension = path.substring(dotIndex).toLowerCase(Locale.US);
+		return ".blp".equals(extension) || ".dds".equals(extension) || ".tga".equals(extension)
+				|| isSourceImage(extension);
+	}
+
+	/** Source art formats that Reforged models may name for a texture the game ships as .dds. */
+	private static boolean isSourceImage(final String extension) {
+		return ".png".equals(extension) || ".tif".equals(extension) || ".tiff".equals(extension)
+				|| ".jpg".equals(extension) || ".jpeg".equals(extension) || ".bmp".equals(extension);
 	}
 
 	/**

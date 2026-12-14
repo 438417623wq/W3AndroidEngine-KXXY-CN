@@ -7,6 +7,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.LiveRenderObject;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderLightningEffect;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderWidget;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.PendingLightning;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.SimulationRenderComponentLightning;
@@ -65,6 +66,17 @@ public final class SavedLightning extends AllocatedHandle
 		return saved;
 	}
 
+	static SavedLightning of(final PendingLightning pending) {
+		final SavedLightning saved = new SavedLightning();
+		saved.lightningName = pending.lightningName();
+		saved.setHandleId(pending.getHandleId());
+		saved.points = pending.points();
+		saved.color = pending.getColor();
+		saved.checkVisibility = pending.isCheckVisibility();
+		saved.removed = pending.isRemoved();
+		return saved;
+	}
+
 	void show(final War3MapViewer viewer) {
 		if (this.removed || (live() != null) || (this.lightningName == null)) {
 			return;
@@ -80,8 +92,13 @@ public final class SavedLightning extends AllocatedHandle
 					this.lifeSpan > 0 ? Float.valueOf(this.lifeSpan) : Float.valueOf(-1));
 		}
 		else {
-			lightning = viewer.createLightning(this.lightningName, this.points[0], this.points[1], this.points[2],
-					this.points[3], this.points[4], this.points[5], this.checkVisibility);
+			// A height of NaN is the ground under that end, as the script's call took it.
+			final float z1 = Float.isNaN(this.points[2]) ? viewer.terrain.getGroundHeight(this.points[0], this.points[1])
+					: this.points[2];
+			final float z2 = Float.isNaN(this.points[5]) ? viewer.terrain.getGroundHeight(this.points[3], this.points[4])
+					: this.points[5];
+			lightning = viewer.createLightning(this.lightningName, this.points[0], this.points[1], z1,
+					this.points[3], this.points[4], z2, this.checkVisibility);
 		}
 		this.liveObject = new LiveRenderObject<>(lightning);
 		if (lightning instanceof RenderLightningEffect) {

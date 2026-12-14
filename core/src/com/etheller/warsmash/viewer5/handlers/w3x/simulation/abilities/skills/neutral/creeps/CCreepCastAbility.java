@@ -70,6 +70,9 @@ public interface CCreepCastAbility {
 	// at once when the order falls on one.
 	int OPENING_CAST_BEAT_TICKS = CTimer.wholeSteps(0.5f);
 	int OPENING_CAST_SPACING_TICKS = CTimer.wholeSteps(1.0f);
+	// Measured on 1.29: Ensnare is cast on an enemy that has come to within its cast range plus this far between the two
+	// centers (an enemy 720 away was ensnared, one 738 away not yet).
+	float ARRIVAL_REACH_EXTRA = 228;
 	// Thinks after which a hero stops waiting for a summon he cannot cast yet.
 	int SUMMON_WAIT_THINKS = 2;
 
@@ -146,7 +149,7 @@ public interface CCreepCastAbility {
 	}
 
 	/**
-	 * Measured on 1.29: buffs (Bloodlust, Inner Fire) go to a fighting ally without them before the creep itself, Heal
+	 * Measured on 1.29: buffs (Bloodlust, Inner Fire) go to an ally without them that is fighting or has an enemy coming at it, before the creep itself, Heal
 	 * to the most hurt ally, Slow and Curse to an enemy attacking the creep's side, and other curses and blasts
 	 * (Purge, Firebolt, Frost Nova, Chain Lightning, Shadow Strike, Life Drain) to the nearest enemy in reach; both
 	 * kinds of enemy spells pick another enemy than the creep's own attack target when there is one.
@@ -452,7 +455,8 @@ public interface CCreepCastAbility {
 					value = enumUnit.getLife() / enumUnit.getMaximumLife();
 				}
 				else {
-					if (!isFighting(game, enumUnit)) {
+					// Measured on 1.29: a paused ally is not buffed, though an enemy stands at it.
+					if (enumUnit.isPaused() || (!isFighting(game, enumUnit) && !isAttacked(game, enumUnit, player))) {
 						return false;
 					}
 					value = creep.distance(enumUnit);
@@ -607,6 +611,76 @@ public interface CCreepCastAbility {
 		// Carrion Swarm and Crushing Wave are aimed at a point here; 1.29 creeps aim them at the unit.
 		return creep.order(game, orderId, target, true)
 				|| creep.order(game, orderId, new AbilityPointTarget(target.getX(), target.getY()), true);
+	}
+
+	/**
+	 * Measured on 1.29: a fighting creep looks at the enemies in reach of its Ensnare on every half second of its age
+	 * (the beat of its opening cast) and casts it on the nearest one that was not in reach at the look before, walking
+	 * up to it if it must. Enemies that stood in reach when the fight began are never chosen later, whatever they do;
+	 * the one that comes walking in, or is made there, is. The creep that comes first of those of one owner casts it:
+	 * the others wait out the second between two such casts. The original game lets the cast fail on some looks for a
+	 * reason that is not known, this does not.
+	 *
+	 * @param watch what was seen at the last look
+	 * @return true when the creep was ordered to cast
+	 */
+	static boolean tryArrivalCast(final CSimulation game, final CUnit creep, final CUnit attackTarget,
+			final ArrivalWatch watch) {
+		CAbility found = null;
+		int foundOrder = 0;
+		for (final CAbility candidate : creep.getAbilities()) {
+			if (!candidate.isDisabled() && (candidate instanceof GenericSingleIconActiveAbility)) {
+				final int candidateOrder = ((GenericSingleIconActiveAbility) candidate).getBaseOrderId();
+				if (Rule.of(game, creep, candidateOrder) == Rule.ENEMY_OPENING) {
+					found = candidate;
+					foundOrder = candidateOrder;
+					break;
+				}
+			}
+		}
+		if (found == null) {
+			return false;
+		}
+		final CAbility ability = found;
+		final int orderId = foundOrder;
+		final BooleanAbilityActivationReceiver activation = new BooleanAbilityActivationReceiver();
+		ability.checkCanUse(game, creep, creep.getPlayerIndex(), orderId, true, activation);
+		final boolean ready = activation.isOk();
+		final boolean started = watch.isStarted();
+		final float range = getCastRange(ability) + ARRIVAL_REACH_EXTRA;
+		final CPlayer player = game.getPlayer(creep.getPlayerIndex());
+		watch.beginLook();
+		game.getWorldCollision().enumUnitsInRange(creep.getX(), creep.getY(), range + 64, (enumUnit) -> {
+			if (enumUnit.isDead() || enumUnit.isHidden() || enumUnit.isUnitAlly(player)
+					|| (StrictMath.hypot(enumUnit.getX() - creep.getX(), enumUnit.getY() - creep.getY()) > range)) {
+				return false;
+			}
+			final int id = enumUnit.getHandleId();
+			watch.record(id);
+			if (started && ready && (enumUnit != attackTarget) && !watch.wasSeen(id)) {
+				final double distance = creep.distance(enumUnit);
+				if (((watch.best == null) || (distance < watch.bestDistance))
+						&& canTarget(game, creep, ability, orderId, enumUnit)) {
+					watch.best = enumUnit;
+					watch.bestDistance = distance;
+				}
+			}
+			return false;
+		});
+		final CUnit best = watch.best;
+		watch.endLook();
+		if (best == null) {
+			return false;
+		}
+		final int tick = game.getGameTurnTick();
+		if ((tick - player.getLastCreepOpeningCastTick()) < OPENING_CAST_SPACING_TICKS) {
+			return false;
+		}
+		if (creep.order(game, orderId, best, true)) {
+			player.setLastCreepOpeningCastTick(tick);
+			return true;
+		}
+		return false;
 	}
 
 	static boolean isHitCastOrder(final int orderId) {

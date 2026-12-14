@@ -31,7 +31,7 @@ public class GlueTextButtonFrame extends GlueButtonFrame {
 	}
 
 	public void setButtonText(final UIFrame buttonText) {
-		this.buttonText = buttonText;
+		this.buttonText = scriptChild(this.buttonText, buttonText);
 	}
 
 	public UIFrame getButtonText() {

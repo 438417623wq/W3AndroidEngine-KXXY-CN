@@ -67,7 +67,9 @@ public class CAbilityGetCorpse extends CAbilityTargetSpellBase implements CAutoc
 	@Override
 	public CBehavior begin(final CSimulation game, final CUnit caster, final int playerIndex, final int orderId,
 			final boolean autoOrder, final CWidget target) {
-		return this.corpseBehavior.reset(game, target);
+		final CBehavior started = this.corpseBehavior.reset(game, target);
+		this.corpseBehavior.setAutoOrder(autoOrder);
+		return started;
 	}
 
 	private static CAbilityCargoHoldCorpses getHold(final CUnit unit) {

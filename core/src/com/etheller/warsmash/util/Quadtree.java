@@ -23,6 +23,11 @@ public class Quadtree<T> {
 	private LeafMasks<T> masks;
 	private int leafMask;
 	private boolean leafMaskValid;
+	/** For a tree that keeps covering leaves: whether every node of this leaf covers it, if known. */
+	private static final byte COVER_ALL = 0;
+	private static final byte COVER_SOME_NOT = 1;
+	private static final byte COVER_UNKNOWN = 2;
+	private byte coverState = COVER_ALL;
 	private int leafMaskEpoch;
 
 	/**
@@ -152,7 +157,9 @@ public class Quadtree<T> {
 
 	/**
 	 * {@link #intersect(Rectangle, QuadtreeIntersector)} without the leaves whose objects all have their bits in
-	 * skipMask; the objects of the other leaves come in the same order.
+	 * skipMask; the objects of the other leaves come in the same order. The leaf masks are worked out on the first
+	 * walk after a change and kept in the node, so, unlike a plain walk, this one writes: only the simulation thread
+	 * (or the render thread while it holds the simulation) may call it.
 	 */
 	public boolean intersectSkipping(final Rectangle bounds, final QuadtreeIntersector<T> intersector,
 			final int skipMask) {
@@ -276,10 +283,16 @@ public class Quadtree<T> {
 				// then dont return and add as a nonleaf
 			}
 			else {
-				this.nodes.add(node);
-				this.leafMaskValid = false;
+				appendNode(node);
 				return;
 			}
+		}
+		if (coversWhole(node.bounds)) {
+			this.northeast.add(node, depth + 1);
+			this.northwest.add(node, depth + 1);
+			this.southwest.add(node, depth + 1);
+			this.southeast.add(node, depth + 1);
+			return;
 		}
 		final boolean overlapsAny = overlapsAnyChild(node.bounds);
 		if (meets(this.northeast, node.bounds, overlapsAny)) {
@@ -323,12 +336,34 @@ public class Quadtree<T> {
 		if (!this.keepCoveringLeaves || !covers(added.bounds)) {
 			return false;
 		}
-		for (int i = 0; i < this.nodes.size; i++) {
-			if (!covers(this.nodes.get(i).bounds)) {
-				return false;
+		if (this.coverState == COVER_UNKNOWN) {
+			this.coverState = COVER_ALL;
+			for (int i = 0; i < this.nodes.size; i++) {
+				if (!covers(this.nodes.get(i).bounds)) {
+					this.coverState = COVER_SOME_NOT;
+					break;
+				}
 			}
 		}
-		return true;
+		return this.coverState == COVER_ALL;
+	}
+
+	/** A full leaf of covering objects is checked for each object added, so what the nodes cover is kept. */
+	private void appendNode(final Node<T> node) {
+		if (this.keepCoveringLeaves && (this.coverState == COVER_ALL) && !covers(node.bounds)) {
+			this.coverState = COVER_SOME_NOT;
+		}
+		this.nodes.add(node);
+		this.leafMaskValid = false;
+	}
+
+	/**
+	 * A region over the whole of this node reaches all four quarters, which have room: what the overlap tests of the
+	 * quarters would find.
+	 */
+	private boolean coversWhole(final Rectangle objectBounds) {
+		return this.keepCoveringLeaves && (this.bounds.width > 0) && (this.bounds.height > 0)
+				&& covers(objectBounds);
 	}
 
 	private boolean covers(final Rectangle objectBounds) {
@@ -353,6 +388,7 @@ public class Quadtree<T> {
 		this.leaf = false;
 		this.nodes.forEach(this.nodeAdder.reset(splitDepth));
 		this.nodes.clear();
+		this.coverState = COVER_ALL;
 	}
 
 	private Node<T> remove(final T object, final Rectangle bounds, final Quadtree<T> parent) {
@@ -362,31 +398,35 @@ public class Quadtree<T> {
 				if (this.nodes.get(i).object == object) {
 					returnValue = this.nodes.removeIndex(i);
 					this.leafMaskValid = false;
+					if (this.coverState == COVER_SOME_NOT) {
+						this.coverState = COVER_UNKNOWN;
+					}
 					break;
 				}
 			}
 		}
 		else {
-			final boolean overlapsAny = overlapsAnyChild(bounds);
-			if (meets(this.northeast, bounds, overlapsAny)) {
+			final boolean coversWhole = coversWhole(bounds);
+			final boolean overlapsAny = coversWhole || overlapsAnyChild(bounds);
+			if (coversWhole || meets(this.northeast, bounds, overlapsAny)) {
 				final Node<T> removed = this.northeast.remove(object, bounds, this);
 				if (removed != null) {
 					returnValue = removed;
 				}
 			}
-			if (meets(this.northwest, bounds, overlapsAny)) {
+			if (coversWhole || meets(this.northwest, bounds, overlapsAny)) {
 				final Node<T> removed = this.northwest.remove(object, bounds, this);
 				if (removed != null) {
 					returnValue = removed;
 				}
 			}
-			if (meets(this.southwest, bounds, overlapsAny)) {
+			if (coversWhole || meets(this.southwest, bounds, overlapsAny)) {
 				final Node<T> removed = this.southwest.remove(object, bounds, this);
 				if (removed != null) {
 					returnValue = removed;
 				}
 			}
-			if (meets(this.southeast, bounds, overlapsAny)) {
+			if (coversWhole || meets(this.southeast, bounds, overlapsAny)) {
 				final Node<T> removed = this.southeast.remove(object, bounds, this);
 				if (removed != null) {
 					returnValue = removed;
@@ -454,8 +494,7 @@ public class Quadtree<T> {
 					return;
 				}
 			}
-			Quadtree.this.nodes.add(node);
-			Quadtree.this.leafMaskValid = false;
+			Quadtree.this.appendNode(node);
 		}
 	}
 }

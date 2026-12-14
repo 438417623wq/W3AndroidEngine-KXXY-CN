@@ -1,6 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.environment;
 
 import java.io.IOException;
+import java.util.Locale;
 
 import com.badlogic.gdx.graphics.GL30;
 import com.etheller.warsmash.datasources.AssetPathFallback;
@@ -39,6 +40,12 @@ public class GroundTexture {
 				loadImage(gl, image, banks);
 			}
 		}
+	}
+
+	/** A tile only the HD or DE package has, or has as a "_diffuse" material, is the one picture there is of it. */
+	private static boolean hasPackagedDds(final DataSource dataSource, final String path) {
+		final String fallback = AssetPathFallback.find(dataSource, path);
+		return (fallback != null) && fallback.toLowerCase(Locale.ROOT).endsWith(".dds");
 	}
 
 	public boolean isBuildable() {

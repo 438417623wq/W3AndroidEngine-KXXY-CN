@@ -657,6 +657,7 @@ final class LanPages {
 			settings.map = shared.info;
 			settings.maxSlots = shared.playerSlots;
 			settings.playerMask = shared.playerMask;
+			settings.seats = shared.seats;
 			settings.syncWarning = shared.usesSync;
 			settings.issue = shared.issue;
 			settings.gameName = this.gameName.toString();
@@ -799,7 +800,7 @@ final class LanPages {
 			{ LanText.observersLabel(), LanText.observers(view.options.observers) },
 			{ LauncherText.get("lan_lock_teams_colon"), view.options.lockTeams ? LanText.yes() : LanText.no() },
 			{ LauncherText.get("lan_teams_together_colon"), view.options.teamsTogether ? LanText.yes() : LanText.no() } };
-		for (int i = 0; i < (t ? 4 : 3); i++) {
+		for (int i = 0; i < 4; i++) {
 			final float fy = my + (t ? 56 : 28) + (i * fs * 1.55f);
 			g.text(facts[i][0], fx, fy, kx, fs * 1.5f, fs, g.palette.gold, Align.left);
 			g.text(facts[i][1], fx + kx, fy, fw - kx, fs * 1.5f, fs, g.palette.text, Align.left);
@@ -975,10 +976,11 @@ final class LanPages {
 		}
 		final boolean edit = row.editable;
 		final int tone = edit ? 0 : 1;
-		g.dropdown("lanRace" + slot, races, Math.min(row.race, races.length - 1), xr, ry, raceW, ph, size, edit, null,
+		g.dropdown("lanRace" + slot, races, Math.min(row.race, races.length - 1), xr, ry, raceW, ph, size,
+				edit && !row.raceFixed, null,
 				choice -> sendMine(view, row, choice, row.team, row.color, row.handicap));
 		g.dropdown("lanTeam" + slot, teams, Math.min(row.team, teams.length - 1), xr + raceW + gp, ry, teamW, ph, size,
-				edit, null, choice -> sendMine(view, row, row.race, choice, row.color, row.handicap));
+				edit && !row.teamFixed, null, choice -> sendMine(view, row, row.race, choice, row.color, row.handicap));
 		g.dropdown("lanColor" + slot, colorNames, Math.floorMod(row.color, CustomGame.PLAYER_COLORS.length),
 				xr + raceW + teamW + (2 * gp), ry, colW, ph, size, edit, CustomGame.PLAYER_COLORS,
 				choice -> sendMine(view, row, row.race, row.team, choice, row.handicap));
@@ -1180,6 +1182,7 @@ final class LanPages {
 				settings.map = shared.info;
 				settings.maxSlots = shared.playerSlots;
 				settings.playerMask = shared.playerMask;
+				settings.seats = shared.seats;
 				settings.syncWarning = shared.usesSync;
 				settings.issue = shared.issue;
 				problem = this.model.changeMap(settings);

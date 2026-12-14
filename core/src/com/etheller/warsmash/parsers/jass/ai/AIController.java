@@ -124,6 +124,15 @@ public class AIController {
 	boolean amphibious;
 	@SavedTransient
 	AILand land;
+	@SavedTransient
+	AIWalking walking;
+	/** The search that will take the place of {@link #walking}, settled ahead in the background. */
+	@SavedTransient
+	AIWalking walkingNext;
+	@SavedTransient
+	AIWalking walkingSpare;
+	@SavedTransient
+	boolean walkingAsked;
 
 	static final class AIGuardPost {
 		final War3ID typeId;
@@ -188,6 +197,8 @@ public class AIController {
 
 	public void update() {
 		this.ticks++;
+		AIWalking.warm(this);
+		AILand.warm(this);
 		if (this.towns.isEmpty()) {
 			AITowns.initTowns(this);
 		}

@@ -78,16 +78,17 @@ boolEqualityExpression:
 	boolComparisonExpression # BaseBoolExpression
 	;
 	
-boolAndsExpression:
-	boolAndsExpression AND boolEqualityExpression # BooleanAndExpression
+// JASS reads 'or' before 'and' in an unparenthesized chain, as the engine's own parser does.
+boolOrsExpression:
+	boolOrsExpression OR boolEqualityExpression # BooleanOrExpression
 	|
-	boolEqualityExpression # BaseBoolAndsExpression
+	boolEqualityExpression # BaseBoolOrsExpression
 	;
 	
 boolExpression:
-	boolExpression OR boolAndsExpression # BooleanOrExpression
+	boolExpression AND boolOrsExpression # BooleanAndExpression
 	|
-	boolAndsExpression # BaseBoolOrsExpression
+	boolOrsExpression # BaseBoolAndsExpression
 	;
 	
 baseExpression:

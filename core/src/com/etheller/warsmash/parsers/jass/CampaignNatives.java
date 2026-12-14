@@ -402,6 +402,9 @@ final class CampaignNatives {
 		add("GetCustomCampaignButtonVisible", (arguments, globalScope, triggerScope) -> BooleanJassValue
 				.of(isCampaignMission() && CCampaignProgress.isCustomCampaignButtonVisible(integer(arguments, 0))));
 		addRender("ReloadGame", (arguments, globalScope, triggerScope) -> {
+			if (InterfaceNatives.leavesForOtherPlayer(this.viewer, triggerScope)) {
+				return null;
+			}
 			this.viewer.runAfterPendingSave(() -> {
 				this.viewer.setRestartAsNextLevel();
 				this.ui.endGame(false);
@@ -438,6 +441,9 @@ final class CampaignNatives {
 			return null;
 		});
 		addRender("ChangeLevel", (arguments, globalScope, triggerScope) -> {
+			if (InterfaceNatives.leavesForOtherPlayer(this.viewer, triggerScope)) {
+				return null;
+			}
 			final String level = campaignEditionLevel(string(arguments, 0));
 			final boolean showScoreScreen = bool(arguments, 1);
 			this.viewer.runAfterPendingSave(() -> {
@@ -896,6 +902,8 @@ final class CampaignNatives {
 				setup.getLocalYaw());
 		copy.setField(com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CCameraField.LOCAL_ROLL,
 				setup.getLocalRoll());
+		copy.setField(com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CCameraField.ZABSOLUTE,
+				setup.getZAbsolute());
 		copy.setDestPositionX(setup.getDestPositionX());
 		copy.setDestPositionY(setup.getDestPositionY());
 		copy.setLabel(setup.getLabel());
@@ -1419,7 +1427,7 @@ final class CampaignNatives {
 			final boolean includeIncomplete = bool(arguments, 1);
 			int count = 0;
 			// Measured on 1.29: structures are not counted (GetPlayerStructureCount has them); a reincarnating unit is.
-			for (final CUnit unit : this.simulation.getUnitsIncludingNew()) {
+			for (final CUnit unit : this.simulation.viewUnitsIncludingNew()) {
 				if ((unit.getPlayerIndex() == player.getId()) && (!unit.isDead() || unit.isFalseDeath())
 						&& !unit.isAnimatedCorpse()) {
 					if (!unit.isBuilding() && (includeIncomplete || !unit.isConstructing())) {
@@ -1504,7 +1512,7 @@ final class CampaignNatives {
 		add("RemoveAllGuardPositions", (arguments, globalScope, triggerScope) -> {
 			final CPlayer player = object(arguments, 0);
 			if (player != null) {
-				for (final CUnit unit : this.simulation.getUnitsIncludingNew()) {
+				for (final CUnit unit : this.simulation.viewUnitsIncludingNew()) {
 					if (unit.getPlayerIndex() == player.getId()) {
 						unit.removeGuardPosition();
 					}
@@ -1755,7 +1763,7 @@ final class CampaignNatives {
 			});
 		}
 		add("SetDestructableVertexColor", (arguments, globalScope, triggerScope) -> {
-			final CDestructable destructable = object(arguments, 0);
+			final CDestructable destructable = CommonNatives.<CDestructable>inGame(object(arguments, 0));
 			final float red = integer(arguments, 1) / 255f, green = integer(arguments, 2) / 255f,
 					blue = integer(arguments, 3) / 255f, alpha = integer(arguments, 4) / 255f;
 			// the peer is the render side's: it is looked up there
@@ -1770,25 +1778,25 @@ final class CampaignNatives {
 			return null;
 		});
 		add("SetDestructableMaxLife", (arguments, globalScope, triggerScope) -> {
-			final CDestructable destructable = object(arguments, 0);
+			final CDestructable destructable = CommonNatives.<CDestructable>inGame(object(arguments, 0));
 			if (destructable != null) {
 				destructable.setMaxLife(this.simulation, real(arguments, 1));
 			}
 			return null;
 		});
 		add("GetDestructableOccluderHeight", (arguments, globalScope, triggerScope) -> {
-			final CDestructable destructable = object(arguments, 0);
+			final CDestructable destructable = CommonNatives.<CDestructable>inGame(object(arguments, 0));
 			return RealJassValue.of(destructable == null ? 0 : destructable.getOccluderHeight());
 		});
 		add("SetDestructableOccluderHeight", (arguments, globalScope, triggerScope) -> {
-			final CDestructable destructable = object(arguments, 0);
+			final CDestructable destructable = CommonNatives.<CDestructable>inGame(object(arguments, 0));
 			if (destructable != null) {
 				destructable.setOccluderHeight(real(arguments, 1));
 			}
 			return null;
 		});
 		add("ShowDestructable", (arguments, globalScope, triggerScope) -> {
-			final CDestructable destructable = object(arguments, 0);
+			final CDestructable destructable = CommonNatives.<CDestructable>inGame(object(arguments, 0));
 			if (destructable != null) {
 				final boolean shown = bool(arguments, 1);
 				this.link.send(RenderEvent.FRAME_COMMAND, () -> {
@@ -1801,7 +1809,7 @@ final class CampaignNatives {
 			return null;
 		});
 		add("QueueDestructableAnimation", (arguments, globalScope, triggerScope) -> {
-			final CDestructable destructable = object(arguments, 0);
+			final CDestructable destructable = CommonNatives.<CDestructable>inGame(object(arguments, 0));
 			if (destructable != null) {
 				final String animation = noneIfNull(string(arguments, 1));
 				this.link.send(RenderEvent.FRAME_COMMAND, () -> {
@@ -1814,7 +1822,7 @@ final class CampaignNatives {
 			return null;
 		});
 		add("SetDestructableAnimationSpeed", (arguments, globalScope, triggerScope) -> {
-			final CDestructable destructable = object(arguments, 0);
+			final CDestructable destructable = CommonNatives.<CDestructable>inGame(object(arguments, 0));
 			if (destructable != null) {
 				final float speed = real(arguments, 1);
 				this.link.send(RenderEvent.FRAME_COMMAND, () -> {

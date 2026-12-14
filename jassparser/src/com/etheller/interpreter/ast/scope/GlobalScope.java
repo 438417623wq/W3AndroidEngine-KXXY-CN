@@ -18,6 +18,7 @@ import com.etheller.interpreter.ast.debug.JassStackElement;
 import com.etheller.interpreter.ast.definition.JassImplementModuleDefinition;
 import com.etheller.interpreter.ast.definition.JassMethodDefinitionBlock;
 import com.etheller.interpreter.ast.definition.JassModuleDefinitionBlock;
+import com.etheller.interpreter.ast.execution.CapturingThreadPool;
 import com.etheller.interpreter.ast.execution.JassStackFrame;
 import com.etheller.interpreter.ast.execution.JassThread;
 import com.etheller.interpreter.ast.execution.instruction.BeginFunctionInstruction;
@@ -581,6 +582,13 @@ public final class GlobalScope {
 		}
 	}
 
+	private final CapturingThreadPool capturingThreads = new CapturingThreadPool();
+
+	/** Threads of calls that read a function's return value are used again, see {@link CapturingThreadPool}. */
+	public CapturingThreadPool getCapturingThreads() {
+		return this.capturingThreads;
+	}
+
 	public JassThread createThread(final CodeJassValue codeValue) {
 		return createThread(codeValue, TriggerExecutionScope.EMPTY);
 	}
@@ -614,6 +622,7 @@ public final class GlobalScope {
 		jassStackFrame.returnAddressInstructionPtr = -1;
 		final JassThread jassThread = new JassThread(jassStackFrame, this, triggerScope, -1);
 		jassThread.stackFrame.stackBase = new JassStackFrame();
+		jassThread.rememberCapturingFrames();
 		codeValue.startOn(jassThread);
 		return jassThread;
 	}

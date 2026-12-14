@@ -31,7 +31,11 @@ public class CAbilityKaboom extends CAbilityUnitOrPointTargetSpellBase implement
 	private float buildingDamageFactor;
 	private boolean exploding = false;
 	private boolean autoCastOn = false;
-	private boolean pointOrder = false;
+	/** Measured on 1.29: a building is blown up from one cell farther than a unit (a Farm, a Barracks). */
+	private static final float BUILDING_REACH = 32;
+
+	private boolean reachesDestructable = false;
+	private float buildingReach = 0;
 
 	public CAbilityKaboom(final int handleId, final War3ID alias) {
 		super(handleId, alias);
@@ -85,22 +89,24 @@ public class CAbilityKaboom extends CAbilityUnitOrPointTargetSpellBase implement
 		if (isUntargetableDestructable(game, caster, target)) {
 			return caster.pollNextOrderBehavior(game);
 		}
-		this.pointOrder = false;
+		this.reachesDestructable = target instanceof CDestructable;
+		this.buildingReach = ((target instanceof CUnit) && ((CUnit) target).isBuilding()) ? BUILDING_REACH : 0;
 		return super.begin(game, caster, playerIndex, orderId, autoOrder, target);
 	}
 
 	@Override
 	public CBehavior begin(final CSimulation game, final CUnit caster, final int playerIndex, final int orderId,
 			final boolean autoOrder, final AbilityPointTarget point) {
-		this.pointOrder = true;
+		this.reachesDestructable = false;
+		this.buildingReach = 0;
 		return super.begin(game, caster, playerIndex, orderId, autoOrder, point);
 	}
 
 	@Override
 	public float getCastRange() {
-		// Measured on 1.29: on a point the sapper walks onto it (trees 130 past the point go down); the added reach
-		// is for unit targets only.
-		return this.pointOrder ? super.getCastRange() - 128 : super.getCastRange();
+		// Measured on 1.29: on a point the sapper walks onto it (trees 130 past the point go down) and on a unit it
+		// blows up once its footprint touches the target's (the zero-range reach); only a destructable is reached from farther.
+		return (this.reachesDestructable ? super.getCastRange() + 128 : super.getCastRange()) + this.buildingReach;
 	}
 
 	@Override
@@ -111,8 +117,6 @@ public class CAbilityKaboom extends CAbilityUnitOrPointTargetSpellBase implement
 		this.partialDamageRadius = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_C + level, 0);
 		this.explodesOnDeath = worldEditorAbility.getFieldAsBoolean(AbilityFields.DATA_F + level, 0);
 		this.buildingDamageFactor = worldEditorAbility.getFieldAsFloat(AbilityFields.DATA_E + level, 0);
-
-		setCastRange(super.getCastRange() + 128);
 	}
 
 	@Override

@@ -12,8 +12,9 @@ import com.etheller.warsmash.viewer5.handlers.w3x.ui.GameOptions;
 
 /**
  * Gamma as a blend over the finished frame. A device gamma ramp does not exist on Android and rendering through an
- * extra framebuffer would cost every frame on a phone, so this approximates the curve: brightening is a screen blend,
- * which lifts the darks and keeps white; darkening is a multiply.
+ * extra framebuffer would cost every frame on a phone, so this approximates the curve with a blend, which can only be
+ * a straight line: both directions are a gain on the frame, so black stays black as in a ramp. Brightening multiplies
+ * above one and clips the brightest tones; darkening multiplies below one.
  */
 final class GammaOverlay {
 	private static final float MAX_BRIGHTEN = 0.35f;
@@ -58,7 +59,7 @@ final class GammaOverlay {
 		final float shade;
 		if (amount > 0) {
 			shade = amount * MAX_BRIGHTEN;
-			batch.setBlendFunction(GL20.GL_ONE_MINUS_DST_COLOR, GL20.GL_ONE);
+			batch.setBlendFunction(GL20.GL_DST_COLOR, GL20.GL_ONE);
 		}
 		else {
 			shade = 1 + (amount * MAX_DARKEN);

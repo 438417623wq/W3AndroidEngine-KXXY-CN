@@ -10,6 +10,7 @@ import com.etheller.warsmash.units.custom.ObjectDataChangeEntry;
 import com.etheller.warsmash.units.custom.ObjectMap;
 import com.etheller.warsmash.units.custom.WTS;
 import com.etheller.warsmash.units.custom.War3ObjectDataChangeset;
+import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.War3ID;
 import com.google.common.io.CountingInputStream;
 import com.google.common.io.LittleEndianDataInputStream;
@@ -53,8 +54,8 @@ final class MapObjectChangesets {
 		changesets.load(changesets.items, "war3map.w3t", wts);
 		changesets.load(changesets.items, "war3mapSkin.w3t", wts);
 		changesets.load(changesets.items, "war3campaign.w3t", campaignWTS);
-		changesets.load(changesets.doodads, "war3map.w3d", wts);
-		changesets.load(changesets.doodads, "war3campaign.w3d", campaignWTS);
+		changesets.loadDoodads("war3map.w3d", wts);
+		changesets.loadDoodads("war3campaign.w3d", campaignWTS);
 		changesets.load(changesets.destructables, "war3map.w3b", wts);
 		changesets.load(changesets.destructables, "war3mapSkin.w3b", wts);
 		changesets.load(changesets.destructables, "war3campaign.w3b", campaignWTS);
@@ -84,6 +85,19 @@ final class MapObjectChangesets {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * Map protectors scramble the doodad table, whose entries only name the custom doodads placed on the map, and the
+	 * game still starts the map: a table that does not read is left out instead of stopping the load.
+	 */
+	private void loadDoodads(final String file, final WTS wts) {
+		try {
+			load(this.doodads, file, wts);
+		}
+		catch (final IOException e) {
+			Log.warn("The custom doodads of " + file + " are left out: " + e.getMessage());
+		}
 	}
 
 	private void moveItems(final ObjectMap unitEntries, final ObjectMap itemEntries,

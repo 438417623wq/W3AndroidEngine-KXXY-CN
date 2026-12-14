@@ -34,7 +34,10 @@ public enum MapIssue {
 			"This map uses script tricks from older Warcraft III versions (1.26-1.28) and cannot run."),
 	/** The script calls functions the game data's common.j lacks: the map was made with a newer game version. */
 	NEWER_DATA("map_issue_newer_data", "map_tag_newer_data",
-			"This map needs newer game data: its script calls functions these game files do not have.");
+			"This map needs newer game data: its script calls functions these game files do not have."),
+	/** A map made for the DE graphics alone (supported modes 4) on game data without the DE package; never played. */
+	NEEDS_DE("map_issue_needs_de", "map_tag_needs_de",
+			"This map is made for the DE graphics alone, and the game data has no DE graphics.");
 
 	/** The string of the full sentence. */
 	public final String message;

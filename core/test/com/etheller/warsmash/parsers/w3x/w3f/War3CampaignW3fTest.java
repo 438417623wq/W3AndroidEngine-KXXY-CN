@@ -61,6 +61,13 @@ class War3CampaignW3fTest {
 	}
 
 	@Test
+	public void theFogColorIsStoredBlueFirst() throws IOException {
+		final War3CampaignW3f info = new War3CampaignW3f(campaign(1, new int[0]));
+		assertEquals(Arrays.asList(30, 20, 10, 255),
+				Arrays.asList(info.getFogColor()[0], info.getFogColor()[1], info.getFogColor()[2], info.getFogColor()[3]));
+	}
+
+	@Test
 	public void laterFormatsWithFieldsBeforeTheListsRead() throws IOException {
 		final War3CampaignW3f info = new War3CampaignW3f(campaign(3, new int[] { 0, 0, 0, 0, 0, 0, 1 }));
 		assertEquals(3, info.getVersion());

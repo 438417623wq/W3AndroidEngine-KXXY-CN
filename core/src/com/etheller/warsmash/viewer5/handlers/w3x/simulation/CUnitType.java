@@ -96,6 +96,7 @@ public class CUnitType {
 	private final int properNamesCount;
 	private final boolean canFlee;
 	private boolean canSleep;
+	private int cargoSize = 1;
 	private boolean hideOnMinimap;
 	private boolean hideHeroBar;
 	private boolean hideHeroMinimap;
@@ -682,8 +683,13 @@ public class CUnitType {
 		return this.lumberBountyAwardedSides;
 	}
 
-	public int getCargoCapacity() {
-		return 1;
+	/** Cargo slots the unit takes in a transport; 0 cannot be loaded. */
+	public int getCargoSize() {
+		return this.cargoSize;
+	}
+
+	public void setCargoSize(final int cargoSize) {
+		this.cargoSize = cargoSize;
 	}
 
 	public boolean isNeutralBuildingShowMinimapIcon() {

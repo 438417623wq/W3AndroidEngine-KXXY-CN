@@ -43,6 +43,9 @@ class War3MapW3iTest {
 		out.writeInt(0);
 		out.write('L');
 		out.writeInt(-1);
+		if (version >= 39) {
+			out.writeInt(1);
+		}
 		if (version > 24) {
 			string(out, "");
 		}
@@ -62,6 +65,14 @@ class War3MapW3iTest {
 			out.writeFloat(5000);
 			out.writeFloat(0.5f);
 			out.write(new byte[] { 0, 0, 0, (byte) 255 });
+			if (version >= 39) {
+				out.writeFloat(0);
+				out.writeFloat(0);
+				out.writeFloat(10000);
+				out.writeFloat(10000);
+				out.writeFloat(1);
+				out.writeInt(0);
+			}
 			out.writeInt(0);
 			string(out, "");
 			out.write(0);
@@ -74,11 +85,29 @@ class War3MapW3iTest {
 			out.writeInt(3);
 			out.writeInt(1);
 		}
+		if (version >= 32) {
+			out.writeInt(2500);
+			out.writeInt(3000);
+		}
+		if (version >= 33) {
+			out.writeInt(1200);
+		}
+		if (version >= 39) {
+			for (int i = 0; i < 7; i++) {
+				out.writeInt(i + 1);
+			}
+			out.write(new byte[] { 1, 2, 3, 4 });
+			out.writeInt(9);
+			out.write(new byte[] { 5, 6, 7, 8 });
+		}
 		out.writeInt(2);
 		for (int i = 0; i < 2; i++) {
 			out.writeInt(i);
 			out.writeInt(1);
 			out.writeInt(i + 1);
+			if ((version >= 39) && (editor > 6127)) {
+				out.writeInt(4);
+			}
 			out.writeInt(0);
 			string(out, "p" + i);
 			out.writeFloat(100 + i);
@@ -132,5 +161,45 @@ class War3MapW3iTest {
 	@Test
 	void version31CarriesEnemyPriorities() throws IOException {
 		assertPlayers(parse(31, 6105));
+	}
+
+	@Test
+	void version33CarriesTheCameraZoom() throws IOException {
+		final War3MapW3i info = parse(33, 6117);
+		assertPlayers(info);
+		assertEquals(1, info.getForces().size());
+	}
+
+	@Test
+	void version39CarriesTheRaceHudAndTheWaterSettings() throws IOException {
+		assertPlayers(parse(39, 7003));
+		assertPlayers(parse(39, 6127));
+	}
+
+	@Test
+	void theFileWithoutTablesAfterTheForcesReads() throws IOException {
+		final byte[] bytes = file(33, 6117);
+		for (final int extra : new int[] { 0, 1, 3 }) {
+			final byte[] cut = java.util.Arrays.copyOf(bytes, bytes.length + extra);
+			final War3MapW3i info = new War3MapW3i(new LittleEndianDataInputStream(new ByteArrayInputStream(cut)));
+			assertPlayers(info);
+			assertEquals(0, info.getUpgradeAvailabilityChanges().size());
+		}
+	}
+
+	@Test
+	void aFileSavedAgainIsTheSame() throws IOException {
+		for (final int[] version : new int[][] { { 25, 6034 }, { 28, 6072 }, { 31, 6105 }, { 33, 6117 },
+				{ 39, 6127 }, { 39, 7003 } }) {
+			final byte[] original = file(version[0], version[1]);
+			final War3MapW3i info = new War3MapW3i(
+					new LittleEndianDataInputStream(new ByteArrayInputStream(original)));
+			final ByteArrayOutputStream saved = new ByteArrayOutputStream();
+			final LittleEndianDataOutputStream out = new LittleEndianDataOutputStream(saved);
+			info.save(out);
+			out.flush();
+			final byte[] head = java.util.Arrays.copyOf(saved.toByteArray(), original.length);
+			org.junit.jupiter.api.Assertions.assertArrayEquals(original, head, "version " + version[0]);
+		}
 	}
 }

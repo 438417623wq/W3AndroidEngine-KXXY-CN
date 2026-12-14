@@ -274,6 +274,11 @@ public final class HeadlessLauncher {
 					SimulationChecksum.compute(last), tick - firstTick, seconds,
 					(tick - firstTick) / Math.max(seconds, 1e-9)));
 		}
+		if ((last != null) && (steps >= 0) && (last.getGameTurnTick() >= steps) && (game.getRunningMapScreen() != null)
+				&& (game.getRunningMapScreen().getViewer() != null)) {
+			// The game ends at the step asked for, so its replay ends there with the checksum of that state.
+			game.getRunningMapScreen().getViewer().gameEnded();
+		}
 		game.pause();
 		try {
 			game.dispose();

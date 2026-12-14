@@ -152,19 +152,12 @@ public class CTimerDialog extends AllocatedHandle {
 		return (float) Math.max(0, this.realTimeBase - (elapsed * this.speed));
 	}
 
-	public void update(final GameUI rootFrame, final CSimulation simulation) {
+	/** Shows the whole seconds the frame says the dialog counts down now; a negative number is no countdown. */
+	public void update(final GameUI rootFrame, final int secondsRemaining) {
 		if (this.timerDialogFrame.isVisible()) {
-			final float remaining;
-			if (this.timer != null) {
-				remaining = this.timer.getRemaining(simulation);
-			}
-			else if (this.realTime) {
-				remaining = getRealTimeRemaining(simulation);
-			}
-			else {
+			if (secondsRemaining < 0) {
 				return;
 			}
-			final int secondsRemaining = (int) remaining;
 			if (secondsRemaining == this.shownSeconds) {
 				return;
 			}

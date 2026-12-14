@@ -24,6 +24,7 @@ import com.etheller.warsmash.viewer5.Scene;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.LocalUiLink;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CDestructable;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CItem;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
@@ -168,6 +169,9 @@ abstract class CommonNatives {
 		if ((widget instanceof CDestructable) && ((CDestructable) widget).isRemovedFromGame()) {
 			return null;
 		}
+		if ((widget instanceof CItem) && ((CItem) widget).isRemoved()) {
+			return null;
+		}
 		return widget;
 	}
 
@@ -183,6 +187,10 @@ abstract class CommonNatives {
 				&& (cellX < (int) StrictMath.floor((rect.x + rect.width) / 32f))
 				&& (cellY > (int) StrictMath.floor(rect.y / 32f))
 				&& (cellY < (int) StrictMath.floor((rect.y + rect.height) / 32f));
+	}
+
+	static boolean withinRange(final float dx, final float dy, final float radius) {
+		return com.etheller.warsmash.util.RangeCheck.withinRange(dx, dy, radius);
 	}
 
 	static <T> T nullable(final List<JassValue> arguments, final int index, final JassValueVisitor<T> visitor) {

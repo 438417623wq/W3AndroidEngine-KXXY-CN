@@ -25,13 +25,17 @@ public abstract class CAbilityUnitOrPointTargetSpellBase extends CAbilitySpellBa
 	@Override
 	public CBehavior begin(final CSimulation game, final CUnit caster, final int playerIndex, final int orderId,
 			final boolean autoOrder, final CWidget target) {
-		return this.behavior.reset(game, target);
+		final CBehavior started = this.behavior.reset(game, target);
+		this.behavior.setAutoOrder(autoOrder);
+		return started;
 	}
 
 	@Override
 	public CBehavior begin(final CSimulation game, final CUnit caster, final int playerIndex, final int orderId,
 			final boolean autoOrder, final AbilityPointTarget point) {
-		return this.behavior.reset(game, point);
+		final CBehavior started = this.behavior.reset(game, point);
+		this.behavior.setAutoOrder(autoOrder);
+		return started;
 	}
 
 	@Override

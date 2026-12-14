@@ -39,6 +39,12 @@ public final class CReplayWriter implements Closeable {
 		this.body.flush();
 	}
 
+	public void finalChecksum(final int tick, final int checksum) throws IOException {
+		this.body.writeByte(CReplay.FINAL);
+		writeVarInt(tick);
+		this.body.writeInt(checksum);
+	}
+
 	public void cacheRead(final int tick, final byte[] bytes) throws IOException {
 		this.body.writeByte(CReplay.CACHE);
 		writeVarInt(tick);

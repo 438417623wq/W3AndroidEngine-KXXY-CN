@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.function.ToIntFunction;
 
 import com.etheller.warsmash.util.Log;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.ChecksumSteps;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CGameCache;
@@ -26,6 +27,7 @@ public final class CReplayRecorder {
 	private boolean endPending;
 	private boolean stopped;
 	private boolean ended;
+	private boolean stepped;
 
 	/** A recorder that makes the game's checksum all at once at every {@code checksumInterval} steps. */
 	public CReplayRecorder(final CSimulation game, final CReplayWriter writer, final int checksumInterval,
@@ -54,13 +56,44 @@ public final class CReplayRecorder {
 				this.writer.checksum(tick, this.checksum.value());
 			}
 			this.lastRecordedStep = tick;
+			this.stepped = true;
 		}
 		catch (final IOException | RuntimeException e) {
 			fail(e);
 			return;
 		}
 		if (this.endPending) {
-			finish();
+			finishAfterStep();
+		}
+	}
+
+	private void finishAfterStep() {
+		if (!writeFinalChecksum()) {
+			return;
+		}
+		finish();
+	}
+
+	/**
+	 * The whole checksum of the state the game ended in is the replay's last. A playback has the state right after the
+	 * last step, so a game ended after commands were made since that step (a quit from the menu) has none: its state
+	 * may differ from the one a playback ends in. A game ended before its first step has no state played to check.
+	 *
+	 * @return false when the recording failed
+	 */
+	private boolean writeFinalChecksum() {
+		SimThreadGuard.assertSim();
+		if (!this.stepped || !this.checksum.canFinish()
+				|| (this.game.getPlayerCommandLog().size() != this.writtenCommands)) {
+			return true;
+		}
+		try {
+			this.writer.finalChecksum(this.game.getGameTurnTick(), this.checksum.finalValue(this.game));
+			return true;
+		}
+		catch (final IOException | RuntimeException e) {
+			fail(e);
+			return false;
 		}
 	}
 
@@ -73,7 +106,7 @@ public final class CReplayRecorder {
 			return;
 		}
 		if (this.game.getGameTurnTick() == this.lastRecordedStep) {
-			finish();
+			finishAfterStep();
 		}
 		else {
 			this.endPending = true;

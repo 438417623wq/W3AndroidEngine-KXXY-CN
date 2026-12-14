@@ -327,6 +327,15 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope implement
 		return this.triggeringPlayer;
 	}
 
+	/**
+	 * Whether this script runs for the click of a dialog button that another player than the local one made. A click
+	 * runs the map's triggers on every machine, but leaving the game is what only the clicking player's machine does.
+	 */
+	public boolean isDialogClickOfOtherPlayer(final int localPlayerIndex) {
+		return (this.clickedButton != null) && (this.triggeringPlayer != null)
+				&& (this.triggeringPlayer.getId() != localPlayerIndex);
+	}
+
 	public CUnit getLevelingUnit() {
 		return this.levelingUnit;
 	}
@@ -978,11 +987,13 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope implement
 	}
 
 	public static CommonTriggerExecutionScope triggerDialogScope(final JassGameEventsWar3 triggerEventId,
-			final Trigger trigger, final CPlayerJass player, final CScriptDialog clickedDialog,
-			final CScriptDialogButton clickedButton) {
-		final CommonTriggerExecutionScope scope = triggerPlayerScope(triggerEventId, trigger, player);
+			final Trigger trigger, final CScriptDialog clickedDialog, final CScriptDialogButton clickedButton,
+			final CPlayerJass clickingPlayer) {
+		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(trigger, TriggerExecutionScope.EMPTY);
+		scope.triggeringPlayer = clickingPlayer;
 		scope.clickedDialog = clickedDialog;
 		scope.clickedButton = clickedButton;
+		scope.triggerEventId = triggerEventId;
 		return scope;
 	}
 
@@ -1288,13 +1299,6 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope implement
 		return scope;
 	}
 
-	public static CommonTriggerExecutionScope frameMouseScope(final JassGameEventsWar3 type, final Trigger trigger,
-			final CPlayerJass player, final Object frame) {
-		final CommonTriggerExecutionScope scope = playerMouseScope(type, trigger, player, 0, 0, 1);
-		scope.frame = frame;
-		return scope;
-	}
-
 	public static CommonTriggerExecutionScope playerMouseScope(final JassGameEventsWar3 triggerEventId,
 			final Trigger trigger, final CPlayerJass player, final float x, final float y, final int button) {
 		final CommonTriggerExecutionScope scope = guiPlayerEventTriggerScope(triggerEventId, trigger, player);
@@ -1457,5 +1461,21 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope implement
 
 	public static interface PlayerEventScopeBuilder {
 		CommonTriggerExecutionScope create(JassGameEventsWar3 triggerEventId, Trigger trigger, CPlayerJass player);
+	}
+
+	public static CommonTriggerExecutionScope frameMouseScope(final JassGameEventsWar3 type, final Trigger trigger,
+			final CPlayerJass player, final Object frame) {
+		final CommonTriggerExecutionScope scope = playerMouseScope(type, trigger, player, 0, 0, 1);
+		scope.frame = frame;
+		return scope;
+	}
+
+	public static CommonTriggerExecutionScope triggerDialogScope(final JassGameEventsWar3 triggerEventId,
+			final Trigger trigger, final CPlayerJass player, final CScriptDialog clickedDialog,
+			final CScriptDialogButton clickedButton) {
+		final CommonTriggerExecutionScope scope = triggerPlayerScope(triggerEventId, trigger, player);
+		scope.clickedDialog = clickedDialog;
+		scope.clickedButton = clickedButton;
+		return scope;
 	}
 }

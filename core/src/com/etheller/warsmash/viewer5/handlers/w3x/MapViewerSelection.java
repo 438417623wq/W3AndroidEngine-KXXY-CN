@@ -9,6 +9,7 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.collision.Ray;
+import com.etheller.warsmash.viewer5.PickReach;
 import com.badlogic.gdx.math.Vector3;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.RenderMathUtils;
@@ -26,6 +27,10 @@ import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderDestructable;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderSpellEffect;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderWidget;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.PresentationClock;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimFrame;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.UnitFrameState;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.WorldObjectFrameState;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CDestructable;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidgetFilterFunction;
@@ -38,7 +43,61 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
  * Selecting, highlighting and picking units, trees and trackables in the world.
  */
 final class MapViewerSelection {
+	private static final int BUILDING_RISING = UnitFrameState.BUILDING | UnitFrameState.RISING;
+
 	private MapViewerSelection() {
+	}
+
+	/**
+	 * What the frame being shown says about a unit, 0 for none: how the local player sees it (selection circle colour,
+	 * water) and its state. Used only when the game is shown from frames; the live unit is read otherwise.
+	 */
+	private static int frameFlags(final War3MapViewer viewer, final RenderWidget widget) {
+		final PresentationClock clock = viewer.getPresentation();
+		final SimFrame frame = clock == null ? null : clock.frameBefore();
+		if (frame == null) {
+			return 0;
+		}
+		final int row = frame.units.indexOf(widget.getSimulationWidget().getHandleId(),
+				widget.getSimulationWidget().getCreationSerial());
+		return row < 0 ? 0 : frame.units.flags[row];
+	}
+
+	/** The selection circle's colour key: n neutral, e enemy, f friend (shared control). */
+	private static String allyKey(final War3MapViewer viewer, final RenderWidget widget) {
+		if (!(widget instanceof RenderUnit)) {
+			return "n:";
+		}
+		if (viewer.getPresentation() != null) {
+			final int flags = frameFlags(viewer, widget);
+			if ((flags & UnitFrameState.SELECT_ENEMY) != 0) {
+				return "e:";
+			}
+			return (flags & UnitFrameState.SELECT_FRIEND) != 0 ? "f:" : "n:";
+		}
+		final CUnit simulationUnit = ((RenderUnit) widget).getSimulationUnit();
+		final int selectedUnitPlayerIndex = simulationUnit.getFakePlayerIndex();
+		final CPlayer localPlayer = viewer.simulation.getPlayer(viewer.localPlayerIndex);
+		if (!localPlayer.hasAlliance(selectedUnitPlayerIndex, CAllianceType.PASSIVE)) {
+			return "e:";
+		}
+		if (sharesControl(viewer, simulationUnit.getPlayerIndex()) || sharesControl(viewer, selectedUnitPlayerIndex)) {
+			return "f:";
+		}
+		return "n:";
+	}
+
+	private static boolean aboveWater(final War3MapViewer viewer, final RenderWidget widget) {
+		if (viewer.getPresentation() != null) {
+			return (widget instanceof RenderUnit)
+					&& ((frameFlags(viewer, widget) & UnitFrameState.ABOVE_WATER) != 0);
+		}
+		return widget.isShowSelectionCircleAboveWater();
+	}
+
+	/** The unit's owner shares control with the local player (1.29: the green circle, as for the player's own). */
+	private static boolean sharesControl(final War3MapViewer viewer, final int ownerIndex) {
+		return viewer.simulation.getPlayer(ownerIndex).hasAlliance(viewer.localPlayerIndex, CAllianceType.SHARED_CONTROL);
 	}
 
 	static void showTrackable(final War3MapViewer viewer, final CTrackable trackable) {
@@ -101,19 +160,10 @@ final class MapViewerSelection {
 				if (!path.toLowerCase(Locale.ROOT).endsWith(".blp")) {
 					path += ".blp";
 				}
-				if (unit instanceof RenderUnit) {
-					final int selectedUnitPlayerIndex = ((RenderUnit) unit).getSimulationUnit().getFakePlayerIndex();
-					final CPlayer localPlayer = viewer.simulation.getPlayer(viewer.localPlayerIndex);
-					if (!localPlayer.hasAlliance(selectedUnitPlayerIndex, CAllianceType.PASSIVE)) {
-						allyKey = "e:";
-					} else if (localPlayer.hasAlliance(((RenderUnit) unit).getSimulationUnit().getPlayerIndex(),
-							CAllianceType.SHARED_CONTROL)
-							|| localPlayer.hasAlliance(selectedUnitPlayerIndex, CAllianceType.SHARED_CONTROL)) {
-						allyKey = "f:";
-					}
-				}
+				allyKey = allyKey(viewer, unit);
+				final boolean aboveWater = aboveWater(viewer, unit);
 				path = allyKey + path;
-				if (unit.isShowSelectionCircleAboveWater()) {
+				if (aboveWater) {
 					path = path + ":abovewater";
 				}
 				final SplatModel splatModel = viewer.terrain.getSplatModel("selection:" + path);
@@ -133,7 +183,7 @@ final class MapViewerSelection {
 					final float x = unit.getX();
 					final float y = unit.getY();
 					Log.info("Selecting a unit at " + x + "," + y);
-					if (unit.isShowSelectionCircleAboveWater()) {
+					if (aboveWater) {
 						splats.get(path).aboveWater = true;
 					}
 					splats.get(path).locations.add(new float[] { x - (selectionSize / 2), y - (selectionSize / 2),
@@ -223,19 +273,10 @@ final class MapViewerSelection {
 			if (!path.toLowerCase(Locale.ROOT).endsWith(".blp")) {
 				path += ".blp";
 			}
-			if (unit instanceof RenderUnit) {
-				final CUnit simulationUnit = ((RenderUnit) unit).getSimulationUnit();
-				final int selectedUnitPlayerIndex = simulationUnit.getFakePlayerIndex();
-				final CPlayer localPlayer = viewer.simulation.getPlayer(viewer.localPlayerIndex);
-				if (!localPlayer.hasAlliance(selectedUnitPlayerIndex, CAllianceType.PASSIVE)) {
-					allyKey = "e:";
-				} else if (localPlayer.hasAlliance(simulationUnit.getPlayerIndex(), CAllianceType.SHARED_CONTROL)
-						|| localPlayer.hasAlliance(selectedUnitPlayerIndex, CAllianceType.SHARED_CONTROL)) {
-					allyKey = "f:";
-				}
-			}
+			allyKey = allyKey(viewer, unit);
+			final boolean aboveWater = aboveWater(viewer, unit);
 			path = allyKey + path;
-			if (unit.isShowSelectionCircleAboveWater()) {
+			if (aboveWater) {
 				path = path + ":abovewater";
 			}
 			final SplatModel splatModel = viewer.terrain.getSplatModel("mouseover:" + path);
@@ -254,7 +295,7 @@ final class MapViewerSelection {
 				}
 				final float x = unit.getX();
 				final float y = unit.getY();
-				if (unit.isShowSelectionCircleAboveWater()) {
+				if (aboveWater) {
 					splats.get(path).aboveWater = true;
 				}
 				splats.get(path).locations.add(new float[] { x - (selectionSize / 2), y - (selectionSize / 2),
@@ -307,22 +348,28 @@ final class MapViewerSelection {
 		}
 	}
 
-	static void getClickLocation(final War3MapViewer viewer, final Vector3 out, final int screenX, final int screenY,
+	/**
+	 * Puts the point of the ground (or of a walkable thing on it) under the screen point into out. Returns false when
+	 * the ray meets neither, and out then keeps what it held before.
+	 */
+	static boolean getClickLocation(final War3MapViewer viewer, final Vector3 out, final int screenX, final int screenY,
 			final boolean intersectWithWater, final boolean pushResultZAboveWater) {
 		final float[] ray = War3MapViewer.rayHeap;
 		War3MapViewer.mousePosHeap.set(screenX, screenY);
 		viewer.worldScene.camera.screenToWorldRay(ray, War3MapViewer.mousePosHeap);
 		War3MapViewer.gdxRayHeap.set(ray[0], ray[1], ray[2], ray[3] - ray[0], ray[4] - ray[1], ray[5] - ray[2]);
 		War3MapViewer.gdxRayHeap.direction.nor();// needed for libgdx
+		final boolean hitGround;
 		if (intersectWithWater) {
-			viewer.terrain.softwareWaterAndGroundMesh.intersect(War3MapViewer.gdxRayHeap, out);
+			hitGround = viewer.terrain.softwareWaterAndGroundMesh.intersect(War3MapViewer.gdxRayHeap, out);
 		} else {
-			viewer.terrain.softwareGroundMesh.intersect(War3MapViewer.gdxRayHeap, out);
+			hitGround = viewer.terrain.softwareGroundMesh.intersect(War3MapViewer.gdxRayHeap, out);
 		}
 		War3MapViewer.rectangleHeap.set(Math.min(out.x, War3MapViewer.gdxRayHeap.origin.x), Math.min(out.y, War3MapViewer.gdxRayHeap.origin.y),
 				Math.abs(out.x - War3MapViewer.gdxRayHeap.origin.x), Math.abs(out.y - War3MapViewer.gdxRayHeap.origin.y));
 		viewer.walkableObjectsTree.intersect(War3MapViewer.rectangleHeap, viewer.walkablesIntersectionFinder.reset(War3MapViewer.gdxRayHeap));
-		if (viewer.walkablesIntersectionFinder.found) {
+		final boolean hitWalkable = viewer.walkablesIntersectionFinder.found;
+		if (hitWalkable) {
 			out.set(viewer.walkablesIntersectionFinder.intersection);
 		} else {
 			final float oldZ = out.z;
@@ -337,16 +384,17 @@ final class MapViewerSelection {
 				}
 			}
 		}
+		return hitGround || hitWalkable;
 	}
 
-	static void getClickLocationOnZPlane(final War3MapViewer viewer, final Vector3 out, final int screenX, final int screenY, final float worldZ) {
+	static boolean getClickLocationOnZPlane(final War3MapViewer viewer, final Vector3 out, final int screenX, final int screenY, final float worldZ) {
 		final float[] ray = War3MapViewer.rayHeap;
 		War3MapViewer.mousePosHeap.set(screenX, screenY);
 		viewer.worldScene.camera.screenToWorldRay(ray, War3MapViewer.mousePosHeap);
 		War3MapViewer.gdxRayHeap.set(ray[0], ray[1], ray[2], ray[3] - ray[0], ray[4] - ray[1], ray[5] - ray[2]);
 		War3MapViewer.gdxRayHeap.direction.nor();// needed for libgdx
 		War3MapViewer.planeHeap.set(0, 0, -1, worldZ);
-		Intersector.intersectRayPlane(War3MapViewer.gdxRayHeap, War3MapViewer.planeHeap, out);
+		return Intersector.intersectRayPlane(War3MapViewer.gdxRayHeap, War3MapViewer.planeHeap, out);
 	}
 
 	static void showConfirmation(final War3MapViewer viewer, final Vector3 position, final float red, final float green, final float blue) {
@@ -354,9 +402,7 @@ final class MapViewerSelection {
 		viewer.confirmationInstance.setSequence(0);
 		viewer.confirmationInstance.setLocation(position);
 		viewer.worldScene.instanceMoved(viewer.confirmationInstance, position.x, position.y);
-		viewer.confirmationInstance.vertexColor[0] = red;
-		viewer.confirmationInstance.vertexColor[1] = green;
-		viewer.confirmationInstance.vertexColor[2] = blue;
+		viewer.confirmationInstance.setVertexColor(red, green, blue, viewer.confirmationInstance.vertexColor[3]);
 	}
 
 	/** The width of the quad of the target ring model, which the ring's size is scaled from. */
@@ -369,13 +415,12 @@ final class MapViewerSelection {
 		}
 		Color color = viewer.selectionCircleColorNeutral;
 		if (widget instanceof RenderUnit) {
-			final CUnit unit = ((RenderUnit) widget).getSimulationUnit();
-			final CPlayer localPlayer = viewer.simulation.getPlayer(viewer.localPlayerIndex);
-			if (!localPlayer.hasAlliance(unit.getFakePlayerIndex(), CAllianceType.PASSIVE)) {
+			// how the local player sees the unit, from the frame on screen as the selection circle does
+			final String relation = allyKey(viewer, widget);
+			if ("e:".equals(relation)) {
 				color = viewer.selectionCircleColorEnemy;
 			}
-			else if (localPlayer.hasAlliance(unit.getPlayerIndex(), CAllianceType.SHARED_CONTROL)
-					|| localPlayer.hasAlliance(unit.getFakePlayerIndex(), CAllianceType.SHARED_CONTROL)) {
+			else if ("f:".equals(relation)) {
 				color = viewer.selectionCircleColorFriend;
 			}
 		}
@@ -387,9 +432,7 @@ final class MapViewerSelection {
 		ring.setLocation(x, y, z);
 		ring.setUniformScale(widget.getSelectionScale() / TARGET_FEEDBACK_MODEL_SIZE);
 		viewer.worldScene.instanceMoved(ring, x, y);
-		ring.vertexColor[0] = color.r;
-		ring.vertexColor[1] = color.g;
-		ring.vertexColor[2] = color.b;
+		ring.setVertexColor(color.r, color.g, color.b, ring.vertexColor[3]);
 	}
 
 	static RenderWidget rayPickUnit(final War3MapViewer viewer, final float x, final float y) {
@@ -438,7 +481,10 @@ final class MapViewerSelection {
 		War3MapViewer.intersectionHeap2.set(ray[3], ray[4], ray[5]);
 		for (final RenderWidget unit : viewer.widgets) {
 			final MdxComplexInstance instance = unit.getInstance();
-			if (isPickedByVolume(unit)) {
+			if (!instance.shown() || rayMissesPickReach(War3MapViewer.gdxRayHeap, unit, instance)) {
+				continue;
+			}
+			if (isPickedByVolume(viewer, unit)) {
 				if (instance.shown() && instance.isVisible(viewer.worldScene.camera)
 						&& filter.call(unit.getSimulationWidget())
 						&& intersectRayWithTreePickVolume(War3MapViewer.gdxRayHeap, unit, War3MapViewer.intersectionHeap)
@@ -518,6 +564,26 @@ final class MapViewerSelection {
 		return entity;
 	}
 
+	/** How far past the model's bounds sphere a pick may still hit what the model is drawn with. */
+	private static final float PICK_BOUNDS_GROWTH = 1.5f;
+	/** The sphere around the unit and tree pick cylinders, in units of the selection circle. */
+	private static final float PICK_VOLUME_SPHERE_HEIGHT = 1.05f;
+	private static final float PICK_VOLUME_SPHERE_RADIUS = 1.25f;
+
+	/**
+	 * A cheap test that comes before every shape of a widget is tried: the ray's line passes outside the bounds sphere
+	 * of its model and outside the sphere around its pick volumes, so no shape can be hit. Every way of picking a
+	 * widget needs it to be shown, so a hidden one is passed over as well.
+	 */
+	static boolean rayMissesPickReach(final Ray ray, final RenderWidget widget, final MdxComplexInstance instance) {
+		if (!instance.lineMissesBoundsSphere(ray, PICK_BOUNDS_GROWTH)) {
+			return false;
+		}
+		final float size = widget.getSelectionScale();
+		return (size <= 0) || PickReach.lineMissesSphere(ray, widget.getX(), widget.getY(),
+				widget.getZ() + (size * PICK_VOLUME_SPHERE_HEIGHT), size * PICK_VOLUME_SPHERE_RADIUS);
+	}
+
 	private static boolean isAboveGround(final War3MapViewer viewer, final Vector3 point) {
 		return point.z > viewer.terrain.getGroundHeight(point.x, point.y);
 	}
@@ -530,11 +596,19 @@ final class MapViewerSelection {
 	 * same tree whichever graphics set draws it: the models of the graphics packages have bones that move the mesh
 	 * away from where a picking pass reads it, and the Classic ones pick on their meshes.
 	 */
-	private static boolean isPickedByVolume(final RenderWidget widget) {
+	private static boolean isPickedByVolume(final War3MapViewer viewer, final RenderWidget widget) {
 		if (!(widget instanceof RenderDestructable) || (widget.getSelectionScale() <= 0)) {
 			return false;
 		}
 		final CDestructable tree = ((RenderDestructable) widget).getSimulationDestructable();
+		final PresentationClock clock = viewer.getPresentation();
+		final SimFrame frame = clock == null ? null : clock.frameBefore();
+		if (clock != null) {
+			// the frame on screen says whether the tree stands and is one (the simulation may be steps ahead)
+			final int row = frame == null ? -1 : frame.trees.indexOf(tree.getHandleId(), tree.getCreationSerial());
+			return (row >= 0) && ((frame.trees.flags[row] & WorldObjectFrameState.DEAD) == 0)
+					&& ((frame.trees.flags[row] & WorldObjectFrameState.TREE) != 0);
+		}
 		return !tree.isDead() && tree.getDestType().getTargetedAs().contains(CTargetType.TREE);
 	}
 
@@ -618,23 +692,52 @@ final class MapViewerSelection {
 	 */
 	static RenderWidget pickConstructionByFootprint(final War3MapViewer viewer, final float x, final float y,
 			final CWidgetFilterFunction filter) {
-		getClickLocation(viewer, viewer.constructionPickHeap, (int) x, (int) y, false, false);
+		final PresentationClock clock = viewer.getPresentation();
+		final SimFrame frame = clock == null ? null : clock.frameBefore();
+		if ((clock != null) && (frame == null)) {
+			return null;
+		}
+		if (!anyBuildingRising(viewer, frame)) {
+			return null;
+		}
+		if (!getClickLocation(viewer, viewer.constructionPickHeap, (int) x, (int) y, false, false)) {
+			// A point off the map has no ground to measure from; the point a pick used last would be taken instead.
+			return null;
+		}
 		final float pickX = viewer.constructionPickHeap.x;
 		final float pickY = viewer.constructionPickHeap.y;
 		RenderWidget best = null;
 		float bestDistance = Float.MAX_VALUE;
-		for (final RenderWidget widget : viewer.widgets) {
+		for (final RenderWidget widget : viewer.widgets.animated) {
 			if (!(widget instanceof RenderUnit)) {
 				continue;
 			}
 			final CUnit unit = ((RenderUnit) widget).getSimulationUnit();
-			if (!unit.isBuilding() || !unit.isConstructing() || !widget.getInstance().shown()
-					|| !filter.call(unit)) {
-				continue;
+			final float collisionSize;
+			final float unitX;
+			final float unitY;
+			if (frame != null) {
+				final int row = frame.units.indexOf(unit.getHandleId(), unit.getCreationSerial());
+				if ((row < 0) || ((frame.units.flags[row] & BUILDING_RISING) != BUILDING_RISING)
+						|| !widget.getInstance().shown() || !filter.call(unit)) {
+					continue;
+				}
+				collisionSize = frame.units.collisionSize[row];
+				unitX = widget.getX();
+				unitY = widget.getY();
 			}
-			final float radius = Math.max(unit.getUnitType().getCollisionSize(), 48f);
-			final float dx = unit.getX() - pickX;
-			final float dy = unit.getY() - pickY;
+			else {
+				if (!unit.isBuilding() || !unit.isConstructing() || !widget.getInstance().shown()
+						|| !filter.call(unit)) {
+					continue;
+				}
+				collisionSize = unit.getUnitType().getCollisionSize();
+				unitX = unit.getX();
+				unitY = unit.getY();
+			}
+			final float radius = Math.max(collisionSize, 48f);
+			final float dx = unitX - pickX;
+			final float dy = unitY - pickY;
 			final float distance = (dx * dx) + (dy * dy);
 			if ((distance <= (radius * radius)) && (distance < bestDistance)) {
 				best = widget;
@@ -644,32 +747,89 @@ final class MapViewerSelection {
 		return best;
 	}
 
+	/** The footprint pick has nothing to find, and need not look up the touched ground, while no building rises. */
+	private static boolean anyBuildingRising(final War3MapViewer viewer, final SimFrame frame) {
+		for (final RenderWidget widget : viewer.widgets.animated) {
+			if (!(widget instanceof RenderUnit) || !widget.getInstance().shown()) {
+				continue;
+			}
+			final CUnit unit = ((RenderUnit) widget).getSimulationUnit();
+			if (frame != null) {
+				final int row = frame.units.indexOf(unit.getHandleId(), unit.getCreationSerial());
+				if ((row >= 0) && ((frame.units.flags[row] & BUILDING_RISING) == BUILDING_RISING)) {
+					return true;
+				}
+			}
+			else if (unit.isBuilding() && unit.isConstructing()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether a point is surely farther than the reach from a centre, which is tested before the exact distance of
+	 * every widget is worked out; the slack keeps a point the exact test takes from ever being passed over.
+	 */
+	static boolean farBeyondReach(final float dx, final float dy, final float reach) {
+		return ((dx * dx) + (dy * dy)) > ((reach * reach * 1.001f) + 1f);
+	}
+
 	/**
 	 * A fingertip covers more ground than a trunk, so a tap that misses every tree model takes the tree nearest the
 	 * touched ground point, when that point lies within the tree's selection circle widened by the finger tolerance.
 	 */
 	static RenderWidget pickNearestTree(final War3MapViewer viewer, final float x, final float y, final float tolerancePx,
 			final CWidgetFilterFunction filter) {
-		getClickLocation(viewer, viewer.constructionPickHeap, (int) x, (int) y, false, false);
+		if (!getClickLocation(viewer, viewer.constructionPickHeap, (int) x, (int) y, false, false)) {
+			// A point off the map has no ground to measure from; the point a pick used last would be taken instead.
+			return null;
+		}
 		final float pickX = viewer.constructionPickHeap.x;
 		final float pickY = viewer.constructionPickHeap.y;
 		getClickLocation(viewer, viewer.constructionPickHeap, (int) (x + tolerancePx), (int) y, false, false);
 		final float tolerance = (float) Math.hypot(viewer.constructionPickHeap.x - pickX,
 				viewer.constructionPickHeap.y - pickY);
+		final PresentationClock clock = viewer.getPresentation();
+		final SimFrame frame = clock == null ? null : clock.frameBefore();
+		if ((clock != null) && (frame == null)) {
+			return null;
+		}
 		RenderWidget best = null;
 		float bestDistance = Float.MAX_VALUE;
-		for (final RenderWidget widget : viewer.widgets) {
-			if (!(widget instanceof RenderDestructable)) {
+		for (final RenderDestructable widget : viewer.widgets.destructables) {
+			final CDestructable tree = widget.getSimulationDestructable();
+			final float treeX;
+			final float treeY;
+			final int row = frame == null ? -1 : frame.trees.indexOf(tree.getHandleId(), tree.getCreationSerial());
+			if (frame != null) {
+				if (row < 0) {
+					continue;
+				}
+				treeX = frame.trees.x[row];
+				treeY = frame.trees.y[row];
+			}
+			else {
+				treeX = tree.getX();
+				treeY = tree.getY();
+			}
+			final float radius = (widget.getSelectionScale() / 2) + tolerance;
+			final float dx = treeX - pickX;
+			final float dy = treeY - pickY;
+			if (farBeyondReach(dx, dy, radius)) {
 				continue;
 			}
-			final CDestructable tree = ((RenderDestructable) widget).getSimulationDestructable();
-			if (tree.isDead() || !tree.getDestType().getTargetedAs().contains(CTargetType.TREE)
+			if (frame != null) {
+				if (((frame.trees.flags[row] & WorldObjectFrameState.DEAD) != 0)
+						|| ((frame.trees.flags[row] & WorldObjectFrameState.TREE) == 0)
+						|| !widget.getInstance().shown() || !widget.getInstance().isVisible(viewer.worldScene.camera)) {
+					continue;
+				}
+			}
+			else if (tree.isDead() || !tree.getDestType().getTargetedAs().contains(CTargetType.TREE)
 					|| !widget.getInstance().shown() || !widget.getInstance().isVisible(viewer.worldScene.camera)) {
 				continue;
 			}
-			final float radius = (widget.getSelectionScale() / 2) + tolerance;
-			final float dx = tree.getX() - pickX;
-			final float dy = tree.getY() - pickY;
 			final float distance = (dx * dx) + (dy * dy);
 			if ((distance <= (radius * radius)) && (distance < bestDistance) && filter.call(tree)) {
 				best = widget;
@@ -685,7 +845,10 @@ final class MapViewerSelection {
 	 */
 	static RenderWidget pickNearestUnit(final War3MapViewer viewer, final float x, final float y,
 			final float tolerancePx, final CWidgetFilterFunction filter) {
-		getClickLocation(viewer, viewer.constructionPickHeap, (int) x, (int) y, false, false);
+		if (!getClickLocation(viewer, viewer.constructionPickHeap, (int) x, (int) y, false, false)) {
+			// A point off the map has no ground to measure from; the point a pick used last would be taken instead.
+			return null;
+		}
 		final float pickX = viewer.constructionPickHeap.x;
 		final float pickY = viewer.constructionPickHeap.y;
 		getClickLocation(viewer, viewer.constructionPickHeap, (int) (x + tolerancePx), (int) y, false, false);
@@ -693,13 +856,18 @@ final class MapViewerSelection {
 				viewer.constructionPickHeap.y - pickY);
 		RenderWidget best = null;
 		float bestGap = Float.MAX_VALUE;
-		for (final RenderWidget widget : viewer.widgets) {
-			if (!(widget instanceof RenderUnit) || !widget.getInstance().shown()
-					|| !widget.getInstance().isVisible(viewer.worldScene.camera)) {
+		for (final RenderWidget widget : viewer.widgets.animated) {
+			if (!(widget instanceof RenderUnit)) {
 				continue;
 			}
 			final CUnit unit = ((RenderUnit) widget).getSimulationUnit();
 			final float radius = widget.getSelectionScale() / 2;
+			if (farBeyondReach(unit.getX() - pickX, unit.getY() - pickY, radius + tolerance)) {
+				continue;
+			}
+			if (!widget.getInstance().shown() || !widget.getInstance().isVisible(viewer.worldScene.camera)) {
+				continue;
+			}
 			final float gap = (float) Math.hypot(unit.getX() - pickX, unit.getY() - pickY) - radius;
 			if ((gap <= tolerance) && (gap < bestGap) && filter.call(unit)) {
 				best = widget;

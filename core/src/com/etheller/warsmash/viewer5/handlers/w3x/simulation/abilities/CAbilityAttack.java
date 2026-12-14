@@ -10,6 +10,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTargetVisitor;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttack;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttackGroundWalk;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttackListener;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttackMove;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorRpgApproach;
@@ -100,6 +101,13 @@ public class CAbilityAttack extends AbstractCAbility {
 			CUnitAttack lastUnavailableAttack = null;
 			for (final CUnitAttack attack : unit.getCurrentAttacks()) {
 				if (target.canBeTargetedBy(game, unit, attack.getTargetsAllowed())) {
+					if (game.isScriptOrder() && (orderId == OrderIds.attack) && (unit.getMoveBehavior() == null)
+							&& !unit.canReach(target, attack.getRange())) {
+						// Measured (1.29): a unit that cannot walk refuses a script attack order on a target out of
+						// its range.
+						receiver.targetCheckFailed(CommandStringErrorKeys.TARGET_IS_OUTSIDE_RANGE);
+						return;
+					}
 					final CUnit tarU = target.visit(AbilityTargetVisitor.UNIT);
 					if (tarU != null) {
 						if (tarU.isUnitType(CUnitTypeJass.ETHEREAL) && (attack.getAttackType() != CAttackType.MAGIC)
@@ -130,13 +138,14 @@ public class CAbilityAttack extends AbstractCAbility {
 			}
 			else {
 				if ((lastUnavailableAttack != null) && (orderId == OrderIds.attack) && game.isScriptOrder()
-						&& scriptFollowableMismatch(game, unit, target, lastUnavailableAttack)) {
+						&& (unit.getMoveBehavior() != null) && scriptFollowableMismatch(game, unit, target, lastUnavailableAttack)) {
 					// Measured (1.29): a script attack order on a unit or tree no weapon can hit (a Footman on a
 					// flyer, a Warden on a tree, a Flying Machine without its bombs on a ground unit or a building) is
 					// accepted; the unit follows it.
 					receiver.targetOk(target);
 				}
-				else if ((orderId == OrderIds.attack) && game.isScriptOrder() && isUnseenOnly(game, unit, target)) {
+				else if ((orderId == OrderIds.attack) && game.isScriptOrder() && (unit.getMoveBehavior() != null)
+						&& isUnseenOnly(game, unit, target)) {
 					receiver.targetOk(target);
 				}
 				else if (lastUnavailableAttack != null) {
@@ -190,6 +199,31 @@ public class CAbilityAttack extends AbstractCAbility {
 		return false;
 	}
 
+	/**
+	 * True when a script attack order on this unit or destructable is followed as an attack-move to where the target
+	 * stands: no weapon of the unit can hit it (air, ground, building, tree, invulnerable). Measured on 1.29: the order
+	 * is accepted, raises a point order (not a target order) and the unit walks there, acquiring enemies on the way;
+	 * it does not close in on the target to attack it.
+	 */
+	public static boolean isFollowedAsPoint(final CSimulation game, final CUnit unit, final CWidget target) {
+		if ((target == unit) || !((target instanceof CUnit) || (target instanceof CDestructable))
+				|| (unit.getAttackMoveBehavior() == null)) {
+			return false;
+		}
+		if ((target instanceof CDestructable) && ((CDestructable) target).isInvulnerable()
+				&& !((CDestructable) target).isDead()) {
+			return !unit.getCurrentAttacks().isEmpty();
+		}
+		CUnitAttack lastAttack = null;
+		for (final CUnitAttack attack : unit.getCurrentAttacks()) {
+			if (target.canBeTargetedBy(game, unit, attack.getTargetsAllowed())) {
+				return false;
+			}
+			lastAttack = attack;
+		}
+		return (lastAttack != null) && scriptFollowableMismatch(game, unit, target, lastAttack);
+	}
+
 	private static boolean scriptFollowableMismatch(final CSimulation game, final CUnit unit, final CWidget target,
 			final CUnitAttack attack) {
 		final ExternStringMsgTargetCheckReceiver<CWidget> check = new ExternStringMsgTargetCheckReceiver<>();
@@ -198,7 +232,8 @@ public class CAbilityAttack extends AbstractCAbility {
 		return CommandStringErrorKeys.UNABLE_TO_TARGET_AIR_UNITS.equals(key)
 				|| CommandStringErrorKeys.UNABLE_TO_TARGET_GROUND_UNITS.equals(key)
 				|| CommandStringErrorKeys.UNABLE_TO_TARGET_BUILDINGS.equals(key)
-				|| CommandStringErrorKeys.UNABLE_TO_TARGET_TREES.equals(key);
+				|| CommandStringErrorKeys.UNABLE_TO_TARGET_TREES.equals(key)
+				|| CommandStringErrorKeys.THAT_TARGET_IS_INVULNERABLE.equals(key);
 	}
 
 	@Override
@@ -288,6 +323,11 @@ public class CAbilityAttack extends AbstractCAbility {
 		CBehavior behavior = null;
 		for (final CUnitAttack attack : caster.getCurrentAttacks()) {
 			if (target.canBeTargetedBy(game, caster, attack.getTargetsAllowed())) {
+				if (caster.getAttackBehavior().continuesSwing(attack, target)) {
+					caster.getAttackBehavior().continueSwing();
+					behavior = caster.getAttackBehavior();
+					break;
+				}
 				behavior = caster.getAttackBehavior().reset(game, OrderIds.attack, attack, target, false,
 						CBehaviorAttackListener.DO_NOTHING);
 				behavior = caster.getAttackBehavior().delayFirstSwing(game, behavior);
@@ -333,7 +373,15 @@ public class CAbilityAttack extends AbstractCAbility {
 				}
 			}
 			if (behavior == null) {
-				behavior = caster.getMoveBehavior().reset(OrderIds.attackground, point);
+				final CUnitAttack walkAttack = caster.getCurrentAttacks().isEmpty() ? null
+						: caster.getCurrentAttacks().get(0);
+				if (walkAttack != null) {
+					behavior = caster.getMoveBehavior().reset(point,
+							new CBehaviorAttackGroundWalk(caster, point, walkAttack.getRange()), false);
+				}
+				else {
+					behavior = caster.getMoveBehavior().reset(OrderIds.attackground, point);
+				}
 			}
 			return behavior;
 		default:

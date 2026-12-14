@@ -80,8 +80,8 @@ final class ProfilePage extends ProfileViews {
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_NONE);
-		final float fullH = b.contentH + b.fullExtra();
-		final FrameLayout content = content(view, b.fullExtra());
+		final float fullH = b.contentH + b.fullExtra() + b.profileLift();
+		final FrameLayout content = contentLifted(view, b.fullExtra());
 		final FrameLayout panel = framed(content, 0, 0, b.contentW, fullH);
 		final float frame = b.pageInset;
 		final float rowW = b.contentW - (2 * frame);
@@ -90,7 +90,8 @@ final class ProfilePage extends ProfileViews {
 		final float addW = t ? 260 : 180;
 		final float gap = t ? 20 : 10;
 		final float fieldInset = t ? 40 : 14;
-		final float fieldY = fullH - fieldInset - fieldH;
+		final float addOuter = actionH(fieldH);
+		final float fieldY = fullH - fieldInset - addOuter;
 		final float rowsTop = frame + d(96, 40);
 		final float listH = fieldY - gap - rowsTop;
 		final LinearLayout rows = scrollList(panel, frame, rowsTop, rowW, listH);
@@ -107,8 +108,8 @@ final class ProfilePage extends ProfileViews {
 		}
 		final EditText field = nameField(t ? 34 : 24);
 		final float fieldW = b.contentW - (2 * fieldInset) - addW - gap;
-		place(panel, field, fieldInset, fieldY, fieldW, fieldH);
-		final LauncherKit.GlueButton add = button(glueLabel("KEY_ADD"), fieldH, t ? 34 : 26, v -> {
+		place(panel, field, fieldInset, fieldY + ((addOuter - fieldH) / 2), fieldW, fieldH);
+		final LauncherKit.GlueButton add = actionButton(glueLabel("KEY_ADD"), fieldH, t ? 34 : 26, v -> {
 			final String typed = field.getText().toString();
 			if (this.activity.profiles.check(typed, null) == Profiles.NameProblem.NONE) {
 				this.activity.profiles.create(typed, firstPortrait(), false);
@@ -118,7 +119,7 @@ final class ProfilePage extends ProfileViews {
 			}
 		});
 		add.setEnabled(false);
-		place(panel, add, fieldInset + fieldW + gap, fieldY, addW, fieldH);
+		place(panel, add, fieldInset + fieldW + gap, fieldY, addW, addOuter);
 		watchName(field, null, add, null);
 		doneTaps(field, add);
 		// The list closes with the red X in the corner; the Summary is under it.
@@ -468,7 +469,7 @@ final class ProfilePage extends ProfileViews {
 		final TextView problem = text("", t ? 26 : 18, ERROR);
 		final int[] portrait = { firstPortrait() };
 		final View grid;
-		final float buttonY = h - (t ? 72 : 32) - b.buttonH;
+		final float buttonY = h - (t ? 72 : 32) - actionH(b.buttonH);
 		if (t) {
 			place(box, text(glueLabel("NEW_PROFILE"), b.title, this.activity.art.gold()), inset, 64, inner,
 					-1);
@@ -487,19 +488,21 @@ final class ProfilePage extends ProfileViews {
 		}
 		else {
 			// On the phone the field is at the top, where the keyboard leaves it in sight.
-			place(box, field, inset, 36, inner, 96);
-			place(box, problem, inset, 140, inner * 0.5f, -1);
+			place(box, field, inset, 14, inner, 72);
+			place(box, problem, inset, 90, inner * 0.5f, -1);
 			place(box, text(getString(R.string.profile_message), 20, this.activity.art.text2()), inset + (inner * 0.5f),
-					140,
+					90,
 					inner * 0.5f, -1);
 			grid = portraitGrid(portrait, 0, 176, 12, true);
 			final float room = portraitRoom(176);
-			place(box, grid, inset - room, 190 - room, inner + (2 * room), 176 + 12 + (2 * room));
+			place(box, grid, inset - room, 130 - room, inner + (2 * room), 176 + 12 + (2 * room));
+			// The keyboard hides the portraits and the buttons take their place, right under the error line.
+			this.activity.dialogs.dialogFoldTop = 118;
 		}
 		final float buttonW = t ? 440 : 360;
 		final float buttonGap = t ? 32 : 24;
 		final float rowX = (w - ((2 * buttonW) + buttonGap)) / 2;
-		final LauncherKit.GlueButton skip = button(getString(R.string.profile_skip), b.buttonH, b.buttonText, v -> {
+		final LauncherKit.GlueButton skip = actionButton(getString(R.string.profile_skip), b.buttonH, b.buttonText, v -> {
 			final String fallback = glue("PLAYER");
 			if (this.activity.profiles.check(fallback, null) == Profiles.NameProblem.NONE) {
 				this.activity.profiles.create(fallback, firstPortrait(), true);
@@ -511,8 +514,8 @@ final class ProfilePage extends ProfileViews {
 			profileChanged();
 			this.activity.homePage.showHome();
 		});
-		place(box, skip, rowX, buttonY, buttonW, b.buttonH);
-		final LauncherKit.GlueButton create = button(getString(R.string.profile_create), b.buttonH, b.buttonText,
+		place(box, skip, rowX, buttonY, buttonW, actionH(b.buttonH));
+		final LauncherKit.GlueButton create = actionButton(getString(R.string.profile_create), b.buttonH, b.buttonText,
 				v -> {
 					this.activity.profiles.create(field.getText().toString(), portrait[0], true);
 					this.activity.dialogs.closeDialog();
@@ -520,7 +523,7 @@ final class ProfilePage extends ProfileViews {
 					this.activity.homePage.showHome();
 				});
 		create.setTone(LauncherKit.GlueButton.TONE_CONFIRM);
-		place(box, create, rowX + buttonW + buttonGap, buttonY, buttonW, b.buttonH);
+		place(box, create, rowX + buttonW + buttonGap, buttonY, buttonW, actionH(b.buttonH));
 		watchName(field, null, create, problem);
 		this.activity.dialogs.typeInDialog(field);
 		this.activity.dialogs.dialogFold = grid;
@@ -549,20 +552,20 @@ final class ProfilePage extends ProfileViews {
 				w - (2 * inset), -1);
 		final int[] portrait = { this.activity.profiles.portrait(name) };
 		final float gridW = (columns * (cell + gap)) - gap;
-		final float buttonY = h - (t ? 64 : 28) - b.buttonH;
+		final float buttonY = h - (t ? 64 : 28) - actionH(b.buttonH);
 		final float room = portraitRoom(cell);
 		place(box, portraitGrid(portrait, columns, cell, gap, false), ((w - gridW) / 2) - room, gridY, gridW + (2 * room),
 				buttonY - gridY - (t ? 24 : 12));
 		final float buttonW = t ? 400 : 320;
-		place(box, button(glueLabel("CANCEL"), b.buttonH, b.buttonText,
+		place(box, actionButton(glueLabel("CANCEL"), b.buttonH, b.buttonText,
 				v -> this.activity.dialogs.closeDialog()),
-				w - inset - (2 * buttonW) - 24, buttonY, buttonW, b.buttonH);
-		place(box, button(glueLabel("OK", getString(R.string.game_ok)), b.buttonH, b.buttonText, v -> {
+				w - inset - (2 * buttonW) - 24, buttonY, buttonW, actionH(b.buttonH));
+		place(box, actionButton(glueLabel("OK", getString(R.string.game_ok)), b.buttonH, b.buttonText, v -> {
 			this.activity.profiles.setPortrait(name, portrait[0]);
 			this.activity.dialogs.closeDialog();
 			this.listData = null;
 			showProfile();
-		}), w - inset - buttonW, buttonY, buttonW, b.buttonH);
+		}), w - inset - buttonW, buttonY, buttonW, actionH(b.buttonH));
 	}
 
 	/** Rename: the same name rules as a new profile; the folder with the saves moves along. */
@@ -570,29 +573,49 @@ final class ProfilePage extends ProfileViews {
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final float w = t ? 1400 : 1080;
-		// Short on the phone, so that the title, the field and the buttons all stay above the keyboard.
-		final float h = t ? 780 : 330;
+		// Short on the phone, so that the title, the field and the buttons all stay above the keyboard: the title
+		// and the field share a row, the error line stands beside the buttons.
+		final float rowY = 12;
+		final float rowH = 84;
+		final float h = t ? 780 + (actionH(b.buttonH) - b.buttonH) : rowY + rowH + 8 + actionH(b.buttonH) + 12;
 		final FrameLayout box = this.activity.dialogs.dialogBox(w, h);
 		if (box == null) {
 			return;
 		}
 		final float inset = t ? 80 : 40;
 		final float inner = w - (2 * inset);
-		place(box, text(getString(R.string.profile_rename_title), b.title, this.activity.art.gold()), inset,
-				t ? 70 : 18, inner,
-				-1);
+		final float titleW = 360;
+		if (t) {
+			place(box, text(getString(R.string.profile_rename_title), b.title, this.activity.art.gold()), inset, 70,
+					inner, -1);
+		}
+		else {
+			place(box, text(getString(R.string.profile_rename_title), b.title, this.activity.art.gold()), inset,
+					rowY + ((rowH - (b.title * 1.2f)) / 2), titleW, -1);
+		}
 		final EditText field = nameField(t ? 36 : 26);
 		field.setText(name);
 		field.setSelection(name.length());
-		place(box, field, inset, t ? 180 : 66, inner, t ? 120 : 84);
+		if (t) {
+			place(box, field, inset, 180, inner, 120);
+		}
+		else {
+			place(box, field, inset + titleW + 20, rowY, inner - titleW - 20, rowH);
+		}
 		final TextView problem = text("", t ? 26 : 18, ERROR);
-		place(box, problem, inset, t ? 316 : 156, inner, -1);
-		final float buttonY = h - (t ? 72 : 20) - b.buttonH;
+		final float buttonY = h - (t ? 72 : 12) - actionH(b.buttonH);
 		final float buttonW = t ? 400 : 320;
-		place(box, button(glueLabel("CANCEL"), b.buttonH, b.buttonText,
+		if (t) {
+			place(box, problem, inset, 316, inner, -1);
+		}
+		else {
+			place(box, problem, inset, buttonY + ((actionH(b.buttonH) - 48) / 2),
+					w - inset - (2 * buttonW) - 24 - 16 - inset, 48);
+		}
+		place(box, actionButton(glueLabel("CANCEL"), b.buttonH, b.buttonText,
 				v -> this.activity.dialogs.closeDialog()),
-				w - inset - (2 * buttonW) - 24, buttonY, buttonW, b.buttonH);
-		final LauncherKit.GlueButton ok = button(glueLabel("OK", getString(R.string.game_ok)), b.buttonH,
+				w - inset - (2 * buttonW) - 24, buttonY, buttonW, actionH(b.buttonH));
+		final LauncherKit.GlueButton ok = actionButton(glueLabel("OK", getString(R.string.game_ok)), b.buttonH,
 				b.buttonText, v -> {
 					final String typed = field.getText().toString().trim();
 					this.activity.dialogs.closeDialog();
@@ -602,7 +625,7 @@ final class ProfilePage extends ProfileViews {
 						showProfileList(typed);
 					}
 				});
-		place(box, ok, w - inset - buttonW, buttonY, buttonW, b.buttonH);
+		place(box, ok, w - inset - buttonW, buttonY, buttonW, actionH(b.buttonH));
 		watchName(field, name, ok, problem);
 		doneTaps(field, ok);
 		this.activity.dialogs.typeInDialog(field);

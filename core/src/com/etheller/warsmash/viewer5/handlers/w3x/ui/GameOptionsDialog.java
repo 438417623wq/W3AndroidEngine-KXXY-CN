@@ -34,6 +34,7 @@ import com.etheller.warsmash.parsers.fdf.frames.SetPoint;
 import com.etheller.warsmash.parsers.fdf.frames.SimpleFrame;
 import com.etheller.warsmash.parsers.fdf.frames.StringFrame;
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
+import com.etheller.warsmash.util.DebugPaths;
 
 /**
  * The Options dialog of the game menu and the main menu. Controls are filled from {@link GameOptions} when a panel
@@ -89,6 +90,8 @@ final class GameOptionsDialog {
 	private GlueTextButtonFrame schemeButton;
 	private GlueTextButtonFrame editorButton;
 	private GlueTextButtonFrame multiboardButton;
+	private GlueTextButtonFrame debuggingButton;
+	private CheckBoxFrame debugPaths;
 	private Runnable activeWrite;
 	private boolean showing;
 
@@ -218,7 +221,8 @@ final class GameOptionsDialog {
 		this.gameplayPanel = gameplayPanel;
 		final UIFrame videoPanel = frame("VideoPanel");
 		final UIFrame soundPanel = frame("SoundPanel");
-		frame("NetworkPanel").setVisible(false);
+		final UIFrame networkPanel = frame("NetworkPanel");
+		networkPanel.setVisible(false);
 		gameplayPanel.setVisible(false);
 		videoPanel.setVisible(false);
 		soundPanel.setVisible(false);
@@ -227,8 +231,16 @@ final class GameOptionsDialog {
 		button("GameplayButton", () -> showPanel(gameplayPanel, this::readGameplay, this::writeGameplay));
 		button("VideoButton", () -> showPanel(videoPanel, this::readVideo, this::writeVideo));
 		button("SoundButton", () -> showPanel(soundPanel, this::readSound, this::writeSound));
-		// No network game exists to apply a latency to.
-		((GlueTextButtonFrame) frame("NetworkButton")).setEnabled(false);
+		if (DebugPaths.isAvailable() && (networkPanel instanceof AbstractUIFrame)) {
+			// A test build has no network game to apply a latency to, so the button and its panel hold the debugging
+			// switches.
+			this.debuggingButton = (GlueTextButtonFrame) frame("NetworkButton");
+			button("NetworkButton", () -> showPanel(networkPanel, this::readDebugging, this::writeDebugging));
+		}
+		else {
+			// No network game exists to apply a latency to.
+			((GlueTextButtonFrame) frame("NetworkButton")).setEnabled(false);
+		}
 		button("OptionsPreviousButton", this::close);
 		button("OptionsOKButton", this::accept);
 		button("OptionsCancelButton", this::showOptionsPanel);
@@ -236,6 +248,9 @@ final class GameOptionsDialog {
 		createGameplayControls();
 		createVideoControls();
 		createSoundControls();
+		if (this.debuggingButton != null) {
+			createDebuggingControls((AbstractUIFrame) networkPanel);
+		}
 		// The lists are made as children of the root, which is drawn under a modal holder.
 		for (final PopupMenuFrame popup : this.popups) {
 			this.rootFrame.remove(popup.getPopupMenuFrame());
@@ -457,16 +472,25 @@ final class GameOptionsDialog {
 	private CheckBoxFrame addCheckBox(final String name, final String below, final String textKey,
 			final String absentText) {
 		final UIFrame above = frame(below);
-		final FrameDefinition boxTemplate = this.rootFrame.getTemplates().getFrame("EscMenuCheckBoxTemplate");
-		final FrameDefinition labelTemplate = this.rootFrame.getTemplates().getFrame("EscMenuLabelTextTemplate");
-		if ((above == null) || !(above.getParent() instanceof AbstractUIFrame) || (boxTemplate == null)
-				|| (labelTemplate == null)) {
+		if ((above == null) || !(above.getParent() instanceof AbstractUIFrame)) {
 			return null;
 		}
-		final AbstractUIFrame panel = (AbstractUIFrame) above.getParent();
+		return addCheckBox((AbstractUIFrame) above.getParent(), name, FramePoint.BOTTOMLEFT, below, 0, 0, textKey,
+				absentText);
+	}
+
+	/** The box takes the place at the offset from the anchor point of the named frame, which is in the panel or is it. */
+	private CheckBoxFrame addCheckBox(final AbstractUIFrame panel, final String name, final FramePoint anchorPoint,
+			final String below, final float offsetX, final float offsetY, final String textKey,
+			final String absentText) {
+		final FrameDefinition boxTemplate = this.rootFrame.getTemplates().getFrame("EscMenuCheckBoxTemplate");
+		final FrameDefinition labelTemplate = this.rootFrame.getTemplates().getFrame("EscMenuLabelTextTemplate");
+		if ((boxTemplate == null) || (labelTemplate == null)) {
+			return null;
+		}
 		final FrameDefinition box = new FrameDefinition(FrameClass.Frame, "GLUECHECKBOX", name);
 		box.inheritFrom(boxTemplate, true);
-		box.add(new SetPointDefinition(FramePoint.TOPLEFT, below, FramePoint.BOTTOMLEFT, 0, 0));
+		box.add(new SetPointDefinition(FramePoint.TOPLEFT, below, anchorPoint, offsetX, offsetY));
 		final UIFrame boxFrame = this.rootFrame.inflate(box, panel, null, box.has("DecorateFileNames"));
 		panel.add(boxFrame);
 		final String text = this.rootFrame.getTemplates().getDecoratedString(textKey);
@@ -478,6 +502,31 @@ final class GameOptionsDialog {
 		label.add(new SetPointDefinition(FramePoint.LEFT, name, FramePoint.RIGHT, 0.003f, 0));
 		panel.add(this.rootFrame.inflate(label, panel, null, label.has("DecorateFileNames")));
 		return boxFrame instanceof CheckBoxFrame ? (CheckBoxFrame) boxFrame : null;
+	}
+
+	/** The panel of a test build's debugging switches: the frames of the network panel are hidden and the switches added. */
+	private void createDebuggingControls(final AbstractUIFrame panel) {
+		for (final UIFrame child : panel.getChildFrames()) {
+			child.setVisible(false);
+		}
+		this.debugPaths = addCheckBox(panel, "DebugPathsCheckBox", FramePoint.TOPLEFT, "NetworkPanel", 0.03f, -0.04f,
+				"SMASH_DEBUG_PATHS", this.rootFrame.smashString("SMASH_DEBUG_PATHS", "Show paths of selected units"));
+	}
+
+	private void showDebuggingLabel() {
+		if ((this.debuggingButton != null) && (this.debuggingButton.getButtonText() instanceof StringFrame)) {
+			this.rootFrame.setText((StringFrame) this.debuggingButton.getButtonText(),
+					this.rootFrame.smashString("SMASH_DEBUGGING", "Debugging"));
+		}
+	}
+
+	private void readDebugging() {
+		check(this.debugPaths, GameOptions.get().isDebugPaths());
+	}
+
+	private void writeDebugging() {
+		final GameOptions options = GameOptions.get();
+		options.setDebugPaths(checked(this.debugPaths, options.isDebugPaths()));
 	}
 
 	private void createVideoControls() {
@@ -678,6 +727,7 @@ final class GameOptionsDialog {
 		this.activePanel = this.optionsPanel;
 		this.activeWrite = null;
 		this.optionsPanel.setVisible(true);
+		showDebuggingLabel();
 		fit();
 	}
 

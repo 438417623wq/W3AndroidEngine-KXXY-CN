@@ -7,6 +7,7 @@ import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
 import com.etheller.warsmash.launcher.LauncherOptions;
+import com.etheller.warsmash.util.DebugPaths;
 import com.etheller.warsmash.util.DisplayRateHint;
 import com.etheller.warsmash.util.FrameLimiter;
 import com.etheller.warsmash.util.Log;
@@ -83,6 +84,9 @@ public final class GameOptions {
 		CSoundMixer.setOptionScales(sound, music, isAmbientSounds() ? 1 : 0, isMovementSounds() ? 1 : 0,
 				isUnitSounds() ? 1 : 0);
 		WarsmashConstants.MODEL_DETAIL_PARTICLE_FACTOR = PARTICLE_FACTORS[getParticles()];
+		if (DebugPaths.isAvailable() && (System.getProperty(DebugPaths.PROPERTY) == null)) {
+			DebugPaths.setOn(isDebugPaths());
+		}
 		FrameLimiter.setMaxFps(getFrameCap());
 		DisplayRateHint.Holder.frameCap(getFrameCap());
 		if (isVSyncAdjustable()) {
@@ -392,5 +396,14 @@ public final class GameOptions {
 
 	public void setPerfIndicator(final int mode) {
 		this.values.put(LauncherOptions.KEY_PERF_INDICATOR, mode);
+	}
+
+	/** The debug view of paths, in test builds only; see {@link DebugPaths}. */
+	public boolean isDebugPaths() {
+		return flag("debugPaths", false);
+	}
+
+	public void setDebugPaths(final boolean value) {
+		setFlag("debugPaths", value);
 	}
 }

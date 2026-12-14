@@ -187,7 +187,7 @@ final class GroupNatives extends CommonNatives {
 					group.clear();
 					final TriggerBooleanExpression filter = nullable(arguments, 2,
 							ObjectJassValueVisitor.<TriggerBooleanExpression>getInstance());
-					for (final CUnit unit : this.simulation.getUnitsIncludingNew()) {
+					for (final CUnit unit : this.simulation.viewUnitsIncludingNew()) {
 						if (unitname.equals(unit.getUnitType().getLegacyName())) {
 							if ((filter == null) || filter.evaluate(globalScope,
 									CommonTriggerExecutionScope.filterScope(triggerScope, unit))) {
@@ -212,7 +212,7 @@ final class GroupNatives extends CommonNatives {
 					if (player == null) {
 						return null;
 					}
-					for (final CUnit unit : this.simulation.getUnitsIncludingNew()) {
+					for (final CUnit unit : this.simulation.viewUnitsIncludingNew()) {
 						if (unit.getPlayerIndex() == player.getId()) {
 							if ((filter == null) || filter.evaluate(globalScope,
 									CommonTriggerExecutionScope.filterScope(triggerScope, unit))) {
@@ -264,7 +264,7 @@ final class GroupNatives extends CommonNatives {
 							ObjectJassValueVisitor.<TriggerBooleanExpression>getInstance());
 					final Integer countLimit = arguments.get(3).visit(IntegerJassValueVisitor.getInstance());
 					int count = 0;
-					for (final CUnit unit : this.simulation.getUnitsIncludingNew()) {
+					for (final CUnit unit : this.simulation.viewUnitsIncludingNew()) {
 						if (unitname.equals(unit.getUnitType().getLegacyName())) {
 							if ((filter == null) || filter.evaluate(globalScope,
 									CommonTriggerExecutionScope.filterScope(triggerScope, unit))) {
@@ -350,7 +350,7 @@ final class GroupNatives extends CommonNatives {
 					this.simulation.getWorldCollision().enumUnitsOrCorpsesInRange(x, y, radius,
 							(unit) -> {
 								// Measured on 1.29: centre to centre, a unit's collision size does not count.
-								if (StrictMath.hypot(unit.getX() - x, unit.getY() - y) <= radius) {
+								if (withinRange(unit.getX() - x, unit.getY() - y, radius)) {
 									if ((filter == null) || filter.evaluate(globalScope,
 											CommonTriggerExecutionScope.filterScope(triggerScope, unit))) {
 										group.add(unit);
@@ -381,7 +381,7 @@ final class GroupNatives extends CommonNatives {
 
 					this.simulation.getWorldCollision().enumUnitsOrCorpsesInRange(x, y, radius,
 							(unit) -> {
-								if (StrictMath.hypot(unit.getX() - x, unit.getY() - y) <= radius) {
+								if (withinRange(unit.getX() - x, unit.getY() - y, radius)) {
 									if ((filter == null) || filter.evaluate(globalScope,
 											CommonTriggerExecutionScope.filterScope(triggerScope, unit))) {
 										group.add(unit);
@@ -411,7 +411,7 @@ final class GroupNatives extends CommonNatives {
 
 								@Override
 								public boolean call(final CUnit unit) {
-									if (StrictMath.hypot(unit.getX() - x, unit.getY() - y) <= radius) {
+									if (withinRange(unit.getX() - x, unit.getY() - y, radius)) {
 										if ((filter == null) || filter.evaluate(globalScope,
 												CommonTriggerExecutionScope.filterScope(triggerScope, unit))) {
 											group.add(unit);
@@ -451,7 +451,7 @@ final class GroupNatives extends CommonNatives {
 
 								@Override
 								public boolean call(final CUnit unit) {
-									if (StrictMath.hypot(unit.getX() - x, unit.getY() - y) <= radius) {
+									if (withinRange(unit.getX() - x, unit.getY() - y, radius)) {
 										if ((filter == null) || filter.evaluate(globalScope,
 												CommonTriggerExecutionScope.filterScope(triggerScope, unit))) {
 											group.add(unit);

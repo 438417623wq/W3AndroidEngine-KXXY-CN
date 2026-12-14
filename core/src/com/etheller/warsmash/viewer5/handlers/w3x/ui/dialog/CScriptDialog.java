@@ -40,6 +40,11 @@ public class CScriptDialog extends AllocatedHandle {
 	/** Whether the title has been on the screen since the message was last set. */
 	private boolean titleApplied;
 
+	/** The buttons' height and the gaps above them, in the interface's 0.8 x 0.6 units. */
+	public static final float BUTTON_HEIGHT = 0.034f;
+	public static final float BUTTON_GAP = 0.004f;
+	public static final float FIRST_BUTTON_GAP = 0.015f;
+
 	public CScriptDialog(final GlobalScope globalScope, final SimpleFrame scriptDialogFrame,
 			final StringFrame scriptDialogTextFrame) {
 		this.globalScope = globalScope;
@@ -210,13 +215,21 @@ public class CScriptDialog extends AllocatedHandle {
 		scriptDialogButton.setupEvents(onPress);
 	}
 
-	// The box is as tall as its content: from its top down to the last button, and the gap the title has above it
-	// below that.
 	private void fitHeight(final GameUI rootFrame, final Viewport uiViewport, final UIFrame lastButtonFrame) {
-		final float top = this.scriptDialogFrame.getFramePointY(FramePoint.TOP);
-		final float titleInset = top - this.scriptDialogTextFrame.getFramePointY(FramePoint.TOP);
-		this.scriptDialogFrame.setHeight((top - lastButtonFrame.getFramePointY(FramePoint.BOTTOM)) + titleInset);
-		this.scriptDialogFrame.positionBounds(rootFrame, uiViewport);
+		fitBox(rootFrame, uiViewport, this.scriptDialogFrame, this.scriptDialogTextFrame, lastButtonFrame);
+	}
+
+	/**
+	 * The box is as tall as its content: from its top down to the last component, and the gap the title has above it
+	 * below that. Every dialog built from the script dialog's frames (a map's, the LAN waiting window) is fitted by
+	 * this one rule, so a box never ends inside its buttons.
+	 */
+	public static void fitBox(final GameUI rootFrame, final Viewport uiViewport, final SimpleFrame box,
+			final StringFrame title, final UIFrame lastComponent) {
+		final float top = box.getFramePointY(FramePoint.TOP);
+		final float titleInset = top - title.getFramePointY(FramePoint.TOP);
+		box.setHeight((top - lastComponent.getFramePointY(FramePoint.BOTTOM)) + titleInset);
+		box.positionBounds(rootFrame, uiViewport);
 	}
 
 	public GlobalScope getGlobalScope() {

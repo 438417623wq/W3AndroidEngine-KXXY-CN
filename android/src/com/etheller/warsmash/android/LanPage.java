@@ -1,9 +1,9 @@
 package com.etheller.warsmash.android;
 
+import static com.etheller.warsmash.launcher.LauncherKeys.KEY_LAN_MAP_FOLDER;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MAP;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 import android.graphics.Color;
@@ -20,7 +20,6 @@ import com.etheller.warsmash.launcher.CampaignChoice;
 import com.etheller.warsmash.launcher.CustomGame;
 import com.etheller.warsmash.launcher.LaunchGuard;
 import com.etheller.warsmash.launcher.LauncherBoard;
-import com.etheller.warsmash.launcher.MapSections;
 import com.etheller.warsmash.launcher.SkinArt;
 import com.etheller.warsmash.launcher.lan.LanLauncherModel;
 import com.etheller.warsmash.launcher.lan.LanPortraitId;
@@ -454,27 +453,19 @@ final class LanPage extends LauncherViews {
 	}
 
 	private void fillChangeList(final LinearLayout rows, final LauncherKit.GlueButton ok, final float rowH) {
-		rows.removeAllViews();
-		final List<View> mapRows = new ArrayList<>();
-		for (final MapSections.Line line : MapSections.lines(this.maps, Collections.emptyList())) {
-			if (line.heading != null) {
-				rows.addView(headingRow(line.heading, rowH), new LinearLayout.LayoutParams(MATCH, px(rowH * 0.6f)));
-			}
-			else if (line.map != null) {
-				final GameCatalog.MapEntry entry = line.map;
-				final View row = mapRow(entry, rowH);
-				onTap(row, false, v -> {
-					for (final View other : mapRows) {
-						markRow(other, other == v);
-					}
-					this.changeChosen = entry.path;
-					ok.setEnabled(true);
-				});
-				markRow(row, entry.path.equals(this.changeChosen));
-				mapRows.add(row);
-				rows.addView(row, new LinearLayout.LayoutParams(MATCH, px(rowH)));
-			}
-		}
+		fillFolderList(rows, this.activity.catalog.mapFolders(), KEY_LAN_MAP_FOLDER, this.changeChosen, rowH,
+				entry -> {
+					final View row = mapRow(entry, rowH);
+					onTap(row, false, v -> {
+						for (int i = 0; i < rows.getChildCount(); i++) {
+							markRow(rows.getChildAt(i), rows.getChildAt(i) == v);
+						}
+						this.changeChosen = entry.path;
+						ok.setEnabled(true);
+					});
+					markRow(row, entry.path.equals(this.changeChosen));
+					return row;
+				}, null);
 	}
 
 	private void changeMapTo(final String path) {
@@ -495,6 +486,7 @@ final class LanPage extends LauncherViews {
 			settings.map = shared.info;
 			settings.maxSlots = shared.playerSlots;
 			settings.playerMask = shared.playerMask;
+			settings.seats = shared.seats;
 			settings.syncWarning = shared.usesSync;
 			settings.issue = shared.issue;
 			final String problem = this.activity.lan().changeMap(settings);
@@ -552,30 +544,23 @@ final class LanPage extends LauncherViews {
 		final float rowH = t ? 100 : 72;
 		final LinearLayout rows = scrollList(listPanel, frame, frame, rowW, h - (2 * frame));
 		final String chosen = CampaignChoice.chosenMap(this.activity.preferences.getString(KEY_MAP, null), this.maps);
-		final List<View> mapRows = new ArrayList<>();
-		View chosenRow = null;
-		for (final MapSections.Line line : MapSections.lines(this.maps, Collections.emptyList())) {
-			if (line.heading != null) {
-				rows.addView(headingRow(line.heading, rowH), new LinearLayout.LayoutParams(MATCH, px(rowH * 0.6f)));
-			}
-			else if (line.map != null) {
-				final GameCatalog.MapEntry entry = line.map;
-				final View row = mapRow(entry, rowH);
-				onTap(row, false, v -> {
-					for (final View other : mapRows) {
-						markRow(other, other == v);
-					}
-					this.activity.preferences.edit().putString(KEY_MAP, entry.path).apply();
-					loadMapDetails(entry.path);
-				});
-				markRow(row, entry.path.equals(chosen));
-				if (entry.path.equals(chosen)) {
-					chosenRow = row;
-				}
-				mapRows.add(row);
-				rows.addView(row, new LinearLayout.LayoutParams(MATCH, px(rowH)));
-			}
-		}
+		final LinearLayout list = new LinearLayout(this.activity);
+		list.setOrientation(LinearLayout.VERTICAL);
+		rows.addView(list, new LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT));
+		final View chosenRow = fillFolderList(list, this.activity.catalog.mapFolders(), KEY_LAN_MAP_FOLDER, chosen,
+				rowH, entry -> {
+					final View row = mapRow(entry, rowH);
+					onTap(row, false, v -> {
+						for (int i = 0; i < list.getChildCount(); i++) {
+							markRow(list.getChildAt(i), list.getChildAt(i) == v);
+						}
+						this.activity.preferences.edit().putString(KEY_MAP, entry.path).apply();
+						loadMapDetails(entry.path);
+					});
+					markRow(row, entry.path.equals(CampaignChoice
+							.chosenMap(this.activity.preferences.getString(KEY_MAP, null), this.maps)));
+					return row;
+				}, null);
 		if (chosenRow != null) {
 			reveal(chosenRow);
 		}
@@ -786,6 +771,7 @@ final class LanPage extends LauncherViews {
 			settings.map = shared.info;
 			settings.maxSlots = shared.playerSlots;
 			settings.playerMask = shared.playerMask;
+			settings.seats = shared.seats;
 			settings.syncWarning = shared.usesSync;
 			settings.issue = shared.issue;
 			settings.gameName = this.gameName;
@@ -809,7 +795,9 @@ final class LanPage extends LauncherViews {
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final float w = t ? 1400 : 1080;
-		final float h = t ? 900 : 404;
+		final float buttonH = t ? 128 : 96;
+		// On the phone the hints give way to the buttons while the keyboard is up.
+		final float h = t ? 900 : 360;
 		final FrameLayout box = this.activity.dialogs.dialogBox(w, h);
 		if (box == null) {
 			return;
@@ -818,21 +806,33 @@ final class LanPage extends LauncherViews {
 		final float inner = w - (2 * inset);
 		final TextView title = text(LanText.joinByIp(), t ? 52 : 30, this.activity.art.gold());
 		title.setGravity(Gravity.CENTER);
-		place(box, title, 0, t ? 40 : 14, w, -1);
-		place(box, text(LanText.joinByIpHint(), t ? 30 : 19, this.activity.art.text2()), inset, t ? 140 : 66, inner, -1);
+		place(box, title, 0, t ? 40 : 12, w, -1);
+		if (t) {
+			place(box, text(LanText.joinByIpHint(), 30, this.activity.art.text2()), inset, 140, inner, -1);
+		}
 		final EditText field = nameField(t ? 40 : 26);
 		field.setHint("192.168.1.40");
 		field.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
 		field.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(21) });
-		place(box, field, inset, t ? 200 : 100, inner, t ? 120 : 90);
+		place(box, field, inset, t ? 200 : 56, inner, t ? 120 : 80);
 		final TextView problem = text("", t ? 30 : 19, RED);
-		place(box, problem, inset, t ? 344 : 200, inner, -1);
-		place(box, text(LanText.joinByIpPort(), t ? 26 : 17, this.activity.art.text2()), inset, t ? 400 : 236, inner, -1);
-		final float buttonY = h - (t ? 28 : 14) - (t ? 128 : 96) - (t ? 40 : 14);
+		place(box, problem, inset, t ? 344 : 140, inner, -1);
+		final float buttonY = h - (t ? 28 : 14) - buttonH - (t ? 40 : 14);
+		if (t) {
+			place(box, text(LanText.joinByIpPort(), 26, this.activity.art.text2()), inset, 400, inner, -1);
+		}
+		else {
+			final FrameLayout hints = new FrameLayout(this.activity);
+			place(box, hints, inset, 172, inner, buttonY - 172 - 8);
+			place(hints, text(LanText.joinByIpHint(), 19, this.activity.art.text2()), 0, 0, inner, -1);
+			place(hints, text(LanText.joinByIpPort(), 17, this.activity.art.text2()), 0, 34, inner, -1);
+			this.activity.dialogs.dialogFold = hints;
+			this.activity.dialogs.dialogFoldTop = 172;
+		}
 		final float buttonW = t ? 420 : 300;
-		final float buttonH = t ? 128 : 96;
-		place(box, button(glueLabel("CANCEL"), buttonH, t ? 36 : 26,
-				v -> this.activity.dialogs.closeDialog()), inset, buttonY, buttonW, buttonH);
+		final LauncherKit.GlueButton cancel = button(glueLabel("CANCEL"), buttonH, t ? 36 : 26,
+				v -> this.activity.dialogs.closeDialog());
+		place(box, cancel, inset, buttonY, buttonW, buttonH);
 		final LauncherKit.GlueButton connect = button(LauncherText.get("lan_connect"), buttonH, t ? 36 : 26, null);
 		connect.setTone(LauncherKit.GlueButton.TONE_CONFIRM);
 		connect.setOnClickListener(v -> {
@@ -846,6 +846,7 @@ final class LanPage extends LauncherViews {
 		});
 		place(box, connect, w - inset - buttonW, buttonY, buttonW, buttonH);
 		doneTaps(field, connect);
+		this.activity.dialogs.dialogButtons = new View[] { cancel, connect };
 		this.activity.dialogs.typeInDialog(field);
 		this.activity.dialogs.showKeyboard(field);
 	}

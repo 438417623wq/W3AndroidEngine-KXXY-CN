@@ -237,8 +237,13 @@ public final class Warcraft3MapRuntimeObjectData {
 				standard[5], meta[4], changesets[0].buffs));
 		loading.steps.add(() -> CollapsedObjectData.apply(worldEditStrings, WorldEditorDataType.UPGRADES, standard[6],
 				meta[5], changesets[0].upgrades));
-		loading.steps.add(() -> loading.result = new Warcraft3MapRuntimeObjectData(standard[0], standard[1],
-				standard[3], standard[2], standard[4], standard[5], standard[6], meta[6], wts));
+		loading.steps.add(() -> {
+			for (final WarcraftData data : standard) {
+				data.compactFields();
+			}
+			loading.result = new Warcraft3MapRuntimeObjectData(standard[0], standard[1], standard[3], standard[2],
+					standard[4], standard[5], standard[6], meta[6], wts);
+		});
 		return loading;
 	}
 }

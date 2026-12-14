@@ -14,6 +14,8 @@ public class CameraSetup {
 	private float localPitch;
 	private float localYaw;
 	private float localRoll;
+	// The height of the target above the map's zero, which a camera of type 1 looks at in place of the ground's.
+	private float zAbsolute;
 
 	public CameraSetup(final float aoa, final float fov, final float rotation, final float roll, final float distance,
 			final float farZ, final float nearZ, final float height) {
@@ -29,6 +31,10 @@ public class CameraSetup {
 
 	public float getHeight() {
 		return this.height;
+	}
+
+	public float getZAbsolute() {
+		return this.zAbsolute;
 	}
 
 	public float getAoa() {
@@ -138,6 +144,9 @@ public class CameraSetup {
 		case LOCAL_ROLL:
 			this.localRoll = value;
 			break;
+		case ZABSOLUTE:
+			this.zAbsolute = value;
+			break;
 		default:
 			break;
 		}
@@ -167,6 +176,8 @@ public class CameraSetup {
 			return this.localYaw;
 		case LOCAL_ROLL:
 			return this.localRoll;
+		case ZABSOLUTE:
+			return this.zAbsolute;
 		default:
 			return 0.0f; // TODO ?
 		}

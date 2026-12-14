@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityAttack;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorMove;
@@ -25,7 +26,9 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrder;
  * <li>-Dwarsmash.trace.move.max=&lt;lines&gt;: the log stops there (default 2000000).</li>
  * </ul>
  * A line is written when a followed unit's position, facing, behavior, order or path changed:
- * {@code step handle type owner x y facing behavior order target path}. The log, its state and the line limit are
+ * {@code step handle type owner x y facing behavior order target state path}, where the state is paused, hidden,
+ * invulnerable, movement disabled, attacks disabled, auto attack, attack count, attack ability disabled, acquisition
+ * range and speed. The log, its state and the line limit are
  * shared by every simulation of the process.
  */
 public final class MovementTrace {
@@ -66,7 +69,7 @@ public final class MovementTrace {
 		try {
 			writer = Files.newBufferedWriter(Paths.get(System.getProperty(FILE_PROPERTY, "warsmash-move-trace.txt")),
 					StandardCharsets.UTF_8);
-			writer.write("# step handle type owner x y facing behavior order target path\n");
+			writer.write("# step handle type owner x y facing behavior order target state path\n");
 			final BufferedWriter opened = writer;
 			Runtime.getRuntime().addShutdownHook(new Thread(() -> {
 				synchronized (MovementTrace.class) {
@@ -138,6 +141,13 @@ public final class MovementTrace {
 			final AbilityTarget target = order.getTarget(simulation);
 			line.append(target == null ? "-" : target.getX() + "," + target.getY());
 		}
+		final CAbilityAttack attackAbility = unit.getFirstAbilityOfType(CAbilityAttack.class);
+		line.append(" st:P").append(unit.isPaused() ? 1 : 0).append("H").append(unit.isHidden() ? 1 : 0).append("I")
+				.append(unit.isInvulnerable() ? 1 : 0).append("MD").append(unit.isMovementDisabled() ? 1 : 0)
+				.append("DA").append(unit.isDisableAttacks() ? 1 : 0).append("AA").append(unit.auto.autoAttack ? 1 : 0)
+				.append("AT").append(unit.getCurrentAttacks().size()).append("AD")
+				.append((attackAbility != null) && attackAbility.isDisabled() ? 1 : 0)
+				.append("acq").append((int) unit.getAcquisitionRange()).append("spd").append(unit.getSpeed());
 		line.append(' ');
 		if (behavior instanceof CBehaviorMove) {
 			line.append(((CBehaviorMove) behavior).traceSummary());

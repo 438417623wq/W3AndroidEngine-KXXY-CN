@@ -4,6 +4,7 @@ import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.LiveRenderObject;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderWeatherEffect;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.PendingWeather;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.SimulationRenderComponentWeather;
 
 /**
@@ -31,6 +32,15 @@ public final class SavedWeather implements SimulationRenderComponentWeather {
 		}
 		saved.enabled = weather.isEnabled();
 		saved.removed = weather.isRemoved();
+		return saved;
+	}
+
+	static SavedWeather of(final PendingWeather pending) {
+		final SavedWeather saved = new SavedWeather();
+		saved.weatherId = pending.weatherId();
+		saved.rect = pending.rect();
+		saved.enabled = pending.isEnabled();
+		saved.removed = pending.isRemoved();
 		return saved;
 	}
 

@@ -445,9 +445,16 @@ public final class HotkeyCatalog {
 			out.append(text, at, open);
 			final String[] parts = text.substring(open + 1, close).split(",");
 			if ((parts.length == 2) || (parts.length == 3)) {
-				GameObject object = this.units.get(parts[0]);
-				if (object == null) {
-					object = this.abilities.get(parts[0]);
+				GameObject object = null;
+				// A custom object is written "custom:base" (<A03X:ACnr,DataA1>).
+				for (final String rawcode : parts[0].split(":")) {
+					object = this.units.get(rawcode);
+					if (object == null) {
+						object = this.abilities.get(rawcode);
+					}
+					if (object != null) {
+						break;
+					}
 				}
 				if (object != null) {
 					if ((parts.length == 3) && "%".equals(parts[2])) {

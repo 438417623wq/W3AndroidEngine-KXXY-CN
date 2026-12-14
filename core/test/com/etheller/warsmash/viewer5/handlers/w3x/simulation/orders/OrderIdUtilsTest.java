@@ -1,6 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -30,5 +31,23 @@ class OrderIdUtilsTest {
 		assertNull(OrderIdUtils.customOrderName(null));
 		assertEquals(OrderIdUtils.customOrderId("ffsp00"), OrderIdUtils.customOrderId("ffsp00"));
 		assertTrue(OrderIdUtils.customOrderId("ffsp00") > 0x40000000);
+	}
+
+	@Test
+	void scriptsDoNotSeeTheNamesOfItemOrders() {
+		assertFalse(OrderIdUtils.hasScriptName(OrderIds.itemcommand));
+		assertTrue(OrderIdUtils.hasScriptName(OrderIds.slow));
+		assertNull(OrderIdUtils.getScriptString(OrderIds.itemcommand));
+		assertEquals("slow", OrderIdUtils.getScriptString(OrderIds.slow));
+	}
+
+	@Test
+	void namesPastThe129TableAreNewerGameNames() {
+		assertTrue(OrderIdUtils.isNewerThan129("consecration"));
+		assertTrue(OrderIdUtils.isNewerThan129("Righteousfury"));
+		assertFalse(OrderIdUtils.isNewerThan129("itemuse05"));
+		assertFalse(OrderIdUtils.isNewerThan129("smart"));
+		assertFalse(OrderIdUtils.isNewerThan129("notAnOrder"));
+		assertFalse(OrderIdUtils.hasScriptName(OrderIdUtils.getOrderId("consecration")));
 	}
 }

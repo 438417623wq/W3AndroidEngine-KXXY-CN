@@ -24,17 +24,16 @@ public class CPlayerFogOfWar implements SavedAddedFields {
 	}
 
 	public static boolean isInSight(final int dx, final int dy, final int sightCells) {
-		final int adx = Math.abs(dx);
-		final int ady = Math.abs(dy);
-		final int far = Math.max(adx, ady);
+		final int far = Math.max(Math.abs(dx), Math.abs(dy));
+		final int near = Math.min(Math.abs(dx), Math.abs(dy));
 		if (far > sightCells) {
 			return false;
 		}
 		if (far == 0) {
 			return true;
 		}
-		final int near = Math.min(adx, ady);
-		return ((sightCells * sightCells) - (near * near)) >= (((far * far) - far) + 1);
+		// floor(sqrt(s) + 0.5) >= far is sqrt(s) >= far - 0.5, which for whole s is s >= far * (far - 1) + 1
+		return ((sightCells * sightCells) - (near * near)) >= ((far * (far - 1)) + 1);
 	}
 	private final int width;
 	private final int height;

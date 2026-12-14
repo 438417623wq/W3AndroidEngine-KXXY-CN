@@ -119,7 +119,7 @@ final class AINatives extends CommonNatives {
 	 */
 	static int playerUnitTypeCount(final CSimulation simulation, final int ownerIndex, final War3ID id) {
 		int count = 0;
-		for (final CUnit unit : simulation.getUnitsIncludingNew()) {
+		for (final CUnit unit : simulation.viewUnitsIncludingNew()) {
 			if ((unit.getPlayerIndex() != ownerIndex) || unit.isDead()) {
 				continue;
 			}

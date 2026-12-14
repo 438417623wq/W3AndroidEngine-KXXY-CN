@@ -1,5 +1,9 @@
 package com.etheller.warsmash.parsers.fdf.frames;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -12,6 +16,10 @@ public class GlueButtonFrame extends AbstractRenderableFrame implements Clickabl
 	private UIFrame controlPushedBackdrop;
 	private UIFrame controlDisabledBackdrop;
 	private UIFrame controlMouseOverHighlight;
+	/** Kept for scripts only: the engine draws a disabled button with its disabled backdrop alone. */
+	private UIFrame controlDisabledPushedBackdrop;
+	/** The frames the button's definition gives it, in the order of the definition, as scripts count them. */
+	private final List<UIFrame> scriptChildren = new ArrayList<>();
 
 	private boolean enabled = true;
 	private boolean highlightOnMouseOver;
@@ -26,7 +34,39 @@ public class GlueButtonFrame extends AbstractRenderableFrame implements Clickabl
 		super(name, parent);
 	}
 
+	/**
+	 * Keeps a frame the button was given among the children scripts see, in the place of the one it replaces.
+	 *
+	 * @return the new frame
+	 */
+	protected final UIFrame scriptChild(final UIFrame replaced, final UIFrame child) {
+		final int place = replaced == null ? -1 : this.scriptChildren.indexOf(replaced);
+		if (child == null) {
+			if (place >= 0) {
+				this.scriptChildren.remove(place);
+			}
+		}
+		else if (place >= 0) {
+			this.scriptChildren.set(place, child);
+		}
+		else if (!this.scriptChildren.contains(child)) {
+			this.scriptChildren.add(child);
+		}
+		return child;
+	}
+
+	/** The children of the button as BlzFrameGetChild counts them: the frames of its definition, in its order. */
+	public List<UIFrame> getScriptChildren() {
+		return Collections.unmodifiableList(this.scriptChildren);
+	}
+
+	public void setControlDisabledPushedBackdrop(final UIFrame controlDisabledPushedBackdrop) {
+		this.controlDisabledPushedBackdrop = scriptChild(this.controlDisabledPushedBackdrop,
+				controlDisabledPushedBackdrop);
+	}
+
 	public void setControlBackdrop(final UIFrame controlBackdrop) {
+		scriptChild(this.controlBackdrop, controlBackdrop);
 		this.controlBackdrop = controlBackdrop;
 		if (this.activeChild == null) {
 			this.activeChild = controlBackdrop;
@@ -34,11 +74,11 @@ public class GlueButtonFrame extends AbstractRenderableFrame implements Clickabl
 	}
 
 	public void setControlPushedBackdrop(final UIFrame controlPushedBackdrop) {
-		this.controlPushedBackdrop = controlPushedBackdrop;
+		this.controlPushedBackdrop = scriptChild(this.controlPushedBackdrop, controlPushedBackdrop);
 	}
 
 	public void setControlDisabledBackdrop(final UIFrame controlDisabledBackdrop) {
-		this.controlDisabledBackdrop = controlDisabledBackdrop;
+		this.controlDisabledBackdrop = scriptChild(this.controlDisabledBackdrop, controlDisabledBackdrop);
 	}
 
 	public UIFrame getControlBackdrop() {
@@ -54,7 +94,7 @@ public class GlueButtonFrame extends AbstractRenderableFrame implements Clickabl
 	}
 
 	public void setControlMouseOverHighlight(final UIFrame controlMouseOverHighlight) {
-		this.controlMouseOverHighlight = controlMouseOverHighlight;
+		this.controlMouseOverHighlight = scriptChild(this.controlMouseOverHighlight, controlMouseOverHighlight);
 	}
 
 	public void setEnabled(final boolean enabled) {
