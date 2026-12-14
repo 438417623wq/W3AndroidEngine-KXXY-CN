@@ -14,7 +14,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.C
 
 /**
  * Reveals an area anywhere on the map for the duration and detects the invisible units in it: Flare (Mortar Team,
- * after its effect delay) and Reveal (Arcane Tower, Crystal Ball).
+ * after its effect delay), the Flare Gun (measured on 1.29: at once) and Reveal (Arcane Tower, Crystal Ball).
  */
 public class CAbilityAreaDetection extends CAbilityPointTargetSpellBase {
 	private final int baseOrderId;

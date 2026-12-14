@@ -116,7 +116,9 @@ public class CBehaviorFinishTransformation implements CBehavior {
 						altitudeAdjustmentDelay, landingDelay, altitudeAdjustmentDuration);
 			}
 
-			this.unit.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_FINISH, this.ability, null);
+			if (!Boolean.TRUE.equals(localStore.get(ABLocalStoreKeys.QUIET_TRANSFORM_EVENTS))) {
+				this.unit.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_FINISH, this.ability, null);
+			}
 			this.unit.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_ENDCAST, this.ability, null);
 			CBehavior newBehavior = (CBehavior) localStore.get(ABLocalStoreKeys.NEWBEHAVIOR);
 			if (this.equals(newBehavior)) {

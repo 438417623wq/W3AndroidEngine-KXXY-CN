@@ -510,7 +510,7 @@ final class PlayerNatives extends CommonNatives {
 						return IntegerJassValue.ZERO;
 					}
 					final boolean includeIncomplete = arguments.get(1).visit(BooleanJassValueVisitor.getInstance());
-					final List<CUnit> units = this.simulation.getUnitsIncludingNew();
+					final List<CUnit> units = this.simulation.viewUnitsIncludingNew();
 					int count = 0;
 					for (final CUnit unit : units) {
 						if ((unit.getPlayerIndex() == whichPlayer.getId()) && !unit.isDead()) {
@@ -540,7 +540,7 @@ final class PlayerNatives extends CommonNatives {
 					}
 					final boolean includeIncomplete = arguments.get(2).visit(BooleanJassValueVisitor.getInstance());
 					final boolean includeUpgrades = arguments.get(3).visit(BooleanJassValueVisitor.getInstance());
-					final List<CUnit> units = this.simulation.getUnitsIncludingNew();
+					final List<CUnit> units = this.simulation.viewUnitsIncludingNew();
 					int count = 0;
 					final Set<War3ID> countedTypes = includeUpgrades
 							? typeAndUpgradesForLegacyName(legacySystemUnitTypeName)
@@ -577,7 +577,7 @@ final class PlayerNatives extends CommonNatives {
 						return IntegerJassValue.ZERO;
 					}
 					int count = 0;
-					for (final CUnit unit : this.simulation.getUnitsIncludingNew()) {
+					for (final CUnit unit : this.simulation.viewUnitsIncludingNew()) {
 						if ((unit.getPlayerIndex() == whichPlayer.getId()) && !unit.isDead()
 								&& unit.isUnitType(CUnitTypeJass.TOWNHALL)) {
 							count++;

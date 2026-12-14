@@ -127,6 +127,22 @@ class SoundStreamWorkerTest {
 	}
 
 	@Test
+	void aSlowWorkerDoesNotQueueMoreOneShotPlaysThanItsLimitAndKeepsTheLoops() throws InterruptedException {
+		block();
+		final AtomicLong notPlayed = new AtomicLong();
+		for (int i = 0; i < SoundStreamWorker.MAX_QUEUED_CALLS + 10; i++) {
+			this.worker.play(stream(false), notPlayed::incrementAndGet);
+		}
+		final SoundStreamWorker.Stream loop = stream(true);
+		this.worker.play(loop, notPlayed::incrementAndGet);
+		assertTrue(notPlayed.get() >= 9);
+		this.backend.gate.countDown();
+		drain();
+		assertNotEquals(0, loop.streamId());
+		assertTrue(this.backend.calls.size() <= SoundStreamWorker.MAX_QUEUED_CALLS + 2);
+	}
+
+	@Test
 	void callerIsNotHeldByASlowWorker() throws InterruptedException {
 		block();
 		final SoundStreamWorker.Stream stream = stream(false);

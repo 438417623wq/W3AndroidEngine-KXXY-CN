@@ -53,6 +53,8 @@ public class CAbilityHero extends AbstractCAbility {
 		super(handleId, War3ID.fromString("AHer"));
 		this.skillsAvailable = new LinkedHashSet<>(skillsAvailable);
 		this.learnedAbilities = new ArrayList<>();
+		// Measured: a hero with no hero skills has nothing to spend a point on.
+		this.skillPoints = this.skillsAvailable.isEmpty() ? 0 : 1;
 		setPermanent(true);
 	}
 
@@ -351,6 +353,44 @@ public class CAbilityHero extends AbstractCAbility {
 		return skills;
 	}
 
+	/** Whether any of the hero's skills is below its top level; the Learn Skills button is there only then. */
+	public boolean hasSkillToLearn(final CSimulation game, final CUnit unit) {
+		final CAbilityData abilityData = game.getAbilityData();
+		for (final War3ID skill : getCurrentSkills(unit)) {
+			final int levelCount = abilityData.getLevelCount(skill);
+			if ((levelCount < 0) || (unit.getAbilityLevel(skill) < Math.max(1, levelCount))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Skill levels the hero can still learn: the top levels of its skills minus what it has learned, whatever its
+	 * level. Measured on 1.29: points are never given beyond this, see {@link #modifySkillPoints}.
+	 */
+	public int learnableLevels(final CSimulation game, final CUnit unit) {
+		final CAbilityData abilityData = game.getAbilityData();
+		int levels = 0;
+		for (final War3ID skill : getCurrentSkills(unit)) {
+			levels += Math.max(0, Math.max(1, abilityData.getLevelCount(skill)) - unit.getAbilityLevel(skill));
+		}
+		return levels;
+	}
+
+	/**
+	 * UnitModifySkillPoints, measured on 1.29: a gain is cut to the levels the hero can still learn (a hero with every
+	 * skill maxed gains none, one with five levels left gains at most five per call; points it already holds do not
+	 * count against that), a loss stops at 0. The result is true whenever the request would change the points: a gain
+	 * that is cut to nothing still reports true, a loss at 0 false.
+	 */
+	public boolean modifySkillPoints(final CSimulation game, final CUnit unit, final int delta) {
+		final boolean changes = Math.max(0, this.skillPoints + delta) != this.skillPoints;
+		this.skillPoints = Math.max(0, this.skillPoints + Math.min(delta, learnableLevels(game, unit)));
+		unit.internalPublishHeroStatsChanged();
+		return changes;
+	}
+
 	private boolean offersSkill(final CUnit unit, final War3ID skillId) {
 		for (final War3ID skill : this.skillsAvailable) {
 			if (CAbilityEngineeringUpgrade.resolve(unit, skill).equals(skillId)) {
@@ -558,7 +598,9 @@ public class CAbilityHero extends AbstractCAbility {
 		while ((this.heroLevel < gameplayConstants.getMaxHeroLevel())
 				&& (this.xp >= gameplayConstants.getNeedHeroXPSum(this.heroLevel))) {
 			this.heroLevel++;
-			this.skillPoints++;
+			// Measured: a level gives its point only while the hero has a skill level to spend it on, and holds the
+			// points it has above that back down.
+			this.skillPoints = Math.min(this.skillPoints + 1, learnableLevels(simulation, unit));
 			if (fillMaximumGain) {
 				raisingMaximums(simulation, unit, () -> calculateDerivatedFields(simulation, unit));
 			}

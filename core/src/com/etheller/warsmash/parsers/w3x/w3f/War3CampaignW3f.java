@@ -101,9 +101,11 @@ public final class War3CampaignW3f {
 			this.fogStart = in.getFloat();
 			this.fogEnd = in.getFloat();
 			this.fogDensity = in.getFloat();
-			for (int i = 0; i < 4; i++) {
-				this.fogColor[i] = in.get() & 0xFF;
-			}
+			// stored blue first
+			this.fogColor[2] = in.get() & 0xFF;
+			this.fogColor[1] = in.get() & 0xFF;
+			this.fogColor[0] = in.get() & 0xFF;
+			this.fogColor[3] = in.get() & 0xFF;
 			this.interfaceRace = in.getInt();
 		}
 		catch (final BufferUnderflowException e) {
@@ -111,11 +113,17 @@ public final class War3CampaignW3f {
 		}
 		// The first format lists the buttons right after the interface race. Later editors put fields of their own
 		// there, which no document describes; the lists are found where they read through to the end of the file.
+		// Format 2 has one: the version of the background.
 		final int listsAt = in.position();
-		for (int skipped = 0; skipped <= MAX_LATER_FIELDS; skipped++) {
+		final int expectedSkipped = this.version >= 2 ? 1 : 0;
+		for (int attempt = -1; attempt <= MAX_LATER_FIELDS; attempt++) {
+			final int skipped = attempt < 0 ? expectedSkipped : attempt;
+			if ((attempt >= 0) && (skipped == expectedSkipped)) {
+				continue;
+			}
 			final int at = listsAt + (skipped * 4);
 			if (at > data.length) {
-				break;
+				continue;
 			}
 			if (readLists(data, at)) {
 				return;

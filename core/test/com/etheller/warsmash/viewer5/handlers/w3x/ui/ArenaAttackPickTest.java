@@ -1,6 +1,8 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -78,5 +80,33 @@ class ArenaAttackPickTest {
 		assertEquals(128f + ArenaAttackPick.ACQUIRE_MARGIN, ArenaAttackPick.radius(128f));
 		assertEquals(600f + ArenaAttackPick.ACQUIRE_MARGIN, ArenaAttackPick.radius(600f));
 		assertEquals(ArenaAttackPick.ACQUIRE_MARGIN, ArenaAttackPick.radius(0f));
+	}
+
+	@Test
+	void theButtonDeniesTheClosestAllyInTheCircle() {
+		final ArenaAttackPick.Candidates allies = units(new float[] { 9, 300, 0, 0, 0 }, new float[] { 4, 0, 200, 0, 0 },
+				new float[] { 6, 900, 0, 0, 0 });
+		assertEquals(4, ArenaAttackPick.pickDeny(0, 0, 800, allies));
+		assertEquals(0, ArenaAttackPick.pickDeny(0, 0, 100, allies), "none inside the circle");
+		assertEquals(3, ArenaAttackPick.pickDeny(0, 0, 800,
+				units(new float[] { 8, 100, 0, 0, 0 }, new float[] { 3, 0, 100, 0, 0 })), "equal distance keeps the lower handle");
+	}
+
+	@Test
+	void onlyAHurtAllyThatIsNeitherHeroNorIllusionNorInvulnerableMayBeDenied() {
+		assertTrue(ArenaAttackPick.deniable(false, false, false, false, false, 49, 100));
+		assertFalse(ArenaAttackPick.deniable(false, false, false, false, false, 50, 100), "half is not under half");
+		assertFalse(ArenaAttackPick.deniable(false, false, false, false, false, 100, 100));
+		assertFalse(ArenaAttackPick.deniable(true, false, false, false, false, 10, 100), "heroes are not denied");
+		assertFalse(ArenaAttackPick.deniable(false, true, false, false, false, 10, 100), "illusions are not denied");
+		assertFalse(ArenaAttackPick.deniable(false, false, true, false, false, 10, 100), "invulnerable units are not");
+		assertFalse(ArenaAttackPick.deniable(false, false, false, false, false, 10, 0), "no life data, no deny");
+	}
+
+	@Test
+	void aTowerUnderHalfItsLifeMayBeDeniedButNoOtherBuilding() {
+		assertTrue(ArenaAttackPick.deniable(false, false, false, true, true, 400, 1000));
+		assertFalse(ArenaAttackPick.deniable(false, false, false, true, true, 600, 1000), "a healthy tower");
+		assertFalse(ArenaAttackPick.deniable(false, false, false, true, false, 100, 1000), "a base or a shop");
 	}
 }

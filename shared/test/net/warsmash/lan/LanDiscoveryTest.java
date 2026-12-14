@@ -41,6 +41,10 @@ class LanDiscoveryTest {
 		int acquired;
 		int released;
 
+		void changeNetwork() {
+			networkChanged();
+		}
+
 		@Override
 		public List<InetAddress> broadcastAddresses() {
 			try {
@@ -75,6 +79,48 @@ class LanDiscoveryTest {
 		public void onGameLost(final long gameId) {
 			this.lost.add(gameId);
 		}
+	}
+
+	@Test
+	void socketIsReopenedAfterANetworkChangeAndStillAnnouncesAndSearches() throws Exception {
+		final int hostUdp = freeUdpPort();
+		final int searchUdp = freeUdpPort();
+		this.env.startHost();
+		final LanLoop searchLoop = this.env.newLoop("searcher");
+		final LoopbackNetwork hostNet = new LoopbackNetwork();
+		final LoopbackNetwork searchNet = new LoopbackNetwork();
+		final LanDiscovery hostDisc = new LanDiscovery(this.env.hostLoop, hostNet, hostUdp, searchUdp);
+		final LanDiscovery searchDisc = new LanDiscovery(searchLoop, searchNet, searchUdp, hostUdp);
+		final Listener l = new Listener();
+		searchDisc.setListener(l);
+		hostDisc.open();
+		searchDisc.open();
+		this.env.host.setDiscovery(hostDisc);
+		waitFor("announcement", () -> !l.found.isEmpty());
+		assertEquals(1, hostDisc.bindCount());
+		assertEquals(1, searchDisc.bindCount());
+
+		hostNet.changeNetwork();
+		searchNet.changeNetwork();
+		// the next send (or the periodic check) replaces the sockets on the same ports
+		final int before = l.found.size();
+		searchDisc.search();
+		waitFor("host socket reopened", () -> hostDisc.bindCount() == 2);
+		waitFor("searcher socket reopened", () -> searchDisc.bindCount() == 2);
+		assertEquals(hostUdp, hostDisc.boundPort());
+		assertEquals(searchUdp, searchDisc.boundPort());
+		waitFor("announcement from the new socket", () -> l.found.size() > before + 1);
+		searchDisc.search();
+		searchDisc.searchAt(InetAddress.getByAddress(new byte[] { 127, 0, 0, 1 }));
+
+		// no change, no new socket; the lock is taken once and kept
+		Thread.sleep(300);
+		assertEquals(2, hostDisc.bindCount());
+		assertEquals(1, hostNet.acquired);
+		assertEquals(0, hostNet.released);
+		searchDisc.close();
+		hostDisc.close();
+		waitFor("locks released", () -> searchNet.released == 1 && hostNet.released == 1);
 	}
 
 	@Test

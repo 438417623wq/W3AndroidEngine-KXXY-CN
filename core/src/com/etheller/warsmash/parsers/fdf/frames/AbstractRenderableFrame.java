@@ -1,6 +1,7 @@
 package com.etheller.warsmash.parsers.fdf.frames;
 
 import java.util.EnumMap;
+import java.util.EnumSet;
 
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
@@ -31,6 +32,8 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 	protected boolean visible = true;
 	/** A map script hid the frame: the game keeps showing and hiding it as it likes, and it stays out of sight. */
 	private boolean scriptHidden;
+	/** Set by the one that keeps a copy of what scripts read of this frame; used on the thread that changes frames. */
+	private FrameWatcher watcher;
 	private boolean replaced;
 	private float renderScale = 1f;
 	protected int level;
@@ -40,6 +43,12 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 	private UIFrame heldHolder;
 	protected final Rectangle renderBounds = new Rectangle(0, 0, 0, 0); // in libgdx rendering space
 	private final EnumMap<FramePoint, FramePointAssignment> framePointToAssignment = new EnumMap<>(FramePoint.class);
+	/**
+	 * Points that SetAllPoints filled in rather than that were set: a point set on the same edge decides it. A
+	 * backdrop of SetAllPoints that a script moves with SetAbsPoint(BOTTOMLEFT) and SetAbsPoint(TOPRIGHT) to cover
+	 * the widescreen side of the screen otherwise kept the parent's TOPLEFT and RIGHT and covered the 4:3 middle.
+	 */
+	private final EnumSet<FramePoint> filledPoints = EnumSet.noneOf(FramePoint.class);
 	protected float assignedHeight;
 	protected float assignedWidth;
 
@@ -53,6 +62,7 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 		for (final FramePoint framePoint : FramePoint.values()) {
 			if (!this.framePointToAssignment.containsKey(framePoint)) {
 				this.framePointToAssignment.put(framePoint, new SetPoint(framePoint, this.parent, framePoint, 0, 0));
+				this.filledPoints.add(framePoint);
 			}
 		}
 	}
@@ -102,17 +112,24 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 	}
 
 	private FramePointAssignment getByPriority(final FramePoint[] priorities) {
+		FramePointAssignment filled = null;
 		for (final FramePoint priorityFramePoint : priorities) {
 			final FramePointAssignment framePointAssignment = this.framePointToAssignment.get(priorityFramePoint);
 			if (framePointAssignment != null) {
-				return framePointAssignment;
+				if (!this.filledPoints.contains(priorityFramePoint)) {
+					return framePointAssignment;
+				}
+				if (filled == null) {
+					filled = framePointAssignment;
+				}
 			}
 		}
-		return null;
+		return filled;
 	}
 
 	public void clearFramePointAssignments() {
 		this.framePointToAssignment.clear();
+		this.filledPoints.clear();
 	}
 
 	/** Whether the frame has no point but this one (none when null), so nothing else has placed it since. */
@@ -295,12 +312,14 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 
 	@Override
 	public void addAnchor(final AnchorDefinition anchorDefinition) {
+		this.filledPoints.remove(anchorDefinition.getMyPoint());
 		this.framePointToAssignment.put(anchorDefinition.getMyPoint(), new SetPoint(anchorDefinition.getMyPoint(),
 				this.parent, anchorDefinition.getMyPoint(), anchorDefinition.getX(), anchorDefinition.getY()));
 	}
 
 	@Override
 	public void addSetPoint(final SetPoint setPointDefinition) {
+		this.filledPoints.remove(setPointDefinition.getMyPoint());
 		this.framePointToAssignment.put(setPointDefinition.getMyPoint(), setPointDefinition);
 	}
 
@@ -392,6 +411,19 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 
 	public void setScriptHidden(final boolean scriptHidden) {
 		this.scriptHidden = scriptHidden;
+		notifyWatcher();
+	}
+
+	public void setWatcher(final FrameWatcher watcher) {
+		this.watcher = watcher;
+	}
+
+	/** Tells the watcher that the visibility, the parent or the children of this frame are not what they were. */
+	public void notifyWatcher() {
+		final FrameWatcher watching = this.watcher;
+		if (watching != null) {
+			watching.changed(this);
+		}
 	}
 
 	/**
@@ -587,6 +619,7 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 	@Override
 	public void setVisible(final boolean visible) {
 		this.visible = visible;
+		notifyWatcher();
 	}
 
 	public void setLevel(final int level) {
@@ -686,6 +719,7 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 	@Override
 	public void setParent(final UIFrame parent) {
 		this.parent = parent;
+		notifyWatcher();
 	}
 
 	@Override

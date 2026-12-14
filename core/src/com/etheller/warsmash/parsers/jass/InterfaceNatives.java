@@ -5,6 +5,7 @@ import com.badlogic.gdx.files.FileHandle;
 import com.etheller.interpreter.ast.function.JassFunction;
 import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.interpreter.ast.scope.TriggerExecutionScope;
+import com.etheller.warsmash.parsers.jass.scope.CommonTriggerExecutionScope;
 import com.etheller.interpreter.ast.value.HandleJassType;
 import com.etheller.interpreter.ast.value.HandleJassValue;
 import com.etheller.interpreter.ast.value.JassValue;
@@ -299,12 +300,18 @@ final class InterfaceNatives extends CommonNatives {
 				});
 		createRenderNative("EndGame",
 				(arguments, globalScope, triggerScope) -> {
+					if (leavesForOtherPlayer(war3MapViewer, triggerScope)) {
+						return null;
+					}
 					war3MapViewer.noteScriptEndGame();
 					meleeUI.endGame(arguments.get(0).visit(BooleanJassValueVisitor.getInstance()));
 					return null;
 				});
 		createRenderNative("RestartGame",
 				(arguments, globalScope, triggerScope) -> {
+					if (leavesForOtherPlayer(war3MapViewer, triggerScope)) {
+						return null;
+					}
 					final boolean showScoreScreen = arguments.get(0).visit(BooleanJassValueVisitor.getInstance());
 					war3MapViewer.runAfterPendingSave(() -> {
 						war3MapViewer.setRestartAsNextLevel();
@@ -331,6 +338,14 @@ final class InterfaceNatives extends CommonNatives {
 					}
 					return null;
 				});
+	}
+
+	/**
+	 * A map's trigger for a dialog button runs on every machine, and a player's EndGame / RestartGame / ChangeLevel
+	 * there is meant for the player who clicked: the other machines go on playing and see that player leave.
+	 */
+	static boolean leavesForOtherPlayer(final War3MapViewer viewer, final TriggerExecutionScope triggerScope) {
+		return CommonTriggerExecutionScope.of(triggerScope).isDialogClickOfOtherPlayer(viewer.getLocalPlayerIndex());
 	}
 
 	/** A null message is shown as an empty line (1.29), not a failed native. */

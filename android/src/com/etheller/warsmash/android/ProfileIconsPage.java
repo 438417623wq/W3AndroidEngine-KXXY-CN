@@ -206,7 +206,7 @@ final class ProfileIconsPage extends ProfileViews {
 			label(detail, number(have) + " / " + number(need), d(38, 20), text, inset, y, inner, CENTRE);
 		}
 		final float buttonH = b.buttonH;
-		final float buttonY = h - inset - buttonH - d(8, 0);
+		final float buttonY = h - inset - actionH(buttonH) - d(8, 0);
 		final float rowY = buttonY - d(100, 44);
 		label(detail, glueLabel("COLON_CURRENT_ICON"), d(36, 20), this.activity.art.text2(), inset, rowY, inner * 0.6f, LEFT);
 		final float small = d(100, 46);
@@ -215,7 +215,7 @@ final class ProfileIconsPage extends ProfileViews {
 		place(detail, shown, w - inset - small, rowY - (small / 2), small, small);
 		// The icon in use is tapped again to go back to the one the profile's wins give.
 		final boolean inUse = (current != null) && current.key.equals(icon.key);
-		final LauncherKit.GlueButton select = button(
+		final LauncherKit.GlueButton select = actionButton(
 				inUse ? getString(R.string.profile_icon_automatic) : glueLabel("KEY_SELECT_ICON"), buttonH, b.buttonText,
 				v -> {
 					final String key = inUse ? "" : icon.key;
@@ -224,6 +224,6 @@ final class ProfileIconsPage extends ProfileViews {
 					rebuild.run();
 				});
 		select.setEnabled(inUse || open);
-		place(detail, select, inset, buttonY, inner, buttonH);
+		place(detail, select, inset, buttonY, inner, actionH(buttonH));
 	}
 }

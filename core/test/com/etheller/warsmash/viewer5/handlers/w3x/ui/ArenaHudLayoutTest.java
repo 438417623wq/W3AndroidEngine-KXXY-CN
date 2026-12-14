@@ -79,6 +79,47 @@ class ArenaHudLayoutTest {
 		}
 	}
 
+	@Test
+	void denyIsSmallerThanAttackAndStandsClearOfTheOtherButtons() {
+		for (final float[] screen : SCREENS) {
+			for (final float gap : new float[] { 1f, 1.33f }) {
+				final ArenaHudLayout layout = new ArenaHudLayout();
+				layout.layout(screen[0], screen[1], screen[2], gap);
+				final float slack = 4 * layout.dp;
+				assertTrue(layout.deny[2] < layout.attack[2], "smaller than attack");
+				assertTrue((2 * layout.deny[2]) >= (40 * layout.dp), "big enough for a thumb");
+				assertTrue(onScreen(layout.deny, screen), "on screen at " + screen[0]);
+				assertTrue(layout.deny[0] < layout.attack[0], "left of attack");
+				assertFalse(touchAreasOverlap(layout.deny, layout.attack, slack), "touch areas of deny and attack overlap");
+				for (int i = 0; i < ArenaHudLayout.ABILITY_SLOTS; i++) {
+					assertFalse(touchAreasOverlap(layout.deny, layout.abilities[i], slack), "deny touches spell " + i);
+				}
+				for (int i = 0; i < ArenaHudLayout.MINION_SLOTS; i++) {
+					assertFalse(circles(layout.deny, layout.minions[i]) || circles(layout.deny, layout.minionsFar[i]),
+							"deny on minion " + i);
+				}
+				assertTrue((layout.attribute[0] + layout.attribute[2]) < (layout.deny[0] - layout.deny[2]),
+						"deny right of the attribute bonus");
+			}
+		}
+	}
+
+	@Test
+	void denyMovesAndScalesWithTheBlock() {
+		final ArenaHudLayout layout = new ArenaHudLayout();
+		layout.layout(2960, 1848, 359);
+		final float dx = layout.attack[0] - layout.deny[0];
+		final float radius = layout.deny[2];
+		layout.placeBlock(new float[] { 100, 200, layout.blockUsual[2] * 1.5f, layout.blockUsual[3] * 1.5f });
+		assertEquals(dx * 1.5f, layout.attack[0] - layout.deny[0], 1e-2f);
+		assertEquals(radius * 1.5f, layout.deny[2], 1e-3f);
+	}
+
+	/** Whether the touch areas, the circles and the slack round each, overlap. */
+	private static boolean touchAreasOverlap(final float[] a, final float[] b, final float slack) {
+		return Math.hypot(a[0] - b[0], a[1] - b[1]) < (a[2] + b[2] + (2 * slack));
+	}
+
 	private static boolean boxCircle(final float[] box, final float[] circle) {
 		final float nx = Math.max(box[0], Math.min(circle[0], box[0] + box[2]));
 		final float ny = Math.max(box[1], Math.min(circle[1], box[1] + box[3]));

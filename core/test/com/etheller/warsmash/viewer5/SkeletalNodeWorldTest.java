@@ -66,7 +66,7 @@ class SkeletalNodeWorldTest {
 					random.nextFloat()).nor();
 			node.localScale = new Vector3(0.5f + random.nextFloat(), 0.5f + random.nextFloat(),
 					0.5f + random.nextFloat());
-			node.recalculateTransformation(null, Float.NaN);
+			node.recalculateTransformation(null, Float.NaN, SceneUpdateWorkers.heaps());
 
 			final Matrix4 parentWorld = parentIndex == -1 ? new Matrix4() : worlds[parentIndex];
 			final Quaternion parentRotation = parentIndex == -1 ? new Quaternion(0, 0, 0, 1) : rotations[parentIndex];

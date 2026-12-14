@@ -49,7 +49,7 @@ final class EffectNatives extends CommonNatives {
 	 * The handle of an effect the render side makes. With a simulation thread the handle is made at once and the effect
 	 * by the render thread in frame order, so the script never waits for it.
 	 */
-	private HandleJassValue effectHandle(final HandleJassType effectType,
+	private HandleJassValue effectHandle(final HandleJassType effectType, final PendingEffect.Creation creation,
 			final java.util.function.Supplier<RenderSpellEffect> create) {
 		if (!this.commands.isQueued()) {
 			final RenderSpellEffect made = create.get();
@@ -59,10 +59,24 @@ final class EffectNatives extends CommonNatives {
 			// the original gives a handle also for a model it cannot show, as it does when the effect is made later
 			return newHandle(effectType, new PendingEffect());
 		}
-		final PendingEffect pending = new PendingEffect();
+		final PendingEffect pending = new PendingEffect(creation);
 		final HandleJassValue handle = newHandle(effectType, pending);
 		this.commands.send(() -> pending.attach(create.get()));
 		return handle;
+	}
+
+	/**
+	 * How an effect of an ability's art is made, for a save that finds it not made yet: the model and the attachment
+	 * points the art names (the points the script gave replace them), null when the art has none.
+	 */
+	private PendingEffect.Creation spellCreation(final War3ID alias, final CEffectType whichEffectType,
+			final CWidget target, final java.util.List<String> attachPoints, final float x, final float y) {
+		final EffectAttachmentUI art = war3MapViewer.getEffectAttachmentUI(alias, whichEffectType, 0);
+		if ((art == null) || (art.getModelPath() == null)) {
+			return null;
+		}
+		return new PendingEffect.Creation(art.getModelPath(), target,
+				target == null ? null : attachPoints != null ? attachPoints : art.getAttachmentPoint(), x, y, 0);
 	}
 
 	/**
@@ -79,7 +93,7 @@ final class EffectNatives extends CommonNatives {
 
 	/** The same for a lightning. */
 	private HandleJassValue scriptLightning(final HandleJassType lightningType, final String lightningId,
-			final java.util.function.Supplier<SimulationRenderComponentLightningMovable> create) {
+			final float[] points, final boolean checkVisibility, final java.util.function.Supplier<SimulationRenderComponentLightningMovable> create) {
 		// Measured on 1.29: a lightning of a type that does not exist is a null handle.
 		if (!war3MapViewer.hasLightningType(lightningId)) {
 			return newLightning(lightningType, null);
@@ -87,7 +101,7 @@ final class EffectNatives extends CommonNatives {
 		if (!this.commands.isQueued()) {
 			return newLightning(lightningType, create.get());
 		}
-		final PendingLightning pending = new PendingLightning(this.commands);
+		final PendingLightning pending = new PendingLightning(this.commands, lightningId, points, checkVisibility);
 		final HandleJassValue handle = newLightning(lightningType, pending);
 		this.commands.send(() -> pending.attach(create.get()));
 		return handle;
@@ -109,7 +123,10 @@ final class EffectNatives extends CommonNatives {
 							|| removedNonUnit(targetWidget)) {
 						return effectType.getNullValue();
 					}
-					return effectHandle(effectType, () -> held(war3MapViewer.addSpecialEffectTarget(modelName, targetWidget, attachPointName)));
+					return effectHandle(effectType,
+							new PendingEffect.Creation(modelName, targetWidget,
+									java.util.Arrays.asList(attachPointName.split("\\s+")), 0, 0, 0),
+							() -> held(war3MapViewer.addSpecialEffectTarget(modelName, targetWidget, attachPointName)));
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("AddSpecialEffectLoc",
 				(arguments, globalScope, triggerScope) -> {
@@ -119,14 +136,17 @@ final class EffectNatives extends CommonNatives {
 					if (positionLoc == null) {
 						return effectType.getNullValue();
 					}
-					return effectHandle(effectType, () -> held(war3MapViewer.addSpecialEffect(modelName, positionLoc.x, positionLoc.y, 0 /* facing */)));
+					return effectHandle(effectType,
+							new PendingEffect.Creation(modelName, null, null, positionLoc.x, positionLoc.y, 0),
+							() -> held(war3MapViewer.addSpecialEffect(modelName, positionLoc.x, positionLoc.y, 0 /* facing */)));
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("AddSpecialEffect",
 				(arguments, globalScope, triggerScope) -> {
 					final String modelName = arguments.get(0).visit(StringJassValueVisitor.getInstance());
 					final float x = arguments.get(1).visit(RealJassValueVisitor.getInstance()).floatValue();
 					final float y = arguments.get(2).visit(RealJassValueVisitor.getInstance()).floatValue();
-					return effectHandle(effectType, () -> held(war3MapViewer.addSpecialEffect(modelName, x, y, 0 /* facing */)));
+					return effectHandle(effectType, new PendingEffect.Creation(modelName, null, null, x, y, 0),
+							() -> held(war3MapViewer.addSpecialEffect(modelName, x, y, 0 /* facing */)));
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("AddSpellEffectById",
 				(arguments, globalScope, triggerScope) -> {
@@ -138,8 +158,10 @@ final class EffectNatives extends CommonNatives {
 					if (!war3MapViewer.hasSpellEffectArt(new War3ID(rawcode), whichEffectType, 0)) {
 						return newHandle(effectType, null);
 					}
-					return effectHandle(effectType, () -> held(war3MapViewer
-							.spawnSpellEffectEx((float) x, (float) y, 0 /* facing */, new War3ID(rawcode), whichEffectType, 0)));
+					return effectHandle(effectType,
+							spellCreation(new War3ID(rawcode), whichEffectType, null, null, (float) x, (float) y),
+							() -> held(war3MapViewer.spawnSpellEffectEx((float) x, (float) y, 0 /* facing */,
+									new War3ID(rawcode), whichEffectType, 0)));
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("AddSpellEffectTargetById",
 				(arguments, globalScope, triggerScope) -> {
@@ -156,12 +178,17 @@ final class EffectNatives extends CommonNatives {
 						return newHandle(effectType, null);
 					}
 					if (attachmentPoint != null) {
-						return effectHandle(effectType, () -> held(war3MapViewer
-								.spawnSpellEffectOnUnitEx(target, new War3ID(rawcode), whichEffectType, 0, attachmentPoint)));
+						return effectHandle(effectType,
+								spellCreation(new War3ID(rawcode), whichEffectType, target,
+										java.util.Arrays.asList(attachmentPoint.split(",")), 0, 0),
+								() -> held(war3MapViewer.spawnSpellEffectOnUnitEx(target, new War3ID(rawcode),
+										whichEffectType, 0, attachmentPoint)));
 					}
 					else {
-						return effectHandle(effectType, () -> held(war3MapViewer
-								.spawnSpellEffectOnUnitEx(target, new War3ID(rawcode), whichEffectType, 0)));
+						return effectHandle(effectType,
+								spellCreation(new War3ID(rawcode), whichEffectType, target, null, 0, 0),
+								() -> held(war3MapViewer.spawnSpellEffectOnUnitEx(target, new War3ID(rawcode),
+										whichEffectType, 0)));
 					}
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("AddSpellEffectByIdLoc",
@@ -178,8 +205,10 @@ final class EffectNatives extends CommonNatives {
 					if (!war3MapViewer.hasSpellEffectArt(new War3ID(rawcode), whichEffectType, 0)) {
 						return newHandle(effectType, null);
 					}
-					return effectHandle(effectType, () -> held(war3MapViewer
-							.spawnSpellEffectEx(x, y, 0 /* facing */, new War3ID(rawcode), whichEffectType, 0)));
+					return effectHandle(effectType,
+							spellCreation(new War3ID(rawcode), whichEffectType, null, null, x, y),
+							() -> held(war3MapViewer.spawnSpellEffectEx(x, y, 0 /* facing */, new War3ID(rawcode),
+									whichEffectType, 0)));
 				});
 		// Measured: the versions that take the ability as a string make no effect and read nothing, even for abilities
 		// that exist; only the rawcode versions work.
@@ -196,6 +225,8 @@ final class EffectNatives extends CommonNatives {
 					final double x2 = arguments.get(4).visit(RealJassValueVisitor.getInstance());
 					final double y2 = arguments.get(5).visit(RealJassValueVisitor.getInstance());
 					return scriptLightning(lightningType, rawcode,
+							new float[] { (float) x, (float) y, Float.NaN, (float) x2, (float) y2, Float.NaN },
+							checkVisibility,
 							() -> war3MapViewer.createLightning(rawcode, (float) x, (float) y,
 									war3MapViewer.terrain.getGroundHeight((float) x, (float) y), (float) x2, (float) y2,
 									war3MapViewer.terrain.getGroundHeight((float) x2, (float) y2), checkVisibility));
@@ -211,6 +242,8 @@ final class EffectNatives extends CommonNatives {
 					final double y2 = arguments.get(6).visit(RealJassValueVisitor.getInstance());
 					final double z2 = arguments.get(7).visit(RealJassValueVisitor.getInstance());
 					return scriptLightning(lightningType, rawcode,
+							new float[] { (float) x, (float) y, (float) z, (float) x2, (float) y2, (float) z2 },
+							checkVisibility,
 							() -> war3MapViewer.createLightning(rawcode, (float) x, (float) y,
 									(float) z, (float) x2, (float) y2, (float) z2, checkVisibility));
 				});
@@ -305,6 +338,9 @@ final class EffectNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final ScriptEffect fx = nullable(arguments, 0, ObjectJassValueVisitor.<ScriptEffect>getInstance());
 					if (fx != null) {
+						if (fx instanceof PendingEffect) {
+							((PendingEffect) fx).markEnded();
+						}
 						commands.send(() -> fx.setKillWhenDone(true));
 						release(fx);
 					}
@@ -314,6 +350,9 @@ final class EffectNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final ScriptEffect fx = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
 					if (fx != null) {
+						if (fx instanceof PendingEffect) {
+							((PendingEffect) fx).markEnded();
+						}
 						commands.send(fx::removeWithoutDeath);
 					}
 					return null;

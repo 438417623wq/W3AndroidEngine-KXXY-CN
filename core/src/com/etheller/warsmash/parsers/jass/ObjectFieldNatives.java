@@ -284,8 +284,10 @@ final class ObjectFieldNatives {
 			if (scale != null) {
 				return scale;
 			}
-			final RenderUnitType typeData = n.viewer.getUnitTypeData(u.getTypeId());
-			return typeData == null ? 1f : typeData.getScalingValue();
+			return n.render.call("unit scale", () -> {
+				final RenderUnitType typeData = n.viewer.getUnitTypeData(u.getTypeId());
+				return typeData == null ? 1f : typeData.getScalingValue();
+			});
 		});
 		UNIT_REAL_SET.put(id("usca"), (n, u, v) -> {
 			u.setScalingOverride(v);
@@ -302,8 +304,10 @@ final class ObjectFieldNatives {
 			if (speed != null) {
 				return speed;
 			}
-			final RenderUnitType typeData = n.viewer.getUnitTypeData(u.getTypeId());
-			return typeData == null ? 0f : typeData.getAnimationWalkSpeed();
+			return n.render.call("unit walk speed", () -> {
+				final RenderUnitType typeData = n.viewer.getUnitTypeData(u.getTypeId());
+				return typeData == null ? 0f : typeData.getAnimationWalkSpeed();
+			});
 		});
 		UNIT_REAL_SET.put(id("uwal"), (n, u, v) -> {
 			u.setAnimationWalkSpeedOverride(v);
@@ -320,8 +324,10 @@ final class ObjectFieldNatives {
 			if (speed != null) {
 				return speed;
 			}
-			final RenderUnitType typeData = n.viewer.getUnitTypeData(u.getTypeId());
-			return typeData == null ? 0f : typeData.getAnimationRunSpeed();
+			return n.render.call("unit run speed", () -> {
+				final RenderUnitType typeData = n.viewer.getUnitTypeData(u.getTypeId());
+				return typeData == null ? 0f : typeData.getAnimationRunSpeed();
+			});
 		});
 		UNIT_REAL_SET.put(id("urun"), (n, u, v) -> {
 			u.setAnimationRunSpeedOverride(v);

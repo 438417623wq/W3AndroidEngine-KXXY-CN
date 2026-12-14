@@ -128,7 +128,7 @@ final class HomePage extends LauncherViews {
 			addFooter(view);
 		}
 		// On the phone a section takes the profile's room; the tablet keeps the profile on every page.
-		if (home || !b.compactTop) {
+		if (home || (!b.compactTop && (selected != LauncherActivity.RAIL_NONE))) {
 			addProfile(view);
 		}
 		if (home) {

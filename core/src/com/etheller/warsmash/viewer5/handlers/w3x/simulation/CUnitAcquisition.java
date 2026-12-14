@@ -6,6 +6,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityA
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.autocast.AutocastType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.autocast.CAutocastAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.CAbilitySpellBase;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.creeps.ArrivalWatch;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.creeps.CCreepCastAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTargetVisitor;
@@ -36,10 +37,15 @@ final class CUnitAcquisition {
 
 	transient static AutocastTargetFinderEnum autocastTargetFinderEnum = new AutocastTargetFinderEnum();
 
-	static final int AUTOCAST_COMBAT_SCAN_TICKS = CTimer.wholeSteps(0.5f);
-
 	// Measured (1.29): autocast looks this far for targets whatever the acquisition range (Web, Heal).
 	static final float AUTOCAST_SEARCH_RANGE = 600f;
+
+	/**
+	 * Measured on 1.29: a unit that cannot move (holding its position) casts its autocast spell only on a target
+	 * close to it - a Priest heals a hurt ally 295 away between the centres, never one 300 away, whatever the target's
+	 * size (Footman and Knight alike).
+	 */
+	static final float HOLD_AUTOCAST_RANGE = 300f;
 
 	// Measured (1.29): an idle caster looks for an autocast target when it is made, then every 3 s, and again as
 	// soon as the spell's cooldown ends (Spell Steal, Web, Heal).
@@ -111,10 +117,27 @@ final class CUnitAcquisition {
 			for (final CAbility ability : self.abilities) {
 				if (!ability.isDisabled() && CCreepCastAbility.isCreepSpell(ability)) {
 					self.acquisition.nextIdleAcquireScanTick = Math.min(self.acquisition.nextIdleAcquireScanTick, game.getGameTurnTick());
+					if (isWalkingToStructure(self, game)) {
+						self.acquisition.creepCastFighting = false;
+					}
 					return;
 				}
 			}
 		}
+	}
+
+	// Measured (1.29): a creep on its way to a structure it sees from afar begins its fight, and so its thinking, when an
+	// enemy is sent against it, not when it set out.
+	private static boolean isWalkingToStructure(final CUnit self, final CSimulation game) {
+		CBehavior behavior = self.orders.currentBehavior;
+		if (behavior instanceof CBehaviorMove) {
+			behavior = ((CBehaviorMove) behavior).getRangedBehavior();
+		}
+		if (!(behavior instanceof CBehaviorAttack)) {
+			return false;
+		}
+		final CUnit target = behavior.visit(BehaviorTargetUnitVisitor.INSTANCE);
+		return (target != null) && target.isBuilding() && !((CBehaviorAttack) behavior).isWithinRange(game);
 	}
 
 	/**
@@ -158,6 +181,9 @@ final class CUnitAcquisition {
 		}
 		if (!(behavior instanceof CBehaviorAttack)) {
 			self.acquisition.creepCastFighting = false;
+			if (self.acquisition.creepCastWatch != null) {
+				self.acquisition.creepCastWatch.reset();
+			}
 			if (self.orders.currentBehavior == self.orders.defaultBehavior) {
 				for (final CAbility ability : self.abilities) {
 					if (!ability.isDisabled() && CCreepCastAbility.tryIdleCreepCast(game, self, ability)) {
@@ -172,6 +198,14 @@ final class CUnitAcquisition {
 			return;
 		}
 		final int tick = game.getGameTurnTick();
+		if (isLookTick(self.acquisition, tick)) {
+			if (self.acquisition.creepCastWatch == null) {
+				self.acquisition.creepCastWatch = new ArrivalWatch();
+			}
+			if (CCreepCastAbility.tryArrivalCast(game, self, target, self.acquisition.creepCastWatch)) {
+				return;
+			}
+		}
 		if (!self.acquisition.creepCastFighting) {
 			self.acquisition.creepCastThinks = -1;
 		}
@@ -202,6 +236,14 @@ final class CUnitAcquisition {
 				}
 			}
 		}
+	}
+
+	/** Whether this step is on the half second of the creep's age that its looks at a fight fall on. */
+	private static boolean isLookTick(final CUnitAcquisitionState state, final int tick) {
+		final int origin = (state.creepCastBeatOrigin != Integer.MIN_VALUE) ? state.creepCastBeatOrigin
+				: ((state.creepCastOpeningTick != Integer.MIN_VALUE) ? (state.creepCastOpeningTick + 1) : Integer.MIN_VALUE);
+		return (origin != Integer.MIN_VALUE) && (tick >= origin)
+				&& (((tick - origin) % CCreepCastAbility.OPENING_CAST_BEAT_TICKS) == 0);
 	}
 
 	static int autocastCooldownTicks(final CUnit self, final CSimulation game) {
@@ -248,11 +290,22 @@ final class CUnitAcquisition {
 	}
 
 	static boolean autoAcquireAttackTargets(final CUnit self, final CSimulation game, final boolean disableMove) {
-		return autoAcquireAttackTargets(self, game, disableMove, false);
+		return autoAcquireAttackTargets(self, game, disableMove, false, false);
+	}
+
+	/** The scan of a creep made at night: a structure it would only wake for does not count yet. */
+	static boolean autoAcquireAttackTargetsInOwnRange(final CUnit self, final CSimulation game,
+			final boolean disableMove) {
+		return autoAcquireAttackTargets(self, game, disableMove, false, true);
 	}
 
 	private static boolean autoAcquireAttackTargets(final CUnit self, final CSimulation game, final boolean disableMove,
 			final boolean attackRangeOnly) {
+		return autoAcquireAttackTargets(self, game, disableMove, attackRangeOnly, false);
+	}
+
+	private static boolean autoAcquireAttackTargets(final CUnit self, final CSimulation game, final boolean disableMove,
+			final boolean attackRangeOnly, final boolean ownRangeOnly) {
 		if (!self.getCurrentAttacks().isEmpty() && !self.classifications.contains(CUnitClassification.PEON)) {
 			if (self.placement.collisionRectangle != null) {
 				CWidget.tempRect.set(self.placement.collisionRectangle);
@@ -265,24 +318,98 @@ final class CUnitAcquisition {
 					halfSize = Math.max(halfSize, attack.getRange());
 				}
 			}
+			final float x = CWidget.tempRect.x;
+			final float y = CWidget.tempRect.y;
+			final float width = CWidget.tempRect.width;
+			final float height = CWidget.tempRect.height;
 			CWidget.tempRect.x -= halfSize;
 			CWidget.tempRect.y -= halfSize;
 			CWidget.tempRect.width += halfSize * 2;
 			CWidget.tempRect.height += halfSize * 2;
 			if (self.priorityAttackTargets != null) {
 				game.getWorldCollision().enumUnitsInRectReadOnly(CWidget.tempRect,
-						autoAttackTargetFinderEnum.reset(game, self, disableMove, self.priorityAttackTargets, attackRangeOnly),
+						autoAttackTargetFinderEnum.reset(game, self, disableMove, self.priorityAttackTargets, attackRangeOnly).ownRange(true),
 						CUnitAggro.passiveOwners(game, game.getPlayer(self.playerIndex)));
 				if (autoAttackTargetFinderEnum.attackNearest()) {
 					return true;
 				}
 			}
 			game.getWorldCollision().enumUnitsInRectReadOnly(CWidget.tempRect,
-					autoAttackTargetFinderEnum.reset(game, self, disableMove, null, attackRangeOnly),
+					autoAttackTargetFinderEnum.reset(game, self, disableMove, null, attackRangeOnly).ownRange(true),
 					CUnitAggro.passiveOwners(game, game.getPlayer(self.playerIndex)));
+			// Only a structure is seen from farther than the acquisition range, so the wide look takes the buildings
+			// alone, and only when nothing that outranks a building was found.
+			if (!attackRangeOnly && !ownRangeOnly && seesStructuresFarAway(game, self)
+					&& (autoAttackTargetFinderEnum.nearestTargetRank < 2)) {
+				final float reach = Math.max(halfSize, creepStructureRange(game, self));
+				CWidget.tempRect.set(x - reach, y - reach, width + reach * 2, height + reach * 2);
+				autoAttackTargetFinderEnum.ownRange(false);
+				game.getWorldCollision().enumBuildingsInRectReadOnly(CWidget.tempRect, autoAttackTargetFinderEnum);
+			}
 			return autoAttackTargetFinderEnum.attackNearest();
 		}
 		return false;
+	}
+
+	static final float CREEP_FAR_STRUCTURE_MIN_ACQUISITION = 300f;
+
+	// Measured on 1.29: only a creep with an acquisition range of 300 or more goes for a structure from afar; one with 200 to
+	// 275 (the creeps a map places at its camps) takes a structure only within that range (a Murloc with 250 left a Town Hall
+	// 532 away alone, with 300 took one 900 away).
+	static boolean seesStructuresFarAway(final CSimulation game, final CUnit self) {
+		return game.isNeutralAggressive(self.playerIndex) && (self.acquisitionRange >= CREEP_FAR_STRUCTURE_MIN_ACQUISITION);
+	}
+
+	// Measured on 1.29: an awake creep goes for an enemy structure from as far as it sees (a Gnoll by day: one 1353 away
+	// was taken, one 1481 away was not); at night, once awake, from as far as a structure wakes it.
+	static float creepStructureRange(final CSimulation game, final CUnit self) {
+		return game.isDay() ? self.unitType.getSightRadiusDay() : CUnitUpdate.STRUCTURE_WAKE_RANGE;
+	}
+
+	// Measured (1.29): a unit that attacks what it took on its own looks again every half second, between swings, and
+	// turns to an enemy of a better rank (see acquireRank) that stands within a range that follows its default
+	// acquisition range as RETARGET_SLOPE * (range - RETARGET_BASE), counted between the edges (Footman 500: 315 between
+	// centers, Rifleman 600: 450, Archer 800: 725). Attack orders keep their target; the range does not follow
+	// SetUnitAcquireRange.
+	static final int RETARGET_SCAN_TICKS = CTimer.wholeSteps(0.5f);
+	static final float RETARGET_BASE = 315f;
+	static final float RETARGET_SLOPE = 1.37f;
+
+	static boolean reacquireBetterTarget(final CUnit self, final CSimulation game, final CUnit current,
+			final boolean disableMove) {
+		final int tick = game.getGameTurnTick();
+		if (tick < self.acquisition.nextRetargetScanTick) {
+			return false;
+		}
+		self.acquisition.nextRetargetScanTick = tick + RETARGET_SCAN_TICKS;
+		if (self.hidden || current.isDead() || self.getCurrentAttacks().isEmpty()
+				|| self.classifications.contains(CUnitClassification.PEON) || !self.auto.autoAttack) {
+			return false;
+		}
+		final float reach = RETARGET_SLOPE * (self.unitType.getDefaultAcquisitionRange() - RETARGET_BASE);
+		if (reach <= 0) {
+			return false;
+		}
+		final int currentRank = acquireRank(game, self, current);
+		if (currentRank >= MAX_ACQUIRE_RANK) {
+			return false;
+		}
+		if (self.placement.collisionRectangle != null) {
+			CWidget.tempRect.set(self.placement.collisionRectangle);
+		} else {
+			CWidget.tempRect.set(self.getX(), self.getY(), 0, 0);
+		}
+		final float halfSize = reach + 64f;
+		CWidget.tempRect.x -= halfSize;
+		CWidget.tempRect.y -= halfSize;
+		CWidget.tempRect.width += halfSize * 2;
+		CWidget.tempRect.height += halfSize * 2;
+		autoAttackTargetFinderEnum.reset(game, self, disableMove, null, false);
+		autoAttackTargetFinderEnum.reach = reach;
+		autoAttackTargetFinderEnum.minRank = currentRank;
+		game.getWorldCollision().enumUnitsInRectReadOnly(CWidget.tempRect, autoAttackTargetFinderEnum,
+				CUnitAggro.passiveOwners(game, game.getPlayer(self.playerIndex)));
+		return autoAttackTargetFinderEnum.attackNearest();
 	}
 
 	/**
@@ -342,7 +469,8 @@ final class CUnitAcquisition {
 		@Override
 		public boolean call(final CUnit unit) {
 			if (unit.isAutoTargetable() && !unit.isHidden() && this.type != AutocastType.NONE
-					&& this.source.canReach(unit, AUTOCAST_SEARCH_RANGE)) {
+					&& (this.disableMove ? (this.source.distanceSquaredNoCollision(unit.getX(), unit.getY()) < (HOLD_AUTOCAST_RANGE * HOLD_AUTOCAST_RANGE))
+							: this.source.canReach(unit, AUTOCAST_SEARCH_RANGE))) {
 				switch (this.type) {
 				case ATTACKINGALLY:
 				case ATTACKINGENEMY:
@@ -520,11 +648,14 @@ final class CUnitAcquisition {
 		boolean disableMove;
 		EnumSet<CTargetType> priorityTargets;
 		boolean attackRangeOnly;
+		boolean ownRangeOnly;
 		boolean foundAnyTarget;
 		CUnit nearestTarget;
 		CUnitAttack nearestTargetAttack;
 		double nearestTargetDistance;
 		int nearestTargetRank;
+		float reach;
+		int minRank;
 
 		AutoAttackTargetFinderEnum reset(final CSimulation game, final CUnit source,
 				final boolean disableMove, final EnumSet<CTargetType> priorityTargets, final boolean attackRangeOnly) {
@@ -533,11 +664,19 @@ final class CUnitAcquisition {
 			this.disableMove = disableMove;
 			this.priorityTargets = priorityTargets;
 			this.attackRangeOnly = attackRangeOnly;
+			this.ownRangeOnly = false;
 			this.foundAnyTarget = false;
 			this.nearestTarget = null;
 			this.nearestTargetAttack = null;
 			this.nearestTargetDistance = Double.MAX_VALUE;
 			this.nearestTargetRank = Integer.MIN_VALUE;
+			this.reach = 0;
+			this.minRank = Integer.MIN_VALUE;
+			return this;
+		}
+
+		AutoAttackTargetFinderEnum ownRange(final boolean ownRangeOnly) {
+			this.ownRangeOnly = ownRangeOnly;
 			return this;
 		}
 
@@ -551,9 +690,10 @@ final class CUnitAcquisition {
 				final CSimulation game = this.game;
 				final CUnit source = this.source;
 				final CUnit target = this.nearestTarget;
-				final CBehavior attack = source.getAttackBehavior().delayFirstSwing(game,
-						source.getAttackBehavior().reset(game, OrderIds.attack, this.nearestTargetAttack, target,
-								this.disableMove, CBehaviorAttackListener.DO_NOTHING));
+				final CBehaviorAttack attackBehavior = source.getAttackBehavior();
+				final CBehavior attack = attackBehavior.delayFirstSwing(game, attackBehavior.reset(game, OrderIds.attack,
+						this.nearestTargetAttack, target, this.disableMove, CBehaviorAttackListener.DO_NOTHING));
+				attackBehavior.markAutoAcquired();
 				final boolean fromIdle = CUnitAggro.isIdleForAttack(source);
 				source.beginBehavior(game, attack, true);
 				CUnitAggro.beginPostFight(source, fromIdle);
@@ -563,6 +703,13 @@ final class CUnitAcquisition {
 				return true;
 			}
 			return this.foundAnyTarget;
+		}
+
+		private float acquisitionRangeFor(final CUnit target) {
+			if (!this.ownRangeOnly && target.isBuilding() && seesStructuresFarAway(this.game, this.source)) {
+				return Math.max(this.source.acquisitionRange, creepStructureRange(this.game, this.source));
+			}
+			return this.source.acquisitionRange;
 		}
 
 		@Override
@@ -580,7 +727,8 @@ final class CUnitAcquisition {
 						CAllianceType.PASSIVE) && !unit.isDead() && !unit.isInvulnerable()
 						&& !unit.isUnitType(CUnitTypeJass.SLEEPING)) {
 					for (final CUnitAttack attack : this.source.getCurrentAttacks()) {
-						if (this.source.canReach(unit, this.attackRangeOnly ? attack.getRange() : this.source.acquisitionRange)
+						if (this.source.canReach(unit, this.attackRangeOnly ? attack.getRange()
+										: ((this.reach > 0) ? this.reach : acquisitionRangeFor(unit)))
 								&& (this.attackRangeOnly || !isTooFarForCreep(this.game, this.source, unit))
 								&& unit.canBeTargetedBy(this.game, this.source, attack.getTargetsAllowed())
 								&& (this.source.distance(unit) >= this.source.getUnitType().getMinimumAttackRange())) {
@@ -593,10 +741,10 @@ final class CUnitAcquisition {
 								final double distance = StrictMath
 										.sqrt(this.source.distanceSquaredNoCollision(unit.getX(), unit.getY()));
 								final int rank = acquireRank(this.game, this.source, unit);
-								if ((rank > this.nearestTargetRank)
+								if ((rank > this.minRank) && ((rank > this.nearestTargetRank)
 										|| ((rank == this.nearestTargetRank) && ((distance < this.nearestTargetDistance)
 												|| ((distance == this.nearestTargetDistance)
-														&& takenFirstOnTie(unit, this.nearestTarget))))) {
+														&& takenFirstOnTie(unit, this.nearestTarget)))))) {
 									this.nearestTarget = unit;
 									this.nearestTargetAttack = attack;
 									this.nearestTargetDistance = distance;
@@ -650,6 +798,8 @@ final class CUnitAcquisition {
 	 * nearest other unit that can fight; a hero, a unit it could hit from where it stands or one that could hit it has no lead. Workers and units that cannot fight (paused) come after these, and
 	 * buildings last, a tower that can hit it before other buildings.
 	 */
+	static final int MAX_ACQUIRE_RANK = 4;
+
 	static int acquireRank(final CSimulation game, final CUnit source, final CUnit target) {
 		if (target.isBuilding()) {
 			return target.canAttackFromHere(game, source) ? 1 : 0;

@@ -1,7 +1,13 @@
 {
 	"abilityList": [{
-		"ids": [{"id":"Aply", "castId": "polymorph"},{"id":"AOhx", "castId": "hex"}],
+		"ids": [{"id":"Aply", "castId": "polymorph"}],
 		"type": "NORMAL_UNITTARGET",
+		"displayFields": {
+			"effectAtCastStart": {
+				"type": "rawBoolean",
+				"value": "true"
+			}
+		},
 		"extraTargetConditions": [{
 			"type": "not",
 			"condition": {
@@ -180,6 +186,13 @@
 							"unit": {
 								"type": "getBuffedUnit"
 							},
+							"minSpeedOfType": {
+								"type": "getStoredIDByKey",
+								"key": {
+									"type": "rawString",
+									"value": "unitType"
+								}
+							},
 							"value": {
 								"type": "getUnitTypeSpeed",
 								"id": {
@@ -207,6 +220,12 @@
 							"unit": {
 								"type": "getBuffedUnit"
 							},
+							"minSpeedOfType": {
+								"type": "getUnitType",
+								"unit": {
+									"type": "getBuffedUnit"
+								}
+							},
 							"value": {
 								"type": "getUnitTypeSpeed",
 								"id": {
@@ -227,5 +246,9 @@
 					}
 			}]
 		}]
+	},{
+		"ids": [{"id":"AOhx", "castId": "hex"}],
+		"type": "INHERIT",
+		"parentId": "Aply"
 	}]
 }

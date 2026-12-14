@@ -160,8 +160,6 @@
     <string name="data_folder_import_language">%1$s · idioma %2$s · %3$s archivos · %4$s</string>
     <string name="options_files_unreadable">%1$s · %2$d no se pueden leer</string>
     <string name="shortcut_game_data">Datos del juego</string>
-    <string name="launcher_preparing">Preparando</string>
-    <string name="launcher_art">Arte del launcher · %1$d / %2$d</string>
     <string name="launcher_reading">Leyendo los datos del juego…</string>
     <string name="launcher_failed">No se pudo preparar el arte del launcher: %1$s</string>
     <string name="launcher_other_source">Elegir otra fuente</string>
@@ -468,6 +466,7 @@
     <string name="map_issue_no_single_player">Este mapa no admite el modo de un jugador.</string>
     <string name="map_issue_old_script">Este mapa usa trucos de script de versiones antiguas de Warcraft III (1.26-1.28) y no se puede ejecutar.</string>
     <string name="map_issue_newer_data">Este mapa necesita datos de juego más recientes: su script llama a funciones que estos archivos no tienen.</string>
+    <string name="map_issue_needs_de">Este mapa está hecho solo para los gráficos DE, y los datos del juego no tienen gráficos DE.</string>
     <string name="map_tag_lua">Script de Lua</string>
     <string name="map_tag_no_script">Sin script</string>
     <string name="map_tag_protected">Protegido</string>
@@ -476,6 +475,7 @@
     <string name="map_tag_no_single_player">Solo multijugador</string>
     <string name="map_tag_old_script">Script antiguo</string>
     <string name="map_tag_newer_data">Datos nuevos</string>
+    <string name="map_tag_needs_de">Solo DE</string>
     <string name="game_cannot_load">No se puede cargar esta partida</string>
     <string name="game_delete_save">¿Eliminar la partida guardada \'%1$s\'?</string>
     <string name="game_import_map">Importar mapa…</string>
@@ -497,6 +497,7 @@
     <string name="game_delete_imported_done">Se eliminaron %1$d mapas importados.</string>
     <string name="game_map_problem_unreadable">No es un archivo de mapa válido</string>
     <string name="game_map_problem_information">Falta la información del mapa</string>
+    <string name="game_map_folder_up">Subir un nivel</string>
     <string name="game_save_damaged">La partida guardada está dañada.</string>
     <string name="game_save_other_version">Guardada con otra versión del motor.</string>
     <string name="game_save_other_scripts">Guardada con otros scripts del mapa.</string>
@@ -857,11 +858,8 @@
     <string name="import_fail_io">El proceso se detuvo por un error.</string>
     <string name="import_seconds">%1$d s</string>
     <string name="import_minutes">%1$d min</string>
-    <string name="setup_found_title">Warcraft III encontrado</string>
     <string name="setup_looking">Revisando tu Warcraft III…</string>
     <string name="setup_searching_line">Searching this device</string>
-    <string name="setup_checking_title">Comprobando tu Warcraft III…</string>
-    <string name="setup_checking_line">No se copia nada.</string>
     <string name="setup_title">Configurando Warcraft III</string>
     <string name="setup_step_looking">Buscando Warcraft III</string>
     <string name="setup_step_check">Revisando los archivos del juego</string>

@@ -65,4 +65,38 @@ class ItemPickupChooserTest {
 		assertEquals(0, ItemPickupChooser.choose(STR, Arrays.asList(farHero)));
 		assertEquals(1, ItemPickupChooser.choose(STR, Arrays.asList(farHero, nearHero)));
 	}
+
+	private static Candidate stacking(final CPrimaryAttribute attribute, final double distance) {
+		return new Candidate(true, attribute, true, true, distance * distance);
+	}
+
+	@Test
+	void aHeroHoldingTheSameTypeWithRoomInItsStackTakesAConsumableOverANearerHero() {
+		final java.util.List<Candidate> group = Arrays.asList(hero(CPrimaryAttribute.AGILITY, 100),
+				stacking(CPrimaryAttribute.STRENGTH, 900));
+		assertEquals(1, ItemPickupChooser.choose(NONE, group));
+		assertEquals(1, ItemPickupChooser.choose(NONE, Arrays.asList(stacking(CPrimaryAttribute.AGILITY, 900),
+				stacking(CPrimaryAttribute.STRENGTH, 100))));
+	}
+
+	@Test
+	void anItemThatRaisesAnAttributeStillGoesToTheHeroItSuitsBeforeAStackingHero() {
+		final java.util.List<Candidate> group = Arrays.asList(hero(CPrimaryAttribute.STRENGTH, 900),
+				stacking(CPrimaryAttribute.AGILITY, 100));
+		assertEquals(0, ItemPickupChooser.choose(STR, group));
+	}
+
+	@Test
+	void aHeroWithoutRoomNeverTakesItEvenWhenItsStackIsFull() {
+		final Candidate stackedFull = new Candidate(true, CPrimaryAttribute.STRENGTH, false, true, 1);
+		assertEquals(1, ItemPickupChooser.choose(NONE,
+				Arrays.asList(stackedFull, hero(CPrimaryAttribute.AGILITY, 900))));
+	}
+
+	@Test
+	void aNonHeroThatStacksStillComesAfterAnyHeroWithRoom() {
+		final Candidate footman = new Candidate(false, null, true, true, 1);
+		assertEquals(1, ItemPickupChooser.choose(NONE,
+				Arrays.asList(footman, hero(CPrimaryAttribute.AGILITY, 900))));
+	}
 }

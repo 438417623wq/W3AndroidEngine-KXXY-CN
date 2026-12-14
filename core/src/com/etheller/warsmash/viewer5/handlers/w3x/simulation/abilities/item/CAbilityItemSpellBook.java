@@ -10,9 +10,12 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.AbstractCAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.menu.CAbilityMenu;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.CAbilitySpellBase;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.CAbilityType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.definitions.impl.AbilityFields;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.AbilityActivationReceiver;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.CommandStringErrorKeys;
 
 /**
  * Spell Book: while the unit carries it (or has the ability), the spells of the list (Data A) are on a menu button
@@ -44,6 +47,23 @@ public class CAbilityItemSpellBook extends AbstractCAbilityItemInstantUse implem
 	@Override
 	public int getBaseOrderId() {
 		return OrderIds.itemspellbook;
+	}
+
+	// Measured on 1.29: a script's order to use the book is refused while the unit has not the mana for the cheapest spell in it.
+	@Override
+	protected void innerCheckCanUse(final CSimulation game, final CUnit unit, final int playerIndex, final int orderId,
+			final AbilityActivationReceiver receiver) {
+		int cheapest = Integer.MAX_VALUE;
+		for (final CAbility spell : this.spells) {
+			if (spell instanceof CAbilitySpellBase) {
+				cheapest = Math.min(cheapest, ((CAbilitySpellBase) spell).getManaCost());
+			}
+		}
+		if (isCarriedUse() && (cheapest != Integer.MAX_VALUE) && (unit.getMana() < cheapest)) {
+			receiver.activationCheckFailed(CommandStringErrorKeys.NOT_ENOUGH_MANA);
+			return;
+		}
+		super.innerCheckCanUse(game, unit, playerIndex, orderId, receiver);
 	}
 
 	@Override

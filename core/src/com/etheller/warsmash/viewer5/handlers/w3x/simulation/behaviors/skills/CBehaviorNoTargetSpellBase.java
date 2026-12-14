@@ -1,5 +1,6 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.skills;
 
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.AnimationTokens.PrimaryTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.SequenceUtils;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CReleaseCheats;
@@ -62,7 +63,7 @@ public class CBehaviorNoTargetSpellBase implements CBehavior {
 			this.castStartTick = simulation.getGameTurnTick();
 			this.unit.getUnitAnimationListener().playAnimation(true, this.ability.getCastingPrimaryTag(),
 					this.ability.getCastingSecondaryTags(), 1.0f, true);
-			if (!this.castEventsFired) {
+			if (!this.castEventsFired && this.ability.firesSpellEvents()) {
 				this.castEventsFired = true;
 				final CBehavior prevBeh = this.unit.getCurrentBehavior();
 				this.unit.fireSpellEvents(simulation, JassGameEventsWar3.EVENT_UNIT_SPELL_CHANNEL, this.ability, null);
@@ -132,7 +133,9 @@ public class CBehaviorNoTargetSpellBase implements CBehavior {
 			}
 			this.unit.beginCooldown(simulation, this.ability.getCooldownKey(), this.ability.getCooldown());
 			// 1.29: the effect event still sees the mana from before the cast; the cost is paid after it.
-			this.unit.fireSpellEvents(simulation, JassGameEventsWar3.EVENT_UNIT_SPELL_EFFECT, this.ability, null);
+			if (this.ability.firesSpellEvents()) {
+				this.unit.fireSpellEvents(simulation, JassGameEventsWar3.EVENT_UNIT_SPELL_EFFECT, this.ability, null);
+			}
 			this.unit.setMana(Math.max(0, this.unit.getMana() - manaCost));
 			this.channeling = this.ability.doEffect(simulation, this.unit, null);
 			// 1.29: a spell without a target takes its Effectart on the caster, the caster being its target.
@@ -200,6 +203,11 @@ public class CBehaviorNoTargetSpellBase implements CBehavior {
 	}
 
 	public CAbilitySpellBase getAbility() {
+		return this.ability;
+	}
+
+	@Override
+	public CAbility getCastAbility() {
 		return this.ability;
 	}
 

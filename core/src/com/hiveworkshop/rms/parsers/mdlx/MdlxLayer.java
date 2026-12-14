@@ -338,6 +338,8 @@ public class MdlxLayer extends MdlxAnimatedObject {
 		final MdlxLayer layer = new MdlxLayer();
 		layer.filterMode = this.filterMode;
 		layer.flags = this.flags;
+		// a layer written without a texture list (a file of a newer version in the older layout) keeps its own id
+		layer.textureId = this.textureId;
 		layer.textureAnimationId = this.textureAnimationId;
 		layer.coordId = this.coordId;
 		layer.alpha = this.alpha;

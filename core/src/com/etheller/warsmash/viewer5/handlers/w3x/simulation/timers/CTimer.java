@@ -27,6 +27,16 @@ public abstract class CTimer {
 	private float pausedRemaining;
 	private int resumedFiresLeft;
 	private int generation;
+	private byte queueState;
+
+	/** Where the simulation keeps this timer: {@link CSimulation#TIMER_NOT_QUEUED} and its siblings; set only by it. */
+	public byte getQueueState() {
+		return this.queueState;
+	}
+
+	public void setQueueState(final byte queueState) {
+		this.queueState = queueState;
+	}
 
 	public void setTimeoutTime(final float timeoutTime) {
 		this.timeoutTime = timeoutTime;

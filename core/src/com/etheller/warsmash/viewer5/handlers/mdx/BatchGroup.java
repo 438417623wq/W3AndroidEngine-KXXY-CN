@@ -84,7 +84,7 @@ public class BatchGroup extends GenericGroup {
 			final int layerIndex = batch.layer.index;
 			if ((instance.geosetColors[batch.geoset.index][3] > 0.01) && (instance.layerAlphas[layerIndex] > 0.01)
 					&& !(instance.teamGlowHidden
-							&& (replaceables.get(Math.max(0, instance.layerTextures[layerIndex])) == 2))) {
+							&& (replaceables.get(instance.layerTextures[layerIndex]) == 2))) {
 				return true;
 			}
 		}
@@ -228,12 +228,12 @@ public class BatchGroup extends GenericGroup {
 						lastUnfogged = unfogged;
 					}
 
-					final int diffuseId = Math.max(0, instance.layerTextures[diffuseLayer.index]);
-					final int normalsId = Math.max(0, instance.layerTextures[normalsLayer.index]);
-					final int ormId = Math.max(0, instance.layerTextures[ormLayer.index]);
-					final int emissiveId = Math.max(0, instance.layerTextures[emissiveLayer.index]);
-					final int teamColorId = Math.max(0, instance.layerTextures[teamColorLayer.index]);
-					final int environmentMapId = Math.max(0, instance.layerTextures[environmentMapLayer.index]);
+					final int diffuseId = instance.layerTextures[diffuseLayer.index];
+					final int normalsId = instance.layerTextures[normalsLayer.index];
+					final int ormId = instance.layerTextures[ormLayer.index];
+					final int emissiveId = instance.layerTextures[emissiveLayer.index];
+					final int teamColorId = instance.layerTextures[teamColorLayer.index];
+					final int environmentMapId = instance.layerTextures[environmentMapLayer.index];
 
 					final Texture diffuseTexture;
 					final Texture normalsTexture;
@@ -342,13 +342,13 @@ public class BatchGroup extends GenericGroup {
 				final float layerAlpha = instance.layerAlphas[layerIndex];
 
 				if ((geosetColor[3] > 0.01) && (layerAlpha > 0.01) && !(instance.teamGlowHidden
-						&& (replaceables.get(Math.max(0, instance.layerTextures[layerIndex])) == 2))) {
+						&& (replaceables.get(instance.layerTextures[layerIndex]) == 2))) {
 					// BELOW: I updated it to "Math.max(0," because MDL and MDX parser for PRSCMOD
 					// menu screen behaved differently,
 					// the MDL case was getting "no data" for default value when unanimated, and "no
 					// data" resolved to -1,
 					// whereas MDX binary contained an "unused" 0 value.
-					final int layerTexture = Math.max(0, instance.layerTextures[layerIndex]);
+					final int layerTexture = instance.layerTextures[layerIndex];
 					final float[] uvAnim = instance.uvAnims[layerIndex];
 
 					shader.setUniform4fv(locations.geosetColor, geosetColor, 0, geosetColor.length);
@@ -520,7 +520,7 @@ public class BatchGroup extends GenericGroup {
 		final MdxModel model = this.model;
 		final List<Texture> textures = model.getTextures();
 		final List<Integer> replaceables = model.replaceables;
-		final int textureId = Math.max(0, instance.layerTextures[layer.index]);
+		final int textureId = instance.layerTextures[layer.index];
 		final Integer replaceable = replaceables.get(textureId);
 		Texture texture = null;
 		if ((replaceable > 0) && (replaceable < WarsmashConstants.REPLACEABLE_TEXTURE_LIMIT)) {

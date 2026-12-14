@@ -1,10 +1,10 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation;
 
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 import java.util.List;
 import com.badlogic.gdx.math.Rectangle;
 import com.etheller.warsmash.parsers.jass.scope.CommonTriggerExecutionScope;
 import com.etheller.warsmash.util.War3ID;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrder;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CMapControl;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
@@ -88,7 +88,7 @@ final class CUnitOwnership {
 		newPlayer.setUnitFoodMade(self, foodMade);
 		if (alive) {
 			// 1.29 (unit-change-owner): the unit is idle at once, GetUnitCurrentOrder reads 0 and not stop.
-			self.order(simulation, (COrder) null, false);
+			self.orderIdleByEngine(simulation);
 		}
 		CUnitEvents.fireChangeOwnerEvents(self, simulation, previousPlayer, newPlayer);
 	}
@@ -98,6 +98,7 @@ final class CUnitOwnership {
 	 * and a player can order it like any unit of its own.
 	 */
 	private static void releaseCreep(final CUnit self, final CSimulation simulation) {
+		SimThreadGuard.assertSim();
 		CUnitUpdate.wakeFromNaturalSleep(self, simulation);
 		self.aggro.guarding = false;
 		self.aggro.guardReturn = CUnit.GUARD_RETURN_NONE;
@@ -167,5 +168,6 @@ final class CUnitOwnership {
 			}
 		}
 		owner.fireUnitRescuedEvents(self, rescuer[0]);
-	}
+	}
+
 }

@@ -160,8 +160,6 @@
     <string name="data_folder_import_language">%1$s · langue %2$s · %3$s fichiers · %4$s</string>
     <string name="options_files_unreadable">%1$s · %2$d illisibles</string>
     <string name="shortcut_game_data">Données du jeu</string>
-    <string name="launcher_preparing">Préparation</string>
-    <string name="launcher_art">Visuels du lanceur · %1$d / %2$d</string>
     <string name="launcher_reading">Lecture des données du jeu…</string>
     <string name="launcher_failed">Les visuels du lanceur n\'ont pas pu être préparés : %1$s</string>
     <string name="launcher_other_source">Choisir une autre source</string>
@@ -470,6 +468,7 @@ Android n\'installera pas la version officielle par-dessus cette copie, car elle
     <string name="map_issue_no_single_player">Cette carte ne prend pas en charge le mode solo.</string>
     <string name="map_issue_old_script">Cette carte utilise des astuces de script d\'anciennes versions de Warcraft III (1.26-1.28) et ne peut pas être lancée.</string>
     <string name="map_issue_newer_data">Cette carte nécessite des données de jeu plus récentes : son script appelle des fonctions absentes de ces fichiers.</string>
+    <string name="map_issue_needs_de">Cette carte est faite uniquement pour les graphismes DE, et les données du jeu n’ont pas de graphismes DE.</string>
     <string name="map_tag_lua">Script Lua</string>
     <string name="map_tag_no_script">Sans script</string>
     <string name="map_tag_protected">Protégée</string>
@@ -478,6 +477,7 @@ Android n\'installera pas la version officielle par-dessus cette copie, car elle
     <string name="map_tag_no_single_player">Multijoueur uniquement</string>
     <string name="map_tag_old_script">Script ancien</string>
     <string name="map_tag_newer_data">Données récentes</string>
+    <string name="map_tag_needs_de">DE uniquement</string>
     <string name="game_cannot_load">Impossible de charger cette partie</string>
     <string name="game_delete_save">Supprimer la partie sauvegardée \'%1$s\' ?</string>
     <string name="game_import_map">Importer une carte…</string>
@@ -499,6 +499,7 @@ Android n\'installera pas la version officielle par-dessus cette copie, car elle
     <string name="game_delete_imported_done">%1$d cartes importées ont été supprimées.</string>
     <string name="game_map_problem_unreadable">Fichier de carte non valide</string>
     <string name="game_map_problem_information">Informations de la carte manquantes</string>
+    <string name="game_map_folder_up">Dossier parent</string>
     <string name="game_save_damaged">La partie sauvegardée est endommagée.</string>
     <string name="game_save_other_version">Sauvegardée par une autre version du moteur.</string>
     <string name="game_save_other_scripts">Sauvegardée avec d\'autres scripts de carte.</string>
@@ -859,11 +860,8 @@ Android n\'installera pas la version officielle par-dessus cette copie, car elle
     <string name="import_fail_io">La création s\'est arrêtée sur une erreur.</string>
     <string name="import_seconds">%1$d s</string>
     <string name="import_minutes">%1$d min</string>
-    <string name="setup_found_title">Warcraft III trouvé</string>
     <string name="setup_looking">Examen de votre Warcraft III…</string>
     <string name="setup_searching_line">Searching this device</string>
-    <string name="setup_checking_title">Vérification de votre Warcraft III…</string>
-    <string name="setup_checking_line">Rien n\'est copié.</string>
     <string name="setup_title">Configuration de Warcraft III</string>
     <string name="setup_step_looking">Recherche de Warcraft III</string>
     <string name="setup_step_check">Vérification des fichiers du jeu</string>

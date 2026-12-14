@@ -31,9 +31,27 @@ class MapGameVersionTest {
 	}
 
 	@Test
+	void aNewerDataSetNamedByTheMapIsPlayed() {
+		assertEquals(2, WarsmashConstants.mapGameVersion("Maps/Scenario/(1)Custom.w3x", 2,
+				false, 1));
+		assertEquals(2, WarsmashConstants.mapGameVersion("Campaign/Custom/Mission01.w3x", 2, true, 1));
+		assertEquals(1, WarsmashConstants.mapGameVersion("Maps/(2)BootyBay.w3x", 1, false, 1));
+		assertEquals(2, WarsmashConstants.mapGameVersion("Maps/(1)Custom.w3x", 4294967295L, false, 1));
+		assertEquals(0, WarsmashConstants.mapGameVersion("Maps/(1)Custom.w3x", 1, false, 0));
+	}
+
+	@Test
 	void theFlagNotTheFolderDecides() {
 		assertEquals(WarsmashConstants.GAME_VERSION,
 				WarsmashConstants.mapGameVersion("Maps/Campaign/Human01.w3m", -1, false));
 		assertEquals(0, WarsmashConstants.mapGameVersion("Downloads/Custom.w3m", -1, true));
+	}
+
+	@Test
+	void reignOfChaosMapByFormatOrByDataSet() {
+		assertEquals(true, WarsmashConstants.isReignOfChaosMap(18, 1));
+		assertEquals(true, WarsmashConstants.isReignOfChaosMap(39, 0));
+		assertEquals(false, WarsmashConstants.isReignOfChaosMap(25, 1));
+		assertEquals(false, WarsmashConstants.isReignOfChaosMap(39, 2));
 	}
 }

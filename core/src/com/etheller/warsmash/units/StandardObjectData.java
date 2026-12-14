@@ -580,6 +580,16 @@ public class StandardObjectData {
 			return this.tables;
 		}
 
+		/**
+		 * Packs the fields of all objects for reading. The tables of the game's data are some twenty megabytes of
+		 * hash slots a quarter to two thirds empty; a field set later makes its object's table a hash table again.
+		 */
+		public void compactFields() {
+			for (final DataTable table : this.tables) {
+				table.compactFields();
+			}
+		}
+
 		public void setTables(final List<DataTable> tables) {
 			this.tables = tables;
 		}

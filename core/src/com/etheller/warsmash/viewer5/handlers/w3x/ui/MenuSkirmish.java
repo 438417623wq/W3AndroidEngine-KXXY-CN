@@ -54,7 +54,7 @@ final class MenuSkirmish {
 	private GlueTextButtonFrame mapInfoButton;
 	private GlueTextButtonFrame advancedOptionsButton;
 	private AdvancedOptionsPane skirmishAdvancedOptionsPane;
-	private int randomStartLocationCount;
+	private int[] randomStartSlots = new int[0];
 	private MapInfoPane skirmishMapInfoPane;
 	private MapListContainer skirmishMapList;
 	private PlayerSlotPaneListenerImplementation skirmishSlotListener;
@@ -188,7 +188,7 @@ final class MenuSkirmish {
 				}
 			}
 		}
-		this.randomStartLocationCount = MenuMapStart.prepareMeleeLobby(war3MapConfig, mapInfo);
+		this.randomStartSlots = MenuMapStart.prepareMeleeLobby(war3MapConfig, mapInfo);
 		this.skirmishMapInfoPane.setMap(rootFrame, this.menu.uiViewport, map, mapInfo, war3MapConfig);
 		this.skirmishSlotListener = new PlayerSlotPaneListenerImplementation(teamSetupPane, war3MapConfig, mapInfo,
 				rootFrame, this.menu.uiViewport);
@@ -229,7 +229,7 @@ final class MenuSkirmish {
 							.getDecoratedString(MenuLoadingScreen.getComputerSlotKey(configPlayer.getAIDifficulty())));
 				}
 			}
-			MenuMapStart.shuffleStartLocations(currentMapConfig, this.randomStartLocationCount);
+			MenuMapStart.shuffleStartLocations(currentMapConfig, this.randomStartSlots);
 			final BeginGameInformation beginGameInformation = new BeginGameInformation();
 			this.menu.beginGameInformation = beginGameInformation;
 			beginGameInformation.gameMapLookup = new CurrentNetGameMapLookupPath(selectedItem);

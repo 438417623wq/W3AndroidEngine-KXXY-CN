@@ -9,9 +9,9 @@ import static com.etheller.warsmash.launcher.CustomGame.SLOT_TYPES;
 import static com.etheller.warsmash.launcher.CustomGame.SLOT_YOU;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_LAUNCH_RACE;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MAP;
+import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MAP_FOLDER;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_OPTIONS;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import android.view.Gravity;
@@ -25,6 +25,7 @@ import android.widget.TextView;
 import com.etheller.warsmash.launcher.CampaignChoice;
 import com.etheller.warsmash.launcher.CustomGame;
 import com.etheller.warsmash.launcher.LauncherBoard;
+import com.etheller.warsmash.launcher.MapFolders;
 import com.etheller.warsmash.launcher.MapIssue;
 import com.etheller.warsmash.launcher.MapListCache;
 import com.etheller.warsmash.launcher.MapSections;
@@ -36,6 +37,11 @@ final class CustomGamePage extends LauncherViews {
 	private GameCatalog.MapDetails mapDetails;
 	/** The custom game's choices for the shown map. */
 	private final CustomGame lobby = new CustomGame();
+
+	/** The rows of the map list below the import row, made again when another folder is opened. */
+	private LinearLayout folderList;
+	private float listRowW;
+	private float listRowH;
 
 	private FrameLayout customRight;
 	/** The tablet's Start game; on the phone Play stands in the map's frame and is made with it. */
@@ -85,38 +91,14 @@ final class CustomGamePage extends LauncherViews {
 		final String chosen = chosenMap();
 		rows.addView(importRow(rowW, rowH), new LinearLayout.LayoutParams(MATCH, px(rowH)));
 		final List<MapListCache.Skipped> skipped = this.activity.catalog.skippedMaps();
-		final List<View> mapRows = new ArrayList<>();
-		View chosenRow = null;
-		// As in the engine menu: a heading for every folder, its maps, then the files of it that are not maps.
-		for (final MapSections.Line line : MapSections.lines(this.maps, skipped)) {
-			if (line.heading != null) {
-				rows.addView(headingRow(line.heading, rowH), new LinearLayout.LayoutParams(MATCH, px(rowH * 0.6f)));
-			}
-			else if (line.skipped != null) {
-				rows.addView(skippedRow(line.skipped, rowW, rowH), new LinearLayout.LayoutParams(MATCH, px(rowH)));
-			}
-			else {
-				final GameCatalog.MapEntry entry = line.map;
-				final View row = mapRow(entry, rowW, rowH);
-				onTap(row, false, v -> {
-					for (final View other : mapRows) {
-						markRow(other, other == v);
-					}
-					this.activity.preferences.edit().putString(KEY_MAP, entry.path).apply();
-					loadMapDetails(entry.path);
-				});
-				markRow(row, entry.path.equals(chosen));
-				if (entry.path.equals(chosen)) {
-					chosenRow = row;
-				}
-				mapRows.add(row);
-				rows.addView(row, new LinearLayout.LayoutParams(MATCH, px(rowH)));
-			}
-		}
-		if (chosenRow != null) {
-			reveal(chosenRow);
-		}
-		else if (this.maps.isEmpty() && skipped.isEmpty()) {
+		final LinearLayout list = new LinearLayout(this.activity);
+		list.setOrientation(LinearLayout.VERTICAL);
+		rows.addView(list, new LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT));
+		this.folderList = list;
+		this.listRowW = rowW;
+		this.listRowH = rowH;
+		fillMapList();
+		if (this.maps.isEmpty() && skipped.isEmpty()) {
 			place(listPanel, text(getString(R.string.game_no_maps), b.body, this.activity.art.text2()), frame, frame,
 					rowW, -1);
 		}
@@ -133,6 +115,30 @@ final class CustomGamePage extends LauncherViews {
 		this.activity.setPage(view, LauncherActivity.PAGE_CUSTOM);
 		if (chosen != null) {
 			loadMapDetails(chosen);
+		}
+	}
+
+	/**
+	 * The open folder of the map list: the way down to it, the way up, its folders, its maps, then the files of it that
+	 * are not maps. The folder is kept for the next visit.
+	 */
+	private void fillMapList() {
+		final String chosen = chosenMap();
+		final View chosenRow = fillFolderList(this.folderList, this.activity.catalog.mapFolders(), KEY_MAP_FOLDER,
+				chosen, this.listRowH, entry -> {
+					final View row = mapRow(entry, this.listRowW, this.listRowH);
+					onTap(row, false, v -> {
+						for (int i = 0; i < this.folderList.getChildCount(); i++) {
+							markRow(this.folderList.getChildAt(i), this.folderList.getChildAt(i) == v);
+						}
+						this.activity.preferences.edit().putString(KEY_MAP, entry.path).apply();
+						loadMapDetails(entry.path);
+					});
+					markRow(row, entry.path.equals(chosenMap()));
+					return row;
+				}, left -> skippedRow(left, this.listRowW, this.listRowH));
+		if (chosenRow != null) {
+			reveal(chosenRow);
 		}
 	}
 

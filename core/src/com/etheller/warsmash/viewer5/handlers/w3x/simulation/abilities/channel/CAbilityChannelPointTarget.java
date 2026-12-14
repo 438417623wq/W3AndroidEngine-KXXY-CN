@@ -5,11 +5,18 @@ import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.CAbilityPointTargetSpellBase;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityPointTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.AbilityTargetCheckReceiver;
 
 /** Channel that targets a point. */
-public class CAbilityChannelPointTarget extends CAbilityPointTargetSpellBase {
+public class CAbilityChannelPointTarget extends CAbilityPointTargetSpellBase implements ChannelAbility {
 	private final ChannelSpell spell = new ChannelSpell();
+
+	@Override
+	public ChannelSpell getChannelSpell() {
+		return this.spell;
+	}
 
 	public CAbilityChannelPointTarget(final int handleId, final War3ID alias) {
 		super(handleId, alias);
@@ -33,6 +40,16 @@ public class CAbilityChannelPointTarget extends CAbilityPointTargetSpellBase {
 		if (!this.spell.isVisible()) {
 			setIconShowing(false);
 		}
+	}
+
+	@Override
+	protected void innerCheckCanTarget(final CSimulation game, final CUnit unit, final int orderId,
+			final AbilityPointTarget target, final AbilityTargetCheckReceiver<AbilityPointTarget> receiver) {
+		if (game.getAbilityData().isChannelPointOrderRefused(this.spell.getBaseOrderId())) {
+			receiver.orderIdNotAccepted();
+			return;
+		}
+		super.innerCheckCanTarget(game, unit, orderId, target, receiver);
 	}
 
 	@Override

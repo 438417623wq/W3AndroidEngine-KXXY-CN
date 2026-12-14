@@ -73,7 +73,7 @@ public class CAbilityItemTownPortal extends CAbilityUnitOrPointTargetSpellBase i
 	}
 
 	private static boolean isOwnTownHall(final CUnit caster, final CUnit unit) {
-		return (unit.getPlayerIndex() == caster.getPlayerIndex()) && !unit.isDead()
+		return (unit.getPlayerIndex() == caster.getPlayerIndex()) && !unit.isDead() && !unit.isRemovalPending()
 				&& unit.getClassifications().contains(CUnitClassification.TOWNHALL)
 				&& !unit.isConstructingOrUpgrading();
 	}
@@ -104,7 +104,7 @@ public class CAbilityItemTownPortal extends CAbilityUnitOrPointTargetSpellBase i
 		CUnit best = null;
 		double bestDistance = Double.MAX_VALUE;
 		// A town hall a script made in the same step is already a destination.
-		for (final CUnit unit : simulation.getUnitsIncludingNew()) {
+		for (final CUnit unit : simulation.viewUnitsIncludingNew()) {
 			if (isOwnTownHall(caster, unit)) {
 				final double distance = unit.distanceSquaredNoCollision(x, y);
 				if (distance < bestDistance) {

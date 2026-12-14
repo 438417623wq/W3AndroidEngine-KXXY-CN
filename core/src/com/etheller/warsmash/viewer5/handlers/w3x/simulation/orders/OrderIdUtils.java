@@ -38,6 +38,59 @@ public class OrderIdUtils {
 		}
 	}
 
+	// Measured on 1.29: scripts know an order name (OrderId, the order natives) only for ids outside these ranges;
+	// item, upgrade and several unit orders have an id but no name.
+	private static final int[] SCRIPT_UNNAMED_IDS = {
+		851974, 851979, 851982, 851982, 851987, 851987, 851989, 851989,
+		851991, 851992, 852002, 852014, 852016, 852016, 852019, 852019,
+		852027, 852038, 852045, 852045, 852051, 852052, 852058, 852059,
+		852061, 852062, 852070, 852070, 852078, 852078, 852084, 852085,
+		852088, 852088, 852098, 852098, 852112, 852112, 852115, 852118,
+		852120, 852120, 852124, 852124, 852141, 852141, 852152, 852154,
+		852167, 852170, 852172, 852172, 852193, 852194, 852208, 852208,
+		852236, 852236, 852251, 852251, 852257, 852457, 852460, 852465,
+		852468, 852468, 852471, 852472, 852475, 852477, 852492, 852492,
+		852498, 852498, 852510, 852510, 852518, 852519, 852530, 852530,
+		852535, 852535, 852537, 852538, 852557, 852559, 852567, 852567,
+		852575, 852575, 852582, 852582, 852584, 852584, 852606, 852629,
+		852631, 852650, 852653, 852655, 852659, 852661, 852666, 852666,
+		852673, 852214008 };
+	// Measured on 1.29: OrderId2String gives null for the ids of these ranges.
+	private static final int[] SCRIPT_NO_STRING_IDS = {
+		851976, 851976, 852002, 852013, 852051, 852052, 852141, 852141,
+		852257, 852279, 852281, 852288, 852471, 852471, 852608, 852616,
+		852618, 852619, 852621, 852625, 852627, 852628, 852674, 852675 };
+
+	private static boolean inRanges(final int[] ranges, final int id) {
+		for (int i = 0; i < ranges.length; i += 2) {
+			if ((id >= ranges[i]) && (id <= ranges[i + 1])) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The last id the 1.29 table has a string for; the ids after it belong to newer games. */
+	public static final int LAST_ORDER_ID_1_29 = 852672;
+
+	/** Whether a script can name the order: the game gives no name for ids like the item orders. */
+	public static boolean hasScriptName(final int orderId) {
+		return !inRanges(SCRIPT_UNNAMED_IDS, orderId);
+	}
+
+	/**
+	 * Whether the name is one of a newer game's: a built-in name with an id past the 1.29 table, which a script can
+	 * use only when the loaded data has an ability that names it (1.29 data has none).
+	 */
+	public static boolean isNewerThan129(final String orderString) {
+		return getOrderId(orderString) > LAST_ORDER_ID_1_29;
+	}
+
+	/** The string OrderId2String gives for a built-in id, null where the game has none. */
+	public static String getScriptString(final int orderId) {
+		return inRanges(SCRIPT_NO_STRING_IDS, orderId) ? null : getStringFromOrderId(orderId);
+	}
+
 	public static int getOrderId(final String orderIdString) {
 		if (orderIdString == null) {
 			return 0;

@@ -16,6 +16,8 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.AbilityTargetC
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.CommandStringErrorKeys;
 
 public class CAbilityCharm extends CAbilityTargetSpellBase {
+	private static final War3ID ITEM_COMMAND = War3ID.fromString("AIco");
+
 	private int maximumCreepLevel;
 
 	public CAbilityCharm(final int handleId, final War3ID alias) {
@@ -29,7 +31,8 @@ public class CAbilityCharm extends CAbilityTargetSpellBase {
 
 	@Override
 	public int getBaseOrderId() {
-		return OrderIds.charm;
+		// Measured: the item version answers only to its own order id, not to "charm".
+		return ITEM_COMMAND.equals(getAlias()) ? OrderIds.itemcommand : OrderIds.charm;
 	}
 
 	@Override

@@ -22,6 +22,7 @@ import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator.FreeTypeFont
 import com.badlogic.gdx.utils.viewport.ExtendViewport;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
+import com.etheller.warsmash.datasources.AssetPathFallback;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.datasources.GameLanguage;
 import com.etheller.warsmash.fdfparser.FrameDefinitionVisitor;
@@ -122,6 +123,12 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 	private final Map<String, UIFrame> nameToFrame = new HashMap<>();
 	/** The frames of one name by the create context the script gave, as a script's own frames of one name differ by it. */
 	private final Map<String, Map<Integer, UIFrame>> namedByContext = new HashMap<>();
+	/**
+	 * How often a frame was registered under a name in a create context, or taken out, for a copy of what a lookup by
+	 * that name and context gave; read by the simulation thread.
+	 */
+	private final Map<String, Integer> nameStamps = new java.util.concurrent.ConcurrentHashMap<>();
+	private Map<String, UIFrame> nameLog;
 	private UIFrame addUnder;
 	private int renderedFrom;
 	private int renderedTo = Integer.MAX_VALUE;
@@ -621,6 +628,7 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 					iterator.remove();
 				}
 			}
+			holder.notifyWatcher();
 		}
 		return taken;
 	}
@@ -711,6 +719,11 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 		this.nameToFrame.remove(childFrame.getName());
 		final Map<Integer, UIFrame> byContext = this.namedByContext.get(childFrame.getName());
 		if (byContext != null) {
+			for (final Map.Entry<Integer, UIFrame> named : byContext.entrySet()) {
+				if (named.getValue() == childFrame) {
+					stampName(childFrame.getName(), named.getKey());
+				}
+			}
 			byContext.values().remove(childFrame);
 			if (byContext.isEmpty()) {
 				this.namedByContext.remove(childFrame.getName());
@@ -1137,6 +1150,8 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 				final String controlPushedBackdropKey = frameDefinition.getString("ControlPushedBackdrop");
 				final String controlDisabledBackdropKey = frameDefinition.getString("ControlDisabledBackdrop");
 				final String controlMouseOverHighlightKey = frameDefinition.getString("ControlMouseOverHighlight");
+				final String controlDisabledPushedBackdropKey = frameDefinition
+						.getString("ControlDisabledPushedBackdrop");
 				final String buttonTextKey = frameDefinition.getString("ButtonText");
 				for (final FrameDefinition childDefinition : frameDefinition.getInnerFrames()) {
 					if (childDefinition.getName().equals(controlBackdropKey)) {
@@ -1162,6 +1177,12 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 								inDecorateFileNames || childDefinition.has("DecorateFileNames"));
 						inflatedChild.setSetAllPoints(true);
 						glueButtonFrame.setControlMouseOverHighlight(inflatedChild);
+					}
+					else if (childDefinition.getName().equals(controlDisabledPushedBackdropKey)) {
+						final UIFrame inflatedChild = inflate(childDefinition, glueButtonFrame, frameDefinition,
+								inDecorateFileNames || childDefinition.has("DecorateFileNames"));
+						inflatedChild.setSetAllPoints(true);
+						glueButtonFrame.setControlDisabledPushedBackdrop(inflatedChild);
 					}
 					else if (childDefinition.getName().equals(buttonTextKey)) {
 						final UIFrame inflatedChild = inflate(childDefinition, glueButtonFrame, frameDefinition,
@@ -1356,6 +1377,8 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 				final String controlPushedBackdropKey = frameDefinition.getString("ControlPushedBackdrop");
 				final String controlDisabledBackdropKey = frameDefinition.getString("ControlDisabledBackdrop");
 				final String controlMouseOverHighlightKey = frameDefinition.getString("ControlMouseOverHighlight");
+				final String controlDisabledPushedBackdropKey = frameDefinition
+						.getString("ControlDisabledPushedBackdrop");
 				for (final FrameDefinition childDefinition : frameDefinition.getInnerFrames()) {
 					if (childDefinition.getName().equals(controlBackdropKey)) {
 						final UIFrame inflatedChild = inflate(childDefinition, glueButtonFrame, frameDefinition,
@@ -1380,6 +1403,12 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 								inDecorateFileNames || childDefinition.has("DecorateFileNames"));
 						inflatedChild.setSetAllPoints(true);
 						glueButtonFrame.setControlMouseOverHighlight(inflatedChild);
+					}
+					else if (childDefinition.getName().equals(controlDisabledPushedBackdropKey)) {
+						final UIFrame inflatedChild = inflate(childDefinition, glueButtonFrame, frameDefinition,
+								inDecorateFileNames || childDefinition.has("DecorateFileNames"));
+						inflatedChild.setSetAllPoints(true);
+						glueButtonFrame.setControlDisabledPushedBackdrop(inflatedChild);
 					}
 				}
 				final EnumSet<ControlStyle> controlStyle = ControlStyle
@@ -2117,6 +2146,37 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 	private void registerName(final String name, final UIFrame frame) {
 		this.nameToFrame.put(name, frame);
 		this.namedByContext.computeIfAbsent(name, key -> new HashMap<>()).put(this.createContext, frame);
+		stampName(name, this.createContext);
+		if (this.nameLog != null) {
+			this.nameLog.put(name, frame);
+		}
+	}
+
+	/** From here until {@link #stopNameLog}, the names given to frames are noted (the last frame of each name). */
+	public void startNameLog() {
+		this.nameLog = new java.util.LinkedHashMap<>();
+	}
+
+	/** The frames named since {@link #startNameLog}, by name. */
+	public Map<String, UIFrame> stopNameLog() {
+		final Map<String, UIFrame> log = this.nameLog;
+		this.nameLog = null;
+		return log;
+	}
+
+	private void stampName(final String name, final int createContext) {
+		if (name != null) {
+			this.nameStamps.merge(createContext + ":" + name, 1, Integer::sum);
+		}
+	}
+
+	/**
+	 * Changes with every frame registered or removed under the name in the create context; a lookup by the name in that
+	 * context gave the same until then.
+	 */
+	public int getNameStamp(final String name, final int createContext) {
+		final Integer stamp = this.nameStamps.get(createContext + ":" + name);
+		return stamp == null ? 0 : stamp;
 	}
 
 	private static boolean isUnplaced(final FrameDefinition frameDefinition) {
@@ -2210,7 +2270,8 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 			final String blp = path.substring(0, path.lastIndexOf('.') == -1 ? path.length() : path.lastIndexOf('.'))
 					+ ".blp";
 			if (!this.dataSource.has(path) && !this.dataSource.has(blp) && !this.dataSource
-					.has(blp.substring(0, blp.length() - 4) + ".dds")) {
+					.has(blp.substring(0, blp.length() - 4) + ".dds")
+					&& (AssetPathFallback.find(this.dataSource, path) == null)) {
 				this.missingTextures.put(path, null);
 			}
 		}

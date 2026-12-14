@@ -21,22 +21,19 @@ import com.badlogic.gdx.utils.viewport.Viewport;
 import com.etheller.warsmash.input.touch.PointerEvent;
 import com.etheller.warsmash.input.touch.TouchHudLayout;
 import com.etheller.warsmash.input.touch.TouchHudLayout.Element;
+import com.etheller.warsmash.input.touch.TouchInputRouter;
+import com.etheller.warsmash.util.LineBreaks;
+import com.etheller.warsmash.util.PerfStats;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.AbilityUI;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.IconUI;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.UnitIconUI;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CGameplayConstants;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ui.ArenaHudModel;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.hero.CAbilityHero;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.inventory.CAbilityInventory;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.data.CAbilityData;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
 import com.etheller.warsmash.units.GameObject;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.GetAbilityByRawcodeVisitor;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.generic.CLevelingAbility;
 
 /**
  * The console of the Hero Arena scheme, which takes the place of the classic one: the minimap in the bottom left
@@ -90,6 +87,7 @@ final class HeroArenaHud implements Disposable {
 	private static final String NUMBER_OVERLAY = "UI\\Widgets\\Console\\Human\\CommandButton\\human-button-lvls-overlay.blp";
 	private static final String ATTACK = "ReplaceableTextures\\CommandButtons\\BTNAttack.blp";
 	private static final String CANCEL = "ReplaceableTextures\\CommandButtons\\BTNCancel.blp";
+	private static final String MORE = "ReplaceableTextures\\CommandButtons\\BTNSpellBookBLS.blp";
 	private static final String TIP_BACKGROUND = "UI\\Widgets\\ToolTips\\Human\\human-tooltip-background.blp";
 	/** The ability code of the Attribute Bonus skill, which gets its own button right of the bars. */
 	private static final String ATTRIBUTE_BONUS_CODE = "Aamk";
@@ -107,7 +105,11 @@ final class HeroArenaHud implements Disposable {
 	/** How much of the icon's picture the round cut takes, so that the icon's own border is left out. */
 	private static final float ICON_USED = 0.44f;
 	private static final int FAN_SEGMENTS = 32;
+	/** How many buttons the more fan holds; a card has twelve places, so this is never reached. */
+	private static final int FAN_MAX = 12;
 	static final long LONG_PRESS_MILLIS = 450;
+	/** A second tap on a minion button this soon after the first sends its minions back to the hero. */
+	static final long DOUBLE_TAP_MILLIS = 320;
 	static final long ATTACK_FLASH_MILLIS = 450;
 	private static final float SLOP_DP = 10;
 	private static final Color GOLD = new Color(1f, 0.83f, 0.07f, 1f);
@@ -117,7 +119,7 @@ final class HeroArenaHud implements Disposable {
 
 	/** What a finger pressed on the console. */
 	enum Part {
-		NONE, ATTACK, ABILITY, ATTRIBUTE, ITEM, BUFF, PORTRAIT, WINDOW, GRID, ROW, MINION
+		NONE, ATTACK, DENY, ABILITY, ATTRIBUTE, ITEM, BUFF, PORTRAIT, WINDOW, GRID, ROW, MINION, FAN
 	}
 
 	/** One round button on the right: a spell of the hero, or a command of another unit. */
@@ -126,6 +128,8 @@ final class HeroArenaHud implements Disposable {
 		Texture texture;
 		/** The skill as the hero's list has it, null for a command that is no skill. */
 		War3ID skill;
+		/** The button that opens the fan of the buttons that did not fit the arcs. */
+		boolean more;
 		int abilityHandleId;
 		int orderId;
 		int level;
@@ -148,6 +152,7 @@ final class HeroArenaHud implements Disposable {
 			this.shown = false;
 			this.texture = null;
 			this.skill = null;
+			this.more = false;
 			this.abilityHandleId = 0;
 			this.orderId = 0;
 			this.level = 0;
@@ -166,6 +171,29 @@ final class HeroArenaHud implements Disposable {
 			this.levelText = null;
 		}
 
+		void copyFrom(final Slot other) {
+			this.shown = other.shown;
+			this.texture = other.texture;
+			this.skill = other.skill;
+			this.more = other.more;
+			this.abilityHandleId = other.abilityHandleId;
+			this.orderId = other.orderId;
+			this.level = other.level;
+			this.maxLevel = other.maxLevel;
+			this.learnable = other.learnable;
+			this.usable = other.usable;
+			this.active = other.active;
+			this.autoCast = other.autoCast;
+			this.notEnoughMana = other.notEnoughMana;
+			this.cooldownEndMillis = other.cooldownEndMillis;
+			this.cooldownMax = other.cooldownMax;
+			this.tip = other.tip;
+			this.uberTip = other.uberTip;
+			this.learnTip = other.learnTip;
+			this.learnUberTip = other.learnUberTip;
+			this.levelText = other.levelText;
+		}
+
 		float cooldownLeft(final long now) {
 			if ((this.cooldownEndMillis <= now) || (this.cooldownMax <= 0)) {
 				return 0;
@@ -181,8 +209,17 @@ final class HeroArenaHud implements Disposable {
 	private final float[] placedDesign = new float[4];
 	private final float[] placedPixels = new float[4];
 	private final Slot attackSlot = new Slot();
+	/** The small Deny button beside Attack, shown with the hero's Attack button. */
+	private final Slot denySlot = new Slot();
 	private final Slot attributeSlot = new Slot();
 	private final Slot[] slots = new Slot[ArenaHudLayout.ABILITY_SLOTS];
+	/** The buttons past the arcs, which the last arc button ("more") opens as a fan. */
+	private final Slot[] fanSlots = new Slot[FAN_MAX];
+	private final float[][] fanCircles = new float[FAN_MAX][3];
+	private int fanCount;
+	private boolean fanOpen;
+	private Texture moreIcon;
+	private final List<CommandCardIcon> skillIcons = new java.util.ArrayList<>();
 	/** The buttons of minions no skill made, and the unit type each stands for. */
 	private final Slot[] minionSlots = new Slot[ArenaHudLayout.MINION_SLOTS];
 	private final War3ID[] minionTypes = new War3ID[ArenaHudLayout.MINION_SLOTS];
@@ -190,6 +227,31 @@ final class HeroArenaHud implements Disposable {
 	private final int[] minionCount = new int[ArenaHudLayout.MINION_SLOTS];
 	/** While a finger dragged from a minion's button aims: the skill or the unit type of the group it orders. */
 	private boolean minionAim;
+	/** The chain gesture: a finger from a minion's button over a skill the minions share and on to the target. */
+	private final ArenaChainGesture chain = new ArenaChainGesture();
+	private final ArenaMinions.ChainSkill chainStatus = new ArenaMinions.ChainSkill();
+	private final float[] chainArea = new float[ArenaHudLayout.ABILITY_SLOTS];
+	private final float[] chainGround = new float[2];
+	private final int[] chainKind = new int[1];
+	/** Whether the gesture shows its skills: some skill of the hero is one the minions of the button have too. */
+	private boolean chainOn;
+	private long chainRefreshMillis;
+	private ArenaChainGesture.Over chainOver = ArenaChainGesture.Over.SOURCE;
+	private int chainOverSkill = -1;
+	/** What the chosen skill found under the finger when it last moved: whether a unit, where it stands, how many take it. */
+	private boolean chainUnitFound;
+	private float chainUnitX;
+	private float chainUnitY;
+	private boolean chainUnitAllied;
+	private int chainTaken;
+	/** The skill button the chain gesture is over, drawn lit, and the one the minions cannot cast now, drawn grey. */
+	private Slot chainHot;
+	private Slot chainGrey;
+	/** The minion button tapped last (a part and an index as one number) and when; -1 for none. */
+	private int lastMinionTap = -1;
+	private long lastMinionTapMillis;
+	/** A tap on a minion button of a unit type that waits to see whether a second tap follows; -1 for none. */
+	private int pendingSelect = -1;
 	private War3ID aimSkill;
 	private War3ID aimType;
 	private final float[] fan = new float[FAN_SEGMENTS * 20];
@@ -241,7 +303,16 @@ final class HeroArenaHud implements Disposable {
 	private boolean loaded;
 
 	// What the slots were last built for; they are built again only when one of these changes.
-	private CUnit builtUnit;
+	private int builtUnit;
+	/** The handle of the hero's own ability that skills are learned through, as the last build saw it. */
+	private int heroAbility;
+	/** Where each skill's button stood on the card when its own ability was there, by raw code: a swap keeps the place. */
+	private final java.util.Map<Integer, Integer> skillCardPlace = new java.util.HashMap<>();
+	/** The order each skill's card button gave when its own ability was on the card: a form of the skill keeps it. */
+	private final java.util.Map<Integer, Integer> skillCardOrder = new java.util.HashMap<>();
+	private int skillCardPlaceUnit;
+	/** What the frame being drawn says of the simulation; read on the render thread only. */
+	private ArenaHudModel model;
 	private int builtCardVersion = -1;
 	private int builtSkillPoints = -1;
 	private int builtHeroLevel = -1;
@@ -276,6 +347,9 @@ final class HeroArenaHud implements Disposable {
 		this.ui = ui;
 		for (int i = 0; i < this.slots.length; i++) {
 			this.slots[i] = new Slot();
+		}
+		for (int i = 0; i < this.fanSlots.length; i++) {
+			this.fanSlots[i] = new Slot();
 		}
 		for (int i = 0; i < this.minionSlots.length; i++) {
 			this.minionSlots[i] = new Slot();
@@ -317,6 +391,7 @@ final class HeroArenaHud implements Disposable {
 		this.disc.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
 		discMap.dispose();
 		this.plus = plusTexture();
+		this.denySlot.texture = prohibitionTexture();
 		this.ring = texture(RING);
 		this.glow = texture(GLOW);
 		this.portraitFrame = texture(PORTRAIT_FRAME);
@@ -338,6 +413,7 @@ final class HeroArenaHud implements Disposable {
 		this.numberOverlay = texture(NUMBER_OVERLAY);
 		this.attackIcon = texture(ATTACK);
 		this.cancelIcon = texture(CANCEL);
+		this.moreIcon = texture(MORE);
 		this.tipBackground = texture(TIP_BACKGROUND);
 	}
 
@@ -389,6 +465,48 @@ final class HeroArenaHud implements Disposable {
 		return texture;
 	}
 
+	/**
+	 * The Deny button's picture, drawn here: a red ring with a slash from the top left to the bottom right on a dark
+	 * disc, edges smoothed by coverage. The fan shows the middle 88 % of it, so the ring stands inside that.
+	 */
+	private static Texture prohibitionTexture() {
+		final int size = 128;
+		final float middle = (size - 1) / 2f;
+		final float outer = 50f;
+		final float inner = 38f;
+		final float half = 6.5f;
+		final Pixmap map = new Pixmap(size, size, Pixmap.Format.RGBA8888);
+		map.setBlending(Pixmap.Blending.None);
+		for (int y = 0; y < size; y++) {
+			for (int x = 0; x < size; x++) {
+				final float dx = x - middle;
+				final float dy = y - middle;
+				final float distance = (float) Math.sqrt((dx * dx) + (dy * dy));
+				// The slash runs along dx = dy (down to the right on screen, as y grows downward).
+				final float across = Math.abs(dx - dy) / (float) Math.sqrt(2);
+				final float ring = Math.min(coverage(outer - distance), coverage(distance - inner));
+				final float slash = Math.min(coverage(half - across), coverage(outer - distance + 1.5f));
+				final float red = Math.max(ring, slash);
+				final float disc = coverage(63f - distance);
+				// Dark under the red, so the ring and slash read on any ground.
+				final float r = (0.1f * (1 - red)) + (0.9f * red);
+				final float g = (0.08f * (1 - red)) + (0.1f * red);
+				final float b = (0.08f * (1 - red)) + (0.08f * red);
+				map.setColor(r, g, b, disc);
+				map.drawPixel(x, y);
+			}
+		}
+		final Texture texture = new Texture(map);
+		texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+		map.dispose();
+		return texture;
+	}
+
+	/** How much of a pixel lies on the positive side of an edge this many pixels away from its middle. */
+	private static float coverage(final float signedDistance) {
+		return Math.max(0f, Math.min(1f, signedDistance + 0.5f));
+	}
+
 	Texture disc() {
 		load();
 		return this.disc;
@@ -416,6 +534,9 @@ final class HeroArenaHud implements Disposable {
 			this.white.dispose();
 			this.disc.dispose();
 			this.plus.dispose();
+			if (this.denySlot.texture != null) {
+				this.denySlot.texture.dispose();
+			}
 		}
 		disposeFonts();
 		this.window.dispose();
@@ -563,18 +684,19 @@ final class HeroArenaHud implements Disposable {
 
 	// ---- building the buttons
 
-	private void build(final CUnit unit, final long now) {
+	private void build(final ArenaHudModel unit, final long now) {
 		final boolean targeting = this.ui.activeCommand != null;
-		final CAbilityHero hero = unit == null ? null : unit.getHeroData();
-		final int skillPoints = hero == null ? -1 : hero.getSkillPoints();
-		final int heroLevel = hero == null ? -1 : hero.getHeroLevel();
+		final boolean hero = (unit != null) && unit.hero;
+		final int skillPoints = hero ? unit.skillPoints : -1;
+		final int heroLevel = hero ? unit.heroLevel : -1;
+		final int unitHandle = unit == null ? 0 : unit.unit;
 		// The card shows only Cancel while a spell is aimed: the buttons keep what they showed before it.
-		if ((unit == this.builtUnit) && (skillPoints == this.builtSkillPoints) && (heroLevel == this.builtHeroLevel)
+		if ((unitHandle == this.builtUnit) && (skillPoints == this.builtSkillPoints) && (heroLevel == this.builtHeroLevel)
 				&& ((this.cardVersion == this.builtCardVersion) || targeting)) {
 			this.builtTargeting = targeting;
 			return;
 		}
-		this.builtUnit = unit;
+		this.builtUnit = unitHandle;
 		this.builtCardVersion = this.cardVersion;
 		this.builtSkillPoints = skillPoints;
 		this.builtHeroLevel = heroLevel;
@@ -584,12 +706,17 @@ final class HeroArenaHud implements Disposable {
 		for (final Slot slot : this.slots) {
 			slot.clear();
 		}
+		for (final Slot slot : this.fanSlots) {
+			slot.clear();
+		}
+		this.fanCount = 0;
+		this.fanOpen = false;
 		this.hasHero = false;
 		this.gridMode = false;
-		if ((unit == null) || !ownedByPlayer(unit)) {
+		if ((unit == null) || !unit.owned) {
 			return;
 		}
-		if (unit.isBuilding() && (unit.getHeroData() == null)) {
+		if (unit.building && !unit.hero) {
 			this.gridMode = true;
 			return;
 		}
@@ -597,39 +724,37 @@ final class HeroArenaHud implements Disposable {
 		if (attack != null) {
 			fromIcon(this.attackSlot, attack, now);
 		}
-		if (hero != null) {
+		if (hero) {
 			this.hasHero = true;
-			buildHero(unit, hero, now);
+			buildHero(unit, now);
 		}
 		else {
 			buildCommands(now);
 		}
 	}
 
-	private boolean ownedByPlayer(final CUnit unit) {
-		return unit.getPlayerIndex() == this.ui.localPlayer.getId();
-	}
-
-	private void buildHero(final CUnit unit, final CAbilityHero hero, final long now) {
-		final CSimulation game = this.ui.war3MapViewer.simulation;
-		final CAbilityData abilityData = game.getAbilityData();
-		final List<War3ID> skills = hero.getCurrentSkills(unit);
+	private void buildHero(final ArenaHudModel unit, final long now) {
+		this.heroAbility = unit.heroAbility;
+		if (this.skillCardPlaceUnit != unit.unit) {
+			this.skillCardPlaceUnit = unit.unit;
+			this.skillCardPlace.clear();
+			this.skillCardOrder.clear();
+		}
 		int next = 0;
-		for (final War3ID skill : skills) {
+		this.skillIcons.clear();
+		for (int k = 0; k < unit.skillCount; k++) {
+			final War3ID skill = unit.skill[k];
 			final AbilityUI abilityUI = this.ui.war3MapViewer.getAbilityDataUI().getUI(skill);
-			final boolean attribute = isAttributeBonus(abilityData, skill);
-			final Slot slot = attribute ? this.attributeSlot : next < this.slots.length ? this.slots[next++] : null;
+			final boolean attribute = unit.skillAttribute[k];
+			final Slot slot = attribute ? this.attributeSlot : cardSlot(next++);
 			if (slot == null) {
 				continue;
 			}
 			slot.shown = true;
 			slot.skill = skill;
-			slot.level = unit.getAbilityLevel(skill);
-			slot.maxLevel = Math.max(1, abilityData.getLevelCount(skill));
-			final int required = abilityData.getEditorData(skill.asStringValue()) == null ? 0
-					: abilityData.getHeroRequiredLevel(game, skill, slot.level);
-			slot.learnable = (hero.getSkillPoints() > 0) && (slot.level < slot.maxLevel)
-					&& (hero.getHeroLevel() >= required) && hero.isIconShowing();
+			slot.level = unit.skillLevel[k];
+			slot.maxLevel = unit.skillMaxLevel[k];
+			slot.learnable = unit.skillLearnable[k];
 			final IconUI onIcon = abilityUI == null ? null : abilityUI.getOnIconUI(Math.max(0, slot.level - 1));
 			final IconUI learnIcon = abilityUI == null ? null : abilityUI.getLearnIconUI();
 			slot.texture = onIcon != null ? onIcon.getIcon() : learnIcon != null ? learnIcon.getIcon() : null;
@@ -642,15 +767,35 @@ final class HeroArenaHud implements Disposable {
 				slot.learnUberTip = learnIcon.getUberTip();
 			}
 			slot.levelText = slot.level > 0 ? slot.level + "/" + slot.maxLevel : null;
-			slot.abilityHandleId = hero.getHandleId();
+			slot.abilityHandleId = unit.heroAbility;
 			if (slot.level > 0) {
-				final CLevelingAbility learned = unit.getAbility(GetAbilityByRawcodeVisitor.getInstance().reset(skill));
-				final CommandCardIcon icon = learned == null ? null : cardIcon(((CAbility) learned).getHandleId(), 0);
+				CommandCardIcon icon = unit.skillAbility[k] == 0 ? null : cardIcon(unit.skillAbility[k], 0);
+				if (icon != null) {
+					this.skillCardPlace.put(skill.getValue(), cardPlace(icon));
+					if (icon.getOrderId() != 0) {
+						this.skillCardOrder.put(skill.getValue(), icon.getOrderId());
+					}
+				}
+				else {
+					// A spell that swaps itself for another (a channel then its throw, a form and its way back) leaves
+					// the card's place to the new ability: the button follows it.
+					icon = swappedIcon(unit, k);
+					if (icon == null) {
+						icon = sameOrderIcon(unit, k);
+					}
+					if (icon == null) {
+						icon = sameArtIcon(unit, slot.texture);
+					}
+					if (icon == null) {
+						icon = followUpIcon(unit, k);
+					}
+				}
 				if (icon != null) {
 					final Texture texture = slot.texture;
 					final String tip = slot.tip;
 					final String uberTip = slot.uberTip;
 					fromIcon(slot, icon, now);
+					this.skillIcons.add(icon);
 					// The card's button is the spell's; the slot keeps the level's own icon when the card has none.
 					if (slot.texture == null) {
 						slot.texture = texture;
@@ -662,6 +807,203 @@ final class HeroArenaHud implements Disposable {
 				}
 			}
 		}
+		next = appendOtherCommands(unit, next, now);
+		settleFan(next);
+	}
+
+	/** The slot of the nth button of the unit: the arcs first, then the fan; null past what the fan holds. */
+	private Slot cardSlot(final int n) {
+		final int last = ArenaHudLayout.ABILITY_SLOTS - 1;
+		if (n < last) {
+			return this.slots[n];
+		}
+		return (n - last) < FAN_MAX ? this.fanSlots[n - last] : null;
+	}
+
+	/**
+	 * The unit has total buttons, the arcs hold ABILITY_SLOTS: with more, the last arc button becomes the "more" button
+	 * and the fan holds every button from that place on; with exactly as many, the button stands in the arc.
+	 */
+	private void settleFan(final int total) {
+		final int last = ArenaHudLayout.ABILITY_SLOTS - 1;
+		this.fanCount = 0;
+		if (total <= last) {
+			this.fanOpen = false;
+			return;
+		}
+		if (total == (last + 1)) {
+			this.slots[last].copyFrom(this.fanSlots[0]);
+			this.fanSlots[0].clear();
+			this.fanOpen = false;
+			return;
+		}
+		this.fanCount = Math.min(FAN_MAX, total - last);
+		final Slot more = this.slots[last];
+		more.clear();
+		more.shown = true;
+		more.more = true;
+		more.texture = this.moreIcon;
+		more.tip = this.ui.rootFrame.smashString("SMASH_ARENA_MORE", "More");
+	}
+
+	/** The fan's buttons in console pixels: arcs round Attack beyond the outer arc, the first above "more". */
+	private void layoutFan() {
+		final float[] attack = this.layout.attack;
+		final float[] more = this.layout.abilities[ArenaHudLayout.ABILITY_SLOTS - 1];
+		final float radius = more[2];
+		final double base = Math.atan2(more[1] - attack[1], more[0] - attack[0]);
+		final double end = Math.toRadians(190);
+		float ring = (float) Math.hypot(more[0] - attack[0], more[1] - attack[1]);
+		int placed = 0;
+		for (int rings = 0; (placed < this.fanCount) && (rings < FAN_MAX); rings++) {
+			ring += radius * 2.2f;
+			final double step = 2 * Math.asin(Math.min(1, (radius * 1.15f) / ring));
+			for (double angle = base; (angle <= (end + 1e-6)) && (placed < this.fanCount); angle += step) {
+				final float[] circle = this.fanCircles[placed++];
+				circle[0] = Math.max(radius, Math.min(this.layout.width - radius,
+						attack[0] + (float) (Math.cos(angle) * ring)));
+				circle[1] = Math.max(radius, Math.min(this.layout.height - radius,
+						attack[1] + (float) (Math.sin(angle) * ring)));
+				circle[2] = radius;
+			}
+		}
+	}
+
+	/**
+	 * The card button with the order the skill's own button gave that no skill owns: the form a morph gives the skill
+	 * is the same spell on another ability, whatever its art and its place on the card.
+	 */
+	private CommandCardIcon sameOrderIcon(final ArenaHudModel unit, final int skillIndex) {
+		final Integer order = this.skillCardOrder.get(unit.skill[skillIndex].getValue());
+		if (order == null) {
+			return null;
+		}
+		for (int row = 0; row < MeleeUI.COMMAND_CARD_HEIGHT; row++) {
+			for (int column = 0; column < MeleeUI.COMMAND_CARD_WIDTH; column++) {
+				final CommandCardIcon icon = this.ui.commandCard[row][column];
+				if (icon.isVisible() && !icon.isMenuButton() && (icon.getTexture() != null)
+						&& (icon.getOrderId() == order) && !skippedCommand(order) && !this.skillIcons.contains(icon)
+						&& !ownedBySkill(unit, icon.getAbilityHandleId())) {
+					return icon;
+				}
+			}
+		}
+		return null;
+	}
+
+	/** The last resort for a form no order ties to the skill: the unowned card button with the skill's art. */
+	private CommandCardIcon sameArtIcon(final ArenaHudModel unit, final Texture texture) {
+		if (texture == null) {
+			return null;
+		}
+		for (int row = 0; row < MeleeUI.COMMAND_CARD_HEIGHT; row++) {
+			for (int column = 0; column < MeleeUI.COMMAND_CARD_WIDTH; column++) {
+				final CommandCardIcon icon = this.ui.commandCard[row][column];
+				if (icon.isVisible() && !icon.isMenuButton() && (icon.getTexture() == texture)
+						&& (icon.getOrderId() != 0) && !skippedCommand(icon.getOrderId())
+						&& !this.skillIcons.contains(icon) && !ownedBySkill(unit, icon.getAbilityHandleId())) {
+					return icon;
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * A spell the map swaps between several forms (one is on the card at a time, none of them the skill's own ability):
+	 * the unowned card button of an ability the unit's list holds right after the skill's, before the next skill's.
+	 */
+	private CommandCardIcon followUpIcon(final ArenaHudModel unit, final int skillIndex) {
+		if (unit.skillAbility[skillIndex] == 0) {
+			return null;
+		}
+		for (int row = 0; row < MeleeUI.COMMAND_CARD_HEIGHT; row++) {
+			for (int column = 0; column < MeleeUI.COMMAND_CARD_WIDTH; column++) {
+				final CommandCardIcon icon = this.ui.commandCard[row][column];
+				final int handle = icon.getAbilityHandleId();
+				if (icon.isVisible() && !icon.isMenuButton() && (icon.getTexture() != null)
+						&& unit.followsSkill(skillIndex, handle) && (icon.getOrderId() != 0) && !skippedCommand(icon.getOrderId())
+						&& !this.skillIcons.contains(icon) && !ownedBySkill(unit, handle)) {
+					return icon;
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * The card's other buttons after the skills: spells a trigger or an item gave the hero and the ones a spell turned
+	 * into, so every ability the hero can cast has a round button. A button a skill's slot already shows is left out.
+	 */
+	private int appendOtherCommands(final ArenaHudModel unit, final int first, final long now) {
+		int next = first;
+		for (int row = 0; row < MeleeUI.COMMAND_CARD_HEIGHT; row++) {
+			for (int column = 0; column < MeleeUI.COMMAND_CARD_WIDTH; column++) {
+				final CommandCardIcon icon = this.ui.commandCard[row][column];
+				if (!icon.isVisible() || icon.isMenuButton() || (icon.getTexture() == null)
+						|| skippedCommand(icon.getOrderId()) || this.skillIcons.contains(icon)
+						|| ownedBySkill(unit, icon.getAbilityHandleId())) {
+					continue;
+				}
+				final Slot slot = cardSlot(next);
+				if (slot == null) {
+					return next;
+				}
+				next++;
+				fromIcon(slot, icon, now);
+				slot.shown = true;
+			}
+		}
+		return next;
+	}
+
+	private static boolean ownedBySkill(final ArenaHudModel unit, final int abilityHandleId) {
+		if (abilityHandleId == 0) {
+			return false;
+		}
+		if (abilityHandleId == unit.heroAbility) {
+			return true;
+		}
+		for (int k = 0; k < unit.skillCount; k++) {
+			if (unit.skillAbility[k] == abilityHandleId) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private int cardPlace(final CommandCardIcon icon) {
+		for (int row = 0; row < MeleeUI.COMMAND_CARD_HEIGHT; row++) {
+			for (int column = 0; column < MeleeUI.COMMAND_CARD_WIDTH; column++) {
+				if (this.ui.commandCard[row][column] == icon) {
+					return (row * MeleeUI.COMMAND_CARD_WIDTH) + column;
+				}
+			}
+		}
+		return -1;
+	}
+
+	/**
+	 * The card button now in the place the skill's own ability had, when that ability is gone from the card and the
+	 * button belongs to no other skill of the hero.
+	 */
+	private CommandCardIcon swappedIcon(final ArenaHudModel unit, final int skillIndex) {
+		final Integer place = this.skillCardPlace.get(unit.skill[skillIndex].getValue());
+		if ((place == null) || (place < 0)) {
+			return null;
+		}
+		final CommandCardIcon icon = this.ui.commandCard[place / MeleeUI.COMMAND_CARD_WIDTH][place
+				% MeleeUI.COMMAND_CARD_WIDTH];
+		if (!icon.isVisible() || icon.isMenuButton() || (icon.getTexture() == null) || (icon.getOrderId() == 0)
+				|| (icon.getOrderId() == OrderIds.cancel) || skippedCommand(icon.getOrderId())) {
+			return null;
+		}
+		for (int k = 0; k < unit.skillCount; k++) {
+			if ((k != skillIndex) && (unit.skillAbility[k] != 0) && (unit.skillAbility[k] == icon.getAbilityHandleId())) {
+				return null;
+			}
+		}
+		return icon;
 	}
 
 	/** A unit that is no hero (a courier, a summon): its commands, without the ones the stick and the taps give. */
@@ -670,7 +1012,7 @@ final class HeroArenaHud implements Disposable {
 		for (int row = 0; row < MeleeUI.COMMAND_CARD_HEIGHT; row++) {
 			for (int column = 0; column < MeleeUI.COMMAND_CARD_WIDTH; column++) {
 				final CommandCardIcon icon = this.ui.commandCard[row][column];
-				if (!icon.isVisible() || (icon.getTexture() == null) || (next >= this.slots.length)) {
+				if (!icon.isVisible() || (icon.getTexture() == null)) {
 					continue;
 				}
 				final int order = icon.getOrderId();
@@ -678,11 +1020,16 @@ final class HeroArenaHud implements Disposable {
 					continue;
 				}
 				// A unit that cannot attack has its first command in the big slot, the rest on the arc.
-				final Slot slot = !this.attackSlot.shown ? this.attackSlot : this.slots[next++];
+				final Slot slot = !this.attackSlot.shown ? this.attackSlot : cardSlot(next++);
+				if (slot == null) {
+					settleFan(next);
+					return;
+				}
 				fromIcon(slot, icon, now);
 				slot.shown = true;
 			}
 		}
+		settleFan(next);
 	}
 
 	/** Whether the big slot holds a command of the card, as for a unit that cannot attack, not the Attack button. */
@@ -739,21 +1086,21 @@ final class HeroArenaHud implements Disposable {
 	// ---- drawing
 
 	/** Under the 3D portrait and over the minimap: the portrait's frame and the minimap's border. */
-	void renderLower(final SpriteBatch batch, final CUnit unit, final com.badlogic.gdx.math.Rectangle mapPicture) {
+	void renderLower(final SpriteBatch batch, final ArenaHudModel unit, final com.badlogic.gdx.math.Rectangle mapPicture) {
 		if (this.window.isModal()) {
 			return;
 		}
 		if (unit != null) {
 			final float[] p = this.layout.portrait;
-			this.minimapRace = frameRace(unit);
+			this.minimapRace = unit.frameRace;
 			if (this.minimapTile != null) {
 				// A square window for the 3D portrait, which a dead hero leaves black: its dimmed icon covers that. The
 				// race's bezel stands round the window.
-				if (unit.isDead()) {
+				if (unit.dead) {
 					fill(batch, p, 0.06f, 0.06f, 0.08f, 1f);
 					renderDeadPortrait(batch, unit, p);
 				}
-				if (!raceFrame(batch, frameRace(unit), p)) {
+				if (!raceFrame(batch, unit.frameRace, p)) {
 					renderBezel(batch, p, 0.7f * this.layout.minimap[2] / (TILE_RIGHT - TILE_LEFT));
 				}
 			}
@@ -855,17 +1202,6 @@ final class HeroArenaHud implements Disposable {
 		bezelPiece(batch, x0, y2, x1, y3, u0, v1, u1, v0);
 		bezelPiece(batch, x1, y2, x2, y3, u1, v1, u2, v0);
 		bezelPiece(batch, x2, y2, x3, y3, u2, v1, u3, v0);
-	}
-
-	/** The race whose frame a unit's portrait and bars wear: its own, else its player's, else Human. */
-	private int frameRace(final CUnit unit) {
-		int playerRace = -1;
-		final com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer player = this.ui.war3MapViewer.simulation
-				.getPlayer(unit.getPlayerIndex());
-		if ((player != null) && (player.getRace() != null)) {
-			playerRace = player.getRace().ordinal();
-		}
-		return ArenaFrameRace.of(unit.getUnitType().getRace(), playerRace);
 	}
 
 	/**
@@ -970,11 +1306,11 @@ final class HeroArenaHud implements Disposable {
 	}
 
 	/** What a dead hero's window shows in place of its portrait model: its icon, dimmed. */
-	private void renderDeadPortrait(final SpriteBatch batch, final CUnit unit, final float[] p) {
-		if (!unit.getTypeId().equals(this.deadIconType)) {
-			this.deadIconType = unit.getTypeId();
+	private void renderDeadPortrait(final SpriteBatch batch, final ArenaHudModel unit, final float[] p) {
+		if (!unit.typeId.equals(this.deadIconType)) {
+			this.deadIconType = unit.typeId;
 			this.deadIcon = null;
-			final War3ID id = unit.getTypeId();
+			final War3ID id = unit.typeId;
 			final GameObject type = this.ui.war3MapViewer.getAllObjectData().getUnits().get(id);
 			if (type != null) {
 				final String art = type.getFieldAsString("Art", 0);
@@ -997,11 +1333,45 @@ final class HeroArenaHud implements Disposable {
 		batch.draw(this.minimapTile, worldX(x0), worldY(y0), worldW(x1 - x0), worldH(y1 - y0), u0, vBottom, u1, vTop);
 	}
 
-	void render(final SpriteBatch batch, final CUnit unit, final long now) {
+	/**
+	 * The shop window looks its wares up in the simulation when the selection or the command card changed or the hero's
+	 * items did, with the steps held; it is drawn from what it found, and the gold it shows comes from the frame.
+	 */
+	private void renderWindow(final SpriteBatch batch, final long now) {
+		if (this.window.needsSimulation()) {
+			// Drawn inside the interface's pass, where no step may be waited for: the window looks again on the next
+			// frame while one runs.
+			this.ui.war3MapViewer.tryWhileSimulationHeld(PerfStats.Micro.HOLD_SHOP, PerfStats.Count.HOLDS_SHOP,
+					this.window::refresh);
+		}
+		this.window.render(batch, now);
+	}
+
+	/** Whether the frame says the unit with the handle is the one the console shows and it is the player's own or dead. */
+	boolean shownIsOwnOrDead(final int handle) {
+		final ArenaHudModel frame = this.model;
+		return (frame != null) && (frame.unit == handle) && (frame.owned || frame.dead);
+	}
+
+	/** The local player's gold as the frame says. */
+	int gold() {
+		return this.model == null ? this.lastGold : (this.lastGold = this.model.gold);
+	}
+
+	/** Which items the hero carries, as the frame says (a number that changes with them). */
+	long buyerItems() {
+		return this.model == null ? this.lastBuyerItems : (this.lastBuyerItems = this.model.buyerItems);
+	}
+
+	private int lastGold;
+	private long lastBuyerItems = 17;
+
+	void render(final SpriteBatch batch, final ArenaHudModel unit, final long now) {
+		this.model = unit;
 		build(unit, now);
 		if (this.window.isModal()) {
 			// On a phone the open shop takes the screen; the console waits under it.
-			this.window.render(batch, now);
+			renderWindow(batch, now);
 			batch.setColor(Color.WHITE);
 			return;
 		}
@@ -1020,17 +1390,22 @@ final class HeroArenaHud implements Disposable {
 		buildMinions();
 		if (!this.gridMode) {
 			renderMinions(batch, now);
+			renderFan(batch, now);
 		}
 		if ((unit != null) && (this.ui.selectedUnits.size() > 1)) {
 			renderRow(batch);
 		}
-		if (this.attributeSlot.shown) {
+		if (this.attributeSlot.shown && !(this.chainOn && this.chain.active())) {
 			renderRound(batch, this.attributeSlot, this.layout.attribute, now, false);
 		}
-		if (this.attackButton.aiming() || this.minionAim) {
+		if (this.chainOn && this.chain.active()) {
+			refreshChain(now);
+			renderChain(batch);
+		}
+		else if (this.attackButton.aiming() || this.minionAim) {
 			renderAim(batch);
 		}
-		this.window.render(batch, now);
+		renderWindow(batch, now);
 		if (this.tipShown) {
 			renderTip(batch);
 		}
@@ -1089,11 +1464,11 @@ final class HeroArenaHud implements Disposable {
 		return false;
 	}
 
-	private void renderBars(final SpriteBatch batch, final CUnit unit) {
-		final int life = (int) Math.ceil(Math.max(0, unit.getLife()));
-		final int maxLife = unit.getMaximumLife();
-		final int mana = (int) Math.floor(Math.max(0, unit.getMana()));
-		final int maxMana = unit.getMaximumMana();
+	private void renderBars(final SpriteBatch batch, final ArenaHudModel unit) {
+		final int life = unit.life;
+		final int maxLife = unit.maxLife;
+		final int mana = unit.mana;
+		final int maxMana = unit.maxMana;
 		if ((life != this.lastLife) || (maxLife != this.lastMaxLife)) {
 			this.lastLife = life;
 			this.lastMaxLife = maxLife;
@@ -1104,8 +1479,8 @@ final class HeroArenaHud implements Disposable {
 			this.lastMaxMana = maxMana;
 			this.manaText = mana + " / " + maxMana;
 		}
-		final CAbilityHero hero = unit.getHeroData();
-		final float[] first = hero != null ? this.layout.xp : this.layout.hp;
+		final boolean hero = unit.hero;
+		final float[] first = hero ? this.layout.xp : this.layout.hp;
 		final float[] last = maxMana > 0 ? this.layout.mana : this.layout.hp;
 		this.barsBox[0] = first[0];
 		this.barsBox[1] = last[1];
@@ -1120,7 +1495,7 @@ final class HeroArenaHud implements Disposable {
 			opening[1] = this.barsBox[1] + cover;
 			opening[2] = this.barsBox[2] - (2 * cover);
 			opening[3] = this.barsBox[3] - (2 * cover);
-			if (!raceFrame(batch, frameRace(unit), opening)) {
+			if (!raceFrame(batch, unit.frameRace, opening)) {
 				plate(batch, this.barsBox, this.layout.barPad);
 			}
 		}
@@ -1138,14 +1513,9 @@ final class HeroArenaHud implements Disposable {
 			line[3] = this.layout.hp[1] - line[1];
 			fill(batch, line, GOLD.r, GOLD.g, GOLD.b, 1f);
 		}
-		if (hero != null) {
-			final CGameplayConstants constants = this.ui.war3MapViewer.simulation.getGameplayConstants();
-			final int level = hero.getHeroLevel();
-			final int need = constants.getNeedHeroXP(level);
-			final float ratio = need <= 0 ? 1
-					: Math.max(0, Math.min(1, (hero.getXp() - constants.getNeedHeroXPSum(level - 1)) / (float) need));
+		if (hero) {
 			fill(batch, this.layout.xp, 0.2f, 0.07f, 0.34f, 1f);
-			bar(batch, this.layout.xp, null, XP_COLOR, ratio, null);
+			bar(batch, this.layout.xp, null, XP_COLOR, unit.xpRatio, null);
 		}
 	}
 
@@ -1186,9 +1556,8 @@ final class HeroArenaHud implements Disposable {
 		}
 	}
 
-	private static boolean hasInventory(final CUnit unit) {
-		final CAbilityInventory inventory = unit == null ? null : unit.getInventoryData();
-		return (inventory != null) && (inventory.getItemCapacity() > 0);
+	private static boolean hasInventory(final ArenaHudModel unit) {
+		return (unit != null) && (unit.itemCapacity > 0);
 	}
 
 	/** The square of a command in the grid of a building: the slot's frame, the icon, its cooldown and its count. */
@@ -1276,8 +1645,10 @@ final class HeroArenaHud implements Disposable {
 				}
 				continue;
 			}
-			final CUnit unit = selected.get((this.rowOffset + i) % count).getSimulationUnit();
-			final UnitIconUI iconUI = this.ui.war3MapViewer.getAbilityDataUI().getUnitUI(unit.getTypeId());
+			final int at = (this.rowOffset + i) % count;
+			final boolean known = (this.model != null) && (at < this.model.selectedCount);
+			final UnitIconUI iconUI = !known ? null
+					: this.ui.war3MapViewer.getAbilityDataUI().getUnitUI(this.model.selectedType[at]);
 			final Texture icon = iconUI == null ? null : iconUI.getIcon();
 			if (icon != null) {
 				batch.setColor(Color.WHITE);
@@ -1286,29 +1657,28 @@ final class HeroArenaHud implements Disposable {
 			else {
 				fill(batch, inner, 0.03f, 0.03f, 0.03f, 0.9f);
 			}
-			final float share = Math.max(0, Math.min(1, unit.getLife() / Math.max(1, unit.getMaxLife())));
+			final float share = known ? this.model.selectedShare[at] : 0;
 			final float[] bar = this.badge;
 			bar[0] = inner[0];
 			bar[1] = inner[1];
 			bar[2] = inner[2] * share;
 			bar[3] = dp(3);
 			fill(batch, bar, share > 0.5f ? 0.1f : 1f, share > 0.5f ? 0.85f : 0.3f, 0.1f, 1f);
-			if (unit == this.builtUnit) {
+			if (known && (this.model.selectedUnit[at] == this.builtUnit)) {
 				outline(batch, inner, GOLD, dp(2));
 			}
 		}
 		batch.setColor(Color.WHITE);
 	}
 
-	private void renderInventory(final SpriteBatch batch, final CUnit unit, final long now) {
-		final CAbilityInventory inventory = unit.getInventoryData();
+	private void renderInventory(final SpriteBatch batch, final ArenaHudModel unit, final long now) {
 		if (!hasInventory(unit)) {
 			return;
 		}
 		final int width = this.ui.inventoryWidth;
 		for (int i = 0; i < ArenaHudLayout.INVENTORY_SLOTS; i++) {
 			final float[] rect = this.layout.inventory[i];
-			final boolean exists = (inventory != null) && (i < inventory.getItemCapacity());
+			final boolean exists = i < unit.itemCapacity;
 			final boolean down = (this.pointerId != -1) && (this.pressed == Part.ITEM) && (this.pressedIndex == i);
 			final float[] inner = this.slotInner;
 			if (this.slotCell != null) {
@@ -1494,6 +1864,9 @@ final class HeroArenaHud implements Disposable {
 		if (targeting || this.attackSlot.shown) {
 			renderRound(batch, this.attackSlot, this.layout.attack, now, targeting);
 		}
+		if (denyShown()) {
+			renderRound(batch, this.denySlot, this.layout.deny, now, false);
+		}
 		int last = -1;
 		for (int i = 0; i < this.slots.length; i++) {
 			if (this.slots[i].shown) {
@@ -1506,16 +1879,50 @@ final class HeroArenaHud implements Disposable {
 				break;
 			}
 			if (this.slots[i].shown) {
-				renderRound(batch, this.slots[i], this.layout.abilities[i], now, false);
-				final ArenaMinions.Group group = this.hasHero ? this.ui.arenaMinions().groupOf(this.slots[i].skill)
+				final boolean chained = this.chainOn && this.chain.active();
+				if (chained && !this.chain.offered(i) && !isChainSource(Part.ABILITY, i)) {
+					// The ring shows only what the minions can cast, besides the button the finger came from.
+					continue;
+				}
+				if (this.slots[i].more) {
+					this.slots[i].autoCast = this.fanOpen;
+				}
+				this.chainHot = chained && ((this.chain.candidate() == i) || (this.chain.chosen() == i)) ? this.slots[i]
 						: null;
-				if (group != null) {
+				this.chainGrey = chained && this.chain.offered(i) && !this.chain.ready(i) ? this.slots[i] : null;
+				renderRound(batch, this.slots[i], this.layout.abilities[i], now, false);
+				this.chainHot = null;
+				this.chainGrey = null;
+				final int group = this.hasHero ? skillGroupOf(this.slots[i].skill) : -1;
+				if (group >= 0) {
 					// How many of the skill's minions live, at the top left: a long press and a drag orders them.
 					final float[] circle = this.layout.abilities[i];
 					final float size = circle[2] * 0.62f;
-					numberBadge(batch, group.units.size(), (circle[0] - (circle[2] * 0.45f)) + size,
+					numberBadge(batch, this.model.skillGroupCountOf[group], (circle[0] - (circle[2] * 0.45f)) + size,
 							circle[1] + (circle[2] * 0.4f), size);
 				}
+			}
+		}
+	}
+
+	/** The buttons of the opened more fan, on a dark ground so they stand out of the world. */
+	private void renderFan(final SpriteBatch batch, final long now) {
+		if (!this.fanOpen || (this.fanCount <= 0) || (this.ui.activeCommand != null)) {
+			return;
+		}
+		layoutFan();
+		for (int i = 0; i < this.fanCount; i++) {
+			if (!this.fanSlots[i].shown) {
+				continue;
+			}
+			final float[] circle = this.fanCircles[i];
+			final float grow = circle[2] * 1.14f;
+			batch.setColor(0f, 0f, 0f, 0.55f);
+			batch.draw(this.disc, worldX(circle[0] - grow), worldY(circle[1] - grow), worldW(2 * grow), worldH(2 * grow));
+		}
+		for (int i = 0; i < this.fanCount; i++) {
+			if (this.fanSlots[i].shown) {
+				renderRound(batch, this.fanSlots[i], this.fanCircles[i], now, false);
 			}
 		}
 	}
@@ -1536,33 +1943,38 @@ final class HeroArenaHud implements Disposable {
 
 	/** The buttons of the minions no skill made: one a unit type, shown while one of the type lives. */
 	private void buildMinions() {
-		final List<ArenaMinions.Group> groups = this.ui.arenaMinions().extraGroups();
+		final ArenaHudModel frame = this.model;
 		for (int i = 0; i < this.minionSlots.length; i++) {
 			final Slot slot = this.minionSlots[i];
-			final ArenaMinions.Group group = i < groups.size() ? groups.get(i) : null;
-			final CUnit first = group == null ? null : group.first();
-			if ((first == null) || !this.ui.arenaHudOn()) {
+			final boolean has = (frame != null) && (i < frame.typeGroupCount) && (frame.typeGroupCountOf[i] > 0);
+			if (!has || !this.ui.arenaHudOn()) {
 				slot.clear();
 				this.minionTypes[i] = null;
 				continue;
 			}
-			if (!group.type.equals(this.minionTypes[i]) || !slot.shown) {
+			final War3ID type = frame.typeGroupType[i];
+			if (!type.equals(this.minionTypes[i]) || !slot.shown) {
 				slot.clear();
-				this.minionTypes[i] = group.type;
-				final UnitIconUI iconUI = this.ui.war3MapViewer.getAbilityDataUI().getUnitUI(group.type);
+				this.minionTypes[i] = type;
+				final UnitIconUI iconUI = this.ui.war3MapViewer.getAbilityDataUI().getUnitUI(type);
 				slot.texture = iconUI == null ? null : iconUI.getIcon();
-				slot.tip = first.getUnitType().getName();
+				slot.tip = frame.typeGroupName[i];
 			}
 			slot.shown = true;
 			slot.usable = true;
-			float life = 1;
-			for (int u = 0; u < group.units.size(); u++) {
-				final CUnit unit = group.units.get(u);
-				life = Math.min(life, unit.getLife() / Math.max(1f, unit.getMaximumLife()));
-			}
-			this.minionLife[i] = life;
-			this.minionCount[i] = group.units.size();
+			this.minionLife[i] = frame.typeGroupLife[i];
+			this.minionCount[i] = frame.typeGroupCountOf[i];
 		}
+	}
+
+	/** The group of the skill's living minions in the frame being drawn, -1 for none. */
+	private int skillGroupOf(final War3ID skill) {
+		final ArenaHudModel frame = this.model;
+		if (frame == null) {
+			return -1;
+		}
+		final int group = frame.skillGroupOf(skill);
+		return (group >= 0) && (frame.skillGroupCountOf[group] > 0) ? group : -1;
 	}
 
 	private void renderMinions(final SpriteBatch batch, final long now) {
@@ -1598,14 +2010,17 @@ final class HeroArenaHud implements Disposable {
 		final float cy = worldY(circle[1]);
 		final float rx = worldW(circle[2]);
 		final float ry = worldH(circle[2]);
-		final boolean aimed = !cancel && slot.usable && (this.ui.activeCommand != null)
+		final boolean aimed = (!cancel && slot.usable && (this.ui.activeCommand != null)
 				&& (this.ui.activeCommand.getHandleId() == slot.abilityHandleId)
-				&& (this.ui.activeCommandOrderId == slot.orderId);
+				&& (this.ui.activeCommandOrderId == slot.orderId)) || (slot == this.chainHot);
 		final boolean pressedNow = (this.pointerId != -1) && (this.pressed != Part.NONE)
 				&& (((this.pressed == Part.ATTACK) && (slot == this.attackSlot))
+						|| ((this.pressed == Part.DENY) && (slot == this.denySlot))
 						|| ((this.pressed == Part.ATTRIBUTE) && (slot == this.attributeSlot))
 						|| ((this.pressed == Part.ABILITY) && (this.pressedIndex >= 0)
 								&& (this.slots[this.pressedIndex] == slot))
+						|| ((this.pressed == Part.FAN) && (this.pressedIndex >= 0)
+								&& (this.fanSlots[this.pressedIndex] == slot))
 						|| ((this.pressed == Part.MINION) && (this.pressedIndex >= 0)
 								&& (this.minionSlots[this.pressedIndex] == slot)));
 		if (slot.learnable) {
@@ -1631,7 +2046,7 @@ final class HeroArenaHud implements Disposable {
 			final float inner = ry * RING_INNER;
 			final boolean dim = !cancel && (slot.skill != null) && (slot.level == 0) && !slot.learnable;
 			final float shade = pressedNow ? 0.7f : 1f;
-			final Color tint = dim ? this.color.set(0.35f * shade, 0.35f * shade, 0.35f * shade, 1f)
+			final Color tint = dim || (slot == this.chainGrey) ? this.color.set(0.35f * shade, 0.35f * shade, 0.35f * shade, 1f)
 					: slot.notEnoughMana ? this.color.set(0.3f * shade, 0.5f * shade, 1f * shade, 1f)
 							: this.color.set(shade, shade, shade, 1f);
 			ThumbRingView.fillFan(this.fan, cx, cy, inner, tint.toFloatBits(), ICON_USED);
@@ -1719,15 +2134,15 @@ final class HeroArenaHud implements Disposable {
 	 * The circle Attack searches in, on the ground round the unit: shown while Attack is held and for a moment after a
 	 * tap as a thin line like the stick's edge, as the camera sees the ground.
 	 */
-	private void renderAttackRadius(final SpriteBatch batch, final CUnit unit, final long now) {
+	private void renderAttackRadius(final SpriteBatch batch, final ArenaHudModel unit, final long now) {
 		final boolean flash = (now - this.attackFlashMillis) < ATTACK_FLASH_MILLIS;
 		if ((unit == null) || !(this.attackHeld || flash) || (this.white == null)) {
 			return;
 		}
 		final float alpha = this.attackHeld ? 0.85f : 0.85f * (1 - ((now - this.attackFlashMillis) / (float) ATTACK_FLASH_MILLIS));
-		final float radius = ArenaAttackPick.radius(MeleeUI.arenaAttackRange(unit));
-		final float z = this.ui.war3MapViewer.terrain.getGroundHeight(unit.getX(), unit.getY());
-		final float cx = project(unit.getX(), unit.getY(), z, 0);
+		final float radius = ArenaAttackPick.radius(unit.attackRange);
+		final float z = this.ui.war3MapViewer.terrain.getGroundHeight(unit.x, unit.y);
+		final float cx = project(unit.x, unit.y, z, 0);
 		final float cy = this.point.y;
 		// The ring is drawn from three projected points, which holds only near the middle of the view; a hero off the
 		// screen gets no ring rather than a stretched one.
@@ -1735,9 +2150,9 @@ final class HeroArenaHud implements Disposable {
 		if ((cx < 0) || (cy < 0) || (cx > viewport.getWorldWidth()) || (cy > viewport.getWorldHeight())) {
 			return;
 		}
-		final float ex = project(unit.getX() + radius, unit.getY(), z, 0);
+		final float ex = project(unit.x + radius, unit.y, z, 0);
 		final float ey = this.point.y;
-		project(unit.getX(), unit.getY() + radius, z, 0);
+		project(unit.x, unit.y + radius, z, 0);
 		final float nx = this.point.x;
 		final float ny = this.point.y;
 		if (this.attackRing != null) {
@@ -1822,6 +2237,12 @@ final class HeroArenaHud implements Disposable {
 	}
 
 	private final float[] tipRect = new float[4];
+	private float tipFitKey;
+	private String tipFitTitle;
+	private String tipFitBody;
+	private float tipFitWidth;
+	private float tipFitScale;
+	private float tipFitHeight;
 	private String tipTitle;
 	private String tipBody;
 
@@ -1829,17 +2250,44 @@ final class HeroArenaHud implements Disposable {
 		if ((this.tipTitle == null) && (this.tipBody == null)) {
 			return;
 		}
-		final float width = dp(this.layout.tablet ? 360 : 300);
 		final String title = this.tipTitle == null ? "" : ArenaRecipes.plain(this.tipTitle);
 		final String body = this.tipBody == null ? "" : ArenaRecipes.plain(this.tipBody);
 		final float pad = dp(8);
-		this.glyphs.setText(this.tipFont, body, Color.WHITE, worldW(width - (2 * pad)), Align.left, true);
-		final float bodyHeight = this.glyphs.height / Math.max(1e-6f, worldH(1));
-		final float titleHeight = this.tipFont.getLineHeight() / Math.max(1e-6f, worldH(1));
-		final float height = bodyHeight + titleHeight + (3 * pad);
-		// Above the console, at the middle of the screen, so the thumb does not cover it.
+		final float bottom = this.layout.buffBottom + this.layout.buffSize + dp(10);
+		// The top bar's buttons and the resources stay clear; a long text first gets a wider box, then a smaller font.
+		final float limit = this.layout.height - Math.max(dp(this.layout.tablet ? 44 : 40), 0.06f * this.layout.height);
+		final float available = Math.max(dp(40), limit - bottom);
+		final float baseWidth = dp(this.layout.tablet ? 360 : 300);
+		final float maxWidth = Math.max(baseWidth, Math.min(baseWidth * 1.5f, this.layout.width - dp(16)));
+		final float savedScale = this.tipFont.getData().scaleX;
+		final float key = available + baseWidth + (savedScale * 7919f) + (this.layout.width * 3f);
+		if ((this.tipFitKey != key) || !body.equals(this.tipFitBody) || !title.equals(this.tipFitTitle)) {
+			float fitWidth = baseWidth;
+			float fitScale = 1f;
+			float fitHeight = measureTip(title, body, fitWidth, fitScale, pad);
+			if (fitHeight > available) {
+				fitWidth = maxWidth;
+				fitHeight = measureTip(title, body, fitWidth, fitScale, pad);
+				while ((fitHeight > available) && (fitScale > 0.25f)) {
+					fitScale *= 0.92f;
+					fitHeight = measureTip(title, body, fitWidth, fitScale, pad);
+				}
+			}
+			this.tipFitKey = key;
+			this.tipFitTitle = title;
+			this.tipFitBody = body;
+			this.tipFitWidth = fitWidth;
+			this.tipFitScale = fitScale;
+			this.tipFitHeight = fitHeight;
+		}
+		final float width = this.tipFitWidth;
+		final float scale = this.tipFitScale;
+		final float height = this.tipFitHeight;
+		this.tipFont.getData().setScale(savedScale * scale);
+		final float perPixel = Math.max(1e-6f, worldH(1));
+		final float titleHeight = this.tipFont.getLineHeight() / perPixel;
 		this.tipRect[0] = Math.min(this.layout.width - width - dp(8), Math.max(dp(8), (this.layout.width - width) / 2));
-		this.tipRect[1] = this.layout.buffBottom + this.layout.buffSize + dp(10);
+		this.tipRect[1] = bottom;
 		this.tipRect[2] = width;
 		this.tipRect[3] = height;
 		if (this.tipBackground != null) {
@@ -1857,6 +2305,19 @@ final class HeroArenaHud implements Disposable {
 		this.tipFont.draw(batch, body, worldX(this.tipRect[0] + pad),
 				worldY((this.tipRect[1] + height) - pad - titleHeight - (pad / 2)), worldW(width - (2 * pad)),
 				Align.left, true);
+		this.tipFont.getData().setScale(savedScale);
+	}
+
+	/** The height of the tip box for a font scale: the title line, the wrapped body and the paddings. */
+	private float measureTip(final String title, final String body, final float width, final float scale,
+			final float pad) {
+		final float savedScale = this.tipFont.getData().scaleX;
+		this.tipFont.getData().setScale(savedScale * scale);
+		LineBreaks.setWrapped(this.glyphs, this.tipFont, body, Color.WHITE, worldW(width - (2 * pad)), Align.left);
+		final float perPixel = Math.max(1e-6f, worldH(1));
+		final float height = (this.glyphs.height / perPixel) + (this.tipFont.getLineHeight() / perPixel) + (3 * pad);
+		this.tipFont.getData().setScale(savedScale);
+		return height;
 	}
 
 	void fill(final SpriteBatch batch, final float[] rect, final float r, final float g, final float b,
@@ -1918,6 +2379,9 @@ final class HeroArenaHud implements Disposable {
 				&& ArenaHudLayout.insideCircle(this.layout.attack, x, y, slack)) {
 			return Part.ATTACK;
 		}
+		if (denyShown() && ArenaHudLayout.insideCircle(this.layout.deny, x, y, slack)) {
+			return Part.DENY;
+		}
 		if (this.gridMode) {
 			for (int i = 0; i < this.layout.grid.length; i++) {
 				final CommandCardIcon icon = gridIcon(i);
@@ -1925,6 +2389,15 @@ final class HeroArenaHud implements Disposable {
 						&& ArenaHudLayout.inside(this.layout.grid[i], x, y)) {
 					this.hitIndex = i;
 					return Part.GRID;
+				}
+			}
+		}
+		if (this.fanOpen && (this.fanCount > 0) && !this.gridMode) {
+			layoutFan();
+			for (int i = 0; i < this.fanCount; i++) {
+				if (this.fanSlots[i].shown && ArenaHudLayout.insideCircle(this.fanCircles[i], x, y, slack)) {
+					this.hitIndex = i;
+					return Part.FAN;
 				}
 			}
 		}
@@ -1945,10 +2418,10 @@ final class HeroArenaHud implements Disposable {
 				}
 			}
 		}
-		if (this.builtUnit == null) {
+		if (this.builtUnit == 0) {
 			return Part.NONE;
 		}
-		for (int i = 0; (i < ArenaHudLayout.INVENTORY_SLOTS) && hasInventory(this.builtUnit); i++) {
+		for (int i = 0; (i < ArenaHudLayout.INVENTORY_SLOTS) && hasInventory(this.model); i++) {
 			if (ArenaHudLayout.inside(this.layout.inventory[i], x, y)) {
 				this.hitIndex = i;
 				return Part.ITEM;
@@ -2008,6 +2481,9 @@ final class HeroArenaHud implements Disposable {
 				return true;
 			}
 			final Part part = partAt(x, y);
+			if (this.fanOpen && (part != Part.FAN) && !((part == Part.ABILITY) && this.slots[this.hitIndex].more)) {
+				this.fanOpen = false;
+			}
 			if (part == Part.NONE) {
 				return false;
 			}
@@ -2046,6 +2522,10 @@ final class HeroArenaHud implements Disposable {
 			if (this.minionAim) {
 				this.aimX = x;
 				this.aimY = y;
+				if (this.chainOn) {
+					chainMove(x, y, screenX, screenY);
+					return true;
+				}
 				this.aim = this.ui.arenaMinionAimAt(Math.round(screenX), Math.round(screenY - aimLift()));
 				return true;
 			}
@@ -2080,14 +2560,23 @@ final class HeroArenaHud implements Disposable {
 			this.pressedIndex = -1;
 			this.tipShown = false;
 			if (this.minionAim) {
-				final ArenaMinions.Group group = aimedGroup();
+				final War3ID skill = this.aimSkill;
+				final War3ID type = this.aimType;
+				final boolean chained = this.chainOn;
 				this.minionAim = false;
+				if (chained) {
+					chainEnd(action == PointerEvent.Action.UP, skill, type, part, index, x, y, screenX, screenY);
+					this.aimSkill = null;
+					this.aimType = null;
+					this.aim = null;
+					return true;
+				}
 				this.aimSkill = null;
 				this.aimType = null;
 				this.aim = null;
 				// Let go back on the button it came from, the drag is called off.
 				if ((action == PointerEvent.Action.UP) && !((partAt(x, y) == part) && (this.hitIndex == index))) {
-					this.ui.arenaMinionCommand(group, Math.round(screenX), Math.round(screenY - aimLift()));
+					this.ui.arenaMinionCommand(skill, type, Math.round(screenX), Math.round(screenY - aimLift()));
 				}
 				return true;
 			}
@@ -2157,12 +2646,23 @@ final class HeroArenaHud implements Disposable {
 		return dp(this.layout.tablet ? 56 : 44);
 	}
 
+	/** Whether the Deny button stands beside the hero's Attack button: not for other units, nor while a spell is aimed. */
+	private boolean denyShown() {
+		return this.hasHero && !this.gridMode && this.attackSlot.shown && !bigIsCommand()
+				&& (this.ui.activeCommand == null);
+	}
+
 	private boolean onAttack(final float x, final float y) {
 		return ArenaHudLayout.insideCircle(this.layout.attack, x, y, dp(4));
 	}
 
 	/** On every frame: a finger held long on a part shows its tip, and lets go of the press. */
 	void update(final long now) {
+		if ((this.pendingSelect >= 0) && ((now - this.lastMinionTapMillis) > DOUBLE_TAP_MILLIS)) {
+			final int index = this.pendingSelect;
+			this.pendingSelect = -1;
+			this.ui.arenaHudSelectGroup(typeGroupUnits(this.minionTypes[index]));
+		}
 		if ((this.pointerId == -1) || this.tipShown || this.carrying || this.minionAim || (this.pressed == Part.WINDOW)
 				|| ((this.pressed == Part.ATTACK) && this.attackPress)) {
 			return;
@@ -2175,8 +2675,10 @@ final class HeroArenaHud implements Disposable {
 	private boolean tip(final Part part, final int index) {
 		switch (part) {
 		case ABILITY:
+		case FAN:
 		case ATTRIBUTE: {
-			final Slot slot = part == Part.ATTRIBUTE ? this.attributeSlot : this.slots[index];
+			final Slot slot = part == Part.ATTRIBUTE ? this.attributeSlot
+					: part == Part.FAN ? this.fanSlots[index] : this.slots[index];
 			final boolean learn = slot.learnable || (slot.level == 0);
 			this.tipTitle = learn && (slot.learnTip != null) ? slot.learnTip : slot.tip;
 			this.tipBody = learn && (slot.learnUberTip != null) ? slot.learnUberTip : slot.uberTip;
@@ -2186,6 +2688,11 @@ final class HeroArenaHud implements Disposable {
 			this.tipTitle = this.attackSlot.tip;
 			this.tipBody = this.attackSlot.uberTip;
 			return this.tipTitle != null;
+		case DENY:
+			this.tipTitle = this.ui.rootFrame.smashString("SMASH_ARENA_DENY", "Deny");
+			this.tipBody = this.ui.rootFrame.smashString("SMASH_ARENA_DENY_TIP",
+					"Attacks the closest allied unit near the hero that is under half its life, so the enemy does not get the gold. A tower under half its life too.");
+			return denyShown();
 		case MINION:
 			this.tipTitle = this.minionSlots[index].tip;
 			this.tipBody = null;
@@ -2229,6 +2736,11 @@ final class HeroArenaHud implements Disposable {
 
 	private void tap(final Part part, final int index, final float x, final float y) {
 		switch (part) {
+		case DENY:
+			if (denyShown()) {
+				this.ui.arenaHudDeny();
+			}
+			break;
 		case ATTACK:
 			if (this.ui.activeCommand != null) {
 				// Aiming a spell, the big button is Cancel.
@@ -2257,14 +2769,37 @@ final class HeroArenaHud implements Disposable {
 			}
 			break;
 		}
+		case FAN: {
+			final Slot slot = this.fanSlots[index];
+			final boolean learns = slot.learnable;
+			press(slot, this.fanCircles[index], x, y);
+			if (!learns) {
+				this.fanOpen = false;
+			}
+			break;
+		}
 		case ABILITY:
+			if (this.slots[index].more) {
+				this.fanOpen = !this.fanOpen;
+				break;
+			}
+			if (isPassiveMinionButton(index)) {
+				doubleTapped(Part.ABILITY, index);
+				break;
+			}
 			press(this.slots[index], this.layout.abilities[index], x, y);
 			break;
 		case ATTRIBUTE:
 			press(this.attributeSlot, this.layout.attribute, x, y);
 			break;
 		case MINION:
-			this.ui.arenaHudSelectGroup(this.ui.arenaMinions().extraGroupOf(this.minionTypes[index]));
+			if (doubleTapped(Part.MINION, index)) {
+				this.pendingSelect = -1;
+			}
+			else {
+				// The group is selected once no second tap came, so that a double tap only sends them back.
+				this.pendingSelect = index;
+			}
 			break;
 		case ITEM: {
 			final CommandCardIcon icon = inventoryIcon(index, this.ui.inventoryWidth);
@@ -2288,10 +2823,8 @@ final class HeroArenaHud implements Disposable {
 	 */
 	private void press(final Slot slot, final float[] circle, final float x, final float y) {
 		if (slot.learnable && (slot.skill != null) && (!slot.usable || onPlus(circle, x, y))) {
-			final CUnit unit = this.builtUnit;
-			final CAbilityHero hero = unit == null ? null : unit.getHeroData();
-			if (hero != null) {
-				this.ui.commands.onClick(hero.getHandleId(), slot.skill.getValue(), false);
+			if (this.heroAbility != 0) {
+				this.ui.commands.onClick(this.heroAbility, slot.skill.getValue(), false);
 			}
 			return;
 		}
@@ -2299,6 +2832,32 @@ final class HeroArenaHud implements Disposable {
 			return;
 		}
 		this.ui.commands.onClick(slot.abilityHandleId, slot.orderId, false);
+	}
+
+	/** A skill button of a skill that has living minions and nothing a tap could cast: its tap is free for the minions. */
+	private boolean isPassiveMinionButton(final int index) {
+		return this.hasHero && (index >= 0) && (index < this.slots.length) && !this.slots[index].usable
+				&& !this.slots[index].learnable && (skillGroupOf(this.slots[index].skill) >= 0);
+	}
+
+	/**
+	 * Notes a tap on a minion button; the second one soon after the first on the same button sends its minions back
+	 * to the hero.
+	 *
+	 * @return whether it was that second tap
+	 */
+	private boolean doubleTapped(final Part part, final int index) {
+		final long now = TimeUtils.millis();
+		final int key = (part.ordinal() * 64) + index;
+		if ((key == this.lastMinionTap) && ((now - this.lastMinionTapMillis) <= DOUBLE_TAP_MILLIS)) {
+			this.lastMinionTap = -1;
+			this.ui.arenaMinionsRecall(part == Part.ABILITY ? this.slots[index].skill : null,
+					part == Part.ABILITY ? null : this.minionTypes[index]);
+			return true;
+		}
+		this.lastMinionTap = key;
+		this.lastMinionTapMillis = now;
+		return false;
 	}
 
 	static boolean onPlus(final float[] circle, final float x, final float y) {
@@ -2319,6 +2878,8 @@ final class HeroArenaHud implements Disposable {
 		this.minionAim = false;
 		this.aimSkill = null;
 		this.aimType = null;
+		this.chain.cancel();
+		this.chainOn = false;
 	}
 
 	/** Whether the finger is still on the button it pressed. */
@@ -2327,6 +2888,8 @@ final class HeroArenaHud implements Disposable {
 		switch (this.pressed) {
 		case ABILITY:
 			return (index >= 0) && ArenaHudLayout.insideCircle(this.layout.abilities[index], x, y, dp(4));
+		case FAN:
+			return (index >= 0) && ArenaHudLayout.insideCircle(this.fanCircles[index], x, y, dp(4));
 		case MINION:
 			return (index >= 0) && ArenaHudLayout.insideCircle(minionCircle(index), x, y, dp(4));
 		default:
@@ -2341,7 +2904,7 @@ final class HeroArenaHud implements Disposable {
 	private boolean startMinionAim() {
 		final int index = this.pressedIndex;
 		if ((this.pressed == Part.ABILITY) && (index >= 0) && this.hasHero
-				&& (this.ui.arenaMinions().groupOf(this.slots[index].skill) != null)) {
+				&& (skillGroupOf(this.slots[index].skill) >= 0)) {
 			this.aimSkill = this.slots[index].skill;
 			this.aimType = null;
 		}
@@ -2353,13 +2916,405 @@ final class HeroArenaHud implements Disposable {
 			return false;
 		}
 		this.minionAim = true;
+		startChain();
 		return true;
 	}
 
-	/** The minions the drag orders, looked up again, since the groups are rebuilt as the minions think. */
-	private ArenaMinions.Group aimedGroup() {
+	/** The handles of the living units of the minions of a type, in the frame being drawn. */
+	private int[] typeGroupUnits(final War3ID type) {
+		final ArenaHudModel frame = this.model;
+		final int group = frame == null ? -1 : frame.typeGroupOf(type);
+		if ((group < 0) || (frame.typeGroupCountOf[group] <= 0)) {
+			return new int[0];
+		}
+		return java.util.Arrays.copyOf(frame.typeGroupUnits[group],
+				Math.min(frame.typeGroupCountOf[group], ArenaHudModel.MAX_GROUP_UNITS));
+	}
+
+	/** Whether the button of the part and index is the one the finger of the gesture came from. */
+	private boolean isChainSource(final Part part, final int index) {
+		return this.minionAim && (this.pressed == part) && (this.pressedIndex == index);
+	}
+
+	/**
+	 * The gesture begins: of the hero's skills, the ones some minion of the button has an ability for are offered, and
+	 * the ones none of them can cast now are greyed. With none to offer the drag is only the plain order.
+	 */
+	private void startChain() {
+		this.chainOn = false;
+		this.chainUnitFound = false;
+		this.chainTaken = 0;
+		this.chainOver = ArenaChainGesture.Over.SOURCE;
+		this.chainOverSkill = -1;
+		if (!this.hasHero) {
+			this.chain.cancel();
+			return;
+		}
+		this.chain.begin(this.slots.length);
+		final int units = refreshChainSkills(true);
+		if (units < 0) {
+			this.chain.cancel();
+			return;
+		}
+		this.chainOn = this.chain.anyOffered();
+		final StringBuilder offered = new StringBuilder();
+		for (int i = 0; i < this.slots.length; i++) {
+			if (this.chain.offered(i)) {
+				offered.append(' ').append(this.slots[i].skill).append(this.chain.ready(i) ? "" : "(busy)")
+						.append(this.chain.instant(i) ? "(instant)" : "");
+			}
+		}
+		TouchInputRouter.debug("arena chain: begin, " + units + " units, offered" + offered);
+		if (!this.chainOn) {
+			this.chain.cancel();
+		}
+		this.chainRefreshMillis = TimeUtils.millis();
+	}
+
+	/** The minions the drag orders, looked up again in the simulation, since the groups are rebuilt as the minions think. */
+	private ArenaMinions.Group aimedGroup(final War3ID skill, final War3ID type) {
 		final ArenaMinions minions = this.ui.arenaMinions();
-		return this.aimSkill != null ? minions.groupOf(this.aimSkill) : minions.extraGroupOf(this.aimType);
+		return skill != null ? minions.groupOf(skill) : minions.extraGroupOf(type);
+	}
+
+	/**
+	 * Reads what the minions of the aimed button have of each skill of the hero, with the simulation held.
+	 *
+	 * @param wait false while drawing: a step that runs is not waited for and the last reading stays
+	 * @return how many minions the button has, -1 when it has none
+	 */
+	private int refreshChainSkills(final boolean wait) {
+		final War3ID skill = this.aimSkill;
+		final War3ID type = this.aimType;
+		final int[] units = { -1 };
+		final Runnable read = () -> {
+			final ArenaMinions.Group group = aimedGroup(skill, type);
+			if (group == null) {
+				return;
+			}
+			units[0] = group.units.size();
+			final ArenaMinions minions = this.ui.arenaMinions();
+			for (int i = 0; i < this.slots.length; i++) {
+				final Slot slot = this.slots[i];
+				this.chainArea[i] = Float.NaN;
+				if (!slot.shown || (slot.skill == null) || (slot.level <= 0) || isChainSource(Part.ABILITY, i)) {
+					this.chain.set(i, false, false, false);
+					continue;
+				}
+				minions.chainSkill(group, slot.skill, this.chainStatus);
+				this.chain.set(i, this.chainStatus.state != ArenaMinions.CHAIN_NONE,
+						this.chainStatus.state == ArenaMinions.CHAIN_READY, this.chainStatus.instant);
+				this.chainArea[i] = this.chainStatus.area;
+			}
+		};
+		if (wait) {
+			this.ui.war3MapViewer.whileSimulationHeld(read);
+		}
+		else {
+			this.ui.war3MapViewer.tryWhileSimulationHeld(read);
+		}
+		return units[0];
+	}
+
+	/** Cooldowns and mana of the minions change while the finger is on its way. */
+	private void refreshChain(final long now) {
+		if ((now - this.chainRefreshMillis) < 200) {
+			return;
+		}
+		this.chainRefreshMillis = now;
+		refreshChainSkills(false);
+	}
+
+	/** What lies under the finger, for the gesture; the skill button is told through {@link #chainOverSkill}. */
+	private ArenaChainGesture.Over chainOverAt(final float x, final float y, final Part source,
+			final int sourceIndex) {
+		this.chainOverSkill = -1;
+		final Part part = partAt(x, y);
+		if ((part == source) && (this.hitIndex == sourceIndex)) {
+			return ArenaChainGesture.Over.SOURCE;
+		}
+		if ((part == Part.ABILITY) && this.chain.offered(this.hitIndex)) {
+			this.chainOverSkill = this.hitIndex;
+			return ArenaChainGesture.Over.SKILL;
+		}
+		return part == Part.NONE ? ArenaChainGesture.Over.WORLD : ArenaChainGesture.Over.HUD;
+	}
+
+	private War3ID chainSkillId(final int index) {
+		return (index >= 0) && (index < this.slots.length) ? this.slots[index].skill : null;
+	}
+
+	private void chainMove(final float x, final float y, final float screenX, final float screenY) {
+		final ArenaChainGesture.Over over = chainOverAt(x, y, this.pressed, this.pressedIndex);
+		this.chainOver = over;
+		this.chain.move(over, this.chainOverSkill, TimeUtils.millis());
+		this.chainUnitFound = false;
+		this.chainTaken = 0;
+		this.aim = null;
+		if (over != ArenaChainGesture.Over.WORLD) {
+			return;
+		}
+		if (this.chain.stage() != ArenaChainGesture.Stage.TARGET) {
+			// No skill chosen yet: the drag aims the plain order, as it does without the chain.
+			this.aim = this.ui.arenaMinionAimAt(Math.round(screenX), Math.round(screenY - aimLift()));
+			return;
+		}
+		final War3ID skill = this.aimSkill;
+		final War3ID type = this.aimType;
+		final War3ID chosen = chainSkillId(this.chain.chosen());
+		final int px = Math.round(screenX);
+		final int py = Math.round(screenY - aimLift());
+		this.ui.war3MapViewer.whileSimulationHeld(() -> {
+			final CUnit unit = this.ui.arenaChainPick(px, py, this.chainGround);
+			this.chainTaken = this.ui.arenaMinions().chainCast(aimedGroup(skill, type), chosen, unit,
+					this.chainGround[0], this.chainGround[1], false, this.chainKind);
+			this.chainUnitFound = (unit != null) && (this.chainKind[0] == ArenaMinions.CHAIN_UNIT_TARGET);
+			if (this.chainUnitFound) {
+				this.chainUnitX = unit.getX();
+				this.chainUnitY = unit.getY();
+				this.chainUnitAllied = this.ui.arenaAllied(unit);
+			}
+		});
+		if (this.chainTaken <= 0) {
+			this.aim = null;
+		}
+		else if (this.chainUnitFound) {
+			this.aim = this.chainUnitAllied ? ArenaAttackButton.Aim.DENY : ArenaAttackButton.Aim.ENEMY;
+		}
+		else {
+			this.aim = ArenaAttackButton.Aim.GROUND;
+		}
+	}
+
+	/** The finger lets go: what the path says is done. */
+	private void chainEnd(final boolean up, final War3ID aimedSkill, final War3ID aimedType, final Part source,
+			final int sourceIndex, final float x, final float y, final float screenX, final float screenY) {
+		if (!up) {
+			this.chain.cancel();
+			this.chainOn = false;
+			return;
+		}
+		final ArenaChainGesture.Over over = chainOverAt(x, y, source, sourceIndex);
+		final ArenaChainGesture.End end = this.chain.end(over, this.chainOverSkill);
+		this.chainOn = false;
+		final War3ID chosen = chainSkillId(this.chain.endSkill());
+		final int px = Math.round(screenX);
+		final int py = Math.round(screenY - aimLift());
+		switch (end) {
+		case INSTANT:
+			this.ui.war3MapViewer.whileSimulationHeld(() -> TouchInputRouter.debug("arena chain: instant " + chosen + " by "
+					+ this.ui.arenaMinions().chainCastInstant(aimedGroup(aimedSkill, aimedType), chosen)));
+			break;
+		case TARGETED:
+			this.ui.war3MapViewer.whileSimulationHeld(() -> {
+				final CUnit unit = this.ui.arenaChainPick(px, py, this.chainGround);
+				final int taken = this.ui.arenaMinions().chainCast(aimedGroup(aimedSkill, aimedType), chosen, unit,
+						this.chainGround[0], this.chainGround[1], true, this.chainKind);
+				TouchInputRouter.debug("arena chain: " + chosen + " at "
+						+ (unit == null ? "ground" : "unit " + unit.getHandleId()) + " by " + taken);
+			});
+			break;
+		case PLAIN:
+			this.ui.arenaMinionCommand(aimedSkill, aimedType, px, py);
+			break;
+		default:
+			break;
+		}
+		this.chainUnitFound = false;
+	}
+
+	/**
+	 * The path of the gesture over the console, in the console's own gold: a line from the button the finger came from
+	 * through the skill it chose to where the finger is, and, once a skill is chosen, its mark at the target with the
+	 * ground the skill works on.
+	 */
+	private void renderChain(final SpriteBatch batch) {
+		final float[] source = chainSourceCircle();
+		if ((source == null) || (this.white == null)) {
+			return;
+		}
+		final boolean cancel = this.chain.onSource();
+		final boolean world = this.chainOver == ArenaChainGesture.Over.WORLD;
+		final int skill = this.chain.chosen() >= 0 ? this.chain.chosen() : this.chain.candidate();
+		final Color tone = cancel ? this.color.set(0.7f, 0.7f, 0.7f, 1f) : this.color.set(GOLD);
+		final float r = tone.r;
+		final float g = tone.g;
+		final float b = tone.b;
+		final float endX = this.aimX;
+		final float endY = world ? this.aimY + aimLift() : this.aimY;
+		float px = source[0];
+		float py = source[1];
+		traceDot(batch, px, py, dp(5), r, g, b);
+		if (skill >= 0) {
+			final float[] c = this.layout.abilities[skill];
+			traceLine(batch, px, py, c[0], c[1], r, g, b);
+			traceDot(batch, c[0], c[1], dp(5), r, g, b);
+			px = c[0];
+			py = c[1];
+		}
+		traceLine(batch, px, py, endX, endY, r, g, b);
+		if (this.chain.stage() == ArenaChainGesture.Stage.TARGET) {
+			renderChainTarget(batch);
+		}
+		if (world) {
+			renderAim(batch);
+		}
+		else {
+			traceDot(batch, endX, endY, dp(7), r, g, b);
+		}
+		batch.setColor(Color.WHITE);
+	}
+
+	/** The ground the chosen skill works on at the target, and its icon by the mark. */
+	private void renderChainTarget(final SpriteBatch batch) {
+		final int skill = this.chain.chosen();
+		if ((skill < 0) || (this.chainOver != ArenaChainGesture.Over.WORLD)) {
+			return;
+		}
+		final float area = this.chainArea[skill];
+		if ((this.chainTaken > 0) && !Float.isNaN(area) && (area > 0)) {
+			final float wx = this.chainUnitFound ? this.chainUnitX : this.chainGround[0];
+			final float wy = this.chainUnitFound ? this.chainUnitY : this.chainGround[1];
+			groundCircle(batch, wx, wy, area, this.aim == ArenaAttackButton.Aim.ENEMY ? 0 : 1);
+		}
+		final Texture icon = this.slots[skill].texture;
+		if (icon != null) {
+			final float size = dp(this.layout.tablet ? 30 : 24);
+			final float cx = this.aimX + dp(this.layout.tablet ? 34 : 28);
+			final float cy = this.aimY + aimLift() + dp(this.layout.tablet ? 34 : 28);
+			batch.setColor(this.chainTaken > 0 ? Color.WHITE : this.color.set(0.4f, 0.4f, 0.4f, 1f));
+			batch.draw(icon, worldX(cx - (size / 2)), worldY(cy - (size / 2)), worldW(size), worldH(size));
+		}
+	}
+
+	/** The circle of the skill's area on the ground, as the camera sees it: a soft wide line under a sharp thin one. */
+	private void groundCircle(final SpriteBatch batch, final float wx, final float wy, final float radius,
+			final int tone) {
+		final float z = this.ui.war3MapViewer.terrain.getGroundHeight(wx, wy);
+		final float cx = project(wx, wy, z, 0);
+		final float cy = this.point.y;
+		final float ex = project(wx + radius, wy, z, 0);
+		final float ey = this.point.y;
+		project(wx, wy + radius, z, 0);
+		final float nx = this.point.x;
+		final float ny = this.point.y;
+		final Color base = tone == 0 ? this.color.set(1f, 0.25f, 0.15f, 1f) : this.color.set(GOLD);
+		final float soft = base.mul(1, 1, 1, 0.3f).toFloatBits();
+		ellipseLine(cx, cy, ex - cx, ey - cy, nx - cx, ny - cy, worldH(dp(6)), soft);
+		batch.draw(this.white, this.radiusQuads, 0, this.radiusQuads.length);
+		final float sharp = base.mul(1, 1, 1, 1f / 0.3f).toFloatBits();
+		ellipseLine(cx, cy, ex - cx, ey - cy, nx - cx, ny - cy, worldH(dp(2)), sharp);
+		batch.draw(this.white, this.radiusQuads, 0, this.radiusQuads.length);
+		batch.setColor(Color.WHITE);
+	}
+
+	/** The centre of the button the gesture came from, with its radius. */
+	private float[] chainSourceCircle() {
+		if ((this.pressed == Part.ABILITY) && (this.pressedIndex >= 0)) {
+			return this.layout.abilities[this.pressedIndex];
+		}
+		if ((this.pressed == Part.MINION) && (this.pressedIndex >= 0)) {
+			return minionCircle(this.pressedIndex);
+		}
+		return null;
+	}
+
+	/** A straight line of the path, console pixels, a soft wide one under a sharp thin one. */
+	private void traceLine(final SpriteBatch batch, final float x0, final float y0, final float x1, final float y1,
+			final float r, final float g, final float b) {
+		traceQuad(batch, x0, y0, x1, y1, dp(6), this.color.set(r, g, b, 0.3f).toFloatBits());
+		traceQuad(batch, x0, y0, x1, y1, dp(2.5f), this.color.set(r, g, b, 1f).toFloatBits());
+	}
+
+	private void traceQuad(final SpriteBatch batch, final float x0, final float y0, final float x1, final float y1,
+			final float width, final float colorBits) {
+		final float ax = worldX(x0);
+		final float ay = worldY(y0);
+		final float dx = worldX(x1) - ax;
+		final float dy = worldY(y1) - ay;
+		final float length = (float) Math.hypot(dx, dy);
+		if (length < 1e-4f) {
+			return;
+		}
+		final float half = worldH(width) / 2;
+		final float ox = (-dy / length) * half;
+		final float oy = (dx / length) * half;
+		int at = 0;
+		at = vertex(at, ax + ox, ay + oy, colorBits);
+		at = vertex(at, ax - ox, ay - oy, colorBits);
+		at = vertex(at, ax + dx - ox, ay + dy - oy, colorBits);
+		vertex(at, ax + dx + ox, ay + dy + oy, colorBits);
+		batch.draw(this.white, this.fan, 0, 20);
+	}
+
+	private void traceDot(final SpriteBatch batch, final float x, final float y, final float radius, final float r,
+			final float g, final float b) {
+		batch.setColor(r, g, b, 1f);
+		batch.draw(this.disc != null ? this.disc : this.white, worldX(x - radius), worldY(y - radius), worldW(2 * radius),
+				worldH(2 * radius));
+	}
+
+	/**
+	 * Test input: the middle of a button or slot of the console in window pixels, y down; false when there is none
+	 * such shown.
+	 */
+	boolean partScreenPoint(final String part, final int index, final float[] out) {
+		float x;
+		float y;
+		switch (part) {
+		case "attack":
+			if (!this.attackSlot.shown) {
+				return false;
+			}
+			x = this.layout.attack[0];
+			y = this.layout.attack[1];
+			break;
+		case "deny":
+			if (!denyShown()) {
+				return false;
+			}
+			x = this.layout.deny[0];
+			y = this.layout.deny[1];
+			break;
+		case "ability":
+			if ((index < 0) || (index >= this.slots.length) || !this.slots[index].shown) {
+				return false;
+			}
+			x = this.layout.abilities[index][0];
+			y = this.layout.abilities[index][1];
+			break;
+		case "fan":
+			if (!this.fanOpen || (index < 0) || (index >= this.fanCount) || !this.fanSlots[index].shown) {
+				return false;
+			}
+			layoutFan();
+			x = this.fanCircles[index][0];
+			y = this.fanCircles[index][1];
+			break;
+		case "minion":
+			if ((index < 0) || (index >= this.minionSlots.length) || !this.minionSlots[index].shown) {
+				return false;
+			}
+			x = minionCircle(index)[0];
+			y = minionCircle(index)[1];
+			break;
+		case "item":
+			if ((index < 0) || (index >= ArenaHudLayout.INVENTORY_SLOTS) || !hasInventory(this.model)) {
+				return false;
+			}
+			x = this.layout.inventory[index][0] + (this.layout.inventory[index][2] / 2);
+			y = this.layout.inventory[index][1] + (this.layout.inventory[index][3] / 2);
+			break;
+		case "portrait":
+			x = this.layout.portrait[0] + (this.layout.portrait[2] / 2);
+			y = this.layout.portrait[1] + (this.layout.portrait[3] / 2);
+			break;
+		default:
+			return false;
+		}
+		out[0] = x + this.ui.uiViewport.getScreenX();
+		out[1] = Gdx.graphics.getHeight() - (y + this.ui.uiViewport.getScreenY());
+		return true;
 	}
 
 	/** For tests and the layout editor: the slots as last built. */

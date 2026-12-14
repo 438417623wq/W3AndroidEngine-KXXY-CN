@@ -2,6 +2,7 @@ package com.etheller.warsmash.viewer5.handlers.w3x.simulation;
 
 import java.util.ArrayList;
 import java.util.List;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.autocast.AutocastType;
 import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.interpreter.ast.scope.TriggerExecutionScope;
 import com.etheller.interpreter.ast.scope.trigger.Trigger;
@@ -24,7 +25,9 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.build.CAb
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.generic.AbilityGenericSingleIconPassiveAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilitybuilder.buff.CPausedTickingBuff;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.BehaviorTargetUnitVisitor;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttack;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorMove;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CRegenType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceType;
@@ -41,6 +44,13 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.unit.StateModBuffTy
  */
 final class CUnitUpdate {
 	private CUnitUpdate() {
+	}
+
+	/** The unit attacks, or walks to the target of its attack (1.29 looks for autocast targets on the walk too). */
+	private static boolean isInFight(final CUnit self) {
+		final CBehavior current = self.orders.currentBehavior;
+		return (current instanceof CBehaviorAttack)
+				|| ((current instanceof CBehaviorMove) && (((CBehaviorMove) current).getRangedBehavior() instanceof CBehaviorAttack));
 	}
 
 	static final double DRAWN_FACING_TICK = 0.03;
@@ -495,13 +505,21 @@ final class CUnitUpdate {
 					if (!self.hidden && game.castsSpellsByItself(self.playerIndex)) {
 						self.tryCreepCast(game);
 					}
-					// Autocast spells (Heal, Slow) are also cast in the middle of a fight, not only by idle units. Spell
-					// Steal is not when the unit was only called into the fight by a neighbour.
-					if (self.orders.currentBehavior instanceof CBehaviorAttack) {
+					// Autocast spells (Heal, Slow, Frenzy) are also cast in the middle of a fight, not only by idle units;
+					// they go by the same 3 s rescan as an idle caster's (1.29: a Priest attacked by an Ogre first heals
+					// itself at its 3 s phase, not when it is hit; a Footman with Frenzy that starts fighting frenzies
+					// at its next 3 s look). Spell Steal is not when the unit was only called into the fight by a
+					// neighbour.
+					if (isInFight(self)) {
 						if (self.auto.autoCast && (self.autocastAbility != null)
 								&& (self.autocastAbility.autocastsWhenCalledIntoFight() || !self.aggro.fightFromHelpCall)
-								&& ((game.getGameTurnTick() % CUnitAcquisition.AUTOCAST_COMBAT_SCAN_TICKS) == 0)) {
-							self.autoAcquireAutocastTargets(game, self.movement.moveDisabled);
+								&& (game.getGameTurnTick() >= self.acquisition.nextIdleAutocastScanTick)
+								&& !self.autoAcquireAutocastTargets(game, self.movement.moveDisabled)) {
+							final int cooldownTicks = CUnitAcquisition.autocastCooldownTicks(self, game);
+							self.acquisition.nextIdleAutocastScanTick = game.getGameTurnTick()
+									+ ((cooldownTicks > 0) ? Math.min(cooldownTicks,
+											CUnitAcquisition.AUTOCAST_IDLE_RESCAN_TICKS)
+											: CUnitAcquisition.AUTOCAST_IDLE_RESCAN_TICKS);
 						}
 					}
 					else {
@@ -543,6 +561,9 @@ final class CUnitUpdate {
 					final GlobalScope globalScope = game.getGlobalScope();
 					for (int i = self.onTickTriggers.size() - 1; i >= 0; i--) {
 						final Trigger trigger = self.onTickTriggers.get(i);
+						if (!trigger.isEnabled()) {
+							continue;
+						}
 						final TriggerExecutionScope triggerExecutionScope = CommonTriggerExecutionScope
 								.unitTriggerScope(null, trigger, self);
 						trigger.fire(globalScope, triggerExecutionScope, triggerExecutionScope);
@@ -641,20 +662,57 @@ final class CUnitUpdate {
 			wakeFromNaturalSleep(self, game);
 			return;
 		}
+		final int tick = game.getGameTurnTick();
 		if (self.acquisition.naturalSleep != null) {
 			if (game.isDay() || !self.stateModBuffs.contains(self.acquisition.naturalSleep)) {
 				wakeFromNaturalSleep(self, game);
 			}
+			else if ((tick >= self.acquisition.nextStructureScanTick) && wakesForStructure(self, game, tick)) {
+				wakeFromNaturalSleep(self, game);
+				self.acquisition.structureHeld = true;
+			}
 			return;
 		}
-		final int tick = game.getGameTurnTick();
+		if (self.acquisition.structureHeld && game.isNight()) {
+			if ((tick < self.acquisition.nextStructureScanTick) || wakesForStructure(self, game, tick)) {
+				return;
+			}
+			self.acquisition.structureHeld = false;
+		}
 		if (game.isNight() && self.isIdleForAttack()
 				&& ((tick - self.acquisition.lastWakeTick) >= CTimer.wholeSteps(CUnit.SLEEP_AFTER_WAKE_SECONDS))) {
+			self.acquisition.nextStructureScanTick = tick + STRUCTURE_WAKE_SCAN_TICKS;
 			self.acquisition.naturalSleep = new StateModBuff(StateModBuffType.SLEEPING, 1);
 			self.addStateModBuff(self.acquisition.naturalSleep);
 			self.computeUnitState(game, StateModBuffType.SLEEPING);
 			self.acquisition.naturalSleepEffect = game.createPersistentSpellEffectOnUnit(self, CUnit.CREEP_SLEEP, CEffectType.CASTER);
 		}
+	}
+
+	// Measured on 1.29: a creep that sleeps wakes about 3 s after a structure of a player it is hostile to stands within
+	// about 1550 of it (a Town Hall woke it at 1520, not at 1584; units never do) and does not sleep again while one
+	// stands. A creep with an acquisition range under 300 (a map's camp creeps) is not woken by one 532 away.
+	static final float STRUCTURE_WAKE_RANGE = 1550f;
+	static final int STRUCTURE_WAKE_SCAN_TICKS = CTimer.wholeSteps(3.0f);
+
+	private static boolean wakesForStructure(final CUnit self, final CSimulation game, final int tick) {
+		self.acquisition.nextStructureScanTick = tick + STRUCTURE_WAKE_SCAN_TICKS;
+		if (!CUnitAcquisition.seesStructuresFarAway(game, self)) {
+			return false;
+		}
+		CWidget.tempRect.set(self.getX() - STRUCTURE_WAKE_RANGE, self.getY() - STRUCTURE_WAKE_RANGE,
+				STRUCTURE_WAKE_RANGE * 2, STRUCTURE_WAKE_RANGE * 2);
+		final boolean[] found = new boolean[1];
+		game.getWorldCollision().enumUnitsInRectReadOnly(CWidget.tempRect, (final CUnit unit) -> {
+			if (unit.isBuilding() && !unit.isDead() && !unit.isHidden() && !game.isNeutralPlayer(unit.getPlayerIndex())
+					&& (self.distanceSquaredNoCollision(unit.getX(),
+					unit.getY()) <= (STRUCTURE_WAKE_RANGE * STRUCTURE_WAKE_RANGE))) {
+				found[0] = true;
+				return true;
+			}
+			return false;
+		}, CUnitAggro.passiveOwners(game, game.getPlayer(self.playerIndex)));
+		return found[0];
 	}
 
 	static void wakeFromNaturalSleep(final CUnit self, final CSimulation game) {
@@ -680,7 +738,7 @@ final class CUnitUpdate {
 	 */
 	static void onCreatedNightSleep(final CUnit self, final CSimulation game) {
 		if (self.aggro.guarding && self.canSleep() && game.isNight() && self.isIdleForAttack()
-				&& !self.autoAcquireAttackTargets(game, self.movement.moveDisabled)) {
+				&& !self.autoAcquireAttackTargetsInOwnRange(game, self.movement.moveDisabled)) {
 			updateNightSleep(self, game);
 		}
 	}

@@ -164,4 +164,32 @@ class JassNumbersTest {
 		assertEquals(314524338, JassStringHash.hash("hfoo"));
 		assertEquals(-612616966, JassStringHash.hash("Key"));
 	}
+
+	@Test
+	void formatWritesTheSignBeforeThePadding() {
+		assertEquals("-      3.5", JassNumbers.format(-3.5, 8, 1));
+		assertEquals("-   0.00", JassNumbers.format(-0.001, 6, 2));
+		assertEquals("-  1.00", JassNumbers.format(-1.0, 5, 2));
+		assertEquals("-   10.000", JassNumbers.format(-9.9996, 8, 3));
+		assertEquals("-123.5", JassNumbers.format(-123.456, 4, 1));
+	}
+
+	@Test
+	void formatWithoutDecimalsPadsBeforeTheClosingZero() {
+		assertEquals("     5.0", JassNumbers.format(5.0, 6, 0));
+		assertEquals("       2.0", JassNumbers.format(1.5, 8, 0));
+		assertEquals("-    1.0", JassNumbers.format(-1.0, 5, 0));
+		assertEquals("- 12.0", JassNumbers.format(-12.0, 3, 0));
+		assertEquals("-  100.0", JassNumbers.format(-100.0, 5, 0));
+	}
+
+	@Test
+	void realsHaveNoNegativeZero() {
+		final double[] zeros = { -0.0, JassNumbers.subtract(0, 0), JassNumbers.subtract(-0.0, 0),
+				JassNumbers.multiply(0, -1), JassNumbers.stringToReal("-0"), JassNumbers.stringToReal("-0.0"),
+				JassNumbers.divide(0, -5) };
+		for (final double zero : zeros) {
+			assertEquals(0L, Double.doubleToRawLongBits(new com.etheller.interpreter.ast.value.RealJassValue(zero).getValue()));
+		}
+	}
 }

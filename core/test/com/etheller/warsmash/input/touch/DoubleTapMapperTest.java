@@ -60,7 +60,8 @@ class DoubleTapMapperTest {
 		}
 
 		@Override
-		public void screenToWorld(final int screenX, final int screenY, final float[] out) {
+		public boolean screenToWorld(final int screenX, final int screenY, final float[] out) {
+			return true;
 		}
 
 		@Override

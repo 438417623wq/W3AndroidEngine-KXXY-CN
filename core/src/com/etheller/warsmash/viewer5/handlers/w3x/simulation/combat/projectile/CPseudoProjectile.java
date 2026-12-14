@@ -79,13 +79,14 @@ public class CPseudoProjectile extends CProjectile {
 		final float dtsy = getTargetY() - this.y;
 		this.distanceToTarget = (float) Math.sqrt((dtsx * dtsx) + (dtsy * dtsy));
 
-		final float d1x = dtsx / this.distanceToTarget;
-		final float d1y = dtsy / this.distanceToTarget;
+		// Aimed at its own position there is no direction to travel in; a speed below 1 would divide by zero as a whole number.
+		final float d1x = this.distanceToTarget > 0 ? dtsx / this.distanceToTarget : 0;
+		final float d1y = this.distanceToTarget > 0 ? dtsy / this.distanceToTarget : 0;
 		if (speed != 0) {
-			this.steps = ((int)Math.round(this.distanceToTarget) / (int)speed) + 1;
+			this.steps = ((int)Math.round(this.distanceToTarget) / Math.max(1, (int)speed)) + 1;
 		}
-		
-		float travelDistance = Math.min(speed, distanceToTarget/this.steps);
+
+		float travelDistance = this.steps > 0 ? Math.min(speed, distanceToTarget/this.steps) : 0;
 
 		this.dx = d1x * travelDistance;
 		this.dy = d1y * travelDistance;
@@ -126,7 +127,7 @@ public class CPseudoProjectile extends CProjectile {
 				final float c = (float) Math.sqrt((dtsx * dtsx) + (dtsy * dtsy));
 				this.collisionRadius = this.startingCollisionRadius
 						+ (this.finalCollisionRadius - this.startingCollisionRadius)
-								* (1 - (c / this.distanceToTarget));
+								* (this.distanceToTarget > 0 ? 1 - (c / this.distanceToTarget) : 1);
 			}
 			AbilityPointTarget loc = new AbilityPointTarget(this.x, this.y);
 			this.projectileListener.setCurrentLocation(loc);

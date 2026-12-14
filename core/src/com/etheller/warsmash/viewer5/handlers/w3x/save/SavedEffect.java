@@ -1,12 +1,14 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.save;
 
 import java.util.Arrays;
+import java.util.Collections;
 
 import com.etheller.interpreter.ast.util.AllocatedHandle;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.LiveRenderObject;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderSpellEffect;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ScriptEffect;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.PendingEffect;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.SimulationRenderComponentModel;
@@ -69,6 +71,21 @@ public final class SavedEffect extends AllocatedHandle implements SimulationRend
 		return saved;
 	}
 
+	/** The effect of a script that the render thread has not made yet: it will be shown as the script asked. */
+	static SavedEffect of(final PendingEffect pending) {
+		final PendingEffect.Creation creation = pending.creation();
+		final SavedEffect saved = new SavedEffect();
+		saved.setHandleId(pending.getHandleId());
+		saved.modelName = creation.modelName;
+		saved.widget = creation.widget;
+		saved.attachPoints = creation.attachPoints == null ? null : creation.attachPoints.toArray(new String[0]);
+		saved.x = creation.x;
+		saved.y = creation.y;
+		saved.yaw = creation.yaw;
+		saved.ended = pending.isEnded();
+		return saved;
+	}
+
 	void show(final War3MapViewer viewer) {
 		if (this.ended || (live() != null) || (this.modelName == null)) {
 			return;
@@ -80,7 +97,8 @@ public final class SavedEffect extends AllocatedHandle implements SimulationRend
 		}
 		final RenderSpellEffect effect;
 		if (this.widget != null) {
-			effect = viewer.addSpecialEffectTarget(this.modelName, this.widget, Arrays.asList(this.attachPoints));
+			effect = viewer.addSpecialEffectTarget(this.modelName, this.widget,
+					this.attachPoints == null ? Collections.<String>emptyList() : Arrays.asList(this.attachPoints));
 		}
 		else {
 			effect = viewer.addSpecialEffect(this.modelName, this.x, this.y, this.yaw);

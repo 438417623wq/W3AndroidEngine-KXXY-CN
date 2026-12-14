@@ -107,8 +107,8 @@ public final class HeldTouchTarget implements TouchTarget {
 	}
 
 	@Override
-	public void screenToWorld(final int screenX, final int screenY, final float[] out) {
-		this.game.screenToWorld(screenX, screenY, out);
+	public boolean screenToWorld(final int screenX, final int screenY, final float[] out) {
+		return this.game.screenToWorld(screenX, screenY, out);
 	}
 
 	@Override
@@ -148,7 +148,9 @@ public final class HeldTouchTarget implements TouchTarget {
 
 	@Override
 	public void touchStick(final float right, final float up, final boolean held) {
-		this.hold.accept(() -> this.game.touchStick(right, up, held));
+		// The stick is asked on every frame while it is held; it works from the frame's copy and holds the
+		// simulation itself for the rare things that read units.
+		this.game.touchStick(right, up, held);
 	}
 
 	@Override
@@ -200,6 +202,14 @@ public final class HeldTouchTarget implements TouchTarget {
 			final float screenY, final long timeMillis) {
 		final boolean[] taken = new boolean[1];
 		this.hold.accept(() -> taken[0] = this.game.touchArenaHud(action, pointerId, screenX, screenY, timeMillis));
+		return taken[0];
+	}
+
+	@Override
+	public boolean touchItemPickup(final PointerEvent.Action action, final int pointerId, final float screenX,
+			final float screenY) {
+		final boolean[] taken = new boolean[1];
+		this.hold.accept(() -> taken[0] = this.game.touchItemPickup(action, pointerId, screenX, screenY));
 		return taken[0];
 	}
 }

@@ -16,6 +16,7 @@ import com.etheller.warsmash.parsers.fdf.GameUI;
 import com.etheller.warsmash.parsers.fdf.datamodel.AnchorDefinition;
 import com.etheller.warsmash.parsers.fdf.datamodel.FramePoint;
 import com.etheller.warsmash.parsers.fdf.datamodel.TextJustify;
+import com.etheller.warsmash.util.LineBreaks;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 
 public class StringFrame extends AbstractRenderableFrame {
@@ -225,9 +226,12 @@ public class StringFrame extends AbstractRenderableFrame {
 
 	/**
 	 * Splits the text into one frame per run of one color on one line. "|cAARRGGBB" starts a color, "|r" ends it and
-	 * "|n" breaks the line; spaces next to them are kept. Text wraps at spaces when the frame has a width.
+	 * "|n" breaks the line; spaces next to them are kept. Text wraps at spaces, and between full width characters,
+	 * when the frame has a width.
 	 */
 	private void createInternalFrames(final GlyphLayout glyphLayout, final float wrapWidth) {
+		// text layout shares libGDX state across all layouts (its run pool)
+		SimThreadGuard.assertGl();
 		final float fontScale = this.frameFont.getScaleX();
 		final float fontLineHeight = this.frameFont.getLineHeight();
 		final float lineSpacing = getLineSpacing();
@@ -376,6 +380,9 @@ public class StringFrame extends AbstractRenderableFrame {
 		}
 
 		void appendChar(final char c) {
+			if ((this.word.length() > 0) && LineBreaks.canBreakBetween(this.word.charAt(this.word.length() - 1), c)) {
+				endWord();
+			}
 			this.word.append(c);
 			if (c == ' ') {
 				endWord();

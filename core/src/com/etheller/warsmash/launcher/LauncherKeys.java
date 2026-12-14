@@ -31,6 +31,9 @@ public final class LauncherKeys {
 	public static final String KEY_CUSTOM_CAMPAIGN = "customCampaign";
 	public static final String KEY_DIFFICULTY = "difficulty";
 	public static final String KEY_MAP = "customMap";
+	/** The folder open in the custom game's map list and in the LAN map list, kept apart; "" is the top. */
+	public static final String KEY_MAP_FOLDER = "customMapFolder";
+	public static final String KEY_LAN_MAP_FOLDER = "lanMapFolder";
 	public static final String KEY_OPTIONS = "customOptions";
 	/** The slot settings of a custom game, kept per map: this prefix, a colon and the map's path. */
 	public static final String KEY_SLOTS = "customSlots";

@@ -22,6 +22,9 @@ public class JassThread {
 	private boolean sleepEndsThread;
 	private boolean halted;
 	private ThreadContinuation continuation;
+	/** For a thread made to run one function to its return value: the frame the function runs in, and its caller. */
+	private JassStackFrame callFrame;
+	private JassStackFrame baseFrame;
 
 	public JassThread(final JassStackFrame stackFrame, final GlobalScope globalScope,
 			final TriggerExecutionScope triggerScope, final int instructionPtr) {
@@ -29,6 +32,33 @@ public class JassThread {
 		this.globalScope = globalScope;
 		this.triggerScope = triggerScope;
 		this.instructionPtr = instructionPtr;
+	}
+
+	/** Marks a thread made by {@code createThreadCapturingReturnValue}, whose two frames can be used again. */
+	public void rememberCapturingFrames() {
+		this.callFrame = this.stackFrame;
+		this.baseFrame = this.stackFrame.stackBase;
+	}
+
+	/** Whether the thread ran its function to the return and holds nothing else. */
+	boolean isReusable() {
+		return (this.callFrame != null) && (this.instructionPtr == -1) && !this.sleeping && !this.halted
+				&& (this.continuation == null) && (this.stackFrame == this.baseFrame)
+				&& (this.baseFrame.stackBase == null) && (this.callFrame.stackBase == this.baseFrame);
+	}
+
+	/** Back to the state {@code createThreadCapturingReturnValue} makes; the caller then starts the function. */
+	void resetForCapturing(final GlobalScope globalScope, final TriggerExecutionScope triggerScope) {
+		this.baseFrame.resetForReuse();
+		this.callFrame.resetForReuse();
+		this.callFrame.stackBase = this.baseFrame;
+		this.stackFrame = this.callFrame;
+		this.globalScope = globalScope;
+		this.triggerScope = triggerScope;
+		this.instructionPtr = -1;
+		this.sleeping = false;
+		this.opCount = 0;
+		this.parent = null;
 	}
 
 	public void setSleeping(final boolean sleeping) {

@@ -56,10 +56,19 @@ public class CampaignMenuData {
 	 */
 	public CampaignMenuData(final String header, final String name, final CampaignMenuData look,
 			final List<CampaignMission> missions) {
+		this(header, name, look, null, missions);
+	}
+
+	/**
+	 * @param background the campaign's own background model, which replaces the look's; null or empty for the look's
+	 */
+	public CampaignMenuData(final String header, final String name, final CampaignMenuData look,
+			final String background, final List<CampaignMission> missions) {
 		this.header = header;
 		this.name = name;
 		this.defaultOpen = true;
-		this.background = look != null ? look.background : "TutorialBackdrop";
+		this.background = (background != null) && !background.isEmpty() ? background
+				: look != null ? look.background : "TutorialBackdrop";
 		this.backgroundFogSettings = look != null ? look.backgroundFogSettings : new FogSettings();
 		this.cursor = look != null ? look.cursor : 0;
 		this.ambientSound = look != null ? look.ambientSound : "";

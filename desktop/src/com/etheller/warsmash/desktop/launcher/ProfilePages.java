@@ -193,6 +193,18 @@ final class ProfilePages {
 
 	// ---------------------------------------------------------------- the page
 
+	/** The height of a card's action button with its holder: the blue button keeps the size the skin gives it. */
+	private float actionH(final float inner) {
+		return this.s.art.reforged || (this.s.art.image(SkinArt.HOLDER) == null) ? inner
+				: inner / (1 - (2 * SkinArt.HOLDER_RIM));
+	}
+
+	/** A card's action button, in the stone holder of the Classic skin; the place is the holder's. */
+	private boolean action(final Object id, final String label, final float x, final float y, final float w,
+			final float inner, final int tone) {
+		return this.g.framedButton(id, label, x, y, w, actionH(inner), this.s.board.buttonText, tone);
+	}
+
 	private float pageTop() {
 		return this.s.board.tablet ? 40 : 12;
 	}
@@ -243,8 +255,8 @@ final class ProfilePages {
 		final float tabW = (b.contentW - b.tabH - (TABS * b.tabGap)) / TABS;
 		for (int i = 0; i < TABS; i++) {
 			final float x = b.contentX + (i * (tabW + b.tabGap));
-			if (this.g.button("ptab" + i, names[i], x, pageTop(), tabW, b.tabH, b.tabText,
-					i == this.tab ? Gui.TONE_DOWN : Gui.TONE_NORMAL)) {
+			if (this.g.framedButton("ptab" + i, names[i], x, pageTop(), tabW, b.tabH, b.tabText,
+					i == this.tab ? Gui.TONE_CHOSEN : Gui.TONE_TAB)) {
 				this.s.playClick();
 				this.tab = i;
 				this.matchCard = null;
@@ -256,11 +268,11 @@ final class ProfilePages {
 			}
 		}
 		final float listX = (b.contentX + b.contentW) - b.tabH;
-		if (this.g.button("plist", "", listX, pageTop(), b.tabH, b.tabH, 20, Gui.TONE_NORMAL)) {
+		if (this.g.framedButton("plist", "", listX, pageTop(), b.tabH, b.tabH, 20, Gui.TONE_TAB)) {
 			this.s.playClick();
 			openList();
 		}
-		final float pad = b.tabH * 0.22f;
+		final float pad = b.tabH * (this.s.art.reforged ? 0.22f : 0.275f);
 		this.g.contain(this.s.art.image(SkinArt.ICON_SEARCH), listX + pad, pageTop() + pad, b.tabH - (2 * pad),
 				b.tabH - (2 * pad), 1);
 		if (this.g.over(listX, pageTop(), b.tabH, b.tabH)) {
@@ -303,6 +315,7 @@ final class ProfilePages {
 		final LauncherBoard b = this.s.board;
 		final float fullH = pageH();
 		panel(0, top, b.contentW, fullH - top);
+		this.summaryBottom = (fullH - top) - (2 * b.pageInset) - d(10, 5);
 		// The body is as tall as its columns were last frame.
 		scrollBegin("psummary", 0, top, b.contentW, fullH - top, 0, this.summaryEnd > 0 ? this.summaryEnd : d(1500, 700));
 		final float identityEnd = identity();
@@ -383,8 +396,11 @@ final class ProfilePages {
 		final int columns = this.s.board.tablet ? 3 : 4;
 		final int slots = this.s.board.tablet ? 9 : 8;
 		final float pitchX = w / columns;
-		final float rowPitch = d(194, 85.3f);
-		final float size = Math.min(pitchX * 0.73f, rowPitch * 0.72f);
+		final float[] reach = chipReach();
+		final float[] grid = ProfileLogic.achievementGrid(d(909, 447.5f), pitchX, d(194, 85.3f), this.summaryBottom,
+				(slots + columns - 1) / columns, reach[0], reach[1]);
+		final float size = grid[0];
+		final float rowPitch = grid[1];
 		float lastY = headY + headH;
 		for (int i = 0; i < Math.min(slots, newest.size()); i++) {
 			final AchievementDefs.Def def = newest.get(i);
@@ -397,14 +413,15 @@ final class ProfilePages {
 				this.u.ring((this.u.ox + cx) - (size / 2) - pad, (this.u.oy + y) - (size / 2) - pad, size + (2 * pad),
 						size + (2 * pad));
 			}
+			placeChip(def, cx - (size / 2), y - (size / 2), size, open);
 			if ((this.u.hit("srecentach" + def.id, cx - (size / 2), y - (size / 2), size, size,
 					achievementTip(this.data, def)) & Gui.CLICK) != 0) {
 				this.s.playClick();
 				this.tab = TAB_ACHIEVEMENTS;
 			}
-			lastY = y + (size / 2);
+			lastY = y + Math.max(size / 2, (size * (reach[0] - 0.5f)) + reach[1]);
 		}
-		return lastY + d(40, 16);
+		return lastY + d(6, 3);
 	}
 
 	private double closeness(final AchievementDefs.Def def) {
@@ -413,6 +430,9 @@ final class ProfilePages {
 	}
 
 	private float summaryEnd;
+
+	/** Where the Summary's last row may end, so that nothing of it is cut off by the panel. */
+	private float summaryBottom;
 
 	/** The portrait and name, the level and its bar, the sums and the table of races. */
 	private float identity() {
@@ -1087,7 +1107,7 @@ final class ProfilePages {
 		}
 
 		final float bodyY = inset + mark + d(30, 12);
-		final float buttonY = h - inset - b.buttonH;
+		final float buttonY = h - inset - actionH(b.buttonH);
 		final float bodyH = buttonY - bodyY - d(24, 10);
 		final float rowSize = d(44, 22);
 		final float pitch = d(84, 40);
@@ -1188,14 +1208,14 @@ final class ProfilePages {
 		final float buttonW = d(520, 300);
 		final GameCatalog.ReplayEntry entry = ProfileLogic.replayOf(game, this.replays);
 		final boolean playable = (entry != null) && (entry.playable() || entry.canTryAnyway());
-		if (this.g.button("mcardReplay", GlueText.plain(this.s.glue("KEY_VIEW_REPLAY")), x + inset, y + buttonY, buttonW,
-				b.buttonH, b.buttonText, playable ? Gui.TONE_NORMAL : Gui.TONE_OFF)) {
+		if (action("mcardReplay", GlueText.plain(this.s.glue("KEY_VIEW_REPLAY")), x + inset, y + buttonY, buttonW,
+				b.buttonH, playable ? Gui.TONE_NORMAL : Gui.TONE_OFF)) {
 			this.s.playClick();
 			this.matchCard = null;
 			this.s.playReplay(entry);
 		}
-		if (this.g.button("mcardOk", this.s.s("game_ok"), (x + w) - inset - d(400, 240), y + buttonY, d(400, 240),
-				b.buttonH, b.buttonText, Gui.TONE_NORMAL)) {
+		if (action("mcardOk", this.s.s("game_ok"), (x + w) - inset - d(400, 240), y + buttonY, d(400, 240),
+				b.buttonH, Gui.TONE_NORMAL)) {
 			this.s.playClick();
 			this.matchCard = null;
 		}
@@ -1340,18 +1360,7 @@ final class ProfilePages {
 				final float pad = size * 0.06f;
 				this.u.ring((this.u.ox + x) - pad, (this.u.oy + y) - (size / 2) - pad, size + (2 * pad), size + (2 * pad));
 			}
-			final String mark = chipText(def);
-			if (mark != null) {
-				final float chipSize = d(34, 16);
-				final float chipW = (mark.length() * chipSize * 0.62f) + (chipSize * 1.5f);
-				// Centred on the frame's lower border, over it, wherever the skin's frame art puts that border.
-				final FrameGeometry frame = this.s.art.reforged ? this.s.art.geometry(SkinArt.PORTRAIT_FRAME)
-						: FrameGeometry.WHOLE;
-				final float edgeX = frame == FrameGeometry.WHOLE ? 0.5f : frame.centreX();
-				final float edgeY = frame == FrameGeometry.WHOLE ? 0.95f : frame.bottomEdgeY();
-				this.u.chip(mark, chipSize, open, x + (size * edgeX) - (chipW / 2),
-						(y - (size / 2)) + (size * edgeY) - (chipSize * 0.85f), chipW, chipSize * 1.7f);
-			}
+			placeChip(def, x, y - (size / 2), size, open);
 			final float underY = y + (size / 2) + d(52, 28);
 			final double[] counter = this.data.progress.achievementCounter(def.id);
 			if (open) {
@@ -1399,6 +1408,30 @@ final class ProfilePages {
 		final Thread thread = new Thread(write, "profile-seen");
 		thread.setDaemon(true);
 		thread.start();
+	}
+
+	/** Where on a tile its chip sits and how far the chip reaches above and below that line: {edgeY, half height}. */
+	private float[] chipReach() {
+		final FrameGeometry frame = this.s.art.reforged ? this.s.art.geometry(SkinArt.PORTRAIT_FRAME)
+				: FrameGeometry.WHOLE;
+		return new float[] { frame == FrameGeometry.WHOLE ? 0.95f : frame.bottomEdgeY(), d(34, 16) * 0.85f };
+	}
+
+	private void placeChip(final AchievementDefs.Def def, final float x, final float top, final float size,
+			final boolean open) {
+		final String mark = chipText(def);
+		if (mark == null) {
+			return;
+		}
+		final float chipSize = d(34, 16);
+		final float chipW = (mark.length() * chipSize * 0.62f) + (chipSize * 1.5f);
+		final FrameGeometry frame = this.s.art.reforged ? this.s.art.geometry(SkinArt.PORTRAIT_FRAME)
+				: FrameGeometry.WHOLE;
+		final float edgeX = frame == FrameGeometry.WHOLE ? 0.5f : frame.centreX();
+		final float edgeY = chipReach()[0];
+		// Centred on the frame's lower border, over it, wherever the skin's frame art puts that border.
+		this.u.chip(mark, chipSize, open, x + (size * edgeX) - (chipW / 2), top + (size * edgeY) - (chipSize * 0.85f),
+				chipW, chipSize * 1.7f);
 	}
 
 	/** The number on an achievement's corner: the wins a series asks for, or Hard for the campaigns won on Hard. */
@@ -1519,7 +1552,7 @@ final class ProfilePages {
 					w - inset - countW, barY, countW, ProfileUi.RIGHT);
 		}
 		final float listY = barY + d(50, 22);
-		final float buttonY = h - inset - b.buttonH;
+		final float buttonY = h - inset - actionH(b.buttonH);
 		final float listH = buttonY - listY - d(24, 10);
 		final List<ProfileLogic.MissionLine> lines = ProfileLogic.missionsOf(this.data,
 				this.s.campaigns == null ? null : this.s.campaigns.catalog, def, this.s.art.reforged);
@@ -1556,8 +1589,8 @@ final class ProfilePages {
 			this.g.endList();
 		}
 		this.u.origin(x, y);
-		if (this.g.button("acardOk", this.s.s("game_ok"), (x + w) - inset - d(400, 240), y + buttonY, d(400, 240),
-				b.buttonH, b.buttonText, Gui.TONE_NORMAL)) {
+		if (action("acardOk", this.s.s("game_ok"), (x + w) - inset - d(400, 240), y + buttonY, d(400, 240),
+				b.buttonH, Gui.TONE_NORMAL)) {
 			this.s.playClick();
 			this.achievementCard = null;
 		}
@@ -1715,7 +1748,7 @@ final class ProfilePages {
 					ProfileUi.CENTRE);
 		}
 		final float buttonH = b.buttonH;
-		final float buttonY = h - inset - buttonH - d(8, 0);
+		final float buttonY = h - inset - actionH(buttonH) - d(8, 0);
 		final float rowY = buttonY - d(100, 44);
 		this.u.label(GlueText.plain(this.s.glue("COLON_CURRENT_ICON")), d(36, 20), this.u.text2(), inset, rowY, inner * 0.6f,
 				ProfileUi.LEFT);
@@ -1729,7 +1762,7 @@ final class ProfilePages {
 		// The icon in use is clicked again to go back to the one the profile's wins give.
 		final boolean inUse = (current != null) && current.key.equals(icon.key);
 		final String label = inUse ? this.s.s("profile_icon_automatic") : GlueText.plain(this.s.glue("KEY_SELECT_ICON"));
-		if (this.g.button("iconSelect", label, this.u.ox + inset, this.u.oy + buttonY, inner, buttonH, b.buttonText,
+		if (action("iconSelect", label, this.u.ox + inset, this.u.oy + buttonY, inner, buttonH,
 				inUse || open ? Gui.TONE_NORMAL : Gui.TONE_OFF)) {
 			this.s.playClick();
 			final String key = inUse ? "" : icon.key;
@@ -1764,7 +1797,8 @@ final class ProfilePages {
 		final float addW = t ? 260 : 180;
 		final float gap = t ? 20 : 10;
 		final float fieldInset = t ? 40 : 14;
-		final float fieldY = fullH - fieldInset - fieldH;
+		final float addOuter = actionH(fieldH);
+		final float fieldY = fullH - fieldInset - addOuter;
 		final float rowsTop = frame + d(96, 40);
 		final float listH = fieldY - gap - rowsTop;
 		final float offset = this.g.beginList("pprofiles", b.contentX + frame, pageTop() + rowsTop, rowW, listH,
@@ -1778,11 +1812,11 @@ final class ProfilePages {
 		this.g.endList();
 		this.u.origin(b.contentX, pageTop());
 		final float fieldW = b.contentW - (2 * fieldInset) - addW - gap;
-		this.g.field("newName", this.s.nameField(), b.contentX + fieldInset, pageTop() + fieldY, fieldW, fieldH,
+		this.g.field("newName", this.s.nameField(), b.contentX + fieldInset, pageTop() + fieldY + ((addOuter - fieldH) / 2), fieldW, fieldH,
 				t ? 34 : 24, Profiles.MAX_NAME, this.s.s("profile_name"));
 		final Profiles.NameProblem problem = this.s.profiles.check(this.s.nameField().toString(), null);
-		if (this.g.button("addProfile", GlueText.plain(this.s.glue("KEY_ADD")),
-				b.contentX + fieldInset + fieldW + gap, pageTop() + fieldY, addW, fieldH, t ? 34 : 26,
+		if (this.g.framedButton("addProfile", GlueText.plain(this.s.glue("KEY_ADD")),
+				b.contentX + fieldInset + fieldW + gap, pageTop() + fieldY, addW, addOuter, t ? 34 : 26,
 				problem == Profiles.NameProblem.NONE ? Gui.TONE_NORMAL : Gui.TONE_OFF)
 				|| ((problem == Profiles.NameProblem.NONE) && "newName".equals(this.g.focus)
 						&& this.g.keys.contains(com.badlogic.gdx.Input.Keys.ENTER))) {

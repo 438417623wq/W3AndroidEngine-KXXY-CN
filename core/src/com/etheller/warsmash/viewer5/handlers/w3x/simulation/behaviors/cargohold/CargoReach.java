@@ -96,7 +96,7 @@ public final class CargoReach {
 					}
 					final int packed = (ny * width) + nx;
 					if (transportReach[packed]
-							&& (StrictMath.hypot(grid.getWorldX(nx) - x, grid.getWorldY(ny) - y) <= range)) {
+							&& (com.etheller.warsmash.util.RangeCheck.withinRange(grid.getWorldX(nx) - x, grid.getWorldY(ny) - y, range))) {
 						return true;
 					}
 				}

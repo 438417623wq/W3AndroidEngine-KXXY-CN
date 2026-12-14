@@ -224,6 +224,24 @@ public final class ProfileLogic {
 		return false;
 	}
 
+	/**
+	 * The tile size and the row pitch of the Summary's achievements so that the corner chips of the last row still
+	 * end above {@code bottom}: {size, pitch}. {@code edge} is where on a tile (0..1) its chip sits and {@code chipHalf}
+	 * how far the chip reaches above and below that line.
+	 */
+	public static float[] achievementGrid(final float firstCentre, final float pitchX, final float pitch,
+			final float bottom, final int rows, final float edge, final float chipHalf) {
+		final float widest = pitchX * 0.73f;
+		final int gaps = Math.max(1, rows - 1);
+		final float below = edge - 0.5f;
+		float fitted = Math.min(pitch, (bottom - firstCentre - chipHalf - (widest * below)) / gaps);
+		if ((fitted * 0.72f) < widest) {
+			fitted = Math.min(pitch, (bottom - firstCentre - chipHalf) / (gaps + (0.72f * below)));
+		}
+		fitted = Math.max(fitted, 1);
+		return new float[] { Math.min(widest, fitted * 0.72f), fitted };
+	}
+
 	/** Whether an achievement is asked for on Hard only. */
 	public static boolean hardOnly(final AchievementDefs.Def def) {
 		return def.difficulties.contains("hard") && !def.difficulties.contains("any");

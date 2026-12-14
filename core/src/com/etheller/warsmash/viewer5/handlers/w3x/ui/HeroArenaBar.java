@@ -15,6 +15,7 @@ import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.etheller.warsmash.launcher.CustomGame;
 import com.etheller.warsmash.parsers.fdf.GameUI;
+import com.etheller.warsmash.util.War3ID;
 
 /**
  * The heroes of both teams along the top of the screen in the Hero Arena scheme: the left team to the left of the
@@ -36,7 +37,7 @@ final class HeroArenaBar implements Disposable {
 
 	/** The icon of a hero, its disabled form when it is dead. */
 	interface Icons {
-		Texture icon(Object unit, boolean dead);
+		Texture icon(War3ID type, boolean dead);
 	}
 
 	static final int SIDE_STRIDE = HeroArenaRoster.MAX_SLOTS;
@@ -251,7 +252,7 @@ final class HeroArenaBar implements Disposable {
 	private void renderSlot(final SpriteBatch batch, final HeroArenaRoster.Slot slot,
 			final Icons icons, final float x, final float y, final long nowMs) {
 		final float size = this.icon;
-		final Texture iconTexture = slot.known && (slot.unit != null) ? icons.icon(slot.unit, slot.dead) : null;
+		final Texture iconTexture = slot.known && (slot.type != null) ? icons.icon(slot.type, slot.dead) : null;
 		if (iconTexture != null) {
 			batch.setColor(slot.enemy && !slot.visibleNow && !slot.dead ? DIM : Color.WHITE);
 			batch.draw(iconTexture, x, y, size, size);

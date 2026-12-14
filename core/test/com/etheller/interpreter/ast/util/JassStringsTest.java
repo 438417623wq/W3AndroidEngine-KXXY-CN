@@ -50,4 +50,16 @@ class JassStringsTest {
 		assertNull(JassStrings.substring(null, 0, 3));
 		assertNull(JassStrings.changeCase(null, true));
 	}
+
+	@Test
+	void substringEndingBeforeItsStartReadsToTheEnd() {
+		assertEquals("lo", JassStrings.substring("hello", 3, 1));
+		assertEquals("hello", JassStrings.substring("hello", 0, -1));
+		assertEquals("o", JassStrings.substring("hello", 4, 3));
+		assertEquals("c", JassStrings.substring("abc", 2, -1));
+		assertEquals("", JassStrings.substring("hello", 2, 2));
+		assertEquals("", JassStrings.substring("hello", 5, 1));
+		assertEquals("", JassStrings.substring("hello", 9, 3));
+		assertEquals("", JassStrings.substring("hello", -5, -2));
+	}
 }

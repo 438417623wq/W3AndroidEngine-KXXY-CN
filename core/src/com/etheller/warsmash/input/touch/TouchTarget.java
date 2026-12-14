@@ -57,7 +57,8 @@ public interface TouchTarget {
 	boolean isPlacingBuilding();
 
 	/** Writes the map point under the screen point (x, y, z) to out. */
-	void screenToWorld(int screenX, int screenY, float[] out);
+	/** False when the point is off the map; {@code out} is then left unchanged. */
+	boolean screenToWorld(int screenX, int screenY, float[] out);
 
 	/** Writes the screen point of the map point to out (x, y); it may lie outside the screen. */
 	void worldToScreen(float[] world, float[] out);
@@ -152,6 +153,17 @@ public interface TouchTarget {
 	 */
 	default boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
 			final float screenY, final long timeMillis) {
+		return false;
+	}
+
+	/**
+	 * A finger on the round button that stands over an item on the ground, in screen pixels with y down: the press, and
+	 * the moves and the lift of a finger whose press it took. The lift sends the hero that suits the item to pick it up.
+	 *
+	 * @return whether a button takes the finger; one it does not take goes on to the gestures
+	 */
+	default boolean touchItemPickup(final PointerEvent.Action action, final int pointerId, final float screenX,
+			final float screenY) {
 		return false;
 	}
 

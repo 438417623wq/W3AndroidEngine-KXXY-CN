@@ -15,6 +15,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilitybuilder.core
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilitybuilder.parser.AbilityBuilderConfiguration;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilitybuilder.types.impl.CAbilityTypeAbilityBuilderLevelData;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.JassGameEventsWar3;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.AbilityActivationReceiver;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.AbilityTargetCheckReceiver;
@@ -46,6 +47,20 @@ public class CAbilityAbilityBuilderActiveNoTarget extends CAbilityAbilityBuilder
 	private boolean firesNoSpellEvents(CUnit unit) {
 		return this.config.getDisplayFields() != null && this.config.getDisplayFields().getNoSpellEvents() != null
 				&& this.config.getDisplayFields().getNoSpellEvents().callback(null, unit, localStore, castId);
+	}
+
+	/**
+	 * Measured on 1.29: Wind Walk ends the order the caster carries out (an attack or a walk) as it is cast; a fight the
+	 * caster took up by itself (it acquired a target, answered a call for help) goes on.
+	 */
+	private boolean stopsOrderWhenCast(CUnit unit) {
+		return this.config.getDisplayFields() != null && this.config.getDisplayFields().getCastlessStopsOrder() != null
+				&& this.config.getDisplayFields().getCastlessStopsOrder().callback(null, unit, localStore, castId);
+	}
+
+	private boolean stopsLookingWhenCast(CUnit unit) {
+		return this.config.getDisplayFields() != null && this.config.getDisplayFields().getCastlessStopsLooking() != null
+				&& this.config.getDisplayFields().getCastlessStopsLooking().callback(null, unit, localStore, castId);
 	}
 
 	private boolean firesNoFinishEvent(CUnit unit) {
@@ -89,6 +104,12 @@ public class CAbilityAbilityBuilderActiveNoTarget extends CAbilityAbilityBuilder
 			this.startCooldown(game, caster);
 			this.runBeginCastingActions(game, caster, orderId);
 			this.runEndCastingActions(game, caster, orderId);
+			if (stopsOrderWhenCast(caster) && !caster.isFightingByItself() && !caster.isIdleForAttack()) {
+				caster.order(game, OrderIds.stop, null);
+				if (stopsLookingWhenCast(caster)) {
+					caster.stopLookingForTargets();
+				}
+			}
 			if (!firesNoSpellEvents(caster)) {
 				caster.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_CHANNEL, this, null);
 				caster.fireSpellEvents(game, JassGameEventsWar3.EVENT_UNIT_SPELL_CAST, this, null);

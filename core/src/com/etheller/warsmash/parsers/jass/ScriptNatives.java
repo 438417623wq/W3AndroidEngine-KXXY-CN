@@ -119,8 +119,9 @@ final class ScriptNatives extends CommonNatives {
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("VersionGet",
 				(arguments, globalScope, triggerScope) -> {
-					return new HandleJassValue(versionType,
-							CVersion.VALUES[this.simulation.getMapGameVersion()]);
+					// A data set newer than The Frozen Throne is still that game for scripts.
+					return new HandleJassValue(versionType, CVersion.VALUES[Math.min(
+							this.simulation.getMapGameVersion(), CVersion.VALUES.length - 1)]);
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("VersionCompatible",
 				(arguments, globalScope, triggerScope) -> {

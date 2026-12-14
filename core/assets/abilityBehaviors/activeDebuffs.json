@@ -612,6 +612,10 @@
 									"type": "getAbilityDataAsFloat",
 									"dataField": "B"
 								},
+								"initialTick": {
+									"type": "rawBoolean",
+									"value": "true"
+								},
 								"unique": {
 									"type": "getUnitHandleAsString",
 									"unit": {

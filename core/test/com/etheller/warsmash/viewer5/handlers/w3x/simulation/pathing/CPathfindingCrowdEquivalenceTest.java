@@ -93,6 +93,7 @@ class CPathfindingCrowdEquivalenceTest {
 			final CPathfindingProcessor.SharedGraph graph = new CPathfindingProcessor.SharedGraph();
 			final MainPathfindingProcessor.SharedGraph referenceGraph = new MainPathfindingProcessor.SharedGraph();
 			final CPathfindingProcessor processor = new CPathfindingProcessor(grid, collision, graph);
+			processor.regionCorridorsOff = true;
 			final MainPathfindingProcessor reference = new MainPathfindingProcessor(grid, collision, referenceGraph);
 			int tick = 0;
 			for (int round = 0; round < 3; round++) {

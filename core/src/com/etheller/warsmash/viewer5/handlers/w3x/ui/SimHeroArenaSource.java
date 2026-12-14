@@ -42,8 +42,10 @@ final class SimHeroArenaSource implements HeroArenaRoster.Source {
 	public void begin() {
 		this.altarCount = 0;
 		this.timerCount = 0;
-		for (final CTimerDialog dialog : this.timerDialogs) {
-			if ((this.timerCount < this.shownTimerTitles.length) && dialog.isVisible() && (dialog.getTitle() != null)) {
+		// By index: a window made or destroyed by the interface meanwhile must not break the pass.
+		for (int i = 0; i < this.timerDialogs.size(); i++) {
+			final CTimerDialog dialog = this.timerDialogs.get(i);
+			if ((dialog != null) && (this.timerCount < this.shownTimerTitles.length) && dialog.isVisible() && (dialog.getTitle() != null)) {
 				final float seconds = dialog.getRemainingSeconds(this.simulation);
 				if (seconds >= 0) {
 					this.shownTimerTitles[this.timerCount] = dialog.getTitle();
@@ -132,7 +134,7 @@ final class SimHeroArenaSource implements HeroArenaRoster.Source {
 		final int reference = this.localPlayer.getAsInt();
 		out.id = unit.getHandleId();
 		out.player = player;
-		out.unit = unit;
+		out.type = unit.getTypeId();
 		out.name = unit.getHeroData().getProperName();
 		out.dead = unit.isDead();
 		out.seen = unit.isSeenBy(reference);

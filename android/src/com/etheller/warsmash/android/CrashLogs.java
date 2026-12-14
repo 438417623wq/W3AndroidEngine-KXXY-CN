@@ -48,13 +48,16 @@ final class CrashLogs {
 	private static final long CRASH_TEST_MILLIS = 8000;
 	/** Freed when the log is written, so that writing it after an OutOfMemoryError has room. */
 	private static volatile byte[] reserve;
+	private static final List<byte[]> HOG = new ArrayList<>();
+	/** The full log (a logcat read, its lines, the text and its bytes) needs about this much room; the short one far less. */
+	private static final int RESERVE_BYTES = 2 << 20;
 
 	private CrashLogs() {
 	}
 
 	/** Called once the crash handler is installed. */
 	static void prepare() {
-		reserve = new byte[256 << 10];
+		reserve = new byte[RESERVE_BYTES];
 	}
 
 	/** Called as a game starts from the launcher. */
@@ -76,7 +79,10 @@ final class CrashLogs {
 				return;
 			}
 			if (memory) {
-				throw new OutOfMemoryError("Test crash");
+				// Fills the heap for real, as a game that ran out of memory has: the hog stays reachable.
+				while (true) {
+					HOG.add(new byte[1 << 20]);
+				}
 			}
 			throw new IllegalStateException("Test crash");
 		}, "crash-test").start();
@@ -145,12 +151,14 @@ final class CrashLogs {
 			details.commit = build.getCommit();
 			details.device = Build.MANUFACTURER + " " + Build.MODEL;
 			details.androidVersion = Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")";
+			final String name = CrashReport.fileName(details.time, ZoneId.systemDefault());
+			// The short log first: if the rest runs out of room again, this one is already on disk.
+			store(game, name, CrashReport.text(details, ZoneId.systemDefault()).getBytes(StandardCharsets.UTF_8));
 			details.log = ownLog();
 			details.renderer = CrashReport.rendererFrom(details.log);
 			details.graphics = graphics(game);
 			details.map = map(game);
 			details.memory = memoryAtCrash(game);
-			final String name = CrashReport.fileName(details.time, ZoneId.systemDefault());
 			store(game, name, CrashReport.text(details, ZoneId.systemDefault()).getBytes(StandardCharsets.UTF_8));
 		}
 		catch (final Throwable e) {

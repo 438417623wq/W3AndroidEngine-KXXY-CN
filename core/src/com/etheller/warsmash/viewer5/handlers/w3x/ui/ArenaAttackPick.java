@@ -69,4 +69,44 @@ final class ArenaAttackPick {
 		}
 		return best < 0 ? 0 : candidates.handleId(best);
 	}
+
+	/** An ally under this share of its life may be denied. */
+	static final float DENY_LIFE_SHARE = 0.5f;
+
+	/**
+	 * Whether an allied unit may be denied: not a hero or an illusion, not invulnerable, under half its life; a
+	 * structure only when it is a tower (a building that attacks, no base or town hall).
+	 */
+	static boolean deniable(final boolean hero, final boolean illusion, final boolean invulnerable,
+			final boolean building, final boolean tower, final float life, final float maxLife) {
+		if (hero || illusion || invulnerable || (building && !tower)) {
+			return false;
+		}
+		return (maxLife > 0) && (life < (maxLife * DENY_LIFE_SHARE));
+	}
+
+	/**
+	 * The ally the Deny button attacks: of the allied units that may be denied (the caller lets only those through),
+	 * the closest one inside the circle, an equal distance keeping the lower handle.
+	 *
+	 * @return the handle of the unit to deny, or 0 when none is in the circle
+	 */
+	static int pickDeny(final float heroX, final float heroY, final float radius, final Candidates deniable) {
+		final float limit = radius * radius;
+		int best = -1;
+		float bestDistance = Float.MAX_VALUE;
+		for (int i = 0; i < deniable.count(); i++) {
+			final float dx = deniable.x(i) - heroX;
+			final float dy = deniable.y(i) - heroY;
+			final float distance = (dx * dx) + (dy * dy);
+			if (distance > limit) {
+				continue;
+			}
+			if ((distance < bestDistance) || ((distance == bestDistance) && (deniable.handleId(i) < deniable.handleId(best)))) {
+				best = i;
+				bestDistance = distance;
+			}
+		}
+		return best < 0 ? 0 : deniable.handleId(best);
+	}
 }

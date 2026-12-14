@@ -12,6 +12,7 @@ import com.etheller.warsmash.parsers.fdf.frames.GlueTextButtonFrame;
 import com.etheller.warsmash.parsers.fdf.frames.StringFrame;
 import com.etheller.warsmash.parsers.jass.scope.CommonTriggerExecutionScope;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedFormerly;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerJass;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.JassGameEventsWar3;
 
 public class CScriptDialogButton extends AllocatedHandle {
@@ -69,14 +70,20 @@ public class CScriptDialogButton extends AllocatedHandle {
 		this.buttonFrame.setOnClick(onPress);
 	}
 
-	public void click(final CScriptDialog dialog) {
+	/**
+	 * The button's click, applied on every machine of the game as the clicking player's command: the map's triggers run
+	 * on all of them, while what the click does to the screen and the game (closing the dialog, leaving through a quit
+	 * button) is for the machine of the player who clicked.
+	 */
+	public void click(final CScriptDialog dialog, final CPlayerJass clickingPlayer, final boolean clickedHere) {
 		for (final Trigger trigger : EventLists.firing(this.eventTriggers)) {
 			final CommonTriggerExecutionScope scope = CommonTriggerExecutionScope
-					.triggerDialogScope(JassGameEventsWar3.EVENT_DIALOG_BUTTON_CLICK, trigger, dialog, this);
+					.triggerDialogScope(JassGameEventsWar3.EVENT_DIALOG_BUTTON_CLICK, trigger, dialog, this,
+							clickingPlayer);
 			dialog.getGlobalScope().queueTrigger(null, null, trigger, scope, scope);
 		}
-		dialog.onButtonClick(this);
-		if (this.afterClick != null) {
+		dialog.onButtonClick(this, clickingPlayer, clickedHere);
+		if (clickedHere && (this.afterClick != null)) {
 			this.afterClick.run();
 		}
 	}

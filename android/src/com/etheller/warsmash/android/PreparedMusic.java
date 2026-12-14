@@ -29,12 +29,14 @@ final class PreparedMusic implements Music {
 	/** Guarded by OPEN: a track made while the game is off the screen starts held. */
 	private static boolean inBackground;
 
-	private MediaPlayer player;
-	private boolean disposed;
+	private volatile MediaPlayer player;
+	private volatile boolean disposed;
 	/** Asked to play and not paused, stopped or finished since. */
-	private boolean playing;
+	private volatile boolean playing;
+	/** The player was started and not paused since; kept here so the thread that draws never asks the player. */
+	private volatile boolean started;
 	/** Playing when the game left the screen. */
-	private boolean pausedInBackground;
+	private volatile boolean pausedInBackground;
 	private boolean looping;
 	private float volume = 1;
 	private float pan;
@@ -82,6 +84,7 @@ final class PreparedMusic implements Music {
 			}
 			if (this.playing && !this.pausedInBackground) {
 				prepared.start();
+				this.started = true;
 			}
 		}
 	}
@@ -93,6 +96,7 @@ final class PreparedMusic implements Music {
 				return;
 			}
 			this.playing = false;
+			this.started = false;
 			completion = this.listener;
 		}
 		if ((completion != null) && (Gdx.app != null)) {
@@ -118,16 +122,18 @@ final class PreparedMusic implements Music {
 			return;
 		}
 		this.playing = true;
-		if ((this.player != null) && !this.pausedInBackground && !this.player.isPlaying()) {
+		if ((this.player != null) && !this.pausedInBackground && !this.started) {
 			this.player.start();
+			this.started = true;
 		}
 	}
 
 	@Override
 	public synchronized void pause() {
 		this.playing = false;
-		if ((this.player != null) && this.player.isPlaying()) {
+		if ((this.player != null) && this.started) {
 			this.player.pause();
+			this.started = false;
 		}
 	}
 
@@ -137,8 +143,9 @@ final class PreparedMusic implements Music {
 		this.playing = false;
 		this.pendingPosition = -1;
 		if (this.player != null) {
-			if (this.player.isPlaying()) {
+			if (this.started) {
 				this.player.pause();
+				this.started = false;
 			}
 			this.player.seekTo(0);
 		}
@@ -150,11 +157,11 @@ final class PreparedMusic implements Music {
 	 * before, so a list of tracks does not hurry through it.
 	 */
 	@Override
-	public synchronized boolean isPlaying() {
+	public boolean isPlaying() {
 		if ((this.player == null) || this.pausedInBackground) {
 			return this.playing && !this.disposed;
 		}
-		return this.playing && this.player.isPlaying();
+		return this.playing && this.started;
 	}
 
 	@Override
@@ -227,6 +234,7 @@ final class PreparedMusic implements Music {
 			}
 			this.disposed = true;
 			this.playing = false;
+			this.started = false;
 			if (this.player != null) {
 				this.player.release();
 				this.player = null;
@@ -236,15 +244,17 @@ final class PreparedMusic implements Music {
 
 	private synchronized void background(final boolean away) {
 		if (away) {
-			if ((this.player != null) && this.player.isPlaying()) {
+			if ((this.player != null) && this.started) {
 				this.player.pause();
+				this.started = false;
 			}
 			this.pausedInBackground = true;
 		}
 		else {
 			this.pausedInBackground = false;
-			if ((this.player != null) && this.playing && !this.player.isPlaying()) {
+			if ((this.player != null) && this.playing && !this.started) {
 				this.player.start();
+				this.started = true;
 			}
 		}
 	}

@@ -487,6 +487,16 @@ public final class SimulationChecksum {
 		public int value() {
 			return this.value;
 		}
+
+		@Override
+		public boolean canFinish() {
+			return true;
+		}
+
+		@Override
+		public int finalValue(final CSimulation game) {
+			return compute(game);
+		}
 	}
 
 	/** A checksum that spreads its work over {@code interval} or fewer steps; see {@link ChecksumSteps}. */

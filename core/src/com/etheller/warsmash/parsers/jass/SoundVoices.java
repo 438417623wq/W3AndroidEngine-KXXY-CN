@@ -112,11 +112,14 @@ final class SoundVoices {
 		return voice;
 	}
 
+	private AudioContext audioOf(final SimSound sound) {
+		return sound.is3D() ? this.viewer.worldScene.audioContext : this.ui.getUiScene().audioContext;
+	}
+
 	private CSound build(final SimSound sound) {
-		final AudioContext audio = sound.is3D() ? this.viewer.worldScene.audioContext
-				: this.ui.getUiScene().audioContext;
 		switch (sound.getKind()) {
 		case FILE: {
+			final AudioContext audio = audioOf(sound);
 			final String fileName = sound.getSource();
 			final UnitSound.ScriptFile file = this.viewer.getScriptSoundFile(fileName);
 			final CSoundFilename voice = new CSoundFilename(null, file.getDuration(), audio, sound.getLooping(),
@@ -133,6 +136,7 @@ final class SoundVoices {
 			return voice;
 		}
 		case LABEL: {
+			final AudioContext audio = audioOf(sound);
 			final UnitSound labelSound = this.viewer.getUiSounds().getSound(sound.getSource());
 			if ((labelSound != null) && (sound.getLooping() || labelSound.isLooping())) {
 				// a loop's sound is wanted whole when it starts, so it is made while the script goes on

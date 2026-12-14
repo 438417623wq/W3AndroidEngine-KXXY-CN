@@ -171,6 +171,8 @@ public final class LanLauncherModel {
 		public int maxSlots = 2;
 		/** The slots that are the map's players, bit by bit; 0 offers every slot. */
 		public int playerMask;
+		/** What the map says of its seats; null when it says nothing. */
+		public net.warsmash.lan.maps.MapSeats seats;
 		public int port = LanProtocol.DEFAULT_PORT;
 		public int countdownMs = 5000;
 		public boolean syncWarning;
@@ -785,6 +787,7 @@ public final class LanLauncherModel {
 			hc.syncWarning = settings.syncWarning;
 			hc.maxSlots = settings.maxSlots;
 			hc.playerMask = settings.playerMask;
+			hc.seats = settings.seats;
 			hc.port = settings.port;
 			hc.countdownMs = settings.countdownMs;
 			hc.commandValidator = new LanCommandValidator();
@@ -927,7 +930,7 @@ public final class LanLauncherModel {
 			this.env.mapIndex().addRoot(map.mapFile.getParentFile());
 		}
 		return s.host().changeMap(map.map, map.mapFile, map.maxSlots, map.playerMask,
-				map.syncWarning) ? null
+				map.seats, map.syncWarning) ? null
 				: LanText.mapChangeFailed();
 	}
 

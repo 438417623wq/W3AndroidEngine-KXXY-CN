@@ -87,12 +87,16 @@ class GameReplaysDataTest {
 	void gameGraphicsRules() {
 		final DataTable ini = new DataTable(StringBundle.EMPTY);
 		GraphicsSettings.apply(ini, GraphicsSet.DE, 0);
-		assertEquals(GraphicsSet.DE, GraphicsSettings.gameGraphics(ini, false, false, false));
-		assertEquals(GraphicsSet.DE, GraphicsSettings.gameGraphics(ini, false, false, true));
-		assertEquals(GraphicsSet.CLASSIC, GraphicsSettings.gameGraphics(ini, true, false, false));
-		assertEquals(GraphicsSet.REFORGED, GraphicsSettings.gameGraphics(ini, true, true, false));
+		assertEquals(GraphicsSet.DE, GraphicsSettings.gameGraphics(ini, false, false, null));
+		assertEquals(GraphicsSet.DE, GraphicsSettings.gameGraphics(ini, false, false, GraphicsSet.REFORGED));
+		assertEquals(GraphicsSet.CLASSIC, GraphicsSettings.gameGraphics(ini, true, false, null));
+		assertEquals(GraphicsSet.REFORGED, GraphicsSettings.gameGraphics(ini, true, true, null));
 		final DataTable classic = new DataTable(StringBundle.EMPTY);
-		assertEquals(GraphicsSet.REFORGED, GraphicsSettings.gameGraphics(classic, false, false, true));
+		assertEquals(GraphicsSet.REFORGED, GraphicsSettings.gameGraphics(classic, false, false, GraphicsSet.REFORGED));
+		// a map made for DE alone (supported modes 4) is played in DE, in a campaign and with Classic options too
+		assertEquals(GraphicsSet.DE, GraphicsSettings.gameGraphics(classic, false, false, GraphicsSet.DE));
+		assertEquals(GraphicsSet.DE, GraphicsSettings.gameGraphics(classic, true, false, GraphicsSet.DE));
+		assertEquals(GraphicsSet.DE, GraphicsSettings.gameGraphics(classic, true, true, GraphicsSet.DE));
 	}
 
 	private static DataSource installed() {

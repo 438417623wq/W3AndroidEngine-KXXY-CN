@@ -33,9 +33,14 @@ class War3MapUnitsDooTest {
 	/** One unit with no item sets, items or abilities and the fixed random flag 0. */
 	private static byte[] file(final int version, final boolean skin, final boolean tableAndAttributes,
 			final boolean v12, final int units) {
+		return file(version, tableAndAttributes ? 11 : 9, skin, tableAndAttributes, tableAndAttributes, v12, units);
+	}
+
+	private static byte[] file(final int version, final int subversion, final boolean skin, final boolean table,
+			final boolean attributes, final boolean v12, final int units) {
 		final ByteBuffer out = ByteBuffer.allocate(4096).order(ByteOrder.LITTLE_ENDIAN);
 		id(out, "W3do");
-		out.putInt(version).putInt(9).putInt(units);
+		out.putInt(version).putInt(subversion).putInt(units);
 		for (int i = 0; i < units; i++) {
 			id(out, "hfoo");
 			out.putInt(0);
@@ -49,12 +54,12 @@ class War3MapUnitsDooTest {
 				out.putInt(-1);
 			}
 			out.put((byte) 2).putInt(i).putShort((short) 0).putInt(-1).putInt(-1);
-			if (tableAndAttributes) {
+			if (table) {
 				out.putInt(-1);
 			}
 			out.putInt(0);
 			out.putInt(0).putFloat(200).putInt(0);
-			if (tableAndAttributes) {
+			if (attributes) {
 				out.putInt(0).putInt(0).putInt(0);
 			}
 			out.putInt(0).putInt(0);
@@ -107,6 +112,36 @@ class War3MapUnitsDooTest {
 	@Test
 	void layoutDoesNotFollowTheMapVersionAlone() throws Exception {
 		assertUnits(read(file(8, false, true, false, 2), mapOf(2, 0)), 2);
+	}
+
+	@Test
+	void theSubversionTellsTheItemTableAndTheHeroAttributes() throws Exception {
+		// subversion 9 of format 8: neither; 10: the hero attributes only; 11: both
+		final Unit.Layout nine = Unit.Layout.of(8, 9, false);
+		assertEquals(false, nine.itemTable);
+		assertEquals(false, nine.heroAttributes);
+		final Unit.Layout ten = Unit.Layout.of(8, 10, false);
+		assertEquals(false, ten.itemTable);
+		assertEquals(true, ten.heroAttributes);
+		final Unit.Layout eleven = Unit.Layout.of(8, 11, false);
+		assertEquals(true, eleven.itemTable);
+		assertEquals(true, eleven.heroAttributes);
+		assertUnits(read(file(8, 9, false, false, false, false, 3), mapOf(1, 29)), 3);
+		assertUnits(read(file(8, 10, false, false, true, false, 3), mapOf(1, 29)), 3);
+		assertUnits(read(file(8, 11, false, true, true, false, 3), mapOf(1, 29)), 3);
+	}
+
+	@Test
+	void aSavedFileKeepsItsLayout() throws Exception {
+		final byte[] original = file(8, 10, false, false, true, false, 2);
+		final War3MapUnitsDoo doo = read(original, mapOf(1, 29));
+		final java.io.ByteArrayOutputStream saved = new java.io.ByteArrayOutputStream();
+		final com.google.common.io.LittleEndianDataOutputStream out = new com.google.common.io.LittleEndianDataOutputStream(
+				saved);
+		doo.save(out, mapOf(1, 29));
+		out.flush();
+		org.junit.jupiter.api.Assertions.assertArrayEquals(original, saved.toByteArray());
+		assertEquals(original.length, doo.getByteLength());
 	}
 
 	@Test

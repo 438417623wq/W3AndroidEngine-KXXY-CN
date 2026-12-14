@@ -98,6 +98,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerColo
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerJass;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerState;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedTransient;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimFrameWriter;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CFrameEventHandler;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerCommandHost;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerCommandLog;
@@ -153,8 +154,8 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 	private final List<CTrackable> trackables = new ArrayList<>();
 	private final CCommandEvents commandEvents = new CCommandEvents();
 	/** The multiboard drawn: the one shown last. */
-	private CMultiboard shownMultiboard;
-	private boolean multiboardsSuppressed;
+	private volatile CMultiboard shownMultiboard;
+	private volatile boolean multiboardsSuppressed;
 	private final List<CItem> items;
 	private final List<CPlayer> players;
 	private final List<CPlayerUnitOrderExecutor> defaultPlayerUnitOrderExecutors;
@@ -164,6 +165,8 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 	private final HandleIdAllocator handleIdAllocator;
 	@SavedTransient
 	private transient final SimulationRenderController simulationRenderController;
+	@SavedTransient
+	private transient StepEndListener stepEndListener;
 	private int gameTurnTick = 0;
 	private boolean scriptStartPending = false;
 	private final PathingGrid pathingGrid;
@@ -236,9 +239,10 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 	private static final String MISSILE_SPEED = "Missilespeed";
 	private static final double SPELL_MISSILE_AT_ONCE_FLIGHT = 0.0995;
 	private static final String MISSILE_HOMING = "MissileHoming";
-	private boolean fogMaskEnabled = true;
-	private boolean fogEnabled = true;
-	private boolean cheatRevealMap = false;
+	// read by the interface's thread for the minimap
+	private volatile boolean fogMaskEnabled = true;
+	private volatile boolean fogEnabled = true;
+	private volatile boolean cheatRevealMap = false;
 	private float cheatBuildSpeed = 1.0f;
 	private boolean cheatUsed;
 	private boolean saveLoaded;
@@ -441,6 +445,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		fogUpdateTimer.setRepeats(true);
 		fogUpdateTimer.setTimeoutTime(CFogModifier.FOG_UPDATE_TIME);
 		fogUpdateTimer.start(this);
+		this.stepEndListener = SimFrameWriter.installFromProperties(this);
 	}
 	
 	public char getTileset() {
@@ -480,8 +485,29 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		return all;
 	}
 
+	/**
+	 * The list getUnitsIncludingNew copies, without the copy: a view of the units and the new ones as they are now,
+	 * which a unit created later in the walk does not join. Only for a walk during which the unit lists change by
+	 * nothing but units being created (a filter or a callback of a script), as removal and joining wait for the end
+	 * of the step.
+	 */
+	public List<CUnit> viewUnitsIncludingNew() {
+		return new com.etheller.warsmash.util.JoinedListView<>(this.units, this.newUnits);
+	}
+
+	/** How many units the game has made so far; a number that moves on whenever one is made. */
+	public int getUnitCreationCount() {
+		return this.unitCreationCount;
+	}
+
 	public List<CUnit> getUnits() {
+		SimThreadGuard.assertSim();
 		return this.units;
+	}
+
+	/** Units made since the unit list was last joined by the new ones (during the step, after the unit update). */
+	public List<CUnit> getPendingNewUnits() {
+		return this.newUnits;
 	}
 
 	public SimulationRenderController getSimulationRenderController() {
@@ -489,10 +515,12 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 	}
 
 	public List<CItem> getItems() {
+		SimThreadGuard.assertSim();
 		return this.items;
 	}
 
 	public CDestructable getDestructable(final int handleId) {
+		SimThreadGuard.assertSim();
 		return this.handleIdToDestructable.get(handleId);
 	}
 
@@ -500,32 +528,55 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		return this.destructables;
 	}
 
+	public static final byte TIMER_NOT_QUEUED = 0;
+	public static final byte TIMER_ADDED = 1;
+	public static final byte TIMER_ACTIVE = 2;
+
+	// A timer knows which of the two lists holds it, so one that is in neither is not searched for in them.
+	private void removeFromQueues(final CTimer timer) {
+		final byte state = timer.getQueueState();
+		if (state == TIMER_ADDED) {
+			this.addedTimers.remove(timer);
+		}
+		else if (state == TIMER_ACTIVE) {
+			this.activeTimers.remove(timer);
+		}
+		timer.setQueueState(TIMER_NOT_QUEUED);
+	}
+
 	public void registerTimer(final CTimer timer) {
-		this.addedTimers.remove(timer);
 		if (this.firingTimers && (timer.getEngineFireTick() <= this.gameTurnTick) && timer.canFireInCurrentTick()) {
 			internalRegisterTimer(timer);
 			return;
 		}
-		this.activeTimers.remove(timer);
+		removeFromQueues(timer);
 		this.addedTimers.add(timer);
+		timer.setQueueState(TIMER_ADDED);
 	}
 
 	public void unregisterTimer(final CTimer timer) {
 		// Removed at once: a timer paused by another timer's callback must not fire later in the same tick (1.29).
-		this.addedTimers.remove(timer);
-		this.activeTimers.remove(timer);
+		removeFromQueues(timer);
 	}
 
 	/** Drops the wake-ups of threads that sleep in a script program no longer run. */
 	public void unregisterSleepTimersOf(final GlobalScope scope) {
 		final Predicate<CTimer> ofScope = timer -> (timer instanceof CTimerSleepAction)
 				&& (((CTimerSleepAction) timer).getSleepingThread().globalScope == scope);
-		this.addedTimers.removeIf(ofScope);
-		this.activeTimers.removeIf(ofScope);
+		final Predicate<CTimer> dropped = timer -> {
+			if (ofScope.test(timer)) {
+				timer.setQueueState(TIMER_NOT_QUEUED);
+				return true;
+			}
+			return false;
+		};
+		this.addedTimers.removeIf(dropped);
+		this.activeTimers.removeIf(dropped);
 	}
 
 	private void internalRegisterTimer(final CTimer timer) {
-		this.activeTimers.remove(timer);
+		removeFromQueues(timer);
+		timer.setQueueState(TIMER_ACTIVE);
 		// Searched from the back: a timer is mostly due after those already queued. It goes behind every timer that
 		// is not due later, so timers due at the same tick and time keep their start order.
 		final ListIterator<CTimer> listIterator = this.activeTimers.listIterator(this.activeTimers.size());
@@ -548,6 +599,8 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 	 */
 	void fireDueTimers() {
 		for (final CTimer timer : this.addedTimers) {
+			// the list is cleared below, so the timer must not be searched for in it
+			timer.setQueueState(TIMER_NOT_QUEUED);
 			internalRegisterTimer(timer);
 		}
 		this.addedTimers.clear();
@@ -555,7 +608,9 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		try {
 			while (!this.activeTimers.isEmpty()
 					&& (this.activeTimers.peek().getEngineFireTick() <= this.gameTurnTick)) {
-				this.activeTimers.pop().fire(this);
+				final CTimer due = this.activeTimers.pop();
+				due.setQueueState(TIMER_NOT_QUEUED);
+				due.fire(this);
 			}
 		}
 		finally {
@@ -767,12 +822,13 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 				for (int step = 0; (step < legLength) && (visited < maxSteps); step++) {
 					final float candidateX = baseX + (cellX * 64f);
 					final float candidateY = baseY + (cellY * 64f);
-					// Measured: a script-created Undead building is not moved to blight.
+					// Measured: an Undead building still needs blight at every candidate, so one asked for on bare ground
+					// finds no place and stays where it was asked, even on top of another building.
 					if ((Math.abs(candidateX - reachX) <= BUILDING_PLACE_SEARCH_REACH)
 							&& (Math.abs(candidateY - reachY) <= BUILDING_PLACE_SEARCH_REACH)
 							&& this.pathingGrid.contains(candidateX, candidateY)
 							&& !AbstractCAbilityBuild.isBuildLocationObstructed(this, unitType, pathingMap, false,
-							candidateX, candidateY, null, BuildOnBuildingIntersector.INSTANCE, true)) {
+							candidateX, candidateY, null, BuildOnBuildingIntersector.INSTANCE, false)) {
 						return new Vector2(candidateX, candidateY);
 					}
 					visited++;
@@ -802,6 +858,12 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 	/** The map's playable area, fixed once the map has loaded; scripts read it here, not from the terrain. */
 	public Rectangle getPlayableMapArea() {
 		return this.playableMapArea;
+	}
+
+	/** Whether the terrain at the point can be walked on, as the script native reads it; units and trees do not count. */
+	public boolean isTerrainWalkable(final float x, final float y) {
+		return this.playableMapArea.contains(x, y) && !PathingGrid.PathingFlags
+				.isPathingFlag(this.pathingGrid.getTerrainPathing(x, y), PathingGrid.PathingFlags.UNWALKABLE);
 	}
 
 	public Rectangle getEntireMapBounds() {
@@ -901,7 +963,26 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		boolean keepPlace = false;
 		if ((unitType != null) && (unitType.getBuildingPathingPixelMap() != null)
 				&& !unitType.isCanBeBuiltOnThem()) {
-			final Vector2 place = findBuildingPlace(unitType, x, y);
+			// Measured: a hidden structure does not stand in the way of a new one (ReplaceUnitBJ hides the old one
+			// and creates the replacement at its place).
+			final List<PathingGrid.RemovablePathingMapInstance> hiddenFootprints = new ArrayList<>();
+			for (final CUnit other : getUnitsIncludingNew()) {
+				if (other.isBuilding() && other.isHidden()) {
+					final PathingGrid.RemovablePathingMapInstance footprint = other.suspendHiddenFootprint();
+					if (footprint != null) {
+						hiddenFootprints.add(footprint);
+					}
+				}
+			}
+			final Vector2 place;
+			try {
+				place = findBuildingPlace(unitType, x, y);
+			}
+			finally {
+				for (final PathingGrid.RemovablePathingMapInstance footprint : hiddenFootprints) {
+					footprint.add();
+				}
+			}
 			x = place.x;
 			y = place.y;
 			// Measured: when the search finds nothing the building stays on the rounded point; it is not pushed
@@ -1101,12 +1182,25 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 			final float launchY, final float launchFacing, final Float speed, final Boolean homing,
 			final AbilityTarget target, final CAbilityProjectileListener projectileListener,
 			final double hitQuantum) {
+		return createProjectile(source, spellAlias, launchX, launchY, launchFacing, speed, homing, target,
+				projectileListener, hitQuantum, 1);
+	}
+
+	/**
+	 * As above, for a spell whose missile raises {@code spellHitEvents} damaged events on the enemy it lands on
+	 * (Ensnare and Web raise two).
+	 */
+	public CAbilityProjectile createProjectile(final CUnit source, final War3ID spellAlias, final float launchX,
+			final float launchY, final float launchFacing, final Float speed, final Boolean homing,
+			final AbilityTarget target, final CAbilityProjectileListener projectileListener,
+			final double hitQuantum, final int spellHitEvents) {
 		final CAbilityProjectile projectile = new CAbilityProjectile(projectileLaunchX(source, launchX, launchFacing),
 				projectileLaunchY(source, launchY, launchFacing),
 				speed == null ? abilityMissileSpeed(spellAlias) : speed, target,
 				homing == null ? abilityMissileHoming(spellAlias) : homing, source, projectileListener);
 		projectile.setHitQuantum(hitQuantum);
 		projectile.setSpellMissile(true);
+		projectile.setSpellHitEvents(spellHitEvents);
 		this.simulationRenderController.spawnProjectileArt(projectile, source, spellAlias);
 		leadMidStepLaunch(projectile);
 		this.newProjectiles.add(projectile);
@@ -1527,6 +1621,9 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		this.onTickTriggers.addAll(this.addedOnTickTriggers);
 		this.addedOnTickTriggers.clear();
 		for (final Trigger trigger : this.onTickTriggers) {
+			if (!trigger.isEnabled()) {
+				continue;
+			}
 			final TriggerExecutionScope triggerScope = trigger.getTriggerExecutionScope();
 			trigger.fire(this.globalScope, triggerScope, triggerScope);
 		}
@@ -1558,6 +1655,10 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		expireScriptTextTags();
 		this.handleIdAllocator.endStep();
 		SimulationChecksum.afterStep(this);
+		final StepEndListener stepEnd = this.stepEndListener;
+		if (stepEnd != null) {
+			stepEnd.onStepEnd(this);
+		}
 		PerfStats.stepEnd(PerfStats.Step.TAIL);
 	}
 
@@ -1609,7 +1710,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 	public void removeUnit(final CUnit unit) {
 		// A second removal (RemoveUnit twice, or on a handle already gone) must not run onRemove again: the
 		// techtree count would drop twice and the stale handle id, maybe given to a new unit, would be unmapped.
-		if (unit.isRemovedFromGame() || this.removedUnits.contains(unit)) {
+		if (unit.isRemovedFromGame() || unit.isRemovalPending()) {
 			return;
 		}
 		unit.setHidden(true);
@@ -1623,18 +1724,20 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		// The ground it stood on is free at once, so a script can build there in the same step.
 		unit.killPathingInstance();
 		this.worldCollision.removeUnit(unit);
+		unit.setRemovalPending(true);
 		this.removedUnits.add(unit);
 	}
 
 	/** True between RemoveUnit and the end of the step that carries it out. */
 	public boolean isRemovalPending(final CUnit unit) {
-		return !this.removedUnits.isEmpty() && this.removedUnits.contains(unit);
+		return unit.isRemovalPending();
 	}
 
 	private void finishAddingNewUnits() {
 		this.units.addAll(this.newUnits);
 		this.newUnits.clear();
 		for (final CUnit unit : this.removedUnits) {
+			unit.setRemovalPending(false);
 			if (unit.isRemovedFromGame()) {
 				// Its update already ended it in this step.
 				continue;
@@ -2053,6 +2156,27 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 
 	public List<CEffect> getProjectiles() {
 		return this.projectiles;
+	}
+
+	/** Missiles launched since the last move, which join the projectile list at the next step. */
+	public List<CEffect> getPendingProjectiles() {
+		return this.newProjectiles;
+	}
+
+	/**
+	 * Called at the very end of every step, on the thread that runs steps, after the checksum. It may only read the
+	 * simulation.
+	 */
+	public interface StepEndListener {
+		void onStepEnd(CSimulation simulation);
+	}
+
+	public void setStepEndListener(final StepEndListener listener) {
+		this.stepEndListener = listener;
+	}
+
+	public StepEndListener getStepEndListener() {
+		return this.stepEndListener;
 	}
 
 	public List<CTimer> getActiveTimers() {
@@ -2807,11 +2931,11 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 	}
 
 	public void setBlight(final float x, final float y, final float radius, final boolean blighted) {
-		this.simulationRenderController.setBlight(x, y, radius, blighted);
+		CBlight.set(this, x, y, radius, false, blighted);
 	}
 
 	public void setBlightSquare(final float x, final float y, final float halfSize, final boolean blighted) {
-		this.simulationRenderController.setBlightSquare(x, y, halfSize, blighted);
+		CBlight.set(this, x, y, halfSize, true, blighted);
 	}
 
 	public void unitUpdatedType(final CUnit unit, final War3ID typeId, final boolean updatePortrait) {
@@ -2954,8 +3078,12 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		return this.mapGameVersion;
 	}
 
+	/**
+	 * A map is a Reign of Chaos map by its file format or by the game data it plays with: the campaign maps of the
+	 * current game data are saved in the newest format but ask for the Reign of Chaos data set.
+	 */
 	public boolean isMapReignOfChaos() {
-		return this.mapVersion <= 24;
+		return WarsmashConstants.isReignOfChaosMap(this.mapVersion, this.mapGameVersion);
 	}
 
 	public void setFogMaskEnabled(final boolean enable) {

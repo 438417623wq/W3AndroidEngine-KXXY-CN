@@ -8,8 +8,13 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.CA
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
 
 /** Channel that targets a unit. */
-public class CAbilityChannelUnitTarget extends CAbilityTargetSpellBase {
+public class CAbilityChannelUnitTarget extends CAbilityTargetSpellBase implements ChannelAbility {
 	private final ChannelSpell spell = new ChannelSpell();
+
+	@Override
+	public ChannelSpell getChannelSpell() {
+		return this.spell;
+	}
 
 	public CAbilityChannelUnitTarget(final int handleId, final War3ID alias) {
 		super(handleId, alias);

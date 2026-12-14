@@ -1,8 +1,10 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.environment;
 
 import java.io.IOException;
+import java.util.Locale;
 
 import com.badlogic.gdx.graphics.GL30;
+import com.etheller.warsmash.datasources.AssetPathFallback;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.units.Element;
 import com.etheller.warsmash.util.ImageUtils;
@@ -30,13 +32,20 @@ public class GroundTexture {
 			this.buildable = true;
 		}
 		// 2.0 and later data ship the tiles as .dds only, and the image loader falls back to it.
-		if (dataSource.findFirst(path, path.substring(0, path.length() - 4) + ".dds") != null) {
+		if ((dataSource.findFirst(path, path.substring(0, path.length() - 4) + ".dds") != null)
+				|| hasPackagedDds(dataSource, path)) {
 			final RgbaImage image = ImageUtils.getAnyExtensionRgbaImage(dataSource, path,
 					"ground texture: " + this.tileId, true, maxSize);
 			if (this.slot >= 0) {
 				loadImage(gl, image, banks);
 			}
 		}
+	}
+
+	/** A tile only the HD or DE package has, or has as a "_diffuse" material, is the one picture there is of it. */
+	private static boolean hasPackagedDds(final DataSource dataSource, final String path) {
+		final String fallback = AssetPathFallback.find(dataSource, path);
+		return (fallback != null) && fallback.toLowerCase(Locale.ROOT).endsWith(".dds");
 	}
 
 	public boolean isBuildable() {

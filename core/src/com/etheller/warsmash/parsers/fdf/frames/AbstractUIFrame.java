@@ -23,12 +23,14 @@ public abstract class AbstractUIFrame extends AbstractRenderableFrame implements
 			return;
 		}
 		this.childFrames.add(levelIndex(levelOf(childFrame)), childFrame);
+		notifyWatcher();
 	}
 
 	/** Puts a child whose level changed among its siblings, over those of its level that were there before. */
 	public void placeByLevel(final UIFrame childFrame) {
 		if (this.childFrames.remove(childFrame)) {
 			this.childFrames.add(levelIndex(levelOf(childFrame)), childFrame);
+			notifyWatcher();
 		}
 	}
 
@@ -49,6 +51,7 @@ public abstract class AbstractUIFrame extends AbstractRenderableFrame implements
 			return;
 		}
 		this.childFrames.add(index, childFrame);
+		notifyWatcher();
 	}
 
 	public void remove(final UIFrame childFrame) {
@@ -56,6 +59,7 @@ public abstract class AbstractUIFrame extends AbstractRenderableFrame implements
 			return;
 		}
 		this.childFrames.remove(childFrame);
+		notifyWatcher();
 	}
 
 	public ListIterator<UIFrame> getChildIterator() {

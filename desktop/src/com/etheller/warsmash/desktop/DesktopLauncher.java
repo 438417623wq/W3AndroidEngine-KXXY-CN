@@ -32,6 +32,7 @@ import com.badlogic.gdx.backends.lwjgl.LwjglApplication;
 import com.badlogic.gdx.backends.lwjgl.LwjglApplicationConfiguration;
 import com.badlogic.gdx.backends.lwjgl.LwjglNativesLoader;
 import com.badlogic.gdx.utils.TimeUtils;
+import com.etheller.warsmash.util.DebugPaths;
 import com.etheller.warsmash.parsers.w3x.War3Campaign;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CCampaignProgress;
 import com.etheller.warsmash.WarsmashGdxFDFTestRenderScreen;
@@ -83,6 +84,7 @@ public class DesktopLauncher {
 	public static void main(final String[] arg) {
 		Log.info("Warsmash engine is starting...");
 		CCampaignProgress.setAllMissionsOpen(Boolean.getBoolean("warsmash.allMissions"));
+		DebugPaths.fromProperty();
 		final LwjglApplicationConfiguration config = new LwjglApplicationConfiguration();
 		config.useGL30 = true;
 		// Looping ambience and the sounds of a battle share the sources; a device that gives fewer keeps what it gives.

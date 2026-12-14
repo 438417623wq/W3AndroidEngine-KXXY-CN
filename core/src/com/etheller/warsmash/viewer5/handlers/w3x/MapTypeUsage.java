@@ -52,7 +52,7 @@ final class MapTypeUsage {
 	}
 
 	/** The types earlier games made, the ones made first earliest. */
-	List<War3ID> typesByTick() {
+	synchronized List<War3ID> typesByTick() {
 		final List<Map.Entry<War3ID, Integer>> entries = new ArrayList<>(this.types.entrySet());
 		entries.sort((a, b) -> Integer.compare(a.getValue(), b.getValue()));
 		final List<War3ID> result = new ArrayList<>(entries.size());
@@ -63,7 +63,7 @@ final class MapTypeUsage {
 	}
 
 	/** A unit of the type was made at a game step; only the first of each type is noted. */
-	void created(final War3ID typeId, final int tick) {
+	synchronized void created(final War3ID typeId, final int tick) {
 		if ((tick > 1) && (tick <= MAX_TICK) && !this.types.containsKey(typeId)) {
 			this.types.put(typeId, tick);
 			this.dirty = true;
@@ -71,13 +71,13 @@ final class MapTypeUsage {
 	}
 
 	/** Writes what was noted, at most every few seconds, so that a game closed by the system keeps most of it. */
-	void flushIfDue() {
+	synchronized void flushIfDue() {
 		if (this.dirty && ((System.nanoTime() - this.lastWrite) >= WRITE_INTERVAL_NANOS)) {
 			flush();
 		}
 	}
 
-	void flush() {
+	synchronized void flush() {
 		this.dirty = false;
 		this.lastWrite = System.nanoTime();
 		try {

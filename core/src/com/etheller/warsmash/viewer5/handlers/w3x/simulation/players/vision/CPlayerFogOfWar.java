@@ -29,7 +29,11 @@ public class CPlayerFogOfWar implements SavedAddedFields {
 		if (far > sightCells) {
 			return false;
 		}
-		return Math.floor(Math.sqrt((sightCells * sightCells) - (near * near)) + 0.5) >= far;
+		if (far == 0) {
+			return true;
+		}
+		// floor(sqrt(s) + 0.5) >= far is sqrt(s) >= far - 0.5, which for whole s is s >= far * (far - 1) + 1
+		return ((sightCells * sightCells) - (near * near)) >= ((far * (far - 1)) + 1);
 	}
 	private final int width;
 	private final int height;

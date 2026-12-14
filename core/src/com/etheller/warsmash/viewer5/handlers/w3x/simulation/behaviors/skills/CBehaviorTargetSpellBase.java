@@ -1,5 +1,6 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.skills;
 
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.AnimationTokens.PrimaryTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.SequenceUtils;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CReleaseCheats;
@@ -29,6 +30,7 @@ public class CBehaviorTargetSpellBase extends CAbstractRangedBehavior {
 
 	protected final CAbilitySpellBase ability;
 	private float reachSlack;
+	private boolean autoOrder;
 	private final AbilityTargetStillAliveAndTargetableVisitor stillAliveVisitor;
 	private int castStartTick = 0;
 	private boolean doneEffect = false;
@@ -56,6 +58,7 @@ public class CBehaviorTargetSpellBase extends CAbstractRangedBehavior {
 
 	public CBehavior reset(CSimulation game, final CWidget target, final boolean autoOrder) {
 		this.reachSlack = autoOrder ? AUTO_CAST_REACH_SLACK : 0;
+		this.autoOrder = autoOrder;
 		this.throughFog = game.isScriptTargetOrder() && this.unit.isHidden();
 		this.castStartTick = 0;
 		this.castPoint.cancel(game);
@@ -68,6 +71,7 @@ public class CBehaviorTargetSpellBase extends CAbstractRangedBehavior {
 	}
 
 	public CBehavior reset(CSimulation game, final AbilityPointTarget target) {
+		this.autoOrder = false;
 		this.castStartTick = 0;
 		this.castPoint.cancel(game);
 		cancelBackswing(game);
@@ -75,6 +79,16 @@ public class CBehaviorTargetSpellBase extends CAbstractRangedBehavior {
 		this.channeling = false;
 		this.castEventsFired = false;
 		return innerReset(game, target, false);
+	}
+
+	@Override
+	public boolean isAutoOrder() {
+		return this.autoOrder;
+	}
+
+	/** For abilities that start this behavior through the plain reset, which takes no autocast reach slack. */
+	public void setAutoOrder(final boolean autoOrder) {
+		this.autoOrder = autoOrder;
 	}
 
 	@Override
@@ -95,7 +109,9 @@ public class CBehaviorTargetSpellBase extends CAbstractRangedBehavior {
 			return true;
 		}
 		final float castRange = this.ability.getCastRange() + this.reachSlack;
-		return this.unit.canReach(this.target, castRange);
+		return this.unit.canCastReach(this.target, castRange) || ((this.ability.getCastRange() <= 0)
+				&& (this.target instanceof CUnit)
+				&& this.unit.canReachByFootprint((CUnit) this.target, simulation.getPathingGrid(), 0f));
 	}
 
 	@Override
@@ -355,6 +371,11 @@ public class CBehaviorTargetSpellBase extends CAbstractRangedBehavior {
 	}
 
 	public CAbilitySpellBase getAbility() {
+		return this.ability;
+	}
+
+	@Override
+	public CAbility getCastAbility() {
 		return this.ability;
 	}
 

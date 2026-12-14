@@ -31,9 +31,9 @@ public final class GameImportRunner {
 	private final Committed committed;
 	private Thread thread;
 	/** The game as it is read when it has no folder path (a picked document tree); null for a folder. */
-	private FolderAccess access;
+	private volatile FolderAccess access;
 	/** Where a build the system kills finds that game again; null when the game is a folder or cannot be found again. */
-	private String reference;
+	private volatile String reference;
 
 	public GameImportRunner(final GameImport flow, final GameImport.Backend backend, final File target,
 			final Memory memory, final Committed committed) {
@@ -66,7 +66,9 @@ public final class GameImportRunner {
 	 * build; the player's permission to read it has to outlast the process.
 	 */
 	public synchronized void plan(final File source, final FolderAccess access, final String reference) {
-		if (alive()) {
+		// A flow already started has no thread for the moment between its start and the build's; planning then would
+		// take its phase away.
+		if (alive() || this.flow.busy()) {
 			return;
 		}
 		this.access = access;

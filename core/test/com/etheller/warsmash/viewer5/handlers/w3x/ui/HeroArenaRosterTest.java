@@ -10,6 +10,8 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import com.etheller.warsmash.util.War3ID;
+
 class HeroArenaRosterTest {
 	/** A game of players with heroes, alliances, scores, altars and timer windows, set up by the test. */
 	private static final class Game implements HeroArenaRoster.Source {
@@ -47,7 +49,7 @@ class HeroArenaRosterTest {
 			hero.player = player;
 			hero.name = name;
 			hero.level = level;
-			hero.unit = name;
+			hero.type = War3ID.fromString("H00" + (id % 10));
 			hero.life = 1f;
 			hero.seen = true;
 			hero.visible = true;
@@ -107,7 +109,7 @@ class HeroArenaRosterTest {
 			}
 			out.id = from.id;
 			out.player = from.player;
-			out.unit = from.unit;
+			out.type = from.type;
 			out.name = from.name;
 			out.dead = from.dead;
 			out.seen = from.seen;
@@ -197,6 +199,19 @@ class HeroArenaRosterTest {
 			assertEquals(i, roster.ally(i).player);
 			assertEquals(5 + i, roster.enemy(i).player);
 		}
+	}
+
+	@Test
+	void aPlaceKeepsTheHeroTypeAndHandleOfItsPassWhateverHappensToTheHeroAfter() {
+		final Game game = fiveAgainstFive();
+		final HeroArenaRoster.Hero own = game.heroes.get(0).get(0);
+		final War3ID before = own.type;
+		final HeroArenaRoster roster = pass(new HeroArenaRoster(), game);
+		own.type = War3ID.fromString("Hmrf");
+		assertEquals(before, roster.ally(0).type);
+		assertEquals(own.id, roster.ally(0).heroId);
+		pass(roster, game);
+		assertEquals(War3ID.fromString("Hmrf"), roster.ally(0).type);
 	}
 
 	@Test
@@ -366,7 +381,7 @@ class HeroArenaRosterTest {
 		final HeroArenaRoster roster = pass(new HeroArenaRoster(), game);
 		final HeroArenaRoster.Slot slot = roster.enemy(2);
 		assertFalse(slot.known);
-		assertNull(slot.unit);
+		assertNull(slot.type);
 		assertNull(slot.heroName);
 		assertTrue(slot.dead);
 		assertEquals(41, slot.reviveSeconds);

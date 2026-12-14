@@ -32,6 +32,7 @@ class CGameplayConstantsMiscKeysTest {
 		assertTrue(stock.isItemStackingEnabled());
 		assertFalse(stock.isDisplayBuildingStatus());
 		assertFalse(stock.isIllusionsBestowAuras());
+		assertTrue(stock.isIllusionsCanRestoreLife());
 		assertFalse(stock.isAnimatedUnitsBestowAuras());
 		assertEquals(0.25f, stock.getReactionDelay(), 1e-6f);
 		assertEquals(1.66f, stock.getEtherealHealBonus(), 1e-6f);
@@ -40,10 +41,11 @@ class CGameplayConstantsMiscKeysTest {
 	@Test
 	void aMapsConstantsOverrideThem() {
 		final CGameplayConstants map = constants("ReactionDelay=5\nEtherealHealBonus=3\nItemStackingEnabled=0\n"
-				+ "DisplayBuildingStatus=1\nIllusionsBestowAuras=1\nAnimatedUnitsBestowAuras=1\nMoveSpeedBonusesStack=1\n");
+				+ "DisplayBuildingStatus=1\nIllusionsBestowAuras=1\nIllusionsCanRestoreLife=0\nAnimatedUnitsBestowAuras=1\nMoveSpeedBonusesStack=1\n");
 		assertFalse(map.isItemStackingEnabled());
 		assertTrue(map.isDisplayBuildingStatus());
 		assertTrue(map.isIllusionsBestowAuras());
+		assertFalse(map.isIllusionsCanRestoreLife());
 		assertTrue(map.isAnimatedUnitsBestowAuras());
 		assertEquals(5f, map.getReactionDelay(), 1e-6f);
 		assertEquals(3f, map.getEtherealHealBonus(), 1e-6f);

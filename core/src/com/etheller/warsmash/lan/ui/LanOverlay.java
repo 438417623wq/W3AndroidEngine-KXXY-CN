@@ -12,6 +12,7 @@ import com.etheller.warsmash.parsers.fdf.frames.StringFrame;
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.MeleeChat;
+import com.etheller.warsmash.viewer5.handlers.w3x.ui.dialog.CScriptDialog;
 
 import net.warsmash.lan.protocol.LanProtocol;
 
@@ -35,10 +36,12 @@ public final class LanOverlay {
 		void leave();
 	}
 
-	private static final float BUTTON_HEIGHT = 0.03f;
-	private static final float BUTTON_GAP = 0.005f;
-	private static final float MARGIN = 0.035f;
 
+	/** The window's text and buttons keep this far from the frame's inner edge, in the interface's 0.8 x 0.6 units. */
+	private static final float TEXT_PADDING = 0.022f;
+	private static final float TEXT_SLACK = 0.012f;
+	private static final float BUTTON_PADDING = 0.02f;
+	private static final float MAX_WIDTH = 0.64f;
 	private final GameUI rootFrame;
 	private final Viewport viewport;
 	private final LanPlay play;
@@ -49,6 +52,11 @@ public final class LanOverlay {
 	private StringFrame continueLabel;
 	private GlueTextButtonFrame claimButton;
 	private StringFrame claimLabel;
+	private UIFrame lastComponent;
+	private float minWidth;
+	private float titleInset;
+	private float minButtonWidth;
+	private float shownWidth;
 	private String shownLayout = "";
 	private String shownText = "";
 	private String shownContinue = "";
@@ -77,7 +85,7 @@ public final class LanOverlay {
 			return;
 		}
 		final String layout = layoutOf(window);
-		if (!layout.equals(this.shownLayout)) {
+		if (!layout.equals(this.shownLayout) || (this.shownWidth != this.viewport.getWorldWidth())) {
 			build(window, layout);
 		}
 		refresh(window);
@@ -159,6 +167,7 @@ public final class LanOverlay {
 			this.frame = null;
 			this.text = null;
 			this.continueButton = null;
+			this.lastComponent = null;
 			this.claimButton = null;
 			this.shownLayout = "";
 		}
@@ -178,28 +187,23 @@ public final class LanOverlay {
 		this.rootFrame.setText(this.text, textOf(window));
 		this.shownText = textOf(window);
 		this.frame.positionBounds(this.rootFrame, this.viewport);
+		this.minWidth = this.frame.getAssignedWidth();
+		this.titleInset = this.frame.getFramePointY(FramePoint.TOP) - this.text.getFramePointY(FramePoint.TOP);
+		this.minButtonWidth = 0;
 		UIFrame last = this.text;
-		int buttons = 0;
 		if (window.hostLost || window.migrating || window.cannotSync) {
-			last = addButton(last, "Leave game", this.host::leave, false);
-			buttons++;
+			last = addButton(last, "Leave game", () -> this.host.leave(), false);
 		}
 		else {
 			if (window.continueInSeconds >= 0) {
-				last = addButton(last, continueLabelOf(window), this.play::continueWithout, true);
-				buttons++;
+				last = addButton(last, continueLabelOf(window), () -> this.play.continueWithout(), true);
 			}
 			if (window.claimInSeconds >= 0) {
-				last = addButton(last, claimLabelOf(window), this.play::claimVictory, false);
-				buttons++;
+				last = addButton(last, claimLabelOf(window), () -> this.play.claimVictory(), false);
 			}
 		}
-		final float textHeight = this.text.getAssignedHeight() > 0 ? this.text.getAssignedHeight()
-				: this.text.getPredictedViewportHeight();
-		this.frame.setHeight(textHeight
-				+ (buttons * GameUI.convertY(this.viewport, BUTTON_HEIGHT + BUTTON_GAP))
-				+ GameUI.convertY(this.viewport, MARGIN));
-		this.frame.positionBounds(this.rootFrame, this.viewport);
+		fit();
+		this.shownWidth = this.viewport.getWorldWidth();
 		this.frame.setVisible(true);
 	}
 
@@ -207,13 +211,18 @@ public final class LanOverlay {
 			final boolean isContinue) {
 		final GlueTextButtonFrame button = (GlueTextButtonFrame) this.rootFrame.createFrame("ScriptDialogButton",
 				this.frame, 0, 0);
-		button.setHeight(GameUI.convertY(this.viewport, BUTTON_HEIGHT));
+		button.setHeight(GameUI.convertY(this.viewport, CScriptDialog.BUTTON_HEIGHT));
 		final StringFrame buttonLabel = (StringFrame) this.rootFrame.getFrameByName("ScriptDialogButtonText", 0);
 		this.rootFrame.setText(buttonLabel, label);
 		button.addSetPoint(new SetPoint(FramePoint.TOP, above, FramePoint.BOTTOM, 0,
-				GameUI.convertY(this.viewport, -BUTTON_GAP)));
+				GameUI.convertY(this.viewport,
+				-(above == this.text ? CScriptDialog.FIRST_BUTTON_GAP : CScriptDialog.BUTTON_GAP))));
 		this.frame.add(button);
 		button.positionBounds(this.rootFrame, this.viewport);
+		if (this.minButtonWidth == 0) {
+			this.minButtonWidth = button.getAssignedWidth();
+		}
+		this.lastComponent = button;
 		button.setOnClick(onClick);
 		if (isContinue) {
 			this.continueButton = button;
@@ -226,11 +235,57 @@ public final class LanOverlay {
 		return button;
 	}
 
+	/**
+	 * Sizes the box from what it holds: as wide as the widest text line or button label needs, plus the same padding
+	 * left and right for the text and the buttons, never narrower than the frame's own width and never wider than a
+	 * share of the screen (a longer text wraps inside the frame); then places the buttons and fits the height.
+	 */
+	private void fit() {
+		final float pad = GameUI.convertX(this.viewport, TEXT_PADDING);
+		final float cap = GameUI.convertX(this.viewport, MAX_WIDTH);
+		final UIFrame[] buttons = { this.continueButton, this.claimButton };
+		final StringFrame[] labels = { this.continueLabel, this.claimLabel };
+		this.text.clearFramePointAssignments();
+		this.text.setWidth(cap - (2 * pad));
+		this.text.addSetPoint(new SetPoint(FramePoint.TOPLEFT, this.frame, FramePoint.TOPLEFT, pad, -this.titleInset));
+		this.rootFrame.setText(this.text, this.shownText);
+		// A line that fills the width exactly would wrap on the rounding of the glyph widths.
+		float content = this.text.getPredictedViewportWidth() + GameUI.convertX(this.viewport, TEXT_SLACK);
+		final float buttonPad = GameUI.convertX(this.viewport, BUTTON_PADDING);
+		for (int i = 0; i < buttons.length; i++) {
+			if (buttons[i] != null) {
+				content = Math.max(content, labels[i].getPredictedViewportWidth() + (2 * buttonPad) - (2 * pad));
+			}
+		}
+		final float boxWidth = Math.min(cap, Math.max(this.minWidth, content + (2 * pad)));
+		final float inner = boxWidth - (2 * pad);
+		this.frame.setWidth(boxWidth);
+		this.frame.positionBounds(this.rootFrame, this.viewport);
+		this.text.setWidth(inner);
+		this.rootFrame.setText(this.text, this.shownText);
+		for (int i = 0; i < buttons.length; i++) {
+			if (buttons[i] != null) {
+				final float labelWidth = labels[i].getPredictedViewportWidth() + (2 * buttonPad);
+				((GlueTextButtonFrame) buttons[i]).setWidth(Math.min(inner, Math.max(this.minButtonWidth, labelWidth)));
+			}
+		}
+		this.text.positionBounds(this.rootFrame, this.viewport);
+		for (final UIFrame button : buttons) {
+			if (button != null) {
+				button.positionBounds(this.rootFrame, this.viewport);
+			}
+		}
+		CScriptDialog.fitBox(this.rootFrame, this.viewport, this.frame, this.text, this.lastComponent != null
+				? this.lastComponent : this.text);
+	}
+
 	private void refresh(final LanPlay.Window window) {
 		final String content = textOf(window);
 		if (!content.equals(this.shownText) && this.text != null) {
 			this.shownText = content;
 			this.rootFrame.setText(this.text, content);
+			// A longer line can wrap, which moves the buttons.
+			fit();
 		}
 		if (this.continueButton != null && window.continueInSeconds >= 0) {
 			final String label = continueLabelOf(window);

@@ -56,7 +56,8 @@ public class ParticleEmitter2Object extends GenericObject implements EmitterObje
 		this.rows = emitter.getRows();
 
 		if (replaceableId == 0) {
-			this.internalTexture = model.getTextures().get(emitter.getTextureId());
+			this.internalTexture = model.getTextures()
+					.get(TextureIds.valid(emitter.getTextureId(), model.getTextures().size()));
 		}
 		else if ((replaceableId == 1) || (replaceableId == 2)) {
 			this.teamColored = 1;

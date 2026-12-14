@@ -131,6 +131,12 @@ final class MeleeUIOriginFrames {
 	 * made when the script asks for one by name, so that it can hide, place and resize it before it is shown; the
 	 * buttons of the command card and of the inventory are CommandButton_<n> and InventoryButton_<n>.
 	 */
+	boolean mayName(final String name) {
+		return (name != null)
+				&& (MULTIBOARD_NAMES.contains(name) || LEADERBOARD_NAMES.contains(name) || name.startsWith("CommandButton_")
+						|| name.startsWith("InventoryButton_"));
+	}
+
 	UIFrame getNamed(final String name) {
 		if ((this.ui.rootFrame == null) || (name == null)) {
 			return null;

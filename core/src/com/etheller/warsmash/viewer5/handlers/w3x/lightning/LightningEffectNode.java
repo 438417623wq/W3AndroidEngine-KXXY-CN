@@ -58,6 +58,27 @@ public class LightningEffectNode extends BatchedInstance {
 		this.color[3] = a;
 	}
 
+	/**
+	 * An end that is out of the camera's view is never updated by the scene, so its world position would stay where
+	 * it was last drawn (the map origin for a lightning made out of view) while the other end is drawn.
+	 */
+	public void refreshWorldLocation() {
+		refresh(this);
+	}
+
+	private static boolean refresh(final ModelInstance instance) {
+		boolean parentChanged = false;
+		if (instance.parent instanceof ModelInstance) {
+			parentChanged = refresh((ModelInstance) instance.parent);
+		}
+		if (instance.dirty || parentChanged) {
+			instance.dirty = true;
+			instance.recalculateTransformation();
+			return true;
+		}
+		return false;
+	}
+
 	@Override
 	public void updateAnimations(float dt) {
 		if (this.showing && !this.friend.showing && this.friend.source) {

@@ -23,6 +23,8 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import org.apache.commons.compress.utils.SeekableInMemoryByteChannel;
+
 import com.badlogic.gdx.files.FileHandle;
 import com.etheller.warsmash.WarsmashGdxMapScreen;
 import com.etheller.warsmash.datasources.DataSource;
@@ -32,6 +34,7 @@ import com.etheller.warsmash.datasources.GraphicsSettings;
 import com.etheller.warsmash.movie.Movie;
 import com.etheller.warsmash.movie.Movies;
 import com.etheller.warsmash.parsers.fdf.GameUI;
+import com.etheller.warsmash.datasources.MpqDataSource;
 import com.etheller.warsmash.parsers.w3x.War3Campaign;
 import com.etheller.warsmash.parsers.w3x.War3Map;
 import com.etheller.warsmash.parsers.w3x.objectdata.Warcraft3MapObjectData;
@@ -40,6 +43,7 @@ import com.etheller.warsmash.parsers.w3x.w3i.Player;
 import com.etheller.warsmash.parsers.w3x.w3i.War3MapW3i;
 import com.etheller.warsmash.parsers.w3x.w3i.War3MapW3iFlags;
 import com.etheller.warsmash.units.DataTable;
+import com.etheller.warsmash.input.touch.TouchLayout;
 import com.etheller.warsmash.units.Element;
 import com.etheller.warsmash.units.StandardObjectData;
 import com.etheller.warsmash.units.custom.WTS;
@@ -63,6 +67,9 @@ import com.etheller.warsmash.viewer5.handlers.w3x.ui.mapsetup.MapListContainer;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.menu.CampaignCatalog;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.menu.CampaignMission;
 
+import mpq.MPQArchive;
+import mpq.MPQException;
+
 /**
  * What the launcher's game pages list, read from the game data and the profile's files the way the engine reads them:
  * the campaigns and the profile's progress, the custom game maps and the saved games. The game data is read on one
@@ -83,6 +90,8 @@ public class GameCatalog {
 		public final Map<CampaignCatalog.Entry, ArgbImage> customPictures;
 		/** Why each mission of a custom campaign cannot be played, by entry and button. */
 		private final Map<CampaignCatalog.Entry, MapIssue[]> customIssues;
+		/** The pictures of the missions of the custom campaigns, by entry and button; a missing one is null. */
+		private Map<CampaignCatalog.Entry, ArgbImage[]> missionPictures = Collections.emptyMap();
 
 		Campaigns(final CampaignCatalog catalog, final CCampaignProgress.Snapshot progress, final Set<String> movies,
 				final Map<String, MapIssue> mapIssues) {
@@ -101,6 +110,17 @@ public class GameCatalog {
 			this.custom = custom;
 			this.customPictures = customPictures;
 			this.customIssues = customIssues;
+		}
+
+		Campaigns withMissionPictures(final Map<CampaignCatalog.Entry, ArgbImage[]> pictures) {
+			this.missionPictures = pictures;
+			return this;
+		}
+
+		/** The picture of a mission of a custom campaign (its map's own preview), or null for none. */
+		public ArgbImage missionPicture(final CampaignCatalog.Entry entry, final int mission) {
+			final ArgbImage[] pictures = this.missionPictures.get(entry);
+			return (pictures != null) && (mission >= 0) && (mission < pictures.length) ? pictures[mission] : null;
 		}
 
 		/** The custom campaign of a file name, or null. */
@@ -353,6 +373,7 @@ public class GameCatalog {
 	private volatile List<MapEntry> maps;
 	private volatile String mapsHeader;
 	private volatile List<MapListCache.Skipped> skipped = Collections.emptyList();
+	private volatile MapFolders.Folder mapTree = MapFolders.build(Collections.emptyList(), null);
 	private Element tilesets;
 	private DataTable worldEditData;
 	/** Read by the LAN threads that extract maps through {@link #virtualMaps()} too. */
@@ -522,8 +543,10 @@ public class GameCatalog {
 			final List<CampaignCatalog.Entry> custom = new ArrayList<>();
 			final Map<CampaignCatalog.Entry, ArgbImage> pictures = new HashMap<>();
 			final Map<CampaignCatalog.Entry, MapIssue[]> issues = new HashMap<>();
-			readCustomCampaigns(catalog, custom, pictures, issues);
-			return new Campaigns(catalog, progress, movies, findMapIssues(data(), catalog), custom, pictures, issues);
+			final Map<CampaignCatalog.Entry, ArgbImage[]> missionPictures = new HashMap<>();
+			readCustomCampaigns(catalog, custom, pictures, issues, missionPictures);
+			return new Campaigns(catalog, progress, movies, findMapIssues(data(), catalog), custom, pictures, issues)
+					.withMissionPictures(missionPictures);
 		}, done);
 	}
 
@@ -532,7 +555,8 @@ public class GameCatalog {
 	 * that cannot be read as a campaign is left out.
 	 */
 	private void readCustomCampaigns(final CampaignCatalog catalog, final List<CampaignCatalog.Entry> custom,
-			final Map<CampaignCatalog.Entry, ArgbImage> pictures, final Map<CampaignCatalog.Entry, MapIssue[]> issues) {
+			final Map<CampaignCatalog.Entry, ArgbImage> pictures, final Map<CampaignCatalog.Entry, MapIssue[]> issues,
+			final Map<CampaignCatalog.Entry, ArgbImage[]> missionPictures) {
 		final List<File> files = CustomCampaigns.list(CustomContent.folder(this.ini));
 		if (files.isEmpty()) {
 			return;
@@ -551,9 +575,18 @@ public class GameCatalog {
 				}
 				custom.add(entry);
 				issues.put(entry, missionIssues);
+				final ArgbImage[] previews = new ArgbImage[missions.size()];
+				for (int i = 0; i < previews.length; i++) {
+					previews[i] = missionPreview(campaign, missions.get(i).getMapFilename());
+				}
+				missionPictures.put(entry, previews);
 				if (entry.getCustomPicture() != null) {
 					try {
-						pictures.put(entry, LauncherImages.decode(campaign.getContents(), entry.getCustomPicture()));
+						// The path is given in the campaign information with its extension; decode adds its own.
+						final String picture = entry.getCustomPicture();
+						final int dot = picture.lastIndexOf('.');
+						pictures.put(entry, LauncherImages.decode(campaign.getContents(),
+								dot > picture.lastIndexOf('\\') ? picture.substring(0, dot) : picture));
 					}
 					catch (final IOException | RuntimeException e) {
 						LauncherLog.w("No picture for the campaign " + file.getName(), e);
@@ -563,6 +596,28 @@ public class GameCatalog {
 			catch (final IOException | RuntimeException e) {
 				LauncherLog.w("Not a campaign: " + file.getName(), e);
 			}
+		}
+	}
+
+	/** The preview picture of a campaign mission's map, read from the map inside the campaign; null when it has none. */
+	private static ArgbImage missionPreview(final War3Campaign campaign, final String map) {
+		if (!campaign.hasMap(map)) {
+			return null;
+		}
+		try {
+			final SeekableInMemoryByteChannel channel = new SeekableInMemoryByteChannel(
+					campaign.getContents().read(map).array());
+			final MpqDataSource archive = new MpqDataSource(new MPQArchive(channel), channel);
+			try {
+				return LauncherImages.minimap(archive);
+			}
+			finally {
+				archive.close();
+			}
+		}
+		catch (final IOException | MPQException | RuntimeException e) {
+			LauncherLog.w("No preview for the mission " + map, e);
+			return null;
 		}
 	}
 
@@ -774,6 +829,8 @@ public class GameCatalog {
 				this.maps = listing.maps;
 				this.skipped = listing.skipped;
 				labelNamesakes(this.maps);
+				// Made here, off the launcher's thread, so a list of thousands of maps does not hold a page up.
+				this.mapTree = MapFolders.build(this.maps, this.skipped);
 			}
 			return this.maps;
 		}, done);
@@ -795,6 +852,8 @@ public class GameCatalog {
 		public final int playerSlots;
 		/** The slots that are the map's players, bit by bit; 0 offers every slot. */
 		public final int playerMask;
+		/** What the map says of its seats: their teams, races and computers. */
+		public final net.warsmash.lan.maps.MapSeats seats;
 		public final boolean usesSync;
 		/** Why the engine cannot play the map; the map is then not offered, only told. */
 		public final MapIssue issue;
@@ -802,11 +861,13 @@ public class GameCatalog {
 		private final String notShared;
 
 		LanMap(final File file, final net.warsmash.lan.protocol.LanData.MapInfo info, final int playerSlots,
-				final int playerMask, final boolean usesSync, final MapIssue issue) {
+				final int playerMask, final net.warsmash.lan.maps.MapSeats seats, final boolean usesSync,
+				final MapIssue issue) {
 			this.file = file;
 			this.info = info;
 			this.playerSlots = playerSlots;
 			this.playerMask = playerMask;
+			this.seats = seats;
 			this.usesSync = usesSync;
 			this.issue = issue;
 			this.notShared = null;
@@ -817,6 +878,7 @@ public class GameCatalog {
 			this.info = null;
 			this.playerSlots = 0;
 			this.playerMask = 0;
+			this.seats = null;
 			this.usesSync = false;
 			this.issue = MapIssue.NONE;
 			this.notShared = notShared;
@@ -838,7 +900,12 @@ public class GameCatalog {
 		run(() -> {
 			final MapIssue named = MapIssue.ofName(path);
 			if (named != MapIssue.NONE) {
-				return new LanMap(null, null, 0, 0, false, named);
+				return new LanMap(null, null, 0, 0, null, false, named);
+			}
+			if (!data().has(path) && War3Map.isUnpackedMap(data(), path)) {
+				// A map kept as separate files has no archive to send; the LAN transfer is of one file.
+				LauncherLog.w("The map cannot be shared in a LAN game: it is kept as separate files");
+				return null;
 			}
 			if (!data().has(path) && War3Map.isUnpackedMap(data(), path)) {
 				// A map kept as separate files has no archive to send; the LAN transfer is of one file.
@@ -875,7 +942,8 @@ public class GameCatalog {
 						break;
 					}
 				}
-				return new LanMap(file, info, Math.max(1, Math.min(players, 24)), layout[1], sync, MapIssue.of(map, data()));
+				return new LanMap(file, info, Math.max(1, Math.min(players, 24)), layout[1],
+						com.etheller.warsmash.lan.LanGameStart.seats(w3i), sync, MapIssue.of(map, data()));
 			}
 			finally {
 				map.close();
@@ -987,6 +1055,11 @@ public class GameCatalog {
 	/** The maps of the player's own folders left out of the list by the last answer of maps(), with the reason. */
 	public List<MapListCache.Skipped> skippedMaps() {
 		return this.skipped;
+	}
+
+	/** The folders of the maps of the last answer of maps(), with the files that are not maps. */
+	public MapFolders.Folder mapFolders() {
+		return this.mapTree;
 	}
 
 	static String mapFingerprint(final DataTable ini) {
@@ -1238,6 +1311,15 @@ public class GameCatalog {
 				request.replay = latestReplay();
 			}
 			request.facts.put("Language", GameLanguage.effective(this.ini));
+			final Element touch = this.ini == null ? null : this.ini.get("Touch");
+			if (touch != null) {
+				request.facts.put("Control scheme", touch.getField("ControlScheme").isEmpty() ? "default"
+						: touch.getField("ControlScheme"));
+				request.facts.put("Touch layout", TouchLayout
+						.parse(touch.getField("TouchLayout"), TouchLayout.CLASSIC,
+								"On".equalsIgnoreCase(touch.getField("ExperimentalControls")))
+						.iniValue);
+			}
 			if (request.replay != null) {
 				describeReplay(request);
 			}

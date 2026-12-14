@@ -19,6 +19,19 @@ public interface ChecksumSteps {
 	/** The finished checksum. */
 	int value();
 
+	/** Whether {@link #finalValue} can make the checksum of the game at the step it is at. */
+	default boolean canFinish() {
+		return false;
+	}
+
+	/**
+	 * The whole checksum of the game as it is now, at any step: the last one of a replay, which the game ended at a
+	 * step that is no multiple of the interval has no other.
+	 */
+	default int finalValue(final CSimulation game) {
+		throw new UnsupportedOperationException();
+	}
+
 	/** A checksum made all at once at each multiple of the interval, by the given function. */
 	static ChecksumSteps whole(final int interval, final ToIntFunction<CSimulation> checksum) {
 		return new ChecksumSteps() {
@@ -47,6 +60,16 @@ public interface ChecksumSteps {
 			@Override
 			public int value() {
 				return this.value;
+			}
+
+			@Override
+			public boolean canFinish() {
+				return true;
+			}
+
+			@Override
+			public int finalValue(final CSimulation game) {
+				return checksum.applyAsInt(game);
 			}
 		};
 	}

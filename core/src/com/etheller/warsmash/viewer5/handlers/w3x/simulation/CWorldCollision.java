@@ -52,6 +52,7 @@ public class CWorldCollision implements SavedAddedFields {
 	private int foundListDepth;
 	private final EnumCollector enumCollector = new EnumCollector();
 	private DirectWalker directWalker = new DirectWalker();
+	private DirectWalker buildingWalker = new DirectWalker();
 	private final RangeMatcher rangeMatcher = new RangeMatcher();
 	private long enumStampCounter;
 	private final List<Set<Object>> otherEnumSets = new ArrayList<>();
@@ -105,6 +106,9 @@ public class CWorldCollision implements SavedAddedFields {
 		}
 		if (fieldNames.contains("directWalker")) {
 			this.directWalker = new DirectWalker();
+		}
+		if (fieldNames.contains("buildingWalker")) {
+			this.buildingWalker = new DirectWalker();
 		}
 	}
 
@@ -273,6 +277,26 @@ public class CWorldCollision implements SavedAddedFields {
 		try {
 			this.anyUnitEnumerableCollision.intersectSkipping(rect, walker,
 					skipOwners & ~(1 << MAX_OWNER_MASK_BIT));
+		}
+		finally {
+			walker.callback = null;
+		}
+	}
+
+	/**
+	 * The buildings (living or dead) touching the rect, each once; the callback must read the world and change
+	 * nothing. Buildings are few, so a wide rect costs next to nothing.
+	 */
+	public void enumBuildingsInRectReadOnly(final Rectangle rect, final CUnitEnumFunction callback) {
+		final DirectWalker walker = this.buildingWalker;
+		if (walker.callback != null) {
+			enumSnapshot(rect, callback, true, false, false);
+			return;
+		}
+		walker.stamp = ++this.enumStampCounter;
+		walker.callback = callback;
+		try {
+			this.buildingUnitCollision.intersect(rect, walker);
 		}
 		finally {
 			walker.callback = null;
@@ -618,6 +642,11 @@ public class CWorldCollision implements SavedAddedFields {
 				NOT_A_TICK);
 	}
 
+	/** The unit that made the last intersectsFootprintOtherThan call true, null when it was false. */
+	public CUnit getFootprintBlocker() {
+		return this.anyUnitExceptTwoIntersector.footprintHit;
+	}
+
 	/** As above, but units walking at gameTurnTick do not count. */
 	public boolean intersectsFootprintOtherThan(final PathingGrid pathingGrid, final float x, final float y,
 			final int footprintCells, final CUnit sourceUnitToIgnore, final CUnit sourceSecondUnitToIgnore,
@@ -625,6 +654,7 @@ public class CWorldCollision implements SavedAddedFields {
 		final int firstX = pathingGrid.getFootprintCellX(x, footprintCells);
 		final int firstY = pathingGrid.getFootprintCellY(y, footprintCells);
 		final float reach = footprintReach(footprintCells);
+		this.anyUnitExceptTwoIntersector.footprintHit = null;
 		final Rectangle area = tempFootprintArea;
 		area.set(x - reach, y - reach, reach * 2, reach * 2);
 		final AnyUnitExceptTwoIntersector intersector = this.anyUnitExceptTwoIntersector;
@@ -787,6 +817,7 @@ public class CWorldCollision implements SavedAddedFields {
 		private int footprintX;
 		private int footprintY;
 		private int footprintCells;
+		private CUnit footprintHit;
 
 		public void footprint(final PathingGrid pathingGrid, final int firstX, final int firstY, final int cells) {
 			this.footprintGrid = pathingGrid;
@@ -841,8 +872,12 @@ public class CWorldCollision implements SavedAddedFields {
 			final int cells = PathingGrid.getFootprintCells(collisionSize);
 			final int otherX = this.footprintGrid.getFootprintCellX(intersectingObject.getX(), cells);
 			final int otherY = this.footprintGrid.getFootprintCellY(intersectingObject.getY(), cells);
-			return (otherX < (this.footprintX + this.footprintCells)) && (this.footprintX < (otherX + cells))
+			final boolean shares = (otherX < (this.footprintX + this.footprintCells)) && (this.footprintX < (otherX + cells))
 					&& (otherY < (this.footprintY + this.footprintCells)) && (this.footprintY < (otherY + cells));
+			if (shares) {
+				this.footprintHit = intersectingObject;
+			}
+			return shares;
 		}
 	}
 

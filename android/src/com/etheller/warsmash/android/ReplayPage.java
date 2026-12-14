@@ -363,25 +363,32 @@ final class ReplayPage extends LauncherViews {
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final float w = t ? 1400 : 1080;
-		final float h = t ? 780 : 404;
+		// The title and the field share a row on the phone, so that everything stays above the keyboard.
+		final float rowH = 84;
+		final float h = t ? 780 : 12 + rowH + 6 + 24 + 6 + b.buttonH + 12;
 		final FrameLayout box = this.activity.dialogs.dialogBox(w, h);
 		if (box == null) {
 			return;
 		}
 		final float inset = t ? 80 : 40;
 		final float inner = w - (2 * inset);
-		place(box, text(getString(R.string.replay_rename_title), b.title, this.activity.art.gold()), inset, t ? 70 : 30,
-				inner,
-				-1);
+		final float titleW = 360;
+		place(box, text(getString(R.string.replay_rename_title), b.title, this.activity.art.gold()), inset,
+				t ? 70 : 12 + ((rowH - (b.title * 1.2f)) / 2), t ? inner : titleW, -1);
 		final EditText field = nameField(t ? 36 : 26);
 		field.setText(entry.name);
 		field.setSelection(entry.name.length());
-		place(box, field, inset, t ? 180 : 90, inner, t ? 120 : 96);
+		if (t) {
+			place(box, field, inset, 180, inner, 120);
+		}
+		else {
+			place(box, field, inset + titleW + 20, 12, inner - titleW - 20, rowH);
+		}
 		final TextView path = text("", t ? 26 : 18, this.activity.art.text2());
 		path.setSingleLine(true);
 		path.setEllipsize(TextUtils.TruncateAt.START);
-		place(box, path, inset, t ? 316 : 194, inner, -1);
-		final float buttonY = h - (t ? 72 : 28) - b.buttonH;
+		place(box, path, inset, t ? 316 : 12 + rowH + 6, inner, -1);
+		final float buttonY = h - (t ? 72 : 12) - b.buttonH;
 		final float buttonW = t ? 400 : 320;
 		place(box, button(glueLabel("CANCEL"), b.buttonH, b.buttonText,
 				v -> this.activity.dialogs.closeDialog()),

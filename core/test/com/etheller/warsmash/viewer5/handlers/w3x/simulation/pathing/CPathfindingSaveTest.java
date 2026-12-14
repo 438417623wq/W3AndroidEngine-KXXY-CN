@@ -116,45 +116,65 @@ class CPathfindingSaveTest {
 		}
 		TestObjects.set(loaded.processor, "pathingGrid", grid);
 		TestObjects.set(loaded.processor, "worldCollision", collision);
+		loaded.processor.regionCorridorsOff = saved.processor.regionCorridorsOff;
 		return loaded;
 	}
 
 	@Test
 	void searchSavedBetweenTicksGoesOn() throws IOException {
+		saveAndGoOn(true, 4);
+	}
+
+	/** The chain of clusters a search keeps to is made again from the search and the pathing, after loading. */
+	@Test
+	void searchWithTheChainOfClustersSavedBetweenTicksGoesOn() throws IOException {
+		saveAndGoOn(false, 24);
+	}
+
+	private void saveAndGoOn(final boolean corridorsOff, final int searches) throws IOException {
 		final PathingGrid grid = grid();
 		final CWorldCollision collision = new CWorldCollision(new Rectangle(0, 0, SIZE * CELL, SIZE * CELL), 64f);
 		final CSimulation simulation = TestObjects.allocate(CSimulation.class);
 		final Holder live = new Holder();
 		live.graph = new CPathfindingProcessor.SharedGraph();
 		live.processor = new CPathfindingProcessor(grid, collision, live.graph);
+		live.processor.regionCorridorsOff = corridorsOff;
 		live.results = new ArrayList<>();
-		for (int i = 0; i < 4; i++) {
+		for (int i = 0; i < searches; i++) {
 			final Result result = new Result();
 			live.results.add(result);
-			live.processor.findNaiveSlowPath(null, null, 40 + (i * 20), 40, new CPathPoint(SIZE * CELL * 0.95f, 80),
+			live.processor.findNaiveSlowPath(null, null, 40 + ((i % 4) * 20), 40 + ((i / 4) * 8), new CPathPoint(SIZE * CELL * 0.95f, 80),
 					MovementType.FOOT, (i % 2) == 0 ? 8f : 16f, true, new RecordingMove(result));
 		}
 		TestObjects.set(simulation, "gameTurnTick", 0);
 		live.processor.update(simulation);
 		assertTrue(live.processor.getMoveQueue().get(0).isJobStarted(), "no search under way to save");
-		assertNull(live.results.get(0).waypoints, "search finished before the save");
+		assertNull(live.results.get(corridorsOff ? 0 : searches - 1).waypoints, "search finished before the save");
 
 		final Holder loaded = load(live, grid, collision);
-		for (int tick = 1; tick < 500; tick++) {
+		for (int tick = 1; tick < 3000; tick++) {
 			TestObjects.set(simulation, "gameTurnTick", tick);
 			live.processor.update(simulation);
 			loaded.processor.update(simulation);
 		}
-		for (int i = 0; i < 4; i++) {
+		for (int i = 0; i < searches; i++) {
 			final List<CPathPoint> expected = live.results.get(i).waypoints;
 			final List<CPathPoint> actual = loaded.results.get(i).waypoints;
 			assertNotNull(expected);
 			assertNotNull(actual);
-			assertEquals(expected.size(), actual.size());
+			assertEquals(expected.size(), actual.size(), "search " + i);
 			for (int p = 0; p < expected.size(); p++) {
-				assertEquals(expected.get(p).x, actual.get(p).x);
-				assertEquals(expected.get(p).y, actual.get(p).y);
+				assertEquals(expected.get(p).x, actual.get(p).x, "search " + i + " point " + p + " live " + describe(expected) + " loaded " + describe(actual));
+				assertEquals(expected.get(p).y, actual.get(p).y, "search " + i + " point " + p);
 			}
 		}
+	}
+
+	private static String describe(final List<CPathPoint> points) {
+		final StringBuilder text = new StringBuilder();
+		for (final CPathPoint point : points) {
+			text.append('(').append(point.x).append(',').append(point.y).append(')');
+		}
+		return text.toString();
 	}
 }

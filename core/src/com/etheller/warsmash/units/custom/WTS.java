@@ -1,5 +1,7 @@
 package com.etheller.warsmash.units.custom;
 
+import com.badlogic.gdx.Gdx;
+
 public interface WTS {
 	String KEY_PREFIX = "TRIGSTR_";
 
@@ -30,6 +32,12 @@ public interface WTS {
 			index = (index * 10) + (c - '0');
 		}
 		final String text = index > Integer.MAX_VALUE ? null : wts.get((int) index);
-		return text == null ? "" : text;
+		if (text == null) {
+			if (Gdx.app != null) {
+				Gdx.app.log("Warsmash", "String table has no entry for " + value + ", shown as empty text");
+			}
+			return "";
+		}
+		return text;
 	}
 }

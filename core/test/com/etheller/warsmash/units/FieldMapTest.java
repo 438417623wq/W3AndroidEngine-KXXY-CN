@@ -47,6 +47,40 @@ class FieldMapTest {
 	}
 
 	@Test
+	void aCompactedMapAnswersAsBeforeAndTakesChangesAgain() {
+		final FieldMap map = new FieldMap();
+		final Map<String, String> expected = new HashMap<>();
+		final Random random = new Random(5);
+		for (int i = 0; i < 90; i++) {
+			final String name = "Field" + random.nextInt(200);
+			map.put(new StringKey(name), FieldList.of("v" + i));
+			expected.put(name.toLowerCase(), "v" + i);
+		}
+		map.compact();
+		map.compact();
+		assertEquals(expected.size(), map.size());
+		assertEquals(expected.size(), map.keyList().size());
+		for (int i = 0; i < 200; i++) {
+			final String name = "FIELD" + i;
+			final String want = expected.get(name.toLowerCase());
+			assertEquals(want, map.get(new StringKey(name)) == null ? null : map.get(new StringKey(name)).get(0));
+			assertEquals(want, map.get(name) == null ? null : map.get(name).get(0));
+		}
+		map.put(new StringKey("Brand New"), FieldList.of("n"));
+		map.put(new StringKey("field1"), FieldList.of("changed"));
+		expected.put("brand new", "n");
+		expected.put("field1", "changed");
+		assertEquals(expected.size(), map.size());
+		assertEquals("n", map.get("brand new").get(0));
+		assertEquals("changed", map.get(new StringKey("FIELD1")).get(0));
+		map.compact();
+		map.remove(new StringKey("BRAND NEW"));
+		assertNull(map.get("brand new"));
+		assertEquals("changed", map.get("field1").get(0));
+		new FieldMap().compact();
+	}
+
+	@Test
 	void anEmptyMapHasNothing() {
 		final FieldMap map = new FieldMap();
 		assertNull(map.get(new StringKey("a")));

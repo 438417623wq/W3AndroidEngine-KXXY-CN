@@ -216,6 +216,11 @@ public final class LauncherBoard {
 		return this.backH + (this.tablet ? 40 : 12);
 	}
 
+	/** How far a page that shows the profile itself moves up into the band the profile chip would take. */
+	public float profileLift() {
+		return this.tablet ? this.contentY - this.chipY : 0;
+	}
+
 	/** The profile of the main window: where its chip begins and ends (device: the right edge, name before the portrait). */
 	public float chipRight() {
 		return this.tablet ? this.width - 40 : this.width - 6;

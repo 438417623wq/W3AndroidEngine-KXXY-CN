@@ -2,9 +2,9 @@ package com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability;
 
 public class ItemUI {
 	private final IconUI iconUI;
-	private String name;
-	private String description;
-	private String itemIconPathForDragging;
+	private volatile String name;
+	private volatile String description;
+	private volatile String itemIconPathForDragging;
 
 	public ItemUI(final IconUI iconUI, final String name, final String description,
 			final String itemIconPathForDragging) {

@@ -428,9 +428,7 @@ public final class DataPackage implements Closeable {
 		deleteTree(staging);
 		// Old data left by an import that stopped between the two renames is given back first, and the graphics sets
 		// of one that stopped before taking them over are taken over now.
-		if (!target.exists() && old.isDirectory()) {
-			old.renameTo(target);
-		}
+		restoreInterrupted(target);
 		keepGraphicsSets(old, target);
 		deleteTree(old);
 		if (addsToClassic()) {
@@ -467,6 +465,17 @@ public final class DataPackage implements Closeable {
 	}
 
 	/**
+	 * Gives the old data folder back when an import was stopped between its two renames and left no target; the
+	 * launcher does this when the app starts, so the player is not left without a game until the next import.
+	 *
+	 * @return whether a folder was given back
+	 */
+	public static boolean restoreInterrupted(final File target) {
+		final File old = new File(target.getAbsoluteFile().getParentFile(), target.getName() + ".old");
+		return !target.exists() && old.isDirectory() && old.renameTo(target);
+	}
+
+	/**
 	 * The end of every import: a complete package folder made beside the target (unpacked from a zip, or written by the
 	 * launcher's packer from the player's own game) takes the target's place. It must be game data; the old folder is
 	 * moved aside first and removed only after the swap, and what the engine knew of the folder is read again. A
@@ -482,9 +491,7 @@ public final class DataPackage implements Closeable {
 			throws ImportException {
 		final File parent = target.getAbsoluteFile().getParentFile();
 		final File old = new File(parent, target.getName() + ".old");
-		if (!target.exists() && old.isDirectory()) {
-			old.renameTo(target);
-		}
+		restoreInterrupted(target);
 		if (keepSets) {
 			keepGraphicsSets(old, target);
 		}

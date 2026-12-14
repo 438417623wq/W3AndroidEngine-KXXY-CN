@@ -609,7 +609,7 @@ final class MeleeUICinematics {
 		final float voiceLeft = Math.max(0, state.sceneVoiceover - state.sceneElapsed);
 		// Outside cinematic mode a scene that has run out leaves nothing on the screen; inside it the text stays
 		// until the script ends the scene.
-		if (color != null && (this.ui.cinematicPanel.isVisible() || (left > 0))) {
+		if (this.ui.cinematicPanel.isVisible() || (left > 0)) {
 			setCinematicScene(state.sceneUnitId, color, state.sceneSpeaker, state.sceneText, left, voiceLeft);
 			this.scene = new Scene(state.sceneUnitId, color, state.sceneSpeaker, state.sceneText,
 					state.sceneDuration, state.sceneVoiceover);
@@ -621,12 +621,14 @@ final class MeleeUICinematics {
 			final String text, final float sceneDuration, final float voiceoverDuration) {
 		this.scene = new Scene(portraitUnitId, color, speakerTitle, text, sceneDuration, voiceoverDuration);
 		final RenderUnitType unitTypeData = this.ui.war3MapViewer.getUnitTypeData(new War3ID(portraitUnitId));
+		// Scripts pass no color for a line without a speaker (SetCinematicScene(0, nil, ...)).
+		final int colorId = color == null ? 0 : color.getHandleId();
 		if (this.ui.cinematicPanel.isVisible()) {
 			applyPortraitOption();
 			this.ui.rootFrame.setText(this.cinematicSpeakerText, speakerTitle);
 			this.ui.rootFrame.setText(this.cinematicDialogueText, areSubtitlesShown() ? text : "");
 			this.ui.cinematicPortrait.setCinematicTalkingHead(unitTypeData == null ? null
-					: unitTypeData.getPortraitModel(), color.getHandleId(),
+					: unitTypeData.getPortraitModel(), colorId,
 					unitTypeData == null ? SequenceUtils.EMPTY : unitTypeData.getRequiredAnimationNames(),
 					sceneDuration);
 			this.ui.cinematicPortrait.talk(null, voiceoverDuration);
@@ -634,7 +636,7 @@ final class MeleeUICinematics {
 		}
 		else {
 			if (unitTypeData != null) {
-				this.ui.portrait.setCinematicTalkingHead(unitTypeData.getPortraitModel(), color.getHandleId(),
+				this.ui.portrait.setCinematicTalkingHead(unitTypeData.getPortraitModel(), colorId,
 						unitTypeData.getRequiredAnimationNames(), sceneDuration, null, voiceoverDuration);
 				this.ui.lipSync().sceneStarted(() -> this.ui.portrait.modelInstance);
 			}

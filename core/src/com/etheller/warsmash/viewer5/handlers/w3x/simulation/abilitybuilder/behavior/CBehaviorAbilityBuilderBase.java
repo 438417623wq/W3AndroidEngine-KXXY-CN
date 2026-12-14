@@ -48,6 +48,7 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 	private boolean autoOrder;
 
 	private boolean instant = false;
+	private boolean effectAtCastStart = false;
 	private CBehaviorCategory behaviorCategory = null;
 	private EnumSet<SecondaryTag> channelTags;
 	private boolean firstAnimation;
@@ -63,6 +64,14 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 
 	public void setInstant(boolean instant) {
 		this.instant = instant;
+	}
+
+	public void setEffectAtCastStart(final boolean effectAtCastStart) {
+		this.effectAtCastStart = effectAtCastStart;
+	}
+
+	private float castPointSeconds() {
+		return this.effectAtCastStart ? 0 : this.unit.getUnitType().getCastPoint();
 	}
 
 	public void setBehaviorCategory(CBehaviorCategory behaviorCategory) {
@@ -81,7 +90,7 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 		this.castTimeEndTick = this.ability.ignoreCastTime() ? 0
 				: CTimer.wholeSteps(this.ability.getCastTime());
 		this.castPointTicks = this.castTimeEndTick
-				+ CTimer.wholeSteps(this.unit.getUnitType().getCastPoint());
+				+ CTimer.wholeSteps(castPointSeconds());
 		this.backswingTicks = this.castPointTicks
 				+ CTimer.wholeSteps(this.unit.getUnitType().getCastBackswingPoint());
 		this.localStore.put(ABLocalStoreKeys.CHANNELING, false);
@@ -108,7 +117,7 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 		this.castTimeEndTick = this.ability.ignoreCastTime() ? 0
 				: CTimer.wholeSteps(this.ability.getCastTime());
 		this.castPointTicks = this.castTimeEndTick
-				+ CTimer.wholeSteps(this.unit.getUnitType().getCastPoint());
+				+ CTimer.wholeSteps(castPointSeconds());
 		this.backswingTicks = this.castPointTicks
 				+ CTimer.wholeSteps(this.unit.getUnitType().getCastBackswingPoint());
 		this.localStore.put(ABLocalStoreKeys.CHANNELING, false);
@@ -142,7 +151,7 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 		this.castTimeEndTick = this.ability.ignoreCastTime() ? 0
 				: CTimer.wholeSteps(this.ability.getCastTime());
 		this.castPointTicks = this.castTimeEndTick
-				+ CTimer.wholeSteps(this.unit.getUnitType().getCastPoint());
+				+ CTimer.wholeSteps(castPointSeconds());
 		this.backswingTicks = this.castPointTicks
 				+ CTimer.wholeSteps(this.unit.getUnitType().getCastBackswingPoint());
 		this.localStore.put(ABLocalStoreKeys.CHANNELING, false);
@@ -167,7 +176,7 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 		this.castTimeEndTick = this.ability.ignoreCastTime() ? 0
 				: CTimer.wholeSteps(this.ability.getCastTime());
 		this.castPointTicks = this.castTimeEndTick
-				+ CTimer.wholeSteps(this.unit.getUnitType().getCastPoint());
+				+ CTimer.wholeSteps(castPointSeconds());
 		this.backswingTicks = this.castPointTicks
 				+ CTimer.wholeSteps(this.unit.getUnitType().getCastBackswingPoint());
 		this.localStore.put(ABLocalStoreKeys.CHANNELING, false);
@@ -314,7 +323,7 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 					this.unit.getUnitAnimationListener().queueAnimation(PrimaryTag.STAND, SequenceUtils.EMPTY, true);
 				}
 				this.doneCastTime = true;
-				this.castPoint.start(game, this.unit.getUnitType().getCastPoint());
+				this.castPoint.start(game, castPointSeconds());
 				startBackswing(game);
 			}
 			if (this.channeling) {
@@ -329,7 +338,9 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 					return next;
 				}
 			}
-			if (this.doneEffect && !this.channeling && backswingOver(game, ticksSinceCast)) {
+			// A repeating cast does not wait for the caster's backswing, only for its cooldown (1.29: an Archmage's Heal
+			// repeats every cooldown plus cast point although its backswing is longer).
+			if (this.doneEffect && !this.channeling && (backswingOver(game, ticksSinceCast) || isRepeatHeld(game))) {
 				// A creep's own Heal is not repeated: its spell thoughts order every heal anew (1.29).
 				if (this.doneEffect && this.ability.isRepeatCast()
 						&& !(this.autoOrder && game.isNeutralAggressive(this.unit.getPlayerIndex()))) {
@@ -359,8 +370,7 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 		if (this.backswing == null) {
 			this.backswing = new CExactExpiry();
 		}
-		this.backswing.start(game,
-				this.unit.getUnitType().getCastPoint() + this.unit.getUnitType().getCastBackswingPoint());
+		this.backswing.start(game, castPointSeconds() + this.unit.getUnitType().getCastBackswingPoint());
 	}
 
 	private void cancelBackswing(final CSimulation game) {
@@ -581,13 +591,23 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 		return this.ability.getBaseOrderId();
 	}
 
+	/** Whether the unit took this cast up by itself (autocast) rather than by an order. */
+	public boolean isAutoOrder() {
+		return this.autoOrder;
+	}
+
 	@Override
 	public boolean isWithinRange(CSimulation simulation) {
 		float range = this.ability.getCastRange();
 		if (this.castStartTick > 0) {
 			range += simulation.getGameplayConstants().getSpellCastRangeBuffer();
 		}
-		return this.unit.canReach(this.target, range);
+		return this.unit.canCastReach(this.target, range) || reachesByFootprint(simulation);
+	}
+
+	private boolean reachesByFootprint(final CSimulation simulation) {
+		return (this.ability.getCastRange() <= 0) && (this.target instanceof CUnit)
+				&& this.unit.canReachByFootprint((CUnit) this.target, simulation.getPathingGrid(), 0f);
 	}
 
 	@Override
@@ -650,6 +670,11 @@ public class CBehaviorAbilityBuilderBase extends CAbstractRangedBehavior impleme
 
 	@Override
 	public CAbility getAbility() {
+		return this.ability;
+	}
+
+	@Override
+	public CAbility getCastAbility() {
 		return this.ability;
 	}
 

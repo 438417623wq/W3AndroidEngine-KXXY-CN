@@ -14,6 +14,13 @@ import java.util.function.LongSupplier;
  * (stop, volume, pitch) is carried out after its start, or, when it was stopped before it started, it never starts.
  */
 public final class SoundStreamWorker {
+	/**
+	 * Plays that wait for the worker beyond this many are not started when they are asked for if they play once: a
+	 * pool that blocks (an audio track that is slow to be made) would otherwise build up a queue of sounds that are
+	 * too late to be heard.
+	 */
+	static final int MAX_QUEUED_CALLS = 512;
+
 	/** The sound pool's calls on a stream or a sample; the stream ids are the pool's own. */
 	public interface Backend {
 		/** @return the stream id, 0 when the sound could not be started */
@@ -155,6 +162,11 @@ public final class SoundStreamWorker {
 	 * played and the callback tells so (on the worker).
 	 */
 	public void play(final Stream stream, final Runnable notPlayed) {
+		if (!stream.looping && (this.queue.size() > MAX_QUEUED_CALLS)) {
+			stream.cancelled = true;
+			notPlayed.run();
+			return;
+		}
 		stream.submitted = true;
 		this.queue.add(() -> {
 			if (stream.cancelled) {

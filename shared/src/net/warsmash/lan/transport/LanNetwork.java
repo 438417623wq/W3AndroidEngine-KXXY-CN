@@ -13,6 +13,14 @@ public interface LanNetwork {
 	/** Destinations for discovery datagrams (limited broadcast plus the broadcast address of every interface). */
 	List<InetAddress> broadcastAddresses();
 
+	/**
+	 * Changes whenever the networks the phone is on change (Wi-Fi switch, VPN up or down). Sockets opened earlier keep
+	 * the old network, so whoever holds one compares this with the value it was opened under and reopens it.
+	 */
+	default int networkRevision() {
+		return 0;
+	}
+
 	/** Held while searching or announcing (Android MulticastLock). */
 	void acquireDiscoveryLock();
 

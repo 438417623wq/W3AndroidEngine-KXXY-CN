@@ -160,8 +160,6 @@
     <string name="data_folder_import_language">%1$s · język %2$s · pliki: %3$s · %4$s</string>
     <string name="options_files_unreadable">%1$s · nieczytelne: %2$d</string>
     <string name="shortcut_game_data">Dane gry</string>
-    <string name="launcher_preparing">Przygotowywanie</string>
-    <string name="launcher_art">Grafika launchera · %1$d / %2$d</string>
     <string name="launcher_reading">Odczytywanie danych gry…</string>
     <string name="launcher_failed">Nie udało się przygotować grafiki launchera: %1$s</string>
     <string name="launcher_other_source">Wybierz inne źródło</string>
@@ -470,6 +468,7 @@ Android nie zainstaluje wydania nad tą kopią, ponieważ jest podpisana innym k
     <string name="map_issue_no_single_player">Ta mapa nie obsługuje trybu jednego gracza.</string>
     <string name="map_issue_old_script">Ta mapa używa sztuczek skryptowych ze starszych wersji Warcraft III (1.26-1.28) i nie może zostać uruchomiona.</string>
     <string name="map_issue_newer_data">Ta mapa wymaga nowszych danych gry: jej skrypt wywołuje funkcje, których te pliki nie mają.</string>
+    <string name="map_issue_needs_de">Ta mapa jest przeznaczona wyłącznie dla grafiki DE, a dane gry nie zawierają grafiki DE.</string>
     <string name="map_tag_lua">Skrypt Lua</string>
     <string name="map_tag_no_script">Brak skryptu</string>
     <string name="map_tag_protected">Chroniona</string>
@@ -478,6 +477,7 @@ Android nie zainstaluje wydania nad tą kopią, ponieważ jest podpisana innym k
     <string name="map_tag_no_single_player">Tylko wieloosobowa</string>
     <string name="map_tag_old_script">Stary skrypt</string>
     <string name="map_tag_newer_data">Nowsze dane</string>
+    <string name="map_tag_needs_de">Tylko DE</string>
     <string name="game_cannot_load">Nie można wczytać tej gry</string>
     <string name="game_delete_save">Usunąć zapisaną grę \'%1$s\'?</string>
     <string name="game_import_map">Importuj mapę…</string>
@@ -499,6 +499,7 @@ Android nie zainstaluje wydania nad tą kopią, ponieważ jest podpisana innym k
     <string name="game_delete_imported_done">Usunięte zaimportowane mapy: %1$d.</string>
     <string name="game_map_problem_unreadable">Nieprawidłowy plik mapy</string>
     <string name="game_map_problem_information">Brak informacji o mapie</string>
+    <string name="game_map_folder_up">Poziom wyżej</string>
     <string name="game_save_damaged">Zapisana gra jest uszkodzona.</string>
     <string name="game_save_other_version">Zapisano w innej wersji silnika.</string>
     <string name="game_save_other_scripts">Zapisano z innymi skryptami mapy.</string>
@@ -859,11 +860,8 @@ Android nie zainstaluje wydania nad tą kopią, ponieważ jest podpisana innym k
     <string name="import_fail_io">Proces zatrzymał się z powodu błędu.</string>
     <string name="import_seconds">%1$d s</string>
     <string name="import_minutes">%1$d min</string>
-    <string name="setup_found_title">Znaleziono Warcraft III</string>
     <string name="setup_looking">Sprawdzanie Twojego Warcrafta III…</string>
     <string name="setup_searching_line">Searching this device</string>
-    <string name="setup_checking_title">Weryfikacja Twojego Warcrafta III…</string>
-    <string name="setup_checking_line">Nic nie jest kopiowane.</string>
     <string name="setup_title">Konfigurowanie Warcrafta III</string>
     <string name="setup_step_looking">Szukanie Warcrafta III</string>
     <string name="setup_step_check">Sprawdzanie plików gry</string>

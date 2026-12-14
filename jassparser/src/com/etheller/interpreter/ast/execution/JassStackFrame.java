@@ -35,6 +35,18 @@ public class JassStackFrame {
 		this.contents = new ArrayList<>();
 	}
 
+	/** Back to the state of a new frame that has no caller and no arguments. */
+	void resetForReuse() {
+		this.functionNameMetaData = null;
+		this.returnAddressInstructionPtr = -1;
+		this.stackBase = null;
+		this.contents.clear();
+		this.debugLineNo = 0;
+		this.parameterCount = 0;
+		this.countedSlots = null;
+		this.uninitializedSlots = null;
+	}
+
 	/** Makes room for this many values, so that pushing up to them does not copy the frame's array again. */
 	public void reserve(final int capacity) {
 		if (this.contents instanceof ArrayList) {

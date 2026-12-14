@@ -110,9 +110,14 @@ final class CampaignPage extends LauncherViews {
 
 	/** The scene of a campaign's pages over the free area, its figure in the middle of it. */
 	private void sceneBehind(final FrameLayout view, final CampaignCatalog.Entry entry) {
-		sceneBehind(view, entry != null ? CampaignChoice.campaignScene(entry.getSection()) : "roc_prologue",
-				entry != null ? entry.getData().getBackground() : "TutorialBackdrop",
-				entry != null ? entry.getData().getBackgroundFogSettings() : null);
+		sceneBehind(view, entry, entry);
+	}
+
+	/** The scene of a campaign's pages in the look of one of its chapters. */
+	private void sceneBehind(final FrameLayout view, final CampaignCatalog.Entry entry, final CampaignCatalog.Entry look) {
+		sceneBehind(view, look != null ? CampaignChoice.campaignScene(look) : "roc_prologue",
+				look != null ? look.getData().getBackground() : "TutorialBackdrop",
+				look != null ? look.getData().getBackgroundFogSettings() : null);
 	}
 
 	/** A scene darkening to the right, where the list is. */
@@ -194,14 +199,19 @@ final class CampaignPage extends LauncherViews {
 		final CharSequence headerText = issue != MapIssue.NONE ? issueText(issue, true)
 				: reforged ? upper(glueLabel(header, header)) : glueLabel(header, header);
 		final CharSequence nameText = reforged ? upper(glueLabel(name, name)) : glueLabel(name, name);
-		place(row, fitWidth(text(headerText, headerSize, chosen ? this.activity.art.text() : this.activity.art.gold()),
-				0.7f), textX, (rowH * 0.04f) + (headerSize * 0.15f), w - textX - 8, -1);
+		final boolean headed = headerText.length() > 0;
+		if (headed) {
+			place(row, fitWidth(text(headerText, headerSize, chosen ? this.activity.art.text() : this.activity.art.gold()),
+					0.7f), textX, (rowH * 0.04f) + (headerSize * 0.15f), w - textX - 8, -1);
+		}
 		final TextView title = fitWidth(text(nameText, nameSize,
 				chosen ? this.activity.art.gold() : this.activity.art.text()), 0.6f);
 		if (chosen) {
 			title.setShadowLayer(nameSize * this.activity.scale * 0.35f, 0, 0, this.activity.art.gold());
 		}
-		place(row, title, textX, (rowH * 0.36f) + (nameSize * 0.15f), w - textX - 8, -1);
+		// Under a chapter's own header the row has no header line, and its name stands in the middle.
+		place(row, title, textX, headed ? (rowH * 0.36f) + (nameSize * 0.15f) : (rowH - (nameSize * 1.2f)) / 2, w - textX - 8,
+				-1);
 		if (listener != null) {
 			onTap(row, false, listener);
 		}
@@ -229,7 +239,14 @@ final class CampaignPage extends LauncherViews {
 	 * classic skin, between the Reforged heading ornament and its mirror on the Reforged one.
 	 */
 	private View sectionHeader(final int section) {
-		final float h = campaignRowH() * SECTION_HEIGHT;
+		return sectionHeader(getString(section == CampaignChoice.SECTION_FROZEN ? R.string.profile_frozen
+				: section == CampaignChoice.SECTION_FORSAKEN ? R.string.campaign_forsaken
+				: section == CampaignChoice.SECTION_CUSTOM ? R.string.campaign_custom : R.string.profile_reign),
+				section == CampaignChoice.SECTION_FORSAKEN, campaignRowH() * SECTION_HEIGHT);
+	}
+
+	/** A section header of the given name and height, as the campaign list has it; a custom campaign's chapters use it. */
+	private View sectionHeader(final String name, final boolean comingSoon, final float h) {
 		final float size = h * 0.46f;
 		final LinearLayout header = new LinearLayout(this.activity);
 		header.setOrientation(LinearLayout.HORIZONTAL);
@@ -240,15 +257,12 @@ final class CampaignPage extends LauncherViews {
 			header.addView(image(SkinArt.HEADER_ORNAMENT, ImageView.ScaleType.FIT_CENTER),
 					spaced(px(size * 2.9f), px(size), gap));
 		}
-		final String name = getString(section == CampaignChoice.SECTION_FROZEN ? R.string.profile_frozen
-				: section == CampaignChoice.SECTION_FORSAKEN ? R.string.campaign_forsaken
-				: section == CampaignChoice.SECTION_CUSTOM ? R.string.campaign_custom : R.string.profile_reign);
 		final TextView title = text(upper(name), size, this.activity.art.gold());
 		title.setLetterSpacing(0.08f);
 		header.addView(title, spaced(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
 				gap));
 		String description = name;
-		if (section == CampaignChoice.SECTION_FORSAKEN) {
+		if (comingSoon) {
 			final String soon = getString(R.string.campaign_coming_soon);
 			header.addView(text(soon, size * 0.8f, this.activity.art.text2()), spaced(
 					LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, gap));
@@ -446,7 +460,7 @@ final class CampaignPage extends LauncherViews {
 			}
 		}
 		final FrameLayout view = this.activity.homePage.shell(rail(entry), false);
-		sceneBehind(view, entry);
+		sceneBehind(view, entry, CampaignChoice.lookOfMission(entry, chosen));
 		final FrameLayout content = content(view, campaignExtra());
 		// The cinematics the campaign has, as the original list shows them: the introduction and the opening once
 		// open, before the missions, the ending after them once won. A cinematic has no mission number.
@@ -472,13 +486,26 @@ final class CampaignPage extends LauncherViews {
 		// The campaign's name with the version and difficulty menus stand left of the list in both looks; a short
 		// chapter list stands level with the name.
 		final float middle = addCampaignBlock(content, entry);
-		final float total = shown.size() * rowH;
+		final float headerH = rowH * SECTION_HEIGHT;
+		int groups = 0;
+		for (int i = 0; i < shown.size(); i++) {
+			if ((numbers.get(i) >= 0) && CampaignChoice.startsChapter(entry, i > 0 ? shown.get(i - 1) : null, shown.get(i))) {
+				groups++;
+			}
+		}
+		final float total = (shown.size() * rowH) + (groups * headerH);
 		listY = Math.max(0, Math.min(listH - total, middle - (total / 2)));
 		final LinearLayout rows = scrollList(content, campaignListX(), listY, campaignListW(), listH - listY);
 		View chosenRow = null;
 		for (int i = 0; i < shown.size(); i++) {
 			final CampaignMission mission = shown.get(i);
 			final int number = numbers.get(i);
+			final boolean grouped = (number >= 0)
+					&& CampaignChoice.startsChapter(entry, i > 0 ? shown.get(i - 1) : null, mission);
+			if (grouped) {
+				rows.addView(sectionHeader(glueLabel(mission.getHeader(), mission.getHeader()).toString(), false, headerH),
+						new LinearLayout.LayoutParams(MATCH, px(headerH)));
+			}
 			final MapIssue issue = number < 0 ? MapIssue.NONE : missionIssue(entry, number);
 			final View.OnClickListener tap = number < 0 ? v -> playMovies(mission.getMovies())
 					: v -> launchMission(entry, number, LauncherActivity.PAGE_MISSIONS);
@@ -486,13 +513,14 @@ final class CampaignPage extends LauncherViews {
 			if (reforged) {
 				final boolean won = (number >= 0)
 						&& CampaignCatalog.isMissionWon(entry, number, progress, reforgedMaps);
-				row = chapterRow(mission, number == chosen,
+				row = chapterRow(mission, number == chosen, entry.isCustom(), won ? null : missionPicture(entry, number),
 						number < 0 ? SkinArt.CHAPTER_CINEMATIC
 								: CampaignResult.chapterIcon(won, progress.getMissionWonDifficulty(entry.getNumber(), number)),
 						tap, issue);
 			}
 			else {
-				row = campaignRow(mission.getHeader(), mission.getMissionName(), number == chosen, tap, issue);
+				row = campaignRow(entry.isCustom() && (issue == MapIssue.NONE) ? "" : mission.getHeader(),
+						mission.getMissionName(), number == chosen, tap, issue, missionPicture(entry, number));
 			}
 			rows.addView(row, new LinearLayout.LayoutParams(MATCH, px(rowH)));
 			if (number == chosen) {
@@ -905,25 +933,44 @@ final class CampaignPage extends LauncherViews {
 		return this.activity.board.tablet ? 124 : 96;
 	}
 
+	/** The picture of a mission of a custom campaign, its map's own preview; null for none. */
+	private Bitmap missionPicture(final CampaignCatalog.Entry entry, final int mission) {
+		return (mission >= 0) && entry.isCustom()
+				? GameCatalog.bitmap(this.activity.campaigns.missionPicture(entry, mission)) : null;
+	}
+
 	/** A Reforged chapter row: its icon (cinematic, won or not yet), the chapter's kind in gold and its name. */
-	private View chapterRow(final CampaignMission mission, final boolean chosen, final String icon,
-			final View.OnClickListener listener, final MapIssue issue) {
+	private View chapterRow(final CampaignMission mission, final boolean chosen, final boolean underHeader,
+			final Bitmap picture, final String icon, final View.OnClickListener listener, final MapIssue issue) {
 		final float rowH = chapterRowH();
 		final float w = campaignListW();
 		final FrameLayout row = new FrameLayout(this.activity);
 		final float a = rowH * 0.62f;
-		place(row, image(icon, ImageView.ScaleType.FIT_CENTER), rowH * 0.12f, (rowH - a) / 2, a, a);
+		if (picture != null) {
+			final ImageView mark = new ImageView(this.activity);
+			mark.setImageBitmap(picture);
+			mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
+			place(row, mark, rowH * 0.12f, (rowH - a) / 2, a, a);
+		}
+		else {
+			place(row, image(icon, ImageView.ScaleType.FIT_CENTER), rowH * 0.12f, (rowH - a) / 2, a, a);
+		}
 		final float textX = (rowH * 0.24f) + a;
 		final float headerSize = rowH * 0.22f;
 		final float nameSize = rowH * 0.32f;
+		// Under a chapter's own header the row has no header line of its own, unless it tells why it cannot be played.
 		final CharSequence headerText = issue != MapIssue.NONE ? issueText(issue, true)
-				: glueLabel(mission.getHeader(), mission.getHeader());
+				: underHeader ? "" : glueLabel(mission.getHeader(), mission.getHeader());
 		final CharSequence nameText = glueLabel(mission.getMissionName(), mission.getMissionName());
-		place(row, fitWidth(text(headerText, headerSize, this.activity.art.gold()), 0.6f), textX,
-				(rowH * 0.1f) + (headerSize * 0.15f), w - textX - 8, -1);
+		final boolean headed = headerText.length() > 0;
+		if (headed) {
+			place(row, fitWidth(text(headerText, headerSize, this.activity.art.gold()), 0.6f), textX,
+					(rowH * 0.1f) + (headerSize * 0.15f), w - textX - 8, -1);
+		}
 		final TextView title = fitWidth(text(nameText, nameSize,
 				chosen ? this.activity.art.gold() : this.activity.art.text()), 0.6f);
-		place(row, title, textX, (rowH * 0.42f) + (nameSize * 0.15f), w - textX - 8, -1);
+		place(row, title, textX, headed ? (rowH * 0.42f) + (nameSize * 0.15f) : (rowH - (nameSize * 1.2f)) / 2,
+				w - textX - 8, -1);
 		onTap(row, false, listener);
 		if (issue != MapIssue.NONE) {
 			mute(row);

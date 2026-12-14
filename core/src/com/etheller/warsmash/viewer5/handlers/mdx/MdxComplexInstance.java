@@ -4,6 +4,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -24,6 +25,7 @@ import com.etheller.warsmash.viewer5.GenericNode;
 import com.etheller.warsmash.viewer5.ModelInstance;
 import com.etheller.warsmash.viewer5.PathSolver;
 import com.etheller.warsmash.viewer5.RenderBatch;
+import com.etheller.warsmash.viewer5.SceneUpdateWorkers;
 import com.etheller.warsmash.viewer5.Scene;
 import com.etheller.warsmash.viewer5.SkeletalNode;
 import com.etheller.warsmash.viewer5.Texture;
@@ -35,16 +37,8 @@ import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.etheller.warsmash.viewer5.gl.BoneAtlas;
 import com.etheller.warsmash.viewer5.handlers.w3x.DynamicShadowManager;
 
-public class MdxComplexInstance extends ModelInstance {
-	private static final float[] visibilityHeap = new float[1];
-	private static final float[] translationHeap = new float[3];
-	private static final float[] rotationHeap = new float[4];
-	private static final float[] scaleHeap = new float[3];
-	private static final float[] colorHeap = new float[3];
-	private static final float[] alphaHeap = new float[1];
-	private static final long[] textureIdHeap = new long[1];
+public class MdxComplexInstance extends ModelInstance implements SceneUpdateWorkers.Deferred {
 	private static final Vector3 intersectionHeap = new Vector3();
-	private static final Quaternion inverseRotationHeap = new Quaternion();
 
 	public List<LightInstance> lights = Collections.emptyList();
 	public List<AttachmentInstance> attachments = Collections.emptyList();
@@ -71,7 +65,8 @@ public class MdxComplexInstance extends ModelInstance {
 	/** Called when the model of an instance made before its file was read is built, see {@link #isWaiting()}. */
 	public Runnable modelLoadedObserver;
 	private int teamColor = -1;
-	public float[] vertexColor = { 1, 1, 1, 1 };
+	/** Plain white for most instances: they read this array, which nothing writes to, until a color is set (see {@link #ownVertexColor()}). */
+	public float[] vertexColor = WHITE_VERTEX_COLOR;
 	/** Whether this model casts its shape as a shadow onto the ground below it. */
 	public boolean groundShadow;
 	/** Trees and other scenery whose shadow is drawn after those of the units, when there is room for it. */
@@ -88,6 +83,7 @@ public class MdxComplexInstance extends ModelInstance {
 	public float[][] geosetColors;
 	public float[] layerAlphas;
 	public int[] layerTextures;
+	private static final float[] WHITE_VERTEX_COLOR = { 1, 1, 1, 1 };
 	/** What a layer without a texture animation shows, shared by all of them as nothing writes to it. */
 	private static final float[] UV_NOT_ANIMATED = { 0, 0, 0, 1, 1 };
 	public float[][] uvAnims;
@@ -128,6 +124,12 @@ public class MdxComplexInstance extends ModelInstance {
 	private boolean hasAnyUnselectableMesh = false;
 	/** Only the particles and ribbons made before it was taken out of the world are drawn, until they are gone. */
 	private boolean afterlife;
+
+	/** Per node: 0 nothing to update, 1 the node's object is updated hidden, 2 visible (see updateShared). */
+	private byte[] heldObjects;
+	private float heldDt;
+	private boolean heldForced;
+	private Scene heldScene;
 
 	/** Most instances have none of a kind of these, so they share the empty list until the first one is added. */
 	private static <T> List<T> growable(final List<T> list) {
@@ -442,10 +444,24 @@ public class MdxComplexInstance extends ModelInstance {
 	 * @return whether any node transformation was recalculated, so the bone texture needs an upload
 	 */
 	public boolean updateNodes(final float dt, final boolean forced) {
+		return updateNodes(dt, forced, false);
+	}
+
+	/**
+	 * @param holdObjects whether the objects of the nodes (emitters, attachments) are left to
+	 *                    {@link #updateShared()} instead of being updated with their node
+	 */
+	private boolean updateNodes(final float dt, final boolean forced, final boolean holdObjects) {
 		// A model that finishes loading late loads its instances afterwards; until then they have no nodes.
 		if (!this.model.ok || !ensureSkeleton()) {
 			return false;
 		}
+		final SceneUpdateWorkers.Heaps heaps = SceneUpdateWorkers.heaps();
+		final float[] visibilityHeap = heaps.visibility;
+		final float[] translationHeap = heaps.translation;
+		final float[] rotationHeap = heaps.rotationValue;
+		final float[] scaleHeap = heaps.scale;
+		final Quaternion inverseRotationHeap = heaps.inverseRotation;
 		boolean updated = false;
 		int recalculated = 0;
 		final int sequence = this.sequence;
@@ -564,7 +580,7 @@ public class MdxComplexInstance extends ModelInstance {
 				// If this is a forced update, or this node's local data was updated, or the
 				// parent node was updated, do a full world update.
 				if (wasReallyDirty) {
-					node.recalculateTransformation(scene, blendTimeRatio);
+					node.recalculateTransformation(scene, blendTimeRatio, heaps);
 					updated = true;
 					recalculated++;
 				}
@@ -577,7 +593,15 @@ public class MdxComplexInstance extends ModelInstance {
 
 				if ((object != null) && !(this.emittersSuppressed && (object instanceof MdxEmitter))
 						&& !(this.afterlife && (object instanceof AttachmentInstance))) {
-					object.update(dt, objectVisible);
+					if (holdObjects) {
+						if (this.heldObjects == null) {
+							this.heldObjects = new byte[sortedNodes.length];
+						}
+						this.heldObjects[i] = (byte) (objectVisible ? 2 : 1);
+					}
+					else {
+						object.update(dt, objectVisible);
+					}
 				}
 
 				// Update all of the node's non-skeletal children, which will update their
@@ -596,6 +620,13 @@ public class MdxComplexInstance extends ModelInstance {
 	 * Update the batch data.
 	 */
 	public void updateBatches(final boolean forced) {
+		final SceneUpdateWorkers.Heaps heaps = SceneUpdateWorkers.heaps();
+		final float[] colorHeap = heaps.color;
+		final float[] alphaHeap = heaps.alpha;
+		final long[] textureIdHeap = heaps.textureId;
+		final float[] translationHeap = heaps.translation;
+		final float[] rotationHeap = heaps.rotationValue;
+		final float[] scaleHeap = heaps.scale;
 		final int sequence = this.sequence;
 		final int frame = this.frame;
 		final int counter = this.counter;
@@ -608,6 +639,7 @@ public class MdxComplexInstance extends ModelInstance {
 		final float[][] geosetColors = this.geosetColors;
 		final float[] layerAlphas = this.layerAlphas;
 		final int[] layerTextures = this.layerTextures;
+		final int textureCount = model.textures.size();
 		final float[][] uvAnims = this.uvAnims;
 
 		// Geoset
@@ -658,7 +690,7 @@ public class MdxComplexInstance extends ModelInstance {
 			if (forced || (layer.variants.get("textureId")[sequence] != 0)) {
 				layer.getTextureId(textureIdHeap, sequence, frame, counter);
 
-				layerTextures[i] = (int) textureIdHeap[0];
+				layerTextures[i] = TextureIds.valid(textureIdHeap[0], textureCount);
 			}
 
 			if (textureAnimation != null) {
@@ -700,6 +732,7 @@ public class MdxComplexInstance extends ModelInstance {
 	private static FloatBuffer boneUploadScratch;
 
 	private static FloatBuffer boneUploadBuffer(final int floats) {
+		com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard.assertGl();
 		if ((boneUploadScratch == null) || (boneUploadScratch.capacity() < floats)) {
 			boneUploadScratch = ByteBuffer.allocateDirect(floats * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
 		}
@@ -951,6 +984,7 @@ public class MdxComplexInstance extends ModelInstance {
 			this.counter += integerFrameTime;
 			this.allowParticleSpawn = true;
 			if (this.additiveOverrideMeshMode) {
+				ownVertexColor();
 				this.vertexColor[3] = Math.max(0,
 						this.vertexColor[3] - (integerFrameTime / (float) (interval[1] - interval[0])));
 			}
@@ -1016,6 +1050,12 @@ public class MdxComplexInstance extends ModelInstance {
 			return;
 		}
 		final int sequenceId = this.sequence;
+		final Scene scene = this.scene;
+		final boolean deferrable = (scene != null) && canDefer();
+		if ((scene != null) && !deferrable && hasSharedEffects()) {
+			// What this update does to the scene must happen after what the updates before it did.
+			scene.flushDeferred();
+		}
 
 		advanceSequenceClock(dt);
 
@@ -1026,40 +1066,80 @@ public class MdxComplexInstance extends ModelInstance {
 		}
 		final boolean forced = this.forced;
 
-		if (sequenceId == -1) {
-			if (forced) {
-				// Update the nodes
+		if ((sequenceId != -1) || forced) {
+			if (deferrable && (this.facePlayback == null) && (this.scene == scene) && scene.defer(this)) {
+				// Runs with the other instances' on the scene's workers.
+				this.heldDt = dt;
+				this.heldForced = forced;
+				this.heldScene = scene;
+			}
+			else {
+				final long nodesStart = PerfStats.microStart();
 				if (updateNodes(dt, forced)) {
 					updateBoneTexture();
 				}
-
-				// Update the batches
+				PerfStats.micro(PerfStats.Micro.NODE_UPDATE, nodesStart);
+				PerfStats.count(PerfStats.Count.INSTANCES_UPDATED, 1);
+				final long batchesStart = PerfStats.microStart();
 				updateBatches(forced);
+				PerfStats.micro(PerfStats.Micro.BATCH_UPDATE, batchesStart);
 			}
-		}
-		else {
-			// let variants = model.variants;
-
-			// if (forced || variants.nodes[sequenceId]) {
-			// Update the nodes
-			final long nodesStart = PerfStats.microStart();
-			if (updateNodes(dt, forced)) {
-				updateBoneTexture();
-			}
-			PerfStats.micro(PerfStats.Micro.NODE_UPDATE, nodesStart);
-			PerfStats.count(PerfStats.Count.INSTANCES_UPDATED, 1);
-			// }
-
-			// if (forced || variants.batches[sequenceId]) {
-			// Update the batches
-			final long batchesStart = PerfStats.microStart();
-			updateBatches(forced);
-			PerfStats.micro(PerfStats.Micro.BATCH_UPDATE, batchesStart);
-			// }
 		}
 
 		this.forced = false;
+	}
 
+	/** Whether the update touches only this instance and, in the shared part, the objects of its own nodes. */
+	private boolean canDefer() {
+		return (this.parent == null) && this.childrenInstances.isEmpty() && this.attachments.isEmpty()
+				&& this.lights.isEmpty() && (this.facePlayback == null);
+	}
+
+	/** Whether the update can change other objects: the scene's, or instances attached to this one. */
+	private boolean hasSharedEffects() {
+		return !this.attachments.isEmpty() || !this.lights.isEmpty() || !this.eventObjectEmitters.isEmpty()
+				|| !this.particleEmitters.isEmpty() || !this.particleEmitters2.isEmpty()
+				|| !this.ribbonEmitters.isEmpty();
+	}
+
+	@Override
+	public void updateIsolated() {
+		if (this.heldScene != this.scene) {
+			// Removed from the scene after it was queued.
+			return;
+		}
+		if (this.heldObjects != null) {
+			Arrays.fill(this.heldObjects, (byte) 0);
+		}
+		final long nodesStart = PerfStats.microStart();
+		if (updateNodes(this.heldDt, this.heldForced, true)) {
+			updateBoneTexture();
+		}
+		PerfStats.micro(PerfStats.Micro.NODE_UPDATE, nodesStart);
+		PerfStats.count(PerfStats.Count.INSTANCES_UPDATED, 1);
+		final long batchesStart = PerfStats.microStart();
+		updateBatches(this.heldForced);
+		PerfStats.micro(PerfStats.Micro.BATCH_UPDATE, batchesStart);
+	}
+
+	@Override
+	public void updateShared() {
+		final Scene queuedIn = this.heldScene;
+		this.heldScene = null;
+		final byte[] held = this.heldObjects;
+		if ((held == null) || (queuedIn != this.scene)) {
+			return;
+		}
+		final SkeletalNode[] sortedNodes = this.sortedNodes;
+		for (int i = 0, l = sortedNodes.length; i < l; i++) {
+			final byte state = held[i];
+			if (state != 0) {
+				final UpdatableObject object = sortedNodes[i].object;
+				if (object != null) {
+					object.update(this.heldDt, state == 2);
+				}
+			}
+		}
 	}
 
 	@Override
@@ -1189,10 +1269,17 @@ public class MdxComplexInstance extends ModelInstance {
 				.loadInstanceTexture(replaceableTextureFile + "_orm.dds", PathSolver.DEFAULT, null);
 	}
 
+	private void ownVertexColor() {
+		if (this.vertexColor == WHITE_VERTEX_COLOR) {
+			this.vertexColor = WHITE_VERTEX_COLOR.clone();
+		}
+	}
+
 	/**
 	 * Set the vertex color of this instance.
 	 */
 	public MdxComplexInstance setVertexColor(final float[] color) {
+		ownVertexColor();
 		RenderMathUtils.copy(color, 0, this.vertexColor, 0, color.length);
 
 		return this;
@@ -1202,6 +1289,7 @@ public class MdxComplexInstance extends ModelInstance {
 	 * Set the vertex color of this instance.
 	 */
 	public MdxComplexInstance setVertexColor(final Color color) {
+		ownVertexColor();
 		this.vertexColor[0] = color.r;
 		this.vertexColor[1] = color.g;
 		this.vertexColor[2] = color.b;
@@ -1210,6 +1298,7 @@ public class MdxComplexInstance extends ModelInstance {
 	}
 
 	public MdxComplexInstance setVertexColor(final float r, final float g, final float b, final float a) {
+		ownVertexColor();
 		this.vertexColor[0] = r;
 		this.vertexColor[1] = g;
 		this.vertexColor[2] = b;
@@ -1218,6 +1307,7 @@ public class MdxComplexInstance extends ModelInstance {
 	}
 
 	public MdxComplexInstance setVertexAlpha(final float alpha) {
+		ownVertexColor();
 		this.vertexColor[3] = alpha;
 
 		return this;
@@ -1390,6 +1480,7 @@ public class MdxComplexInstance extends ModelInstance {
 	 */
 	public boolean intersectRayWithMeshSlow(final Ray ray, final Vector3 intersection) {
 		final MdxModel mdxModel = (MdxModel) this.model;
+		final float[] alphaHeap = SceneUpdateWorkers.heaps().alpha;
 		boolean intersected = false;
 		ray.getEndPoint(intersection, 99999);
 		for (final Geoset geoset : mdxModel.geosets) {
@@ -1432,6 +1523,7 @@ public class MdxComplexInstance extends ModelInstance {
 		}
 		final MdxModel mdxModel = (MdxModel) this.model;
 		final List<CollisionShape> collisionShapes = mdxModel.collisionShapes;
+		final float[] alphaHeap = SceneUpdateWorkers.heaps().alpha;
 		if (!onlyUseMesh) {
 			// the triangles alone are tried in the instance's own space, the shapes on their nodes
 			ensureSkeleton();

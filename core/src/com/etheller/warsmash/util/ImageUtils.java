@@ -34,6 +34,7 @@ import com.badlogic.gdx.graphics.Pixmap.Format;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.Texture.TextureFilter;
 import com.etheller.warsmash.util.SessionResources;
+import com.etheller.warsmash.datasources.AssetPathFallback;
 import com.etheller.warsmash.datasources.DataSource;
 import com.etheller.warsmash.viewer5.handlers.blp.BlpDecoder;
 import com.etheller.warsmash.viewer5.handlers.blp.DdsDecoder;
@@ -410,7 +411,17 @@ public final class ImageUtils {
 		if ((found != null) && !found.equals(ddsPath)) {
 			return null;
 		}
-		final ByteBuffer ddsData = readFully(dataSource, ddsPath);
+		String readPath = ddsPath;
+		if (found == null) {
+			// Reforged data has some textures only as the new material (TerrainArt\Misc\Alpha_Cliff0 is
+			// alpha_cliff0_diffuse.dds alone), the only picture of it there is.
+			final String fallback = AssetPathFallback.find(dataSource, path);
+			if ((fallback == null) || !fallback.toLowerCase(Locale.ROOT).endsWith(".dds")) {
+				return null;
+			}
+			readPath = fallback;
+		}
+		final ByteBuffer ddsData = readFully(dataSource, readPath);
 		return ddsData == null ? null : DdsDecoder.decode(ddsData, maxSize, false);
 	}
 

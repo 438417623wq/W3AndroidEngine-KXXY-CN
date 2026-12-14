@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedComponent;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedObjectGraph;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.neutral.creeps.ArrivalWatch;
 
 /**
  * The fields of a unit that live in components of their own are saved under the component's class now. Saved games from
@@ -773,6 +774,13 @@ class CUnitSavedLayoutTest {
 		// The same unit, saved in the layout of now, comes back the same.
 		// Blizzard, which a computer hero rains only once.
 		unit.markCastOnce(852089);
+		final ArrivalWatch watch = new ArrivalWatch();
+		watch.beginLook();
+		for (int i = 0; i < 20; i++) {
+			watch.record(900 - i);
+		}
+		watch.endLook();
+		unit.acquisition.creepCastWatch = watch;
 		final ByteArrayOutputStream bodyBytes = new ByteArrayOutputStream();
 		final SavedObjectGraph.Writer writer;
 		try (DataOutputStream bodies = new DataOutputStream(bodyBytes)) {
@@ -800,6 +808,10 @@ class CUnitSavedLayoutTest {
 		assertEquals(10, again.food.foodMade);
 		assertFalse(again.auto.assistAlly);
 		assertTrue(again.hasCastOnce(852089));
+		assertTrue(again.acquisition.creepCastWatch.isStarted());
+		assertEquals(20, again.acquisition.creepCastWatch.size());
+		assertTrue(again.acquisition.creepCastWatch.wasSeen(881));
+		assertFalse(again.acquisition.creepCastWatch.wasSeen(880));
 		assertFalse(again.hasCastOnce(852183));
 	}
 }

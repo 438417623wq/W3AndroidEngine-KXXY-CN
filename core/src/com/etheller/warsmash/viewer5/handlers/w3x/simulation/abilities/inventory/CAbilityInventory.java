@@ -287,6 +287,20 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		return false;
 	}
 
+	/** Whether the unit already holds a stack of the item's type that the item's charges still fit into. */
+	public boolean canStackWith(final CSimulation game, final CItem item) {
+		final int stackMax = game.getGameplayConstants().isItemStackingEnabled() ? item.getStackMax() : 0;
+		if ((stackMax <= 0) || (item.getCharges() <= 0)) {
+			return false;
+		}
+		for (final CItem held : this.itemsHeld) {
+			if ((held != null) && held.getTypeId().equals(item.getTypeId()) && (held.getCharges() < stackMax)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public CItem getItemInSlot(final int slotIndex) {
 		if ((slotIndex < 0) || (slotIndex >= this.itemsHeld.length)) {
 			return null;

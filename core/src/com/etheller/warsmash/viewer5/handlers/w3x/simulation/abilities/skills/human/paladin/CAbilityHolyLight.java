@@ -39,7 +39,10 @@ public class CAbilityHolyLight extends CAbilityTargetSpellBase {
 	protected void innerCheckCanTarget(final CSimulation game, final CUnit caster, final int orderId,
 			final CWidget target, final AbilityTargetCheckReceiver<CWidget> receiver) {
 		final CUnit targetUnit = target.visit(AbilityTargetVisitor.UNIT);
-		if (targetUnit != null) {
+		if (targetUnit != null && targetUnit.isIllusion()) {
+			receiver.targetCheckFailed(CommandStringErrorKeys.UNABLE_TO_TARGET_ILLUSIONS);
+		}
+		else if (targetUnit != null) {
 			final boolean undead = targetUnit.getClassifications().contains(CUnitClassification.UNDEAD);
 			final boolean ally = targetUnit.isUnitAlly(game.getPlayer(caster.getPlayerIndex()));
 			if (undead != ally) {

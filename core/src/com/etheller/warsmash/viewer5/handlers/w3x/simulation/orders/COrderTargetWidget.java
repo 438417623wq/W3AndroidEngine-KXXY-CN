@@ -4,6 +4,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityPointTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.ExternStringMsgAbilityActivationReceiver;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.ExternStringMsgTargetCheckReceiver;
@@ -76,7 +77,17 @@ public class COrderTargetWidget implements COrder {
 			ability.checkCanTarget(game, caster, this.playerIndex, this.orderId, this.autoOrder, target, targetReceiver.reset());
 			final CWidget checkedTarget = targetReceiver.getTarget();
 			if (checkedTarget != null) {
-				caster.fireOrderEvents(game, this);
+				if ((this.orderId == OrderIds.attack) && (checkedTarget instanceof CUnit)
+						&& ((CUnit) checkedTarget).isInvulnerable()) {
+					// Measured: a script attack order on an invulnerable unit is reported as an attack order at the
+					// unit's spot.
+					caster.fireOrderEvents(game, new COrderTargetPoint(this.playerIndex, this.abilityHandleId,
+							this.orderId, new AbilityPointTarget(checkedTarget.getX(), checkedTarget.getY()),
+							this.queued, this.autoOrder));
+				}
+				else {
+					caster.fireOrderEvents(game, this);
+				}
 				return ability.begin(game, caster, this.playerIndex, this.orderId, this.autoOrder, checkedTarget);
 			}
 			else {

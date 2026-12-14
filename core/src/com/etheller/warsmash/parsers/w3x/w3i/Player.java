@@ -41,15 +41,23 @@ public class Player {
 		}
 	}
 
-	public void save(final LittleEndianDataOutputStream stream) throws IOException {
+	public void save(final LittleEndianDataOutputStream stream, final int version, final boolean hasRaceHud)
+			throws IOException {
 		ParseUtils.writeUInt32(stream, this.id);
 		stream.writeInt(this.type);
 		stream.writeInt(this.race);
+		if (hasRaceHud) {
+			stream.writeInt(this.raceHud);
+		}
 		stream.writeInt(this.isFixedStartPosition);
 		ParseUtils.writeWithNullTerminator(stream, this.name);
 		ParseUtils.writeFloatArray(stream, this.startLocation);
 		ParseUtils.writeUInt32(stream, this.allyLowPriorities);
 		ParseUtils.writeUInt32(stream, this.allyHighPriorities);
+		if (version > 30) {
+			ParseUtils.writeUInt32(stream, this.enemyLowPrioritiesFlags);
+			ParseUtils.writeUInt32(stream, this.enemyHighPrioritiesFlags);
+		}
 	}
 
 	public int getByteLength() {

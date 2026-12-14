@@ -4,8 +4,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
-import java.util.function.Supplier;
 import java.util.ListIterator;
+import java.util.function.Supplier;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -32,7 +32,11 @@ import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderItem;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.ItemUI;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.OncePerStep;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CDestructable;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimFrame;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.WorldObjectFrameState;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CItem;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitClassification;
@@ -67,8 +71,6 @@ import com.etheller.warsmash.viewer5.handlers.w3x.ui.command.ClickableActionFram
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CTrackable;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.command.ClickableFrame;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.command.FocusableFrame;
-import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
-import com.etheller.warsmash.viewer5.handlers.w3x.simthread.OncePerStep;
 
 /**
  * Keyboard, mouse and touch input of the game interface and the selection it changes: clicks,
@@ -89,6 +91,8 @@ final class MeleeUIInput {
 	private final Vector3 nearbyWorld = new Vector3();
 	private final Vector2 nearbyScreen = new Vector2();
 	private final Vector3 dragCameraTargetOrigin = new Vector3();
+	/** A press on the minimap that gave an order or a ping leaves the camera alone while the finger moves on. */
+	private boolean minimapPressKeepsCamera;
 	private final List<MultiSelectUnitStateListener> multiSelectUnitStateListeners = new ArrayList<>();
 	private long lastUnitClickTime = 0;
 	private RenderWidget lastClickUnit;
@@ -141,6 +145,12 @@ final class MeleeUIInput {
 		@SuppressWarnings("unchecked")
 		final T value = (T) result[0];
 		return value;
+	}
+
+	/** The step the interface shows. */
+	private int presentedTick() {
+		final SimFrame frame = this.ui.unitView.presentedFrame();
+		return frame != null ? frame.tick : this.ui.war3MapViewer.simulation.getGameTurnTick();
 	}
 
 	private UIFrame getHoveredFrame(final AbstractUIFrame startFrame, final float screenX, final float screenY,
@@ -283,6 +293,14 @@ final class MeleeUIInput {
 	private RenderItem selectedItemWidget;
 	private RenderDestructable selectedDestructableWidget;
 
+	// A pending aim belongs to the selection it was started on; a selection change by a script, a control group or a
+	// portrait must not carry it over to the next unit's command card.
+	private void cancelActiveCommand() {
+		this.ui.activeCommandUnit = null;
+		this.ui.activeCommand = null;
+		this.ui.activeCommandOrderId = -1;
+	}
+
 	public void selectUnit(RenderUnit unit) {
 		flushScriptSelection();
 		this.selectedItemWidget = null;
@@ -293,6 +311,9 @@ final class MeleeUIInput {
 		}
 		if (this.ui.selectedUnit != null) {
 			this.ui.selectedUnit.getSimulationUnit().removeStateListener(this.ui);
+		}
+		if (unit != this.ui.selectedUnit) {
+			cancelActiveCommand();
 		}
 		this.ui.portrait.setSelectedUnit(unit);
 		this.ui.selectedUnit = unit;
@@ -334,7 +355,7 @@ final class MeleeUIInput {
 			for (final UIFrame frame : this.ui.selectedUnitHighlightBackdrop) {
 				frame.setVisible(false);
 			}
-			this.ui.commands.repositionWaypointFlags(null);
+			this.ui.commands.hideFlags();
 		}
 		else {
 			unit.getSimulationUnit().addStateListener(this.ui);
@@ -424,7 +445,7 @@ final class MeleeUIInput {
 			else if (this.ui.userControlEnabled && (this.ui.draggingItem == null)) {
 				// Measured on 1.29: Escape presses the Cancel button of the command card, so it takes back the
 				// last item of a queue, a research, an upgrade or a construction.
-				if (!pressCancelOrderButton()) {
+				if (!pressCancelOrderButton() && !this.ui.commands.leaveSubMenu()) {
 					pressCommandCardKey(NO_LETTER, keycode);
 				}
 			}
@@ -513,7 +534,13 @@ final class MeleeUIInput {
 		if (pressCommandCardKey(keyLetter(keycode), keycode)) {
 			return true;
 		}
-		return this.ui.cameraManager.keyDown(keycode);
+		final boolean camera = this.ui.cameraManager.keyDown(keycode);
+		if (camera && ((keycode == Input.Keys.LEFT) || (keycode == Input.Keys.RIGHT) || (keycode == Input.Keys.UP)
+				|| (keycode == Input.Keys.DOWN))) {
+			// The arrow keys move the camera by hand, which lets go of the hero it followed.
+			this.ui.arenaFollow = false;
+		}
+		return camera;
 	}
 
 	/**
@@ -706,11 +733,14 @@ final class MeleeUIInput {
 				uiPoint.x, uiPoint.y, this.ui.includeFrames, this.ui.ignoreFrames) != null)) {
 			return;
 		}
-		this.ui.war3MapViewer.getClickLocation(this.mouseEventLocation, screenX, (int) worldScreenY, false, false);
+		if (!this.ui.war3MapViewer.getClickLocation(this.mouseEventLocation, screenX, (int) worldScreenY, false,
+				false)) {
+			return;
+		}
 		final float x = this.mouseEventLocation.x;
 		final float y = this.mouseEventLocation.y;
 		if (eventType == JassGameEventsWar3.EVENT_PLAYER_MOUSE_MOVE) {
-			final int tick = this.ui.war3MapViewer.simulation.getGameTurnTick();
+			final int tick = presentedTick();
 			if (tick == this.mouseMoveSentTick) {
 				this.mouseMovePending = true;
 				this.mouseMovePendingX = x;
@@ -730,7 +760,7 @@ final class MeleeUIInput {
 		if (!this.mouseMovePending || (this.ui.unitOrderListener == null)) {
 			return;
 		}
-		final int tick = this.ui.war3MapViewer.simulation.getGameTurnTick();
+		final int tick = presentedTick();
 		if (tick != this.mouseMoveSentTick) {
 			this.mouseMovePending = false;
 			this.mouseMoveSentTick = tick;
@@ -773,6 +803,7 @@ final class MeleeUIInput {
 
 	public boolean touchDown(final int screenX, final int screenY, final float worldScreenY, final int button) {
 		flushScriptSelection();
+		this.minimapPressKeepsCamera = false;
 		if (this.ui.scoreScreen.isVisible()) {
 			// The score screen ends the game, also a game ended in a cinematic that took the player's control away;
 			// nothing under it takes clicks.
@@ -813,17 +844,19 @@ final class MeleeUIInput {
 				button == Input.Buttons.RIGHT, isShiftDown())) {
 			return true;
 		}
-		if ((button == Input.Buttons.LEFT) && !TouchInputRouter.isActive()) {
+		if ((button == Input.Buttons.LEFT) && !TouchInputRouter.isActive() && !this.ui.smashEscMenu.isVisible()) {
 			final int groupSlot = this.ui.groups.touchOverlaySlotAt(screenX, screenY);
 			if (groupSlot >= 0) {
 				this.ui.groups.selectControlGroupSlot(groupSlot);
 				return true;
 			}
 		}
-		if (this.ui.meleeUIMinimap.containsMouse(MeleeUI.screenCoordsVector.x, MeleeUI.screenCoordsVector.y)
+		if (!this.ui.smashEscMenu.isVisible()
+				&& this.ui.meleeUIMinimap.containsMouse(MeleeUI.screenCoordsVector.x, MeleeUI.screenCoordsVector.y)
 				&& !this.ui.isMinimapCovered(MeleeUI.screenCoordsVector.x, MeleeUI.screenCoordsVector.y)) {
 			final Vector2 worldPoint = this.ui.meleeUIMinimap.getWorldPointFromScreen(MeleeUI.screenCoordsVector.x,
 					MeleeUI.screenCoordsVector.y);
+			this.minimapPressKeepsCamera = true;
 			if ((button == Input.Buttons.LEFT)
 					&& (this.ui.minimapSignalTargeting || ((this.ui.activeCommand == null) && isAltDown()))) {
 				this.ui.minimapPanel.sendMinimapSignal(worldPoint.x, worldPoint.y);
@@ -855,6 +888,7 @@ final class MeleeUIInput {
 				rightClickMoveTo(worldPoint.x, worldPoint.y);
 				return true;
 			}
+			this.minimapPressKeepsCamera = false;
 			this.ui.arenaFollow = false;
 			this.ui.cameraManager.jumpTo(worldPoint.x, worldPoint.y);
 			return true;
@@ -897,8 +931,10 @@ final class MeleeUIInput {
 		}
 		if ((clickedUIFrame == null) && (button == Input.Buttons.LEFT)
 				&& (this.ui.minimapSignalTargeting || ((this.ui.activeCommand == null) && isAltDown()))) {
-			this.ui.war3MapViewer.getClickLocation(MeleeUI.clickLocationTemp, screenX, (int) worldScreenY, true, true);
-			this.ui.minimapPanel.sendMinimapSignal(MeleeUI.clickLocationTemp.x, MeleeUI.clickLocationTemp.y);
+			if (this.ui.war3MapViewer.getClickLocation(MeleeUI.clickLocationTemp, screenX, (int) worldScreenY, true,
+					true)) {
+				this.ui.minimapPanel.sendMinimapSignal(MeleeUI.clickLocationTemp.x, MeleeUI.clickLocationTemp.y);
+			}
 			return true;
 		}
 		if ((clickedUIFrame == null) && (button == Input.Buttons.RIGHT) && this.ui.minimapSignalTargeting) {
@@ -935,9 +971,10 @@ final class MeleeUIInput {
 						this.ui.commands.useActiveCommandOnUnit(shiftDown, rayPickUnit);
 					}
 					else {
-						this.ui.war3MapViewer.getClickLocation(MeleeUI.clickLocationTemp, screenX, (int) worldScreenY,
-								this.ui.activeCommandUnit.getSimulationUnit().isMovementOnWaterAllowed(), true);
-						issueActiveCommandAtClickLocation(shiftDown);
+						if (this.ui.war3MapViewer.getClickLocation(MeleeUI.clickLocationTemp, screenX, (int) worldScreenY,
+								this.ui.activeCommandUnit.getSimulationUnit().isMovementOnWaterAllowed(), true)) {
+							issueActiveCommandAtClickLocation(shiftDown);
+						}
 
 					}
 				}
@@ -1025,7 +1062,10 @@ final class MeleeUIInput {
 							this.ui.includeFrames, this.ui.ignoreFrames) != null) {
 						return false;
 					}
- this.ui.war3MapViewer.getClickLocation(this.ui.lastMouseClickLocation, screenX, (int) worldScreenY, true, true);
+					if (!this.ui.war3MapViewer.getClickLocation(this.ui.lastMouseClickLocation, screenX, (int) worldScreenY, true,
+							true)) {
+						return false;
+					}
 					this.ui.lastMouseDragStart.set(this.ui.lastMouseClickLocation);
 					this.ui.lastMouseDragCameraTargetStart.set(this.ui.cameraManager.target);
 					this.dragCameraTargetOrigin.set(this.ui.cameraManager.target);
@@ -1147,9 +1187,11 @@ final class MeleeUIInput {
 	}
 
 	private void rightClickMove(final int screenX, final float worldScreenY) {
-		this.ui.war3MapViewer.getClickLocation(MeleeUI.clickLocationTemp, screenX, (int) worldScreenY,
+		if (!this.ui.war3MapViewer.getClickLocation(MeleeUI.clickLocationTemp, screenX, (int) worldScreenY,
 				(this.ui.getSelectedUnit() != null) && this.ui.getSelectedUnit().getSimulationUnit()
-				.isMovementOnWaterAllowed(), true);
+				.isMovementOnWaterAllowed(), true)) {
+			return;
+		}
 		this.ui.war3MapViewer.showConfirmation(MeleeUI.clickLocationTemp, 0, 1, 0);
 		rightClickMoveTo(MeleeUI.clickLocationTemp.x, MeleeUI.clickLocationTemp.y);
 	}
@@ -1169,22 +1211,11 @@ final class MeleeUIInput {
 		final List<ItemPickupChooser.Candidate> candidates = new ArrayList<>();
 		for (final RenderUnit unit : this.ui.selectedUnits) {
 			final CUnit simUnit = unit.getSimulationUnit();
-			for (final CAbility ability : simUnit.getAbilities()) {
-				if (!(ability instanceof CAbilityInventory)) {
-					continue;
-				}
-				CWidgetAbilityTargetCheckReceiver.INSTANCE.reset();
-				ability.checkCanTarget(this.ui.war3MapViewer.simulation, simUnit, this.ui.localPlayer.getId(),
-						OrderIds.smart, false, item, CWidgetAbilityTargetCheckReceiver.INSTANCE);
-				if (CWidgetAbilityTargetCheckReceiver.INSTANCE.getTarget() != null) {
-					final double dx = simUnit.getX() - item.getX();
-					final double dy = simUnit.getY() - item.getY();
-					units.add(simUnit);
-					candidates.add(new ItemPickupChooser.Candidate(simUnit.isHero(),
-							simUnit.isHero() ? simUnit.getUnitType().getPrimaryAttribute() : null,
-							((CAbilityInventory) ability).hasRoomFor(this.ui.war3MapViewer.simulation, item), (dx * dx) + (dy * dy)));
-					break;
-				}
+			final CAbilityInventory inventory = ItemPickupChooser.takingInventory(this.ui.war3MapViewer.simulation,
+					simUnit, this.ui.localPlayer.getId(), item);
+			if (inventory != null) {
+				units.add(simUnit);
+				candidates.add(ItemPickupChooser.candidate(this.ui.war3MapViewer.simulation, simUnit, inventory, item));
 			}
 		}
 		final int chosen = ItemPickupChooser.choose(
@@ -1452,11 +1483,35 @@ final class MeleeUIInput {
 	 */
 	void dropGoneWidgetSelection() {
 		final RenderItem item = this.selectedItemWidget;
+		final RenderDestructable destructable = this.selectedDestructableWidget;
+		final SimFrame frame = this.ui.unitView.presentedFrame();
+		if (this.ui.unitView.isFrameMode()) {
+			// the frame on screen lists what is in the game: an item picked up, a tree felled or a widget that left
+			// the game is gone from it or marked
+			if (frame == null) {
+				return;
+			}
+			if (item != null) {
+				final int row = frame.items.indexOf(item.getSimulationItem().getHandleId(),
+						item.getSimulationItem().getCreationSerial());
+				if ((row < 0) || ((frame.items.flags[row] & (WorldObjectFrameState.CARRIED | WorldObjectFrameState.DEAD)) != 0)) {
+					selectUnit(null);
+					return;
+				}
+			}
+			if (destructable != null) {
+				final int row = frame.trees.indexOf(destructable.getSimulationDestructable().getHandleId(),
+						destructable.getSimulationDestructable().getCreationSerial());
+				if ((row < 0) || ((frame.trees.flags[row] & WorldObjectFrameState.DEAD) != 0)) {
+					selectUnit(null);
+				}
+			}
+			return;
+		}
 		if ((item != null) && item.getSimulationItem().isHidden()) {
 			selectUnit(null);
 			return;
 		}
-		final RenderDestructable destructable = this.selectedDestructableWidget;
 		if ((destructable != null) && (destructable.getSimulationDestructable().isDead()
 				|| destructable.getSimulationDestructable().isRemovalQueued()
 				|| destructable.getSimulationDestructable().isRemovedFromGame())) {
@@ -1568,16 +1623,22 @@ final class MeleeUIInput {
 				this.ui.selectedSoundCount = 0;
 			}
 			UnitSound USAudio = null;
-			final int ownerIndex = unit.getSimulationUnit().getPlayerIndex();
+			final UnitFrameView selectedView = this.ui.unitView;
+			final boolean selectedInFrame = selectedView.unit(unit);
+			final int selectedOwner = selectedInFrame ? selectedView.ownerIndex()
+					: readSimulation(() -> unit.getSimulationUnit().getPlayerIndex());
 			final int localPlayerIndex = this.ui.war3MapViewer.getLocalPlayerIndex();
-			if (isSelectionVoiced(ownerIndex, localPlayerIndex, this.ui.war3MapViewer.getGameData().getMaxPlayers(),
-					this.ui.war3MapViewer.simulation.getPlayer(ownerIndex).hasAlliance(localPlayerIndex,
-							CAllianceType.SHARED_CONTROL))) {
+			final boolean ownerSharesControl = (selectedOwner != localPlayerIndex) && readSimulation(
+					() -> this.ui.war3MapViewer.simulation.getPlayer(selectedOwner).hasAlliance(localPlayerIndex,
+							CAllianceType.SHARED_CONTROL));
+			if (isSelectionVoiced(selectedOwner, localPlayerIndex, this.ui.war3MapViewer.getGameData().getMaxPlayers(),
+					ownerSharesControl)) {
 				if (unit.soundset != null) {
 					UnitSound ackSoundToPlay = unit.soundset.what;
 					int soundIndex;
 					final int pissedSoundCount = unit.soundset.pissed.getSoundCount();
-					if (unit.getSimulationUnit().isConstructing()) {
+					if (selectedInFrame ? selectedView.isRising()
+							: readSimulation(() -> unit.getSimulationUnit().isConstructing())) {
 						ackSoundToPlay = this.ui.war3MapViewer.getUiSounds()
 								.getSound(this.ui.rootFrame.getSkinField("ConstructingBuilding"));
 						soundIndex = (int) (Math.random() * ackSoundToPlay.getSoundCount());
@@ -1607,6 +1668,7 @@ final class MeleeUIInput {
 						.play(this.ui.uiScene.audioContext, 0, 0, 0);
 			}
 			if (selectionChanged) {
+				cancelActiveCommand();
 				for (final MultiSelectUnitStateListener listener : this.multiSelectUnitStateListeners) {
 					listener.dispose();
 				}
@@ -1826,12 +1888,15 @@ final class MeleeUIInput {
 		MeleeUI.screenCoordsVector.set(screenX, screenY);
 		this.ui.uiViewport.unproject(MeleeUI.screenCoordsVector);
 
-		if (this.ui.meleeUIMinimap.containsMouse(MeleeUI.screenCoordsVector.x, MeleeUI.screenCoordsVector.y)
+		if (!this.ui.smashEscMenu.isVisible()
+				&& this.ui.meleeUIMinimap.containsMouse(MeleeUI.screenCoordsVector.x, MeleeUI.screenCoordsVector.y)
 				&& !this.ui.isMinimapCovered(MeleeUI.screenCoordsVector.x, MeleeUI.screenCoordsVector.y)) {
-			final Vector2 worldPoint = this.ui.meleeUIMinimap.getWorldPointFromScreen(MeleeUI.screenCoordsVector.x,
-					MeleeUI.screenCoordsVector.y);
-			this.ui.arenaFollow = false;
-			this.ui.cameraManager.jumpTo(worldPoint.x, worldPoint.y);
+			if (!this.minimapPressKeepsCamera) {
+				final Vector2 worldPoint = this.ui.meleeUIMinimap.getWorldPointFromScreen(MeleeUI.screenCoordsVector.x,
+						MeleeUI.screenCoordsVector.y);
+				this.ui.arenaFollow = false;
+				this.ui.cameraManager.jumpTo(worldPoint.x, worldPoint.y);
+			}
 		}
 		else {
 			if (this.ui.allowDrag) {
@@ -1942,7 +2007,7 @@ final class MeleeUIInput {
 			if (isControlledByLocalPlayer((RenderUnit) picked)) {
 				// A unit the selection can act on (board, repair, return gold, heal, enter a mine) is an order target: a
 				// tap on it must not replace the selection. What the abilities accept is read between two steps.
-				return readSimulation(() -> selectionHasSmartAction(unit)) ? PointKind.OTHER : PointKind.OWN_UNIT;
+				return selectionHasSmartAction(unit) ? PointKind.OTHER : PointKind.OWN_UNIT;
 			}
 			for (final CAbility ability : unit.getAbilities()) {
 				if (ability instanceof CAbilityGoldMinable) {
@@ -1991,6 +2056,7 @@ final class MeleeUIInput {
 		return false;
 	}
 
+	/** Reads the simulation's own unit: only while the simulation is held. */
 	private boolean isControlledByLocalPlayer(final CUnit unit) {
 		return (unit.getPlayerIndex() == this.ui.war3MapViewer.getLocalPlayerIndex())
 				|| this.ui.war3MapViewer.simulation.getPlayer(unit.getPlayerIndex())
@@ -1999,11 +2065,12 @@ final class MeleeUIInput {
 
 	public boolean hasOrderableSelection() {
 		final RenderUnit selected = this.ui.getSelectedUnit();
-		return (selected != null) && isControlledByLocalPlayer(selected.getSimulationUnit());
+		return (selected != null) && isControlledByLocalPlayer(selected);
 	}
 
 	/** The {@link TapOrders} roles of the selection: what a tap with the Tap orders layout may send it to do. */
 	public int selectionRoles() {
+		SimThreadGuard.assertSim();
 		int roles = 0;
 		for (final RenderUnit selected : this.ui.selectedUnits) {
 			final CUnit unit = selected.getSimulationUnit();
@@ -2068,13 +2135,16 @@ final class MeleeUIInput {
 		return (widget instanceof CUnit) && isControlledByLocalPlayer((CUnit) widget) && selectionHasSmartAction(widget);
 	}
 
-	public void screenToWorld(final int screenX, final int screenY, final float[] out) {
-		this.ui.war3MapViewer.getClickLocation(MeleeUI.clickLocationTemp, screenX,
+	public boolean screenToWorld(final int screenX, final int screenY, final float[] out) {
+		if (!this.ui.war3MapViewer.getClickLocation(MeleeUI.clickLocationTemp, screenX,
 				(int) (this.ui.war3MapViewer.canvas.getHeight() - screenY),
-				false, false);
+				false, false)) {
+			return false;
+		}
 		out[0] = MeleeUI.clickLocationTemp.x;
 		out[1] = MeleeUI.clickLocationTemp.y;
 		out[2] = MeleeUI.clickLocationTemp.z;
+		return true;
 	}
 
 	public void worldToScreen(final float[] world, final float[] out) {

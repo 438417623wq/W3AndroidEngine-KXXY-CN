@@ -2,6 +2,7 @@ package com.etheller.interpreter.ast.value;
 
 import java.util.Objects;
 
+import com.etheller.interpreter.ast.execution.CapturingThreadPool;
 import com.etheller.interpreter.ast.execution.JassStackFrame;
 import com.etheller.interpreter.ast.execution.JassThread;
 import com.etheller.interpreter.ast.scope.GlobalScope;
@@ -50,9 +51,12 @@ public class InstructionCodeJassValue extends CodeJassValue {
 	@Override
 	public final JassValue callAndExecuteCapturingReturnValue(final GlobalScope globalScope,
 			final TriggerExecutionScope triggerScope, final String contextNameForError, final JassValue defaultValue) {
-		final JassThread thread = globalScope.createThreadCapturingReturnValue(this, triggerScope);
-		return globalScope.runThreadUntilCompletionAndReadReturnValue(thread,
+		final CapturingThreadPool threads = globalScope.getCapturingThreads();
+		final JassThread thread = threads.take(globalScope, this, triggerScope);
+		final JassValue returnValue = globalScope.runThreadUntilCompletionAndReadReturnValue(thread,
 				contextNameForError, defaultValue);
+		threads.give(thread);
+		return returnValue;
 	}
 
 	@Override

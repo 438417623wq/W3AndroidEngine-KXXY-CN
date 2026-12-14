@@ -76,7 +76,18 @@ public class CGameplayConstants {
 	private final boolean displayBuildingStatus;
 	private final boolean itemStackingEnabled;
 	private final boolean illusionsBestowAuras;
+	private final boolean drainTransfersLife;
+	private final boolean drainTransfersMana;
+	private final boolean drainGivesBonusLife;
+	private final boolean drainGivesBonusMana;
+	private final int tradingIncSmall;
+	private final int tradingIncLarge;
+	private final boolean illusionsCanRestoreLife;
+	private final boolean illusionsGetMoveSpeedBonus;
+	private final boolean illusionsGetDefenseBonus;
 	private final boolean animatedUnitsBestowAuras;
+	private final boolean invisibleUnitsBestowAuras;
+	private final boolean burrowedUnitsBestowAuras;
 	private final float etherealHealBonus;
 	private final float reactionDelay;
 
@@ -309,7 +320,30 @@ public class CGameplayConstants {
 		this.itemStackingEnabled = !miscData.hasFieldValue("ItemStackingEnabled")
 				|| (miscData.getFieldValue("ItemStackingEnabled") != 0);
 		this.illusionsBestowAuras = miscData.getFieldValue("IllusionsBestowAuras") != 0;
+		// Measured: a drain cannot be ordered on an ally for a resource the constants stop it transferring, and the
+		// bonus above the maximum is not given when its constant is off.
+		this.drainTransfersLife = !miscData.hasFieldValue("DrainTransfersLife")
+				|| (miscData.getFieldValue("DrainTransfersLife") != 0);
+		this.drainTransfersMana = !miscData.hasFieldValue("DrainTransfersMana")
+				|| (miscData.getFieldValue("DrainTransfersMana") != 0);
+		this.drainGivesBonusLife = !miscData.hasFieldValue("DrainGivesBonusLife")
+				|| (miscData.getFieldValue("DrainGivesBonusLife") != 0);
+		this.drainGivesBonusMana = !miscData.hasFieldValue("DrainGivesBonusMana")
+				|| (miscData.getFieldValue("DrainGivesBonusMana") != 0);
+		this.tradingIncSmall = miscData.hasFieldValue("TradingIncSmall") ? (int) miscData.getFieldValue("TradingIncSmall") : 100;
+		this.tradingIncLarge = miscData.hasFieldValue("TradingIncLarge") ? (int) miscData.getFieldValue("TradingIncLarge") : 200;
+		// Measured: with 0, Heal and Healing Wave cannot be ordered on an illusion.
+		this.illusionsCanRestoreLife = !miscData.hasFieldValue("IllusionsCanRestoreLife")
+				|| (miscData.getFieldValue("IllusionsCanRestoreLife") != 0);
+		// Measured: with 0, an illusion takes no armor from Devotion Aura and no move speed from Unholy Aura. The
+		// attack and attack speed keys changed nothing in any case measured, so they are not read.
+		this.illusionsGetMoveSpeedBonus = !miscData.hasFieldValue("IllusionsGetMoveSpeedBonus")
+				|| (miscData.getFieldValue("IllusionsGetMoveSpeedBonus") != 0);
+		this.illusionsGetDefenseBonus = !miscData.hasFieldValue("IllusionsGetDefenseBonus")
+				|| (miscData.getFieldValue("IllusionsGetDefenseBonus") != 0);
 		this.animatedUnitsBestowAuras = miscData.getFieldValue("AnimatedUnitsBestowAuras") != 0;
+		this.invisibleUnitsBestowAuras = miscData.getFieldValue("InvisibleUnitsBestowAuras") != 0;
+		this.burrowedUnitsBestowAuras = miscData.getFieldValue("BurrowedUnitsBestowAuras") != 0;
 		this.etherealHealBonus = miscData.hasFieldValue("EtherealHealBonus")
 				? miscData.getFieldFloatValue("EtherealHealBonus")
 				: 1.0f;
@@ -756,12 +790,56 @@ public class CGameplayConstants {
 		return this.displayBuildingStatus;
 	}
 
+	public boolean isIllusionsCanRestoreLife() {
+		return this.illusionsCanRestoreLife;
+	}
+
+	public boolean isDrainTransfersLife() {
+		return this.drainTransfersLife;
+	}
+
+	public boolean isDrainTransfersMana() {
+		return this.drainTransfersMana;
+	}
+
+	public boolean isDrainGivesBonusLife() {
+		return this.drainGivesBonusLife;
+	}
+
+	public boolean isDrainGivesBonusMana() {
+		return this.drainGivesBonusMana;
+	}
+
+	public int getTradingIncSmall() {
+		return this.tradingIncSmall;
+	}
+
+	public int getTradingIncLarge() {
+		return this.tradingIncLarge;
+	}
+
+	public boolean isIllusionsGetMoveSpeedBonus() {
+		return this.illusionsGetMoveSpeedBonus;
+	}
+
+	public boolean isIllusionsGetDefenseBonus() {
+		return this.illusionsGetDefenseBonus;
+	}
+
 	public boolean isIllusionsBestowAuras() {
 		return this.illusionsBestowAuras;
 	}
 
 	public boolean isAnimatedUnitsBestowAuras() {
 		return this.animatedUnitsBestowAuras;
+	}
+
+	public boolean isInvisibleUnitsBestowAuras() {
+		return this.invisibleUnitsBestowAuras;
+	}
+
+	public boolean isBurrowedUnitsBestowAuras() {
+		return this.burrowedUnitsBestowAuras;
 	}
 
 	public float getEtherealHealBonus() {

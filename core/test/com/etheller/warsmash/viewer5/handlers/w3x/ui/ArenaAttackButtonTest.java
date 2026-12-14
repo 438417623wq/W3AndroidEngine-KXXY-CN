@@ -90,20 +90,19 @@ class ArenaAttackButtonTest {
 
 	@Test
 	void anEnemyUnderTheFingerIsAttacked() {
-		assertEquals(Aim.ENEMY, ArenaAttackButton.aimed(true, false, true, 600, 600));
-		assertEquals(Aim.ENEMY, ArenaAttackButton.aimed(true, false, true, 10, 600));
+		assertEquals(Aim.ENEMY, ArenaAttackButton.aimed(true, false, true, false));
+		assertEquals(Aim.ENEMY, ArenaAttackButton.aimed(true, false, true, true));
 	}
 
 	@Test
-	void anAllyUnderHalfItsLifeIsDenied() {
-		assertEquals(Aim.DENY, ArenaAttackButton.aimed(true, false, false, 299, 600));
-		assertEquals(Aim.GROUND, ArenaAttackButton.aimed(true, false, false, 300, 600), "at half it is not yet");
-		assertEquals(Aim.GROUND, ArenaAttackButton.aimed(true, false, false, 550, 600));
+	void anAllyTheDenyButtonMayDenyIsDenied() {
+		assertEquals(Aim.DENY, ArenaAttackButton.aimed(true, false, false, true));
+		assertEquals(Aim.GROUND, ArenaAttackButton.aimed(true, false, false, false), "a healthy ally, an allied hero, a base");
 	}
 
 	@Test
 	void groundAndTheHeroHimselfAttackMove() {
-		assertEquals(Aim.GROUND, ArenaAttackButton.aimed(false, false, false, 0, 0));
-		assertEquals(Aim.GROUND, ArenaAttackButton.aimed(true, true, false, 10, 600));
+		assertEquals(Aim.GROUND, ArenaAttackButton.aimed(false, false, false, false));
+		assertEquals(Aim.GROUND, ArenaAttackButton.aimed(true, true, false, true));
 	}
 }

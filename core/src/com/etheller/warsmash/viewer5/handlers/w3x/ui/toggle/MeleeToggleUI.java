@@ -364,8 +364,8 @@ public class MeleeToggleUI implements WarsmashUI {
 	}
 
 	@Override
-	public void screenToWorld(final int screenX, final int screenY, final float[] out) {
-		this.meleeUI.screenToWorld(screenX, screenY, out);
+	public boolean screenToWorld(final int screenX, final int screenY, final float[] out) {
+		return this.meleeUI.screenToWorld(screenX, screenY, out);
 	}
 
 	@Override
@@ -396,6 +396,11 @@ public class MeleeToggleUI implements WarsmashUI {
 	@Override
 	public UIFrame getNamedFrame(final String name) {
 		return this.meleeUI.getNamedFrame(name);
+	}
+
+	@Override
+	public boolean mayNameFrame(final String name) {
+		return this.meleeUI.mayNameFrame(name);
 	}
 
 	@Override
@@ -487,6 +492,12 @@ public class MeleeToggleUI implements WarsmashUI {
 	public boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
 			final float screenY, final long timeMillis) {
 		return this.meleeUI.touchArenaHud(action, pointerId, screenX, screenY, timeMillis);
+	}
+
+	@Override
+	public boolean touchItemPickup(final PointerEvent.Action action, final int pointerId, final float screenX,
+			final float screenY) {
+		return this.meleeUI.touchItemPickup(action, pointerId, screenX, screenY);
 	}
 
 	@Override

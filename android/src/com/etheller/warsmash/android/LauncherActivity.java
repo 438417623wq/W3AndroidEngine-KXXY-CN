@@ -56,6 +56,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.ui.menu.CampaignCatalog;
 import com.etheller.warsmash.GlueBackdropRenderer;
 import com.etheller.warsmash.launcher.CampaignChoice;
 import com.etheller.warsmash.launcher.DataFolderCheck;
+import com.etheller.warsmash.launcher.DataPackage;
 import com.etheller.warsmash.launcher.CampaignResult;
 import com.etheller.warsmash.launcher.GameResult;
 import com.etheller.warsmash.launcher.LaunchGuard;
@@ -277,6 +278,7 @@ public class LauncherActivity extends AndroidApplication {
 		this.preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE);
 		this.profiles = new Profiles(this, this.preferences);
 		new Thread(() -> CrashLogs.clearLegacyCopies(getApplicationContext(), this.preferences), "crash-copies").start();
+		DataPackage.restoreInterrupted(new File(EngineResources.appFolder(this), "data"));
 		final File iniFile = SkinCache.iniFile(this);
 		try {
 			this.ini = iniFile.isFile() ? AndroidLauncher.loadWarsmashIni(iniFile) : null;

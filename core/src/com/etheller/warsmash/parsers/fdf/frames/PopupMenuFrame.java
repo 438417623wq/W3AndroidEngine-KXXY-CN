@@ -68,11 +68,11 @@ public class PopupMenuFrame extends GlueTextButtonFrame {
 	}
 
 	public void setPopupArrowFrame(final UIFrame popupArrowFrame) {
-		this.popupArrowFrame = popupArrowFrame;
+		this.popupArrowFrame = scriptChild(this.popupArrowFrame, popupArrowFrame);
 	}
 
 	public void setPopupMenuFrame(final UIFrame popupMenuFrame) {
-		this.popupMenuFrame = popupMenuFrame;
+		this.popupMenuFrame = scriptChild(this.popupMenuFrame, popupMenuFrame);
 		popupMenuFrame.setVisible(false);
 	}
 

@@ -296,11 +296,20 @@ public class CAbilityCargoHold extends AbstractGenericNoIconAbility {
 		this.targetsAllowed = targetsAllowed;
 	}
 
-	public boolean hasCapacity(final int cargoCapacityOfNewUnit) {
-		if (cargoCapacityOfNewUnit == 0) {
+	public boolean hasCapacity(final int cargoSizeOfNewUnit) {
+		if (cargoSizeOfNewUnit == 0) {
 			return false;
 		}
-		return (this.cargoUnits.size() + cargoCapacityOfNewUnit) <= this.cargoCapacity;
+		return (getCargoSlotsUsed() + cargoSizeOfNewUnit) <= this.cargoCapacity;
+	}
+
+	/** Slots taken by the units aboard; a unit loaded by script that has no cargo size still takes one. */
+	public int getCargoSlotsUsed() {
+		int used = 0;
+		for (final CUnit unit : this.cargoUnits) {
+			used += Math.max(1, unit.getUnitType().getCargoSize());
+		}
+		return used;
 	}
 
 	public void unloadAllInstant(final CSimulation game, final CUnit caster) {

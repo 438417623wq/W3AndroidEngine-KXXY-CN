@@ -130,9 +130,9 @@ final class MeleeUIMessages {
 	// Measured on 1.29: a script dialog is centered on the screen, a little above its middle, and takes the height of
 	// its content; its buttons are 0.034 high with 0.004 between them and 0.015 under the title.
 	private static final float SCRIPT_DIALOG_CENTER_LIFT = 0.056f;
-	private static final float SCRIPT_DIALOG_BUTTON_HEIGHT = 0.034f;
-	private static final float SCRIPT_DIALOG_BUTTON_GAP = 0.004f;
-	private static final float SCRIPT_DIALOG_FIRST_BUTTON_GAP = 0.015f;
+	private static final float SCRIPT_DIALOG_BUTTON_HEIGHT = CScriptDialog.BUTTON_HEIGHT;
+	private static final float SCRIPT_DIALOG_BUTTON_GAP = CScriptDialog.BUTTON_GAP;
+	private static final float SCRIPT_DIALOG_FIRST_BUTTON_GAP = CScriptDialog.FIRST_BUTTON_GAP;
 
 	final MeleeUI ui;
 

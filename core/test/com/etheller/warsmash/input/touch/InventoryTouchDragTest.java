@@ -174,7 +174,8 @@ class InventoryTouchDragTest {
 		}
 
 		@Override
-		public void screenToWorld(final int x, final int y, final float[] out) {
+		public boolean screenToWorld(final int x, final int y, final float[] out) {
+			return true;
 		}
 
 		@Override

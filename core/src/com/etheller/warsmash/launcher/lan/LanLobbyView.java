@@ -50,6 +50,10 @@ public final class LanLobbyView {
 		public boolean mapSending;
 		/** Race, team, color and handicap can be changed by this player. */
 		public boolean editable;
+		/** The map fixes the race of this seat: it cannot be chosen even where the rest can. */
+		public boolean raceFixed;
+		/** The map fixes the team of this seat: it cannot be chosen even where the rest can. */
+		public boolean teamFixed;
 		/** The host can open the slot's menu (Open, Closed, Computer): an open, closed or computer slot. */
 		public boolean hostMenu;
 		/** Another person's seat that the host may take back; a seat a person holds has no menu of its own. */
@@ -125,6 +129,8 @@ public final class LanLobbyView {
 			row.team = Math.min(s.team, Math.max(0, offered - 1));
 			row.color = s.color;
 			row.handicap = s.handicap;
+			row.raceFixed = (s.fixed & LanData.SlotInfo.FIXED_RACE) != 0;
+			row.teamFixed = (s.fixed & LanData.SlotInfo.FIXED_TEAM) != 0;
 			switch (s.kind) {
 			case LanProtocol.SLOT_HUMAN:
 				row.kind = PLAYER;
@@ -159,7 +165,8 @@ public final class LanLobbyView {
 				row.kind = COMPUTER;
 				row.computerLevel = s.computerLevel;
 				row.name = LanText.computer(s.computerLevel);
-				row.hostMenu = view.iAmHost;
+				// A computer the map makes is the map's: the host sets its colour and handicap only.
+				row.hostMenu = view.iAmHost && ((s.fixed & LanData.SlotInfo.FIXED_CONTROLLER) == 0);
 				row.editable = view.iAmHost;
 				view.computers++;
 				break;

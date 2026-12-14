@@ -17,11 +17,12 @@ public class CheckBoxFrame extends GlueButtonFrame {
 	}
 
 	public void setCheckBoxCheckHighlight(final UIFrame checkBoxCheckHighlight) {
-		this.checkBoxCheckHighlight = checkBoxCheckHighlight;
+		this.checkBoxCheckHighlight = scriptChild(this.checkBoxCheckHighlight, checkBoxCheckHighlight);
 	}
 
 	public void setCheckBoxDisabledCheckHighlight(final UIFrame checkBoxDisabledCheckHighlight) {
-		this.checkBoxDisabledCheckHighlight = checkBoxDisabledCheckHighlight;
+		this.checkBoxDisabledCheckHighlight = scriptChild(this.checkBoxDisabledCheckHighlight,
+				checkBoxDisabledCheckHighlight);
 	}
 
 	@Override

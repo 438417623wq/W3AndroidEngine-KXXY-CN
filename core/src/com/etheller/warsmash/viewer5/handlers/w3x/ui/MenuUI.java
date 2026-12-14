@@ -1479,6 +1479,11 @@ public class MenuUI {
 			return;
 		}
 		this.returnUnfinished = false;
+		// A game started from the command line hid the side panels with the menu behind its loading screen.
+		if (!this.launcherMode) {
+			this.glueSpriteLayerTopLeft.setVisible(true);
+			this.glueSpriteLayerTopRight.setVisible(true);
+		}
 		switch (this.menuState) {
 		default:
 		case GOING_TO_MAIN_MENU:

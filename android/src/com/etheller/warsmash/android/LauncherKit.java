@@ -30,6 +30,7 @@ import android.widget.TextView;
 
 import com.etheller.warsmash.launcher.GlueText;
 import com.etheller.warsmash.launcher.SkinArt;
+import com.etheller.warsmash.launcher.TabGlow;
 
 /**
  * Drawing pieces of the launcher: game frames, buttons and bars put together from the art that the preparation step
@@ -307,8 +308,9 @@ final class LauncherKit {
 		static final int TONE_TAB = 3;
 		private static final int DANGER_TEXT = SkinArt.Palette.DANGER_TEXT;
 		private final SkinCache.Art art;
-		private final float height;
-		private final float push;
+		private float height;
+		private float push;
+		private float holderRim;
 		private int gold;
 		private boolean white;
 		private boolean main;
@@ -327,6 +329,9 @@ final class LauncherKit {
 		/** A magnifying glass: the button that opens a list to search. */
 		static final int GLYPH_SEARCH = 4;
 		private Bitmap icon;
+		private Bitmap glow;
+		private final RectF glowTarget = new RectF();
+		private final Paint glowPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
 
 		GlueButton(final Context context, final SkinCache.Art art, final float height, final float textSize) {
 			super(context);
@@ -402,10 +407,41 @@ final class LauncherKit {
 		/** Red for a destroying button, green for the confirming one (classic: its text colour and pressed look). */
 		void setTone(final int tone) {
 			this.tone = tone;
-			setBackground(backdrop(this.art, this.height, tone));
+			applyBackdrop();
 			this.gold = (tone == TONE_DANGER) && !this.art.reforged() ? DANGER_TEXT : restText(this.art);
 			this.white = tone == TONE_CONFIRM;
 			refreshDrawableState();
+		}
+
+		private void applyBackdrop() {
+			final Drawable backdrop = backdrop(this.art, this.height, this.tone);
+			if (this.holderRim > 0) {
+				setBackground(new HolderDrawable(this.art.bitmap(SkinArt.HOLDER), backdrop, this.holderRim,
+						this.holderRim / SkinArt.HOLDER_RIM));
+			}
+			else {
+				setBackground(backdrop);
+			}
+			refreshDrawableState();
+		}
+
+		/**
+		 * Sets the button in the classic skin's stone holder, as the original draws its menu buttons: the frame takes the
+		 * view's whole place and the blue button its middle. The Reforged skin has no holder and is left as it is.
+		 */
+		void setHolder() {
+			if (this.art.reforged() || (this.art.bitmap(SkinArt.HOLDER) == null)) {
+				return;
+			}
+			this.holderRim = this.height * SkinArt.HOLDER_RIM;
+			this.height -= 2 * this.holderRim;
+			this.push = this.height * 0.03f;
+			applyBackdrop();
+		}
+
+		/** The width of the holder's frame in pixels, 0 when the button has none. */
+		float holderRim() {
+			return this.holderRim;
 		}
 
 		/** A symbol drawn over the button's middle in the text's colour, for a button too small for a word. */
@@ -417,6 +453,17 @@ final class LauncherKit {
 		/** The game's own picture drawn over the button's middle, in its own colours. */
 		void setIcon(final Bitmap icon) {
 			this.icon = icon;
+			invalidate();
+		}
+
+		/** The classic skin's chosen tab: lit from inside while it is the selected one. */
+		void setGlow(final boolean glow) {
+			if (glow && (this.glow == null)) {
+				this.glow = Bitmap.createBitmap(TabGlow.pixels(64, 16), 64, 16, Bitmap.Config.ARGB_8888);
+			}
+			else if (!glow) {
+				this.glow = null;
+			}
 			invalidate();
 		}
 
@@ -449,6 +496,11 @@ final class LauncherKit {
 
 		@Override
 		protected void onDraw(final Canvas canvas) {
+			if ((this.glow != null) && isSelected()) {
+				final float inset = (Math.max(4, this.height * 0.22f) * 0.8f) + this.holderRim;
+				this.glowTarget.set(inset, inset, getWidth() - inset, getHeight() - inset);
+				canvas.drawBitmap(this.glow, null, this.glowTarget, this.glowPaint);
+			}
 			// Only the text moves; the backdrop is drawn before onDraw and stays.
 			if (isPressed() || isSelected()) {
 				canvas.save();
@@ -467,7 +519,7 @@ final class LauncherKit {
 			final float w = getWidth();
 			final float h = getHeight();
 			if (this.icon != null) {
-				final float side = Math.min(w, h) * 0.78f;
+				final float side = (Math.min(w, h) - (2 * this.holderRim)) * 0.78f;
 				final RectF target = new RectF((w - side) / 2, (h - side) / 2, (w + side) / 2, (h + side) / 2);
 				canvas.drawBitmap(this.icon, null, target, this.glyphPaint);
 				return;
@@ -525,6 +577,91 @@ final class LauncherKit {
 		}
 	}
 
+	/** The stone holder stretched round a button: its corners keep their shape, the sides and the middle stretch. */
+	static final class HolderDrawable extends Drawable implements Drawable.Callback {
+		private final Bitmap holder;
+		private final Drawable inner;
+		private final float rim;
+		private final float fullHeight;
+		private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+		private final Rect source = new Rect();
+		private final RectF target = new RectF();
+
+		HolderDrawable(final Bitmap holder, final Drawable inner, final float rim, final float fullHeight) {
+			this.holder = holder;
+			this.inner = inner;
+			this.rim = rim;
+			this.fullHeight = fullHeight;
+			inner.setCallback(this);
+		}
+
+		@Override
+		public void draw(final Canvas canvas) {
+			final Rect bounds = getBounds();
+			final int bw = this.holder.getWidth();
+			final int bh = this.holder.getHeight();
+			final int sc = Math.round(bh * SkinArt.HOLDER_CORNER);
+			final float dc = Math.min(this.fullHeight * SkinArt.HOLDER_CORNER, Math.min(bounds.width(), bounds.height()) / 2f);
+			final int[] sx = { 0, sc, bw - sc, bw };
+			final int[] sy = { 0, sc, bh - sc, bh };
+			final float[] dx = { bounds.left, bounds.left + dc, bounds.right - dc, bounds.right };
+			final float[] dy = { bounds.top, bounds.top + dc, bounds.bottom - dc, bounds.bottom };
+			for (int row = 0; row < 3; row++) {
+				for (int column = 0; column < 3; column++) {
+					this.source.set(sx[column], sy[row], sx[column + 1], sy[row + 1]);
+					this.target.set(dx[column], dy[row], dx[column + 1], dy[row + 1]);
+					canvas.drawBitmap(this.holder, this.source, this.target, this.paint);
+				}
+			}
+			this.inner.draw(canvas);
+		}
+
+		@Override
+		protected void onBoundsChange(final Rect bounds) {
+			this.inner.setBounds(Math.round(bounds.left + this.rim), Math.round(bounds.top + this.rim),
+					Math.round(bounds.right - this.rim), Math.round(bounds.bottom - this.rim));
+		}
+
+		@Override
+		public boolean isStateful() {
+			return true;
+		}
+
+		@Override
+		protected boolean onStateChange(final int[] state) {
+			return this.inner.setState(state);
+		}
+
+		@Override
+		public void setAlpha(final int alpha) {
+			this.paint.setAlpha(alpha);
+			this.inner.setAlpha(alpha);
+		}
+
+		@Override
+		public void setColorFilter(final android.graphics.ColorFilter filter) {
+			this.paint.setColorFilter(filter);
+		}
+
+		@Override
+		public int getOpacity() {
+			return android.graphics.PixelFormat.TRANSLUCENT;
+		}
+
+		@Override
+		public void invalidateDrawable(final Drawable who) {
+			invalidateSelf();
+		}
+
+		@Override
+		public void scheduleDrawable(final Drawable who, final Runnable what, final long when) {
+		}
+
+		@Override
+		public void unscheduleDrawable(final Drawable who, final Runnable what) {
+		}
+	}
+
 	/** A magnifying glass of the given width centred on a point, in the paint's colour. */
 	static void drawSearch(final Canvas canvas, final float cx, final float cy, final float size, final Paint paint) {
 		paint.setStyle(Paint.Style.STROKE);
@@ -551,6 +688,50 @@ final class LauncherKit {
 		protected void onDraw(final Canvas canvas) {
 			final float side = Math.min(getWidth(), getHeight());
 			drawSearch(canvas, getWidth() / 2f, getHeight() / 2f, side * 0.9f, this.paint);
+		}
+	}
+
+	/** A folder of a map list, drawn: closed, or open with its front flap tilted. */
+	static final class FolderMark extends View {
+		private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+		private final Path path = new Path();
+		private final boolean open;
+
+		FolderMark(final Context context, final boolean open) {
+			super(context);
+			this.open = open;
+		}
+
+		@Override
+		protected void onDraw(final Canvas canvas) {
+			final float w = getWidth();
+			final float h = getHeight();
+			this.path.reset();
+			this.path.moveTo(0, h * 0.2f);
+			this.path.lineTo(w * 0.38f, h * 0.2f);
+			this.path.lineTo(w * 0.48f, h * 0.32f);
+			this.path.lineTo(w, h * 0.32f);
+			this.path.lineTo(w, h * 0.88f);
+			this.path.lineTo(0, h * 0.88f);
+			this.path.close();
+			this.paint.setColor(0xFFB8860B);
+			canvas.drawPath(this.path, this.paint);
+			this.path.reset();
+			if (this.open) {
+				this.path.moveTo(w * 0.16f, h * 0.46f);
+				this.path.lineTo(w, h * 0.46f);
+				this.path.lineTo(w * 0.84f, h * 0.88f);
+				this.path.lineTo(0, h * 0.88f);
+			}
+			else {
+				this.path.moveTo(0, h * 0.4f);
+				this.path.lineTo(w, h * 0.4f);
+				this.path.lineTo(w, h * 0.88f);
+				this.path.lineTo(0, h * 0.88f);
+			}
+			this.path.close();
+			this.paint.setColor(0xFFF2C94C);
+			canvas.drawPath(this.path, this.paint);
 		}
 	}
 

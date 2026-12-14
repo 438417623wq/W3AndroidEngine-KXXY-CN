@@ -240,6 +240,7 @@ public final class ModelTop {
 	 * floats over it does not jump with every swing or idle variant that raises a weapon.
 	 */
 	public static float[] standingPoints(final MdxModel model, final int sequence) {
+		com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard.assertGl();
 		final List<Sequence> sequences = model.getSequences();
 		if ((sequence < 0) || (sequence >= sequences.size()) || !model.ok) {
 			return null;

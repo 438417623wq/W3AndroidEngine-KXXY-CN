@@ -37,6 +37,8 @@ public class AbilityDataUI {
 	private static final String ICON_TURN_OFF_XY = "UnButtonpos"; // replaced from 'aubx'
 	private static final String ICON_RESEARCH = "ResearchArt"; // replaced from 'arar'
 	private static final String ICON_RESEARCH_XY = "Researchbuttonpos"; // replaced from 'arpx'
+	private static final java.util.regex.Pattern LEVEL_REFERENCE = java.util.regex.Pattern
+			.compile("<[^<>,]+,[Ll][Ee][Vv][Ee][Ll]>");
 	private static final String ABILITY_TIP = "Tip"; // replaced from 'atp1'
 	private static final String ABILITY_UBER_TIP = "Ubertip"; // replaced from 'aub1'
 	private static final String ABILITY_UN_TIP = "Untip"; // replaced from 'aut1'
@@ -257,7 +259,10 @@ public class AbilityDataUI {
 			final int iconNormalY = abilityTypeData.getFieldAsInteger(ITEM_ICON_NORMAL_XY, 1);
 			final String iconTip = retip(abilityTypeData, ITEM_HOTKEY, 0, abilityTypeData.getFieldAsString(ITEM_TIP, 0));
 			final String iconUberTip = abilityTypeData.getFieldAsString(ITEM_UBER_TIP, 0);
-			final String iconDescription = abilityTypeData.getFieldAsString(ITEM_DESCRIPTION, 0);
+			final String itemDescription = abilityTypeData.getFieldAsString(ITEM_DESCRIPTION, 0);
+			// A description may refer to the object data too ("Boosts attack damage by <AItx,DataA1>").
+			final String iconDescription = itemDescription.indexOf('<') == -1 ? itemDescription
+					: this.uberTipReader.apply(itemDescription);
 			final char iconHotkey = getHotkey(abilityTypeData, ITEM_HOTKEY);
 			final IconTexture iconNormal = new IconTexture(gameUI, iconNormalPath);
 			final IconTexture iconNormalDisabled = new IconTexture(gameUI, disable(iconNormalPath, this.disabledPrefix));
@@ -321,6 +326,14 @@ public class AbilityDataUI {
 		return row == null ? GameObject.EMPTY : row;
 	}
 
+	/**
+	 * A tip's <A05K,Level> stands for the level the tip is written for: the editor keeps one tip per ability level
+	 * ("Shadow Familiar - Level <A05K,Level>"), so the reference is the number of the level the button is at.
+	 */
+	private static String withLevel(final String tip, final int level) {
+		return tip.indexOf('<') == -1 ? tip : LEVEL_REFERENCE.matcher(tip).replaceAll(Integer.toString(level));
+	}
+
 	/** The ubertip's references to object data are read when the tip is first shown, as hardly any are. */
 	private UnaryOperator<String> uberTipParser(final String uberTip) {
 		return uberTip.indexOf('<') == -1 ? null : this.uberTipReader;
@@ -339,20 +352,14 @@ public class AbilityDataUI {
 			boolean percent = false;
 			if (((codeTextParts.length == 2)
 					|| ((codeTextParts.length == 3) && (percent = "%".equals(codeTextParts[2]))))) {
-				final String rawcode = codeTextParts[0];
-				GameObject unit = allObjectData.getUnits().get(rawcode);
-				if (unit == null) {
-					unit = allObjectData.getItems().get(rawcode);
-				}
-				if (unit == null) {
-					unit = allObjectData.getAbilities().get(rawcode);
-				}
+				final GameObject unit = findTooltipObject(allObjectData, codeTextParts[0]);
 				if (unit != null) {
 					if (percent) {
-						valueText = Integer.toString((int) (unit.readSLKTagFloat(codeTextParts[1]) * 100f));
+						// The small addition keeps 0.29 * 100 (28.999998 in float) from showing as 28.
+						valueText = Integer.toString((int) ((unit.readSLKTagFloat(codeTextParts[1]) * 100f) + 0.001f));
 					}
 					else {
-						valueText = unit.readSLKTag(codeTextParts[1]);
+						valueText = withoutTrailingZero(unit.readSLKTag(codeTextParts[1]));
 					}
 				}
 				else {
@@ -368,6 +375,42 @@ public class AbilityDataUI {
 			closeBracketIndex = tooltipText.indexOf('>');
 		}
 		return tooltipText;
+	}
+
+	/** A map's real value is kept as 400.0, which a tooltip shows as 400. */
+	private static String withoutTrailingZero(final String value) {
+		return (value.length() > 2) && value.endsWith(".0") && value.indexOf('.') == (value.length() - 2)
+				&& isDigits(value, value.length() - 2) ? value.substring(0, value.length() - 2) : value;
+	}
+
+	private static boolean isDigits(final String value, final int end) {
+		final int start = (value.charAt(0) == '-') ? 1 : 0;
+		for (int i = start; i < end; i++) {
+			if (!Character.isDigit(value.charAt(i))) {
+				return false;
+			}
+		}
+		return end > start;
+	}
+
+	/**
+	 * The object a tooltip reference names. The editor writes a custom object as "custom:base" (&lt;A03X:ACnr,DataA1&gt;),
+	 * so the part before the colon is looked up first, then the one after it.
+	 */
+	private static GameObject findTooltipObject(final Warcraft3MapRuntimeObjectData allObjectData, final String reference) {
+		for (final String rawcode : reference.split(":")) {
+			GameObject object = allObjectData.getUnits().get(rawcode);
+			if (object == null) {
+				object = allObjectData.getItems().get(rawcode);
+			}
+			if (object == null) {
+				object = allObjectData.getAbilities().get(rawcode);
+			}
+			if (object != null) {
+				return object;
+			}
+		}
+		return null;
 	}
 
 	private char getHotkey(final GameObject abilityTypeData, final String abilityHotkeyNormal) {
@@ -515,6 +558,8 @@ public class AbilityDataUI {
 		final int iconResearchY = abilityTypeData.getFieldAsInteger(ICON_RESEARCH_XY, 1);
 		final int iconNormalX = abilityTypeData.getFieldAsInteger(ICON_NORMAL_XY, 0);
 		final int iconNormalY = abilityTypeData.getFieldAsInteger(ICON_NORMAL_XY, 1);
+		final boolean hasButtonPosition = !abilityTypeData.getField(ICON_NORMAL_XY, 0).isEmpty()
+				|| !abilityTypeData.getField(ICON_NORMAL_XY, 1).isEmpty();
 		final int iconTurnOffX = abilityTypeData.getFieldAsInteger(ICON_TURN_OFF_XY, 0);
 		final int iconTurnOffY = abilityTypeData.getFieldAsInteger(ICON_TURN_OFF_XY, 1);
 		final IconTexture iconResearch = new IconTexture(this.gameUI, iconResearchPath);
@@ -528,12 +573,12 @@ public class AbilityDataUI {
 		final List<IconUI> normalIconUIs = new ArrayList<>();
 		final int levels = Math.max(1, abilityTypeData.getFieldAsInteger(AbilityFields.LEVELS, 0));
 		for (int i = 0; i < levels; i++) {
-			final String iconTip = retip(abilityTypeData, ABILITY_HOTKEY_NORMAL, 0,
-					abilityTypeData.getFieldAsString(ABILITY_TIP, i));
-			final String iconUberTip = abilityTypeData.getFieldAsString(ABILITY_UBER_TIP, i);
-			final String iconTurnOffTip = retip(abilityTypeData, ABILITY_HOTKEY_TURNOFF, 0,
-					abilityTypeData.getFieldAsString(ABILITY_UN_TIP, i));
-			final String iconTurnOffUberTip = abilityTypeData.getFieldAsString(ABILITY_UN_UBER_TIP, i);
+			final String iconTip = withLevel(retip(abilityTypeData, ABILITY_HOTKEY_NORMAL, 0,
+					abilityTypeData.getFieldAsString(ABILITY_TIP, i)), i + 1);
+			final String iconUberTip = withLevel(abilityTypeData.getFieldAsString(ABILITY_UBER_TIP, i), i + 1);
+			final String iconTurnOffTip = withLevel(retip(abilityTypeData, ABILITY_HOTKEY_TURNOFF, 0,
+					abilityTypeData.getFieldAsString(ABILITY_UN_TIP, i)), i + 1);
+			final String iconTurnOffUberTip = withLevel(abilityTypeData.getFieldAsString(ABILITY_UN_UBER_TIP, i), i + 1);
 
 			normalIconUIs.add(new IconUI(iconNormal, iconNormalDisabled, iconNormalX, iconNormalY, iconTip,
 					iconUberTip, uberTipParser(iconUberTip), iconHotkey));
@@ -614,7 +659,7 @@ public class AbilityDataUI {
 								iconResearchTip, iconResearchUberTip, uberTipParser(iconResearchUberTip),
 								iconResearchHotkey),
 						normalIconUIs, turnOffIconUIs, casterArt, targetArt, specialArt, effectArt, areaEffectArt,
-						missileArt, LightningEffects, effectSound, effectSoundLooped);
+						missileArt, LightningEffects, effectSound, effectSoundLooped, hasButtonPosition);
 	}
 
 	public AbilityUI getUI(final War3ID rawcode) {

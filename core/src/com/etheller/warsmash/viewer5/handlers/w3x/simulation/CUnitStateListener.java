@@ -19,6 +19,10 @@ public interface CUnitStateListener {
 
 	void inventoryChanged();
 
+	/** A held item's charges changed: only what shows them has to follow. */
+	default void itemChargesChanged() {
+	}
+
 	void attacksChanged();
 
 	void abilitiesChanged();
@@ -82,6 +86,13 @@ public interface CUnitStateListener {
 		public void inventoryChanged() {
 			for (final CUnitStateListener listener : set) {
 				listener.inventoryChanged();
+			}
+		}
+
+		@Override
+		public void itemChargesChanged() {
+			for (final CUnitStateListener listener : set) {
+				listener.itemChargesChanged();
 			}
 		}
 

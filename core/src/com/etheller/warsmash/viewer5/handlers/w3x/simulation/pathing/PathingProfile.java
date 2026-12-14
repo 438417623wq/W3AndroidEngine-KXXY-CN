@@ -27,13 +27,13 @@ public final class PathingProfile {
 
 	public enum Part {
 		OUTSIDE, BOOKKEEPING, GOAL_NEAREST, GOAL_BESIDE, APPROACH, REACH_AIM, GRAPH_UPDATE, REACH_FILL, OPEN_AROUND,
-		ENCLOSED_FILL, SEARCH, TERRAIN_TEST, UNIT_TEST, SLIDE, CROSSES, BUILD_PATH, PARTIAL_PATH, CALLBACK, CAN_REACH
+		ENCLOSED_FILL, SEARCH, TERRAIN_TEST, UNIT_TEST, SLIDE, CROSSES, BUILD_PATH, PARTIAL_PATH, CALLBACK, CAN_REACH, REGION_FIELD
 	}
 
 	public enum Count {
 		UPDATES, JOBS_QUEUED, JOBS_STARTED, JOBS_FINISHED, JOBS_RESTARTED, PREEMPTIONS, ITERATIONS, NODE_TESTS,
 		NODE_MISSES, OPEN_ADDS, GRAPH_REPAIRS, GRAPH_FULL, GRAPH_BUILDS, FILLS, FILL_POINTS, ENCLOSED_CALLS,
-		ENCLOSED_OPEN_SKIPS, ENCLOSED_FILL_CELLS, BUDGET_PAUSES, WAIT_OWNER, WAIT_RESERVED, SLIDES, CAN_REACH_CALLS, PREEMPT_WASTED_ITERATIONS
+		ENCLOSED_OPEN_SKIPS, ENCLOSED_FILL_CELLS, BUDGET_PAUSES, WAIT_OWNER, WAIT_RESERVED, SLIDES, CAN_REACH_CALLS, PREEMPT_WASTED_ITERATIONS, PAGES_MADE, PAGES_TRIMMED, FIELD_BUILDS, FIELD_POPS
 	}
 
 	public enum Outcome {
@@ -431,6 +431,20 @@ public final class PathingProfile {
 		}
 	}
 
+	/** Writes the report so far, for a process that is stopped from outside (a phone's app sent to the background). */
+	public static void flush() {
+		if (ENABLED && (tick >= 0)) {
+			report("flush");
+		}
+	}
+
+	/** Writes the report of the game that just ended, for a process that is not ended by its game (a phone). */
+	public static void gameEnded() {
+		if (ENABLED && (tick >= 0)) {
+			endGame();
+		}
+	}
+
 	private static void endGame() {
 		closeTick(-1);
 		report("game end");
@@ -614,8 +628,10 @@ public final class PathingProfile {
 	static {
 		if (ENABLED) {
 			Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-				closeTick(-1);
-				report("exit");
+				if (tick >= 0) {
+					closeTick(-1);
+					report("exit");
+				}
 			}));
 		}
 	}

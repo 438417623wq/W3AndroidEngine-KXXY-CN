@@ -18,29 +18,37 @@ public class Unit {
 	 */
 	public static final class Layout {
 		final boolean skinId;
-		final boolean itemTableAndHeroAttributes;
+		final boolean itemTable;
+		final boolean heroAttributes;
 		final boolean v12Fields;
 
-		public Layout(final boolean skinId, final boolean itemTableAndHeroAttributes, final boolean v12Fields) {
+		public Layout(final boolean skinId, final boolean itemTable, final boolean heroAttributes,
+				final boolean v12Fields) {
 			this.skinId = skinId;
-			this.itemTableAndHeroAttributes = itemTableAndHeroAttributes;
+			this.itemTable = itemTable;
+			this.heroAttributes = heroAttributes;
 			this.v12Fields = v12Fields;
 		}
 
 		boolean sameAs(final Layout other) {
-			return (this.skinId == other.skinId)
-					&& (this.itemTableAndHeroAttributes == other.itemTableAndHeroAttributes)
-					&& (this.v12Fields == other.v12Fields);
+			return (this.skinId == other.skinId) && (this.itemTable == other.itemTable)
+					&& (this.heroAttributes == other.heroAttributes) && (this.v12Fields == other.v12Fields);
 		}
 
-		/** The layout the version and the editor version of the map tell. */
-		public static Layout of(final int version, final War3MapW3i mapInformation) {
-			return of(version,
+		/** The layout the version, the subversion and the editor version of the map tell. */
+		public static Layout of(final int version, final long subversion, final War3MapW3i mapInformation) {
+			return of(version, subversion,
 					((mapInformation.getGameVersionMajor() * 100) + mapInformation.getGameVersionMinor()) >= 132);
 		}
 
-		public static Layout of(final int version, final boolean skinId) {
-			return new Layout(skinId, (version > 7) && (version != 12), version >= 12);
+		/**
+		 * The item table exists from the subversion 11 of format 8 on, the hero attributes also in the subversion 10
+		 * of it; the formats between 8 and 12 are not known, they keep what format 8 has.
+		 */
+		public static Layout of(final int version, final long subversion, final boolean skinId) {
+			final boolean format8 = (version > 7) && (version < 12);
+			return new Layout(skinId, (format8 && (subversion >= 11)) || (version >= 13),
+					(format8 && (subversion >= 10)) || (version >= 13), version >= 12);
 		}
 	}
 
@@ -115,7 +123,7 @@ public class Unit {
 		this.hitpoints = stream.readInt();
 		this.mana = stream.readInt();
 
-		if (layout.itemTableAndHeroAttributes) {
+		if (layout.itemTable) {
 			this.droppedItemTable = stream.readInt();
 		}
 
@@ -131,7 +139,7 @@ public class Unit {
 		this.targetAcquisition = stream.readFloat();
 		this.heroLevel = stream.readInt();
 
-		if (layout.itemTableAndHeroAttributes) {
+		if (layout.heroAttributes) {
 			this.heroStrength = stream.readInt();
 			this.heroAgility = stream.readInt();
 			this.heroIntelligence = stream.readInt();
@@ -211,7 +219,7 @@ public class Unit {
 		stream.writeInt(this.hitpoints);
 		stream.writeInt(this.mana);
 
-		if (layout.itemTableAndHeroAttributes) {
+		if (layout.itemTable) {
 			stream.writeInt(this.droppedItemTable);
 		}
 
@@ -225,7 +233,7 @@ public class Unit {
 		stream.writeFloat(this.targetAcquisition);
 		stream.writeInt(this.heroLevel);
 
-		if (layout.itemTableAndHeroAttributes) {
+		if (layout.heroAttributes) {
 			stream.writeInt(this.heroStrength);
 			stream.writeInt(this.heroAgility);
 			stream.writeInt(this.heroIntelligence);
@@ -280,8 +288,11 @@ public class Unit {
 		if (layout.skinId) {
 			size += 4;
 		}
-		if (layout.itemTableAndHeroAttributes) {
-			size += 16;
+		if (layout.itemTable) {
+			size += 4;
+		}
+		if (layout.heroAttributes) {
+			size += 12;
 		}
 		if (layout.v12Fields) {
 			size += 16 + (36 * this.v12Entries.size());
@@ -306,6 +317,26 @@ public class Unit {
 		}
 
 		return size;
+	}
+
+	/**
+	 * Whether the fields read look like those of a placed unit: a printable raw code, a player slot, finite
+	 * coordinates and one of the three random kinds. Layouts of the same size read different fields out of the same
+	 * bytes; a wrong one comes out implausible.
+	 */
+	boolean isPlausible() {
+		final String code = this.id.asStringValue();
+		for (int i = 0; i < code.length(); i++) {
+			if ((code.charAt(i) < 0x20) || (code.charAt(i) > 0x7E)) {
+				return false;
+			}
+		}
+		for (final float value : this.location) {
+			if (Float.isNaN(value) || Float.isInfinite(value)) {
+				return false;
+			}
+		}
+		return (this.player >= 0) && (this.player < 32) && (this.randomFlag >= 0) && (this.randomFlag <= 2);
 	}
 
 	public War3ID getId() {

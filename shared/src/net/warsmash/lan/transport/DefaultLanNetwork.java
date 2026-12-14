@@ -16,6 +16,31 @@ public class DefaultLanNetwork implements LanNetwork {
 		return true;
 	}
 
+	/** Whether the address of an accepted interface may carry LAN play; platforms add overlay ranges. */
+	protected boolean acceptAddress(final NetworkInterface ni, final InetAddress address) {
+		return address.isSiteLocalAddress();
+	}
+
+	/** Whether broadcasts may go out on this address's subnet; a VPN's far-away subnet is not a LAN to shout into. */
+	protected boolean acceptBroadcast(final NetworkInterface ni, final InetAddress address) {
+		return true;
+	}
+
+	private volatile int revision;
+
+	@Override
+	public int networkRevision() {
+		return this.revision;
+	}
+
+	/** Platforms call this when the networks change; the cached interface lists are dropped with it. */
+	protected void networkChanged() {
+		synchronized (this) {
+			this.snapshot = null;
+		}
+		this.revision++;
+	}
+
 	/**
 	 * Listing the adapters costs a few hundred milliseconds on a PC with many virtual ones, and every lobby change asks
 	 * for the broadcast addresses on the network thread, so the answer is kept: fresh for {@link #FRESH_MS}, then the
@@ -29,6 +54,12 @@ public class DefaultLanNetwork implements LanNetwork {
 		final List<InetAddress> local = new ArrayList<InetAddress>();
 		final List<InetAddress> broadcast = new ArrayList<InetAddress>();
 		final long taken = System.nanoTime();
+
+		boolean sameAddresses(final Snapshot other) {
+			return new java.util.HashSet<InetAddress>(this.local).equals(new java.util.HashSet<InetAddress>(other.local))
+					&& new java.util.HashSet<InetAddress>(this.broadcast)
+							.equals(new java.util.HashSet<InetAddress>(other.broadcast));
+		}
 	}
 
 	private Snapshot snapshot;
@@ -52,8 +83,15 @@ public class DefaultLanNetwork implements LanNetwork {
 
 	private Snapshot renew() {
 		final Snapshot s = take();
+		boolean moved = false;
 		synchronized (this) {
+			// Without an operating-system callback (desktop) a different set of addresses is the only sign that the
+			// network changed; a dropped snapshot (platform callback) already bumped the revision.
+			moved = this.snapshot != null && !this.snapshot.sameAddresses(s);
 			this.snapshot = s;
+		}
+		if (moved) {
+			this.revision++;
 		}
 		return s;
 	}
@@ -93,11 +131,14 @@ public class DefaultLanNetwork implements LanNetwork {
 						continue;
 					}
 					for (final InetAddress a : Collections.list(ni.getInetAddresses())) {
-						if (a instanceof Inet4Address && a.isSiteLocalAddress()) {
+						if (a instanceof Inet4Address && acceptAddress(ni, a)) {
 							result.local.add(a);
 						}
 					}
 					for (final InterfaceAddress ia : ni.getInterfaceAddresses()) {
+						if (!acceptBroadcast(ni, ia.getAddress())) {
+							continue;
+						}
 						// Android reports no broadcast address for some interfaces; the prefix gives it.
 						final InetAddress b = ia.getBroadcast() != null ? ia.getBroadcast()
 								: broadcastOf(ia.getAddress(), ia.getNetworkPrefixLength());

@@ -46,9 +46,12 @@ class StaticStateTest {
 	private static final Set<String> ALLOWED = new HashSet<>(Arrays.asList(
 			// diagnostic counters, read only with -Dwarsmash.pathprof
 			"simulation.pathing.PathingProfile#TICK_EDGES_MS", "simulation.pathing.PathingProfile#partNs", "simulation.pathing.PathingProfile#counts", "simulation.pathing.PathingProfile#stack", "simulation.pathing.PathingProfile#depth", "simulation.pathing.PathingProfile#current", "simulation.pathing.PathingProfile#last", "simulation.pathing.PathingProfile#currentJob", "simulation.pathing.PathingProfile#clockCalls", "simulation.pathing.PathingProfile#updateStart", "simulation.pathing.PathingProfile#tick", "simulation.pathing.PathingProfile#firstTick", "simulation.pathing.PathingProfile#tickNs", "simulation.pathing.PathingProfile#tickIterations", "simulation.pathing.PathingProfile#tickMisses", "simulation.pathing.PathingProfile#sliceJob", "simulation.pathing.PathingProfile#sliceStartCost", "simulation.pathing.PathingProfile#slices", "simulation.pathing.PathingProfile#WORKERS", "simulation.pathing.PathingProfile#makespanNs", "simulation.pathing.PathingProfile#sliceTotalNs", "simulation.pathing.PathingProfile#multiSliceTicks", "simulation.pathing.PathingProfile#sliceCountHistogram", "simulation.pathing.PathingProfile#sliceCountNs", "simulation.pathing.PathingProfile#tickWallStart", "simulation.pathing.PathingProfile#wallTotal", "simulation.pathing.PathingProfile#WALL_EDGES_MS", "simulation.pathing.PathingProfile#wallCount", "simulation.pathing.PathingProfile#wallNs", "simulation.pathing.PathingProfile#wallPathNs", "simulation.pathing.PathingProfile#tickParts", "simulation.pathing.PathingProfile#tickHistogramNs", "simulation.pathing.PathingProfile#tickHistogramCount", "simulation.pathing.PathingProfile#pathTicks", "simulation.pathing.PathingProfile#topJobs", "simulation.pathing.PathingProfile#topTicks", "simulation.pathing.PathingProfile#byType", "simulation.pathing.PathingProfile#waitTicks", "simulation.pathing.PathingProfile#game", "simulation.pathing.PathingProfile#lastReportTick", "simulation.pathing.PathingProfile#jobsAll", "simulation.pathing.PathingProfile#distanceBuckets", "simulation.pathing.PathingProfile#byDistance", "simulation.pathing.PathingProfile#clockNanos",
+			// the debug view of paths reads the processor's private corridor field through one cached reflection handle
+			"simulation.pathing.PathDebugProbe#corridorField", "simulation.pathing.PathDebugProbe#corridorFieldTried",
+			"save.SavedObjectGraph#RETIRED_CLASSES",
 			// step and terrain tables filled once from constants
 			"simulation.pathing.CPathfindingProcessor#MOVEMENT_PATHABLE", "simulation.pathing.CPathfindingProcessor#STEP_X",
-			"simulation.pathing.CPathfindingProcessor#STEP_Y", "simulation.pathing.CPathfindingProcessor#STEP_LENGTH",
+			"simulation.pathing.CPathfindingProcessor#STEP_Y", "simulation.pathing.RegionGraph#STEP_X", "simulation.pathing.RegionGraph#STEP_Y", "simulation.pathing.CPathfindingProcessor#STEP_LENGTH",
 			"simulation.pathing.CPathfindingProcessor#STEP_COST", "simulation.pathing.CPathfindingProcessor#STEP_COST_TURN",
 			// Scratch enumerators, reset before every use within one call.
 			"simulation.CUnitPlacement#regionCheckerImpl", "simulation.CUnitAcquisition#autoAttackTargetFinderEnum",
@@ -86,7 +89,8 @@ class StaticStateTest {
 			"simulation.SimulationChecksum#X_POWER_2N",
 			"simulation.SimulationChecksum#CRC_TABLE",
 			"simulation.orders.OrderIdUtils#orderIdToString", "simulation.orders.OrderIdUtils#stringToOrderId",
-			"simulation.orders.OrderIdUtils#NO_STRING", "simulation.data.CUnitRace#keyToRace",
+			"simulation.orders.OrderIdUtils#NO_STRING", "simulation.orders.OrderIdUtils#SCRIPT_UNNAMED_IDS",
+			"simulation.orders.OrderIdUtils#SCRIPT_NO_STRING_IDS", "simulation.data.CUnitRace#keyToRace",
 			"simulation.abilities.harvest.CAbilityWispHarvest#TREE_ALIVE_TYPE_ONLY",
 			"simulation.abilities.skills.human.archmage.CAbilityMassTeleport#TELEPORTED_UNITS",
 			"simulation.abilities.skills.nightelf.units.CAbilityBouncingMissileFilter#KINDS",
@@ -145,7 +149,7 @@ class StaticStateTest {
 			"simulation.sound.SoundFileDuration#MPEG2_BITRATES",
 			"simulation.sound.SoundFileDuration#MPEG1_SAMPLE_RATES",
 			"simulation.sound.WavPcm#MS_ADAPT", "simulation.sound.WavPcm#IMA_INDEX", "simulation.sound.WavPcm#IMA_STEP",
-			"jass.ai.AIAttack#SIEGE_UNITS", "save.SavedGameRules#DROPPED_PREFIXES", "movie.Movies#WIDTHS",
+			"jass.ai.AIAttack#SIEGE_UNITS", "jass.ai.AIMapKnowledge#STRUCTURE_CREEPS", "jass.ai.AIWalking#STEPS", "jass.ai.AIWalking#STEP_COSTS", "save.SavedGameRules#DROPPED_PREFIXES", "movie.Movies#WIDTHS",
 			"movie.Movies#AUDIO_EXTENSIONS", "constants#DEFAULT_JASS_FILE_LIST",
 			"interpreter.JassParser#_decisionToDFA", "interpreter.JassParser#ruleNames",
 			"interpreter.JassParser#_LITERAL_NAMES", "interpreter.JassParser#_SYMBOLIC_NAMES",
@@ -172,6 +176,10 @@ class StaticStateTest {
 			"GameUI.java", "GameDataConstants.java"));
 
 	private static final Set<String> RENDER_ALLOWED = new HashSet<>(Arrays.asList(
+			"w3x.simthread.SimThreadGuard#simThread", "w3x.simthread.SimThreadGuard#glThread", "w3x.simthread.SimThreadGuard#renderOwnsSimulation",
+			"w3x.simthread.SimThreadGuard#renderHoldsSimulation", "w3x.simthread.SimThreadGuard#threadsAlternate", "w3x.simthread.SimThreadMode#current",
+			// Debug list of calls that crossed threads, only filled with -Dwarsmash.simthread.guard=collect.
+			"w3x.simthread.SimThreadGuard#VIOLATIONS", "w3x.simthread.SimThreadGuard#CROSSINGS", "w3x.simthread.SimThreadGuard#lastReport", "w3x.simthread.SimThreadGuard#hookInstalled", "w3x.simthread.SimThreadGuard#pendingCrossing", "w3x.simthread.SimThreadGuard#simStartNanos", "w3x.simthread.SimThreadGuard#simSteps",
 			// Scratch objects of the render thread, filled and read within one call.
 			"w3x.environment.Terrain#sizeHeap", "w3x.environment.Terrain#fourComponentHeap",
 			"w3x.rendersim.RenderUnit#heapZ",
@@ -184,22 +192,23 @@ class StaticStateTest {
 			"w3x.ui.ArenaFrameRace#FOLDER", "w3x.ui.ArenaFrameRace#PREFIX", "w3x.ui.ArenaFrameRace#BORDERS",
 			"w3x.ui.ArenaHudLayout#INNER_ANGLES", "w3x.ui.ArenaHudLayout#OUTER_ANGLES", "w3x.ui.ArenaRecipes#VERBS",
 			"w3x.ui.ArenaShopWindow#ATTRIBUTE_ICONS", "w3x.ui.ArenaShopWindow#ATTRIBUTE_COLORS",
+			// The places the round pick-up buttons try in turn, never written.
+			"w3x.ui.ItemPickupLayout#SHIFTS",
 			"w3x.SplatModel#scratchFloatBuffer", "w3x.SplatModel#scratchShortBuffer", "w3x.TerrainDoodad#locationHeap",
 			"w3x.War3MapViewer#rayHeap", "mdx.AttachmentInstance#visbilityHeap", "mdx.BatchGroup#tempFloat3Array",
 			"mdx.EventObjectEmitter#valueHeap", "mdx.GeometryEmitterFuncs#vectorTemp", "mdx.GeometryEmitterFuncs#vector3Heap", "mdx.GeometryEmitterFuncs#drawCounts",
-			"mdx.LightInstance#vectorHeap", "mdx.LightInstance#scalarHeap", "mdx.MdxComplexInstance#visibilityHeap",
-			"mdx.MdxComplexInstance#translationHeap", "mdx.MdxComplexInstance#rotationHeap",
-			"mdx.MdxComplexInstance#scaleHeap", "mdx.MdxComplexInstance#colorHeap", "mdx.MdxComplexInstance#alphaHeap",
-			"mdx.MdxComplexInstance#textureIdHeap", "mdx.MdxComplexInstance#attachingModels", "mdx.MdxComplexInstance#boneUploadScratch", "mdx.MdxComplexInstance#noBones", "mdx.EmitterGroup#sessionLocations", "mdx.EmitterGroup#sessionArrays", "mdx.MdxComplexInstance#UV_NOT_ANIMATED", "mdx.MdxComplexInstance#NO_REPLACEABLE_TEXTURES",
+			"mdx.LightInstance#vectorHeap", "mdx.LightInstance#scalarHeap",
+			"mdx.MdxComplexInstance#attachingModels", "mdx.MdxComplexInstance#boneUploadScratch", "mdx.MdxComplexInstance#noBones", "mdx.EmitterGroup#sessionLocations", "mdx.EmitterGroup#sessionArrays", "mdx.MdxComplexInstance#UV_NOT_ANIMATED", "mdx.MdxComplexInstance#WHITE_VERTEX_COLOR", "mdx.MdxComplexInstance#NO_REPLACEABLE_TEXTURES",
 			"mdx.Particle#latitudeHeap",
 			"mdx.Particle#lifeSpanHeap", "mdx.Particle#gravityHeap", "mdx.Particle#speedHeap", "mdx.Particle#tempVector",
 			"mdx.Particle2#widthHeap", "mdx.Particle2#lengthHeap", "mdx.Particle2#latitudeHeap", "mdx.Particle2#variationHeap",
 			"mdx.Particle2#speedHeap", "mdx.Particle2#gravityHeap", "mdx.ParticleEmitter#emissionRateHeap",
 			"mdx.ParticleEmitter2#emissionRateHeap", "mdx.Ribbon#vectorHeap", "mdx.Ribbon#colorHeap", "mdx.Ribbon#alphaHeap",
-			"mdx.Ribbon#slotHeap", "mdx.SdSequence#KEY_HEAP", "mdx.SdSequence#VALUES_HEAP", "mdx.SdSequence#IN_TANS_HEAP",
-			"mdx.SdSequence#OUT_TANS_HEAP", "mdx.SetupSimpleGroups#alphaHeap", "mdx.ModelTop#heap", "mdx.ModelTop#worlds", "mdx.ModelTop#blend",
+			"mdx.Ribbon#slotHeap",
+			"mdx.SetupSimpleGroups#alphaHeap",
+			"mdx.ModelTop#heap", "mdx.ModelTop#worlds", "mdx.ModelTop#blend",
 			// Tables and shared values filled once from constants, never written.
-			"w3x.DialogueLabels#GROUPS", "w3x.environment.PathingGrid#movetpToMovementType",
+			"w3x.DialogueLabels#GROUPS", "w3x.simthread.UiFrameState#ARROW_EVENTS", "w3x.environment.PathingGrid#movetpToMovementType",
 			"w3x.environment.Terrain#colorTags", "w3x.rendersim.ability.AbilityDataUI#CASTER_ART_ATTACHMENT_POINT",
 			"w3x.rendersim.ability.AbilityDataUI#TARGET_ART_ATTACHMENT_POINT",
 			"w3x.rendersim.ability.AbilityDataUI#BUFF_TARGET_ART_ATTACHMENT_POINT",
@@ -241,6 +250,7 @@ class StaticStateTest {
 			"mdx.MdxModel#reportedStreamConversion"));
 
 	private static final Set<String> PROCESS_ALLOWED = new HashSet<>(Arrays.asList(
+			"core.util.PerfStats#simThreadSeen",
 			// Process-wide caches bounded by their key space or their size: the build info, the CASC mounts and parsed
 			// aliases, the data folder listings (one per data folder), the shared field names and values of object data
 			// (cleared past a size).
@@ -270,8 +280,12 @@ class StaticStateTest {
 			"core.viewer5.gl.Extensions#angleInstancedArrays", "core.viewer5.gl.Extensions#dynamicShadowExtension",
 			"core.viewer5.gl.Extensions#wireframeExtension", "core.viewer5.gl.Extensions#audio", "core.viewer5.SoundLoops#PLACED", "core.viewer5.SoundLoops#nextId", "core.viewer5.PositionalLoop#clock",
 			"core.viewer5.gl.Extensions#GL_LINE", "core.viewer5.gl.Extensions#GL_FILL", "core.WarsmashGdxGame#VAO",
-			"core.WarsmashPreviewApplication#VAO", "core.util.RenderMathUtils#sqlerpHeap1",
-			"core.util.RenderMathUtils#sqlerpHeap2", "core.viewer5.Node#previousWorldHeap", "core.viewer5.SkeletalNode#parentWorldHeap", "core.util.SessionResources#OPEN",
+			"core.WarsmashPreviewApplication#VAO", "core.viewer5.Node#previousWorldHeap",
+			"core.util.SessionResources#OPEN",
+			// The scene update's worker threads, started by the render thread's first scene update, and what updating
+			// an instance took on that thread lately; no game's state.
+			"core.viewer5.SceneUpdateWorkers#configured", "core.viewer5.SceneUpdateWorkers#instance",
+			"core.viewer5.SceneUpdateWorkers#nanosPerInstance",
 			// Constant tables of the BC7 texture format.
 			"core.viewer5.handlers.blp.Bc7Decoder#PARTITIONS_2", "core.viewer5.handlers.blp.Bc7Decoder#PARTITIONS_3", "core.viewer5.handlers.blp.Bc7Decoder#ANCHOR_2", "core.viewer5.handlers.blp.Bc7Decoder#ANCHOR_3_A",
 			"core.viewer5.handlers.blp.Bc7Decoder#ANCHOR_3_B", "core.viewer5.handlers.blp.Bc7Decoder#WEIGHTS_2", "core.viewer5.handlers.blp.Bc7Decoder#WEIGHTS_3", "core.viewer5.handlers.blp.Bc7Decoder#WEIGHTS_4",
@@ -318,6 +332,8 @@ class StaticStateTest {
 			"core.launcher.UpdateCheck#unknownDismissed",
 			// The platform's folder chooser, installed once at start.
 			"core.launcher.CustomFolderChooser$Holder#installed",
+			// The debug view of paths of a test build: its switches, and the processor field its reader looks at.
+			"core.util.DebugPaths#available", "core.util.DebugPaths#on", "core.util.DebugPaths#dump",
 			// Where the platform keeps the render scale the launcher and the game's Options menu share.
 			"core.launcher.RenderScaleStore$Holder#installed",
 			// Where the platform keeps the layout of the touch buttons, which the game's Options menu edits.
@@ -337,12 +353,14 @@ class StaticStateTest {
 			"core.launcher.HotkeyCatalog#BUILD_COMMANDS",
 			// The GL memory accounting of a diagnostic switch; counts the platform GL objects, not a game's state.
 			"core.util.GlMemory#ON", "core.util.GlMemory#OWNERS", "core.util.GlMemory#unit", "core.util.GlMemory#vao", "core.util.GlMemory#renderbuffer", "core.util.GlMemory#textureBytes", "core.util.GlMemory#bufferBytes", "core.util.GlMemory#renderbufferBytes", "core.util.GlMemory#unknownFormats",
+			// The input latency probe of a diagnostic switch; times one order of this machine's player.
+			"core.util.InputLatencyProbe#ENABLED", "core.util.InputLatencyProbe#watchId", "core.util.InputLatencyProbe#state", "core.util.InputLatencyProbe#eventNanos", "core.util.InputLatencyProbe#lastInputNanos", "core.util.InputLatencyProbe#submitNanos", "core.util.InputLatencyProbe#drainNanos", "core.util.InputLatencyProbe#applyNanos", "core.util.InputLatencyProbe#reactNanos", "core.util.InputLatencyProbe#haveBase", "core.util.InputLatencyProbe#movedBefore", "core.util.InputLatencyProbe#baseX", "core.util.InputLatencyProbe#baseY", "core.util.InputLatencyProbe#baseFacing",
 			// Counters of the performance report; only counted when the switch is set, and not a game's state.
-			"core.util.PerfStats#ENABLED", "core.util.PerfStats#WINDOW_HISTOGRAM", "core.util.PerfStats#RUN_HISTOGRAM", "core.util.PerfStats#firstFrame", "core.util.PerfStats#frameLoads", "core.util.PerfStats#frameLoadNanos", "core.util.PerfStats#frameTextureNanos", "core.util.PerfStats#slowestLoadNanos", "core.util.PerfStats#slowestLoad", "core.util.PerfStats#checkedLocalFile", "core.util.PerfStats#TOTALS", "core.util.PerfStats#MICROS", "core.util.PerfStats#COUNTS", "core.viewer5.gl.DrawState#tracking", "core.viewer5.gl.DrawState#blend", "core.viewer5.gl.DrawState#cullFace", "core.viewer5.gl.DrawState#depthTest", "core.viewer5.gl.DrawState#depthMask", "core.viewer5.gl.DrawState#blendSrc", "core.viewer5.gl.DrawState#blendDst", "core.viewer5.gl.DrawState#mismatches", "core.viewer5.gl.DrawState#verified",
+			"core.util.PerfStats#ENABLED", "core.util.PerfStats#WINDOW_HISTOGRAM", "core.util.PerfStats#RUN_HISTOGRAM", "core.util.PerfStats#firstFrame", "core.util.PerfStats#frameLoads", "core.util.PerfStats#frameLoadNanos", "core.util.PerfStats#frameTextureNanos", "core.util.PerfStats#slowestLoadNanos", "core.util.PerfStats#slowestLoad", "core.util.PerfStats#checkedLocalFile", "core.util.PerfStats#TOTALS", "core.viewer5.gl.DrawState#tracking", "core.viewer5.gl.DrawState#blend", "core.viewer5.gl.DrawState#cullFace", "core.viewer5.gl.DrawState#depthTest", "core.viewer5.gl.DrawState#depthMask", "core.viewer5.gl.DrawState#blendSrc", "core.viewer5.gl.DrawState#blendDst", "core.viewer5.gl.DrawState#mismatches", "core.viewer5.gl.DrawState#verified",
 			"core.util.PerfStats#STEP_TOTALS", "core.util.PerfStats#textureBytes", "core.util.PerfStats#evictedTextures", "core.util.PerfStats#evictedModels", "core.util.PerfStats#FRAME_SECTIONS", "core.util.PerfStats#WORST_SECTIONS",
-			"core.util.PerfStats#stepStart", "core.util.PerfStats#frameStart", "core.util.PerfStats#sectionStart",
+			"core.util.PerfStats#stepStart", "core.util.PerfStats#loadStartNanos", "core.util.PerfStats#frameStart", "core.util.PerfStats#sectionStart",
 			"core.util.PerfStats#lastLoadingFrame", "core.util.PerfStats#worstLoadingFrame", "core.util.PerfStats#loadingFrames", "core.util.PerfStats#slowLoadingFrames", "core.units.DataTable#ACCUMULATED_LIST_FIELDS", "core.parsers.facefx.FaceFxLibrary#GAME_ANIMSETS", "core.viewer5.gl.ShaderFailure#LIMITS", "core.viewer5.gl.ShaderFailure#LIMIT_NAMES",
-			"core.util.PerfStats#frames", "core.util.PerfStats#frameTotal", "core.util.PerfStats#worstFrame",
+			"core.util.PerfStats#SITES", "core.util.PerfStats#frames", "core.util.PerfStats#frameTotal", "core.util.PerfStats#worstFrame",
 			"core.util.PerfStats#reportStart", "core.util.PerfStats#simulationSteps", "core.util.PerfStats#pathJobs",
 			"core.util.PerfStats#pathIterations", "core.util.PerfStats#pathDiscarded",
 			"core.util.PerfStats#pathDiscardedIterations", "core.util.PerfStats#pathDiscardedNanos", "core.util.PerfStats#interfaceDraws",

@@ -5,34 +5,77 @@ import java.util.List;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CItem;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.hero.CPrimaryAttribute;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.inventory.CAbilityInventory;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.CWidgetAbilityTargetCheckReceiver;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.CAbilityType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.impl.CAbilityTypeItemStatBonusLevelData;
 
 /**
  * Picks, for a smart order on a ground item given to a group, the one unit that goes for it. A hero whose primary
  * attribute the item raises goes for it; otherwise the nearest hero with room; otherwise the nearest other unit with
- * room. When nobody has room, the nearest unit with an inventory goes, so the group shows one error and not one each.
- * The rest of the group only walks to the item.
+ * room. A unit that already holds a stack of the item's type with room left comes before others of its kind, so a
+ * consumable joins its stack. When nobody has room, the nearest unit with an inventory goes, so the group shows one
+ * error and not one each. The rest of the group only walks to the item.
  */
 public final class ItemPickupChooser {
 	private ItemPickupChooser() {
 	}
 
-	/** A selected unit that can take the item: whether it is a hero, its primary attribute, and its squared distance. */
+	/** A unit that can take the item: whether it is a hero, its primary attribute, and its squared distance. */
 	public static final class Candidate {
 		final boolean hero;
 		final CPrimaryAttribute primaryAttribute;
 		final boolean hasRoom;
+		final boolean stacks;
 		final double distanceSquared;
 
 		public Candidate(final boolean hero, final CPrimaryAttribute primaryAttribute, final boolean hasRoom,
 				final double distanceSquared) {
+			this(hero, primaryAttribute, hasRoom, false, distanceSquared);
+		}
+
+		/** @param stacks whether the unit holds a stack of the item's type that has room for it */
+		public Candidate(final boolean hero, final CPrimaryAttribute primaryAttribute, final boolean hasRoom,
+				final boolean stacks, final double distanceSquared) {
 			this.hero = hero;
 			this.primaryAttribute = primaryAttribute;
 			this.hasRoom = hasRoom;
+			this.stacks = stacks;
 			this.distanceSquared = distanceSquared;
 		}
+	}
+
+	/**
+	 * The inventory ability of the unit that takes a smart order on the item, or null when the unit has none or the
+	 * order would be refused (a full inventory, an item the unit may not take).
+	 */
+	public static CAbilityInventory takingInventory(final CSimulation simulation, final CUnit unit,
+			final int playerIndex, final CItem item) {
+		for (final CAbility ability : unit.getAbilities()) {
+			if (!(ability instanceof CAbilityInventory)) {
+				continue;
+			}
+			CWidgetAbilityTargetCheckReceiver.INSTANCE.reset();
+			ability.checkCanTarget(simulation, unit, playerIndex, OrderIds.smart, false, item,
+					CWidgetAbilityTargetCheckReceiver.INSTANCE);
+			if (CWidgetAbilityTargetCheckReceiver.INSTANCE.getTarget() != null) {
+				return (CAbilityInventory) ability;
+			}
+		}
+		return null;
+	}
+
+	/** The candidate a unit makes for the item, given the inventory that {@link #takingInventory} found. */
+	public static Candidate candidate(final CSimulation simulation, final CUnit unit,
+			final CAbilityInventory inventory, final CItem item) {
+		final double dx = unit.getX() - item.getX();
+		final double dy = unit.getY() - item.getY();
+		return new Candidate(unit.isHero(), unit.isHero() ? unit.getUnitType().getPrimaryAttribute() : null,
+				inventory.hasRoomFor(simulation, item), inventory.canStackWith(simulation, item), (dx * dx) + (dy * dy));
 	}
 
 	/** Strength, agility and intelligence the abilities of the item give, from their data fields. */
@@ -99,6 +142,9 @@ public final class ItemPickupChooser {
 			}
 			else if (bonus != bestBonus) {
 				better = bonus > bestBonus;
+			}
+			else if (candidate.stacks != candidates.get(best).stacks) {
+				better = candidate.stacks;
 			}
 			else {
 				better = candidate.distanceSquared < candidates.get(best).distanceSquared;

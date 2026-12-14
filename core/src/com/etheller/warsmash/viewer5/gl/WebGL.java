@@ -112,6 +112,8 @@ public class WebGL {
 	}
 
 	public ShaderProgram createShaderProgram(String vertexSrc, String fragmentSrc) {
+		boolean coreVertex = false;
+		boolean coreFragment = false;
 		if (Gdx.graphics.getGLVersion().getType() == GLVersion.Type.GLES) {
 			vertexSrc = adaptToGLES(vertexSrc);
 			fragmentSrc = adaptToGLES(fragmentSrc);
@@ -119,13 +121,30 @@ public class WebGL {
 		else {
 			vertexSrc = vertexSrc.replace("mediump", "");
 			fragmentSrc = fragmentSrc.replace("mediump", "");
+
+			// macOS only: DesktopShaderAdapter installs a GLSL 330 core prepend hook on
+			// ShaderProgram. Drop the original #version so that the hook supplies the only one,
+			// except for sources that are already core profile and are compiled as they are.
+			if (DesktopShaderAdapter.isMacDesktop()) {
+				coreVertex = DesktopShaderAdapter.declaresCoreVersion(vertexSrc);
+				coreFragment = DesktopShaderAdapter.declaresCoreVersion(fragmentSrc);
+				if (!coreVertex) {
+					vertexSrc = DesktopShaderAdapter.stripVersionDirective(vertexSrc);
+				}
+				if (!coreFragment) {
+					fragmentSrc = DesktopShaderAdapter.stripVersionDirective(fragmentSrc);
+				}
+			}
 		}
 		final Map<Integer, ShaderProgram> shaderPrograms = this.shaderPrograms;
 
 		final int hash = stringHash(vertexSrc + fragmentSrc);
 		ShaderProgram.pedantic = false;
 		if (!shaderPrograms.containsKey(hash)) {
-			shaderPrograms.put(hash, new CachedShaderProgram(vertexSrc, fragmentSrc));
+			final String compileVertex = vertexSrc;
+			final String compileFragment = fragmentSrc;
+			shaderPrograms.put(hash, DesktopShaderAdapter.compileWithout(coreVertex, coreFragment,
+					() -> new CachedShaderProgram(compileVertex, compileFragment)));
 		}
 
 		final ShaderProgram shaderProgram = shaderPrograms.get(hash);

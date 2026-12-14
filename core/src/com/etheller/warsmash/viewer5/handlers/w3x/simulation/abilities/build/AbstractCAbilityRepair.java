@@ -108,7 +108,7 @@ public abstract class AbstractCAbilityRepair extends AbstractGenericSingleIconAc
 	@Override
 	public CBehavior begin(final CSimulation game, final CUnit caster, final int playerIndex, final int orderId,
 			final boolean autoOrder, final CWidget target) {
-		return this.behaviorRepair.reset(game, target);
+		return this.behaviorRepair.reset(game, target, autoOrder);
 	}
 
 	@Override

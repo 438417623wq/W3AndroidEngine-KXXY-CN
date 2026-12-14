@@ -115,7 +115,7 @@ public class CAbilityCargoHoldBurrow extends CAbilityCargoHold implements CAbili
 			final boolean ignoreRange) {
 		if ((worker == burrow) || worker.isDead() || worker.isHidden()
 				|| (worker.getPlayerIndex() != burrow.getPlayerIndex()) || burrow.isConstructingOrUpgrading()
-				|| !hasCapacity(worker.getUnitType().getCargoCapacity())
+				|| !hasCapacity(worker.getUnitType().getCargoSize())
 				|| !worker.canBeTargetedBy(game, burrow, getTargetsAllowed())) {
 			return false;
 		}

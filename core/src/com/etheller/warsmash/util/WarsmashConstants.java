@@ -92,6 +92,10 @@ public class WarsmashConstants {
 	 * ask for The Frozen Throne data and place its units (the Human01 Wolf Rider), while their Classic copies ask for
 	 * Reign of Chaos data. A negative version means an older map that does not name one. Other maps keep the rule
 	 * by file name for now.
+	 *
+	 * A map that names a data set newer than the configured game (2, whose units, items and abilities are marked
+	 * version 2 in the Reforged data) is played with that set, campaign or not: without it the map's own units
+	 * cannot be made.
 	 */
 	public static int mapGameVersion(final String mapFileName, final long gameDataVersion,
 			final boolean campaignGame) {
@@ -101,12 +105,26 @@ public class WarsmashConstants {
 	public static int mapGameVersion(final String mapFileName, final long gameDataVersion,
 			final boolean campaignGame, final int gameVersion) {
 		final String name = mapFileName == null ? "" : mapFileName.toLowerCase(Locale.ROOT).replace('\\', '/');
+		if ((gameVersion >= 1) && (gameDataVersion > gameVersion)) {
+			return (int) Math.min(gameDataVersion, NEWEST_DATA_SET);
+		}
 		if ((gameDataVersion >= 0) && campaignGame) {
 			return (int) Math.min(gameDataVersion, gameVersion);
 		}
 		final boolean reignOfChaosCampaign = campaignGame && (name.endsWith(".w3m") || name.contains("/roc/"));
 		return reignOfChaosCampaign ? 0 : gameVersion;
 	}
+
+	/**
+	 * Whether a map is a Reign of Chaos map: saved in that game's file format (up to 24), or playing with its data set
+	 * whatever the format (its campaign maps in the current game data are saved in the newest format).
+	 */
+	public static boolean isReignOfChaosMap(final int mapFileVersion, final int mapGameVersion) {
+		return (mapFileVersion <= 24) || (mapGameVersion == 0);
+	}
+
+	/** The newest data set the game data holds objects for (version 2: the Reforged units, items and abilities). */
+	public static final int NEWEST_DATA_SET = 2;
 
 	public static boolean isOutOfMapVersion(final GameObject gameObject, final int mapGameVersion) {
 		return (gameObject != null) && (gameObject.getFieldAsInteger("version", 0) > mapGameVersion);

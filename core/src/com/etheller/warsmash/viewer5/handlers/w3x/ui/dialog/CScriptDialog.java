@@ -17,6 +17,7 @@ import com.etheller.warsmash.parsers.fdf.frames.StringFrame;
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
 import com.etheller.warsmash.parsers.jass.scope.CommonTriggerExecutionScope;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedFormerly;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerJass;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.JassGameEventsWar3;
 
 public class CScriptDialog extends AllocatedHandle {
@@ -38,6 +39,11 @@ public class CScriptDialog extends AllocatedHandle {
 	private boolean titleLost;
 	/** Whether the title has been on the screen since the message was last set. */
 	private boolean titleApplied;
+
+	/** The buttons' height and the gaps above them, in the interface's 0.8 x 0.6 units. */
+	public static final float BUTTON_HEIGHT = 0.034f;
+	public static final float BUTTON_GAP = 0.004f;
+	public static final float FIRST_BUTTON_GAP = 0.015f;
 
 	public CScriptDialog(final GlobalScope globalScope, final SimpleFrame scriptDialogFrame,
 			final StringFrame scriptDialogTextFrame) {
@@ -188,12 +194,20 @@ public class CScriptDialog extends AllocatedHandle {
 		}
 	}
 
-	public void onButtonClick(final CScriptDialogButton cScriptDialogButton) {
-		setVisible(false);
+	/**
+	 * A click closes the dialog for the player who made it only: the other players' machines may show it as well, and
+	 * the map's triggers run on all of them.
+	 */
+	public void onButtonClick(final CScriptDialogButton cScriptDialogButton, final CPlayerJass clickingPlayer,
+			final boolean clickedHere) {
+		if (clickedHere) {
+			setVisible(false);
+		}
 		// The triggers run as they are queued and may register or remove events of this dialog meanwhile.
 		for (final Trigger trigger : EventLists.firing(this.eventTriggers)) {
 			final CommonTriggerExecutionScope scope = CommonTriggerExecutionScope
-					.triggerDialogScope(JassGameEventsWar3.EVENT_DIALOG_CLICK, trigger, this, cScriptDialogButton);
+					.triggerDialogScope(JassGameEventsWar3.EVENT_DIALOG_CLICK, trigger, this, cScriptDialogButton,
+							clickingPlayer);
 			this.globalScope.queueTrigger(null, null, trigger, scope, scope);
 		}
 	}
@@ -209,13 +223,21 @@ public class CScriptDialog extends AllocatedHandle {
 		scriptDialogButton.setupEvents(onPress);
 	}
 
-	// The box is as tall as its content: from its top down to the last button, and the gap the title has above it
-	// below that.
 	private void fitHeight(final GameUI rootFrame, final Viewport uiViewport, final UIFrame lastButtonFrame) {
-		final float top = this.scriptDialogFrame.getFramePointY(FramePoint.TOP);
-		final float titleInset = top - this.scriptDialogTextFrame.getFramePointY(FramePoint.TOP);
-		this.scriptDialogFrame.setHeight((top - lastButtonFrame.getFramePointY(FramePoint.BOTTOM)) + titleInset);
-		this.scriptDialogFrame.positionBounds(rootFrame, uiViewport);
+		fitBox(rootFrame, uiViewport, this.scriptDialogFrame, this.scriptDialogTextFrame, lastButtonFrame);
+	}
+
+	/**
+	 * The box is as tall as its content: from its top down to the last component, and the gap the title has above it
+	 * below that. Every dialog built from the script dialog's frames (a map's, the LAN waiting window) is fitted by
+	 * this one rule, so a box never ends inside its buttons.
+	 */
+	public static void fitBox(final GameUI rootFrame, final Viewport uiViewport, final SimpleFrame box,
+			final StringFrame title, final UIFrame lastComponent) {
+		final float top = box.getFramePointY(FramePoint.TOP);
+		final float titleInset = top - title.getFramePointY(FramePoint.TOP);
+		box.setHeight((top - lastComponent.getFramePointY(FramePoint.BOTTOM)) + titleInset);
+		box.positionBounds(rootFrame, uiViewport);
 	}
 
 	public GlobalScope getGlobalScope() {

@@ -17,6 +17,8 @@ public class Region {
 	private War3ID weatherId;
 	private String ambientId;
 	private final short[] color = new short[4];
+	// Version 7 (the Reforged editor) ends every region with two more ints of unknown meaning, kept as they are.
+	private final int[] v7Fields = new int[2];
 
 	public void load(final LittleEndianDataInputStream stream, final int version) throws IOException {
 		this.left = stream.readFloat();
@@ -28,6 +30,9 @@ public class Region {
 		this.weatherId = ParseUtils.readWar3ID(stream);
 		this.ambientId = ParseUtils.readUntilNull(stream);
 		ParseUtils.readUInt8Array(stream, this.color);
+		if (version >= 7) {
+			ParseUtils.readInt32Array(stream, this.v7Fields);
+		}
 	}
 
 	public void save(final LittleEndianDataOutputStream stream, final int version) throws IOException {
@@ -40,6 +45,9 @@ public class Region {
 		ParseUtils.writeWar3ID(stream, this.weatherId);
 		ParseUtils.writeWithNullTerminator(stream, this.ambientId);
 		ParseUtils.writeUInt8Array(stream, this.color);
+		if (version >= 7) {
+			ParseUtils.writeInt32Array(stream, this.v7Fields);
+		}
 	}
 
 	public float getLeft() {

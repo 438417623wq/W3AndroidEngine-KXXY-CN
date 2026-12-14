@@ -148,9 +148,10 @@ public class EventObjectEmitterObject extends GenericObject implements EmitterOb
 
 		final ModelViewer viewer = model.viewer;
 		final String name = eventObject.getName();
-		final String type = name.substring(0, 3);
+		// Custom maps carry event objects with names shorter than type + key; they match no table row.
+		final String type = name.substring(0, Math.min(name.length(), 3));
 		// The table key is four characters; models number repeated events after it (SNDxDBSP01, FPTxFPR02).
-		final String id = name.substring(4, Math.min(name.length(), 8));
+		final String id = name.length() > 4 ? name.substring(4, Math.min(name.length(), 8)) : "";
 
 		// Same thing
 		if ("FPT".equals(type)) {

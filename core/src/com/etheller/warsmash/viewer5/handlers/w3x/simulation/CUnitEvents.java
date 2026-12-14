@@ -8,9 +8,11 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.hero.CAbi
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityPointTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTargetVisitor;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrder;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderNoTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderTargetPoint;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderTargetWidget;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.JassGameEventsWar3;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.unit.CWidgetEvent;
@@ -64,7 +66,32 @@ final class CUnitEvents {
 		if (eventId == JassGameEventsWar3.EVENT_UNIT_SPELL_CHANNEL) {
 			// A finish that no endcast followed (an instant transformation) must not outlive its cast.
 			self.finishedSpell = null;
+			final COrder cast = self.getCurrentOrder();
+			self.setCastOrderId((cast == null) ? 0 : self.reportedOrderId(cast.getOrderId()));
 		}
+		// Measured on 1.29: the finish and the endcast of a spell that ends by itself still see the spell's order as
+		// the unit's current one; the unit has no order only after them.
+		final int previousOrderId = self.getEventOrderId();
+		if (((eventId == JassGameEventsWar3.EVENT_UNIT_SPELL_FINISH) || (eventId == JassGameEventsWar3.EVENT_UNIT_SPELL_ENDCAST))
+				&& (previousOrderId == 0) && (self.getCastOrderId() != 0)) {
+			final COrder current = self.getCurrentOrder();
+			if ((current == null) || (current.getOrderId() == OrderIds.stop)) {
+				self.setEventOrderId(self.getCastOrderId());
+			}
+		}
+		try {
+			fireSpellEventsOrdered(self, game, eventId, ability, target);
+		}
+		finally {
+			self.setEventOrderId(previousOrderId);
+			if (eventId == JassGameEventsWar3.EVENT_UNIT_SPELL_ENDCAST) {
+				self.setCastOrderId(0);
+			}
+		}
+	}
+
+	private static void fireSpellEventsOrdered(final CUnit self, final CSimulation game,
+			final JassGameEventsWar3 eventId, final CAbility ability, AbilityTarget target) {
 		if (eventId == JassGameEventsWar3.EVENT_UNIT_SPELL_FINISH) {
 			self.finishedSpell = ability;
 			target = null;
@@ -77,11 +104,20 @@ final class CUnitEvents {
 		}
 		if (eventId == JassGameEventsWar3.EVENT_UNIT_SPELL_EFFECT) {
 			game.spellEffectEvent(self, ability);
+		}
+		dispatchSpellEvents(self, game, eventId, ability, target);
+		// Measured on 1.29: the damaged event a spell raises on the unit it takes effect on comes after the triggers of
+		// the spell effect event.
+		if (eventId == JassGameEventsWar3.EVENT_UNIT_SPELL_EFFECT) {
 			final CUnit targetUnit = (target == null) ? null : target.visit(AbilityTargetVisitor.UNIT);
 			if (targetUnit != null) {
 				targetUnit.onSpellEffect(game, self, ability);
 			}
 		}
+	}
+
+	private static void dispatchSpellEvents(final CUnit self, final CSimulation game,
+			final JassGameEventsWar3 eventId, final CAbility ability, final AbilityTarget target) {
 		if (target == null) {
 			fireSpellEventsNoTarget(self, game, eventId, ability);
 		} else {

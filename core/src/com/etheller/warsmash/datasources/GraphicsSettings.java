@@ -409,10 +409,16 @@ public final class GraphicsSettings {
 	/**
 	 * The graphics a game is played with, its models, icons and interface alike; the menu skin has no say in them. A
 	 * campaign mission has those of its campaign version, any other map those the options set for custom games. A map
-	 * made for the Reforged graphics alone is never played in Classic.
+	 * made for the Reforged graphics alone is never played in Classic, and one made for DE alone only in DE.
+	 *
+	 * @param mapGraphics the graphics the map is made for alone, null when it plays in any
 	 */
 	public static GraphicsSet gameGraphics(final DataTable ini, final boolean campaignGame, final boolean reforgedCampaign,
-			final boolean reforgedMap) {
+			final GraphicsSet mapGraphics) {
+		if (mapGraphics == GraphicsSet.DE) {
+			return GraphicsSet.DE;
+		}
+		final boolean reforgedMap = mapGraphics == GraphicsSet.REFORGED;
 		if (campaignGame) {
 			return reforgedCampaign || reforgedMap ? GraphicsSet.REFORGED : GraphicsSet.CLASSIC;
 		}

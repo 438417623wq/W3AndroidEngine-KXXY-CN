@@ -1,5 +1,6 @@
 package com.etheller.warsmash.input.touch;
 
+import com.etheller.warsmash.util.InputLatencyProbe;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.LongSupplier;
@@ -24,6 +25,7 @@ public final class TouchInputRouter {
 	private int arenaBarPointerId = -1;
 	/** The finger the console of the Hero Arena scheme took, -1 for none. */
 	private int arenaHudPointerId = -1;
+	private int itemPickupPointerId = -1;
 	private int arenaBarSlot = -1;
 	private long arenaBarDownMillis;
 	private boolean stickGiven;
@@ -198,6 +200,14 @@ public final class TouchInputRouter {
 				target.touchArenaHud(PointerEvent.Action.CANCEL, pointer, 0, 0, 0);
 			}
 		}
+		if (this.itemPickupPointerId != -1) {
+			final int pointer = this.itemPickupPointerId;
+			this.itemPickupPointerId = -1;
+			final TouchTarget target = currentTarget();
+			if (target != null) {
+				target.touchItemPickup(PointerEvent.Action.CANCEL, pointer, 0, 0);
+			}
+		}
 	}
 
 	/** @param pixels how far from a unit a finger tap still takes it, 0 for only the unit under the finger */
@@ -245,6 +255,9 @@ public final class TouchInputRouter {
 	}
 
 	public void post(final PointerEvent event) {
+		if (InputLatencyProbe.ENABLED) {
+			InputLatencyProbe.input();
+		}
 		this.events.add(event);
 	}
 
@@ -389,6 +402,30 @@ public final class TouchInputRouter {
 	}
 
 	/**
+	 * A finger on the round button above an item on the ground: the press, and the moves and the lift of that finger, are
+	 * the button's. They never reach gesture recognition, so no selection or order comes of them but the pick-up.
+	 */
+	private boolean handleItemPickupPointer(final PointerEvent event, final InputProcessor processor) {
+		final TouchTarget target = TouchTarget.of(processor);
+		if (target == null) {
+			return false;
+		}
+		if (event.pointerId == this.itemPickupPointerId) {
+			if ((event.action == PointerEvent.Action.UP) || (event.action == PointerEvent.Action.CANCEL)) {
+				this.itemPickupPointerId = -1;
+			}
+			target.touchItemPickup(event.action, event.pointerId, event.x, event.y);
+			return true;
+		}
+		if ((event.action == PointerEvent.Action.DOWN) && (this.itemPickupPointerId == -1)
+				&& target.touchItemPickup(PointerEvent.Action.DOWN, event.pointerId, event.x, event.y)) {
+			this.itemPickupPointerId = event.pointerId;
+			return true;
+		}
+		return false;
+	}
+
+	/**
 	 * A finger that lands on the on-screen Shift holds it until it lifts and never reaches gesture recognition, so the
 	 * other fingers keep giving ordinary taps and drags meanwhile.
 	 */
@@ -487,7 +524,8 @@ public final class TouchInputRouter {
 			}
 			break;
 		default:
-			if (handleArenaPointer(event, processor) || handleShiftPointer(event, processor)) {
+			if (handleArenaPointer(event, processor) || handleShiftPointer(event, processor)
+					|| handleItemPickupPointer(event, processor)) {
 				break;
 			}
 			if (this.debugLog && (event.action != PointerEvent.Action.MOVE)) {

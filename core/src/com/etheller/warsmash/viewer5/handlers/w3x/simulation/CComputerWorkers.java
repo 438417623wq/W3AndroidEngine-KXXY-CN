@@ -40,7 +40,7 @@ public final class CComputerWorkers {
 		final CAbilityHarvest harvest = unit.getFirstAbilityOfType(CAbilityHarvest.class);
 		if ((harvest != null) && (harvest.getGoldCapacity() > 0)) {
 			// Units made during map initialization are not in the simulation's list yet.
-			final List<CUnit> units = simulation.getUnitsIncludingNew();
+			final List<CUnit> units = simulation.viewUnitsIncludingNew();
 			final CUnit mine = findMine(simulation, units, unit, player);
 			if ((mine != null) && canReach(simulation, unit, mine.getX(), mine.getY(), MINE_REACH)) {
 				unit.order(simulation, OrderIds.harvest, mine);
@@ -141,12 +141,11 @@ public final class CComputerWorkers {
 		CDestructable nearest = null;
 		double nearestDistance = Double.MAX_VALUE;
 		for (final CDestructable tree : simulation.getDestructables()) {
-			if (!tree.isDead() && tree.canBeTargetedBy(simulation, worker, CAbilityWispHarvest.TREE_ALIVE_TYPE_ONLY)) {
-				final double distance = tree.distanceSquaredNoCollision(worker);
-				if (distance < nearestDistance) {
-					nearestDistance = distance;
-					nearest = tree;
-				}
+			final double distance = tree.distanceSquaredNoCollision(worker);
+			if ((distance < nearestDistance) && !tree.isDead()
+					&& tree.canBeTargetedBy(simulation, worker, CAbilityWispHarvest.TREE_ALIVE_TYPE_ONLY)) {
+				nearestDistance = distance;
+				nearest = tree;
 			}
 		}
 		return nearest;

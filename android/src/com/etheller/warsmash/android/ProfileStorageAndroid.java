@@ -215,11 +215,18 @@ final class ProfileStorageAndroid {
 		}
 	}
 
+	/** The keys and the layout file that sits beside them. */
 	private static boolean copyKeys(final File from, final File to, final File conflicts) {
-		final ProfileStorage.Result result = ProfileStorage.copyOne(from, to, new File(
-				new File(conflicts, new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date())),
-				CustomKeys.FILE));
-		Log.i(TAG, CustomKeys.FILE + " " + from + " -> " + to + ": copied " + result.copied + ", same "
+		final File apart = new File(conflicts, new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date()));
+		boolean ok = copyOneLogged(from, to, new File(apart, CustomKeys.FILE));
+		ok &= copyOneLogged(CustomKeys.layoutFile(from), CustomKeys.layoutFile(to),
+				new File(apart, CustomKeys.LAYOUT_FILE));
+		return ok;
+	}
+
+	private static boolean copyOneLogged(final File from, final File to, final File conflict) {
+		final ProfileStorage.Result result = ProfileStorage.copyOne(from, to, conflict);
+		Log.i(TAG, from.getName() + " " + from + " -> " + to + ": copied " + result.copied + ", same "
 				+ result.skipped + ", kept apart " + result.conflicts + ", failed " + result.failed.size());
 		return result.ok();
 	}

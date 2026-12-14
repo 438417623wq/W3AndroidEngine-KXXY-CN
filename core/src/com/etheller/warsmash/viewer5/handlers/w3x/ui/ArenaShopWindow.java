@@ -21,6 +21,7 @@ import com.etheller.warsmash.parsers.fdf.datamodel.BackdropCornerFlags;
 import com.etheller.warsmash.parsers.fdf.datamodel.FrameDefinition;
 import com.etheller.warsmash.parsers.fdf.datamodel.Vector4Definition;
 import com.etheller.warsmash.parsers.fdf.frames.BackdropFrame;
+import com.etheller.warsmash.util.LineBreaks;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.AbilityDataUI;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.AbilityUI;
@@ -254,6 +255,43 @@ final class ArenaShopWindow implements Disposable {
 
 	boolean isOpen() {
 		return (this.mode != Mode.NONE) && (this.layout != null);
+	}
+
+	/**
+	 * Whether drawing the window reads the simulation this frame: while it is open (its wares and stock), and on the
+	 * frame the selection or the command card changed (what the window offers is looked up again).
+	 */
+	boolean needsSimulation() {
+		if (this.layout == null) {
+			return false;
+		}
+		final CUnit unit = selectedUnit();
+		if (unit != this.building) {
+			return true;
+		}
+		if ((unit != null) && (unit != this.closedFor) && (this.builtCardVersion != this.hud.cardVersion())) {
+			if (!this.hud.shownIsOwnOrDead(unit.getHandleId())) {
+				return true;
+			}
+			// The player's own units show their commands on the round buttons: there is no window to look up.
+			this.builtCardVersion = this.hud.cardVersion();
+			this.mode = Mode.NONE;
+			return false;
+		}
+		return isOpen() && (this.mode == Mode.SHOP) && (this.ownedSignature != this.hud.buyerItems());
+	}
+
+	/** A number that changes whenever the items the hero carries do; what {@link #updateOwned} checks against. */
+	static long itemSignature(final CUnit hero) {
+		final CAbilityInventory inventory = hero == null ? null : hero.getInventoryData();
+		long signature = 17;
+		if (inventory != null) {
+			for (int i = 0; i < inventory.getItemCapacity(); i++) {
+				final CItem item = inventory.getItemInSlot(i);
+				signature = (signature * 31) + (item == null ? 0 : item.getHandleId());
+			}
+		}
+		return signature;
 	}
 
 	/** On a phone the window takes the whole screen and the console under it waits. */
@@ -544,8 +582,25 @@ final class ArenaShopWindow implements Disposable {
 		final int player = this.ui.localPlayer.getId();
 		final AbilityDataUI dataUI = this.ui.war3MapViewer.getAbilityDataUI();
 		int firstOfClicked = -1;
-		for (final CUnit unit : game.getUnits()) {
-			if ((unit != clicked) && !sellsToPlayer(game, unit, player)) {
+		final List<String> forces = this.ui.war3MapViewer.forceNames();
+		// A map that names its taverns after its sides (DotA's Sentinel and Scourge) sells each side its own heroes:
+		// the list is the player's side, or the clicked tavern's side when no tavern of the player's is there.
+		int shownSide = this.ui.war3MapViewer.forceOfPlayer(player);
+		if (shownSide >= 0) {
+			boolean own = false;
+			for (final CUnit unit : heroSellers(game)) {
+				if ((sideOf(forces, unit) == shownSide) && sellsToPlayer(game, unit, player)) {
+					own = true;
+					break;
+				}
+			}
+			if (!own) {
+				shownSide = sideOf(forces, clicked);
+			}
+		}
+		for (final CUnit unit : heroSellers(game)) {
+			if (((unit != clicked) && !sellsToPlayer(game, unit, player))
+					|| ((shownSide >= 0) && (sideOf(forces, unit) >= 0) && (sideOf(forces, unit) != shownSide))) {
 				continue;
 			}
 			final CAbilitySellUnits sell = heroSeller(game, unit);
@@ -608,6 +663,9 @@ final class ArenaShopWindow implements Disposable {
 				? this.ui.rootFrame.smashString("SMASH_HERO_ARENA_TAVERNS", "Taverns (%d)").replace("%d",
 						Integer.toString(this.tavernCount))
 				: clicked.getUnitType().getName();
+		if ((shownSide >= 0) && (this.tavernCount > 1)) {
+			this.title = forces.get(shownSide) + " - " + this.title;
+		}
 		this.listScroll = Math.min(this.listScroll, maxScroll());
 		if (this.selected < 0) {
 			this.selected = firstOfClicked >= 0 ? firstOfClicked : (this.entryCount > 0 ? 0 : -1);
@@ -626,7 +684,56 @@ final class ArenaShopWindow implements Disposable {
 		}
 	}
 
+	/** The force of the map whose name the building's name holds, -1 when none or several do. */
+	static int sideOf(final List<String> forces, final CUnit building) {
+		return sideOfName(forces, building.getUnitType().getName());
+	}
+
+	static int sideOfName(final List<String> forces, final String name) {
+		if (name == null) {
+			return -1;
+		}
+		final String lower = name.toLowerCase(Locale.ROOT);
+		int found = -1;
+		for (int i = 0; i < forces.size(); i++) {
+			String force = forces.get(i).toLowerCase(Locale.ROOT);
+			if (force.startsWith("the ")) {
+				force = force.substring(4);
+			}
+			if (!force.isEmpty() && lower.contains(force)) {
+				if (found >= 0) {
+					return -1;
+				}
+				found = i;
+			}
+		}
+		return found;
+	}
+
 	/** The building's sell ability when it sells heroes, else null. */
+	private final List<CUnit> heroSellers = new ArrayList<>();
+	private int heroSellersCreation = -1;
+	private int heroSellersUnits = -1;
+
+	/**
+	 * The units that sell heroes, looked for among all the units only when units were made or lost since: the list of
+	 * a tavern window is built each time the card of the tavern changes, and most of a map's units sell nothing.
+	 */
+	private List<CUnit> heroSellers(final CSimulation game) {
+		final List<CUnit> units = game.getUnits();
+		if ((this.heroSellersCreation != game.getUnitCreationCount()) || (this.heroSellersUnits != units.size())) {
+			this.heroSellersCreation = game.getUnitCreationCount();
+			this.heroSellersUnits = units.size();
+			this.heroSellers.clear();
+			for (final CUnit unit : units) {
+				if (heroSeller(game, unit) != null) {
+					this.heroSellers.add(unit);
+				}
+			}
+		}
+		return this.heroSellers;
+	}
+
 	private static CAbilitySellUnits heroSeller(final CSimulation game, final CUnit unit) {
 		for (final CAbility ability : unit.getAbilities()) {
 			if (ability instanceof CAbilitySellUnits) {
@@ -833,7 +940,7 @@ final class ArenaShopWindow implements Disposable {
 		if (entry.icon.getNumberOverlay() == 0) {
 			return this.noStockText;
 		}
-		if (this.ui.localPlayer.getGold() < this.buyGold) {
+		if (this.hud.gold() < this.buyGold) {
 			return this.noGoldText;
 		}
 		return null;
@@ -953,13 +1060,7 @@ final class ArenaShopWindow implements Disposable {
 	private void updateOwned() {
 		final CUnit hero = this.ui.arenaHudBuyer();
 		final CAbilityInventory inventory = hero == null ? null : hero.getInventoryData();
-		long signature = 17;
-		if (inventory != null) {
-			for (int i = 0; i < inventory.getItemCapacity(); i++) {
-				final CItem item = inventory.getItemInSlot(i);
-				signature = (signature * 31) + (item == null ? 0 : item.getHandleId());
-			}
-		}
+		final long signature = itemSignature(hero);
 		if (signature == this.ownedSignature) {
 			return;
 		}
@@ -999,16 +1100,20 @@ final class ArenaShopWindow implements Disposable {
 
 	// ---- drawing
 
-	void render(final SpriteBatch batch, final long now) {
+	/** Follows the selection and the hero's items; reads the simulation, so it runs while it is held. */
+	void refresh() {
 		if (this.layout == null) {
 			return;
 		}
 		follow();
-		if (!isOpen()) {
-			return;
-		}
-		if (this.mode == Mode.SHOP) {
+		if (isOpen() && (this.mode == Mode.SHOP)) {
 			updateOwned();
+		}
+	}
+
+	void render(final SpriteBatch batch, final long now) {
+		if ((this.layout == null) || !isOpen()) {
+			return;
 		}
 		final float[] w = this.window;
 		if (isModal()) {
@@ -1467,8 +1572,8 @@ final class ArenaShopWindow implements Disposable {
 			final float textTop = y - dp(6);
 			final float textBottom = abilitiesBottom + abilitySize + dp(8);
 			if (textTop > textBottom) {
-				this.glyphs.setText(font, ArenaRecipes.plain(this.gives.get(0)), Color.WHITE, this.hud.worldW(width),
-						Align.left, true);
+				LineBreaks.setWrapped(this.glyphs, font, ArenaRecipes.plain(this.gives.get(0)), Color.WHITE,
+						this.hud.worldW(width), Align.left);
 				if (this.glyphs.height <= this.hud.worldH(textTop - textBottom)) {
 					font.draw(batch, this.glyphs, this.hud.worldX(left), this.hud.worldY(textTop));
 				}

@@ -160,8 +160,6 @@
     <string name="data_folder_import_language">%1$s · lingua %2$s · %3$s file · %4$s</string>
     <string name="options_files_unreadable">%1$s · %2$d non leggibili</string>
     <string name="shortcut_game_data">Dati di gioco</string>
-    <string name="launcher_preparing">Preparazione</string>
-    <string name="launcher_art">Grafica del launcher · %1$d / %2$d</string>
     <string name="launcher_reading">Lettura dei dati di gioco…</string>
     <string name="launcher_failed">Impossibile preparare la grafica del launcher: %1$s</string>
     <string name="launcher_other_source">Scegli un\'altra fonte</string>
@@ -470,6 +468,7 @@ Android non installerà la release sopra questa copia, perché è firmata con un
     <string name="map_issue_no_single_player">Questa mappa non supporta la modalità giocatore singolo.</string>
     <string name="map_issue_old_script">Questa mappa usa trucchi di script delle vecchie versioni di Warcraft III (1.26-1.28) e non può essere eseguita.</string>
     <string name="map_issue_newer_data">Questa mappa richiede dati di gioco più recenti: il suo script chiama funzioni che questi file non hanno.</string>
+    <string name="map_issue_needs_de">Questa mappa è fatta solo per la grafica DE e i dati di gioco non contengono la grafica DE.</string>
     <string name="map_tag_lua">Script Lua</string>
     <string name="map_tag_no_script">Nessuno script</string>
     <string name="map_tag_protected">Protetta</string>
@@ -478,6 +477,7 @@ Android non installerà la release sopra questa copia, perché è firmata con un
     <string name="map_tag_no_single_player">Solo multigiocatore</string>
     <string name="map_tag_old_script">Script vecchio</string>
     <string name="map_tag_newer_data">Dati nuovi</string>
+    <string name="map_tag_needs_de">Solo DE</string>
     <string name="game_cannot_load">Impossibile caricare questa partita</string>
     <string name="game_delete_save">Eliminare la partita salvata \'%1$s\'?</string>
     <string name="game_import_map">Importa mappa…</string>
@@ -499,6 +499,7 @@ Android non installerà la release sopra questa copia, perché è firmata con un
     <string name="game_delete_imported_done">%1$d mappe importate sono state eliminate.</string>
     <string name="game_map_problem_unreadable">File di mappa non valido</string>
     <string name="game_map_problem_information">Informazioni sulla mappa mancanti</string>
+    <string name="game_map_folder_up">Livello superiore</string>
     <string name="game_save_damaged">La partita salvata è danneggiata.</string>
     <string name="game_save_other_version">Salvata da un\'altra versione del motore.</string>
     <string name="game_save_other_scripts">Salvata con altri script della mappa.</string>
@@ -859,11 +860,8 @@ Android non installerà la release sopra questa copia, perché è firmata con un
     <string name="import_fail_io">La creazione si è fermata per un errore.</string>
     <string name="import_seconds">%1$d s</string>
     <string name="import_minutes">%1$d min</string>
-    <string name="setup_found_title">Warcraft III trovato</string>
     <string name="setup_looking">Controllo del tuo Warcraft III…</string>
     <string name="setup_searching_line">Searching this device</string>
-    <string name="setup_checking_title">Verifica del tuo Warcraft III…</string>
-    <string name="setup_checking_line">Non viene copiato nulla.</string>
     <string name="setup_title">Configurazione di Warcraft III</string>
     <string name="setup_step_looking">Ricerca di Warcraft III</string>
     <string name="setup_step_check">Controllo dei file di gioco</string>

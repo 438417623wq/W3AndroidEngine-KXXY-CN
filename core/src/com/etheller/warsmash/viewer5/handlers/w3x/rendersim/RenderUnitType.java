@@ -88,6 +88,12 @@ public class RenderUnitType implements RenderWidgetType {
 		return this.model;
 	}
 
+	/** Whether the model is loaded and built, so that a unit made now shows it at once. */
+	boolean isModelReady() {
+		final MdxModel model = this.model;
+		return (model != null) && !model.isPending();
+	}
+
 	private static void claim(final MdxModel model) {
 		if ((model != null) && !"".equals(model.fetchUrl)) {
 			model.claim();
@@ -124,6 +130,14 @@ public class RenderUnitType implements RenderWidgetType {
 			this.portraitLoaded = false;
 		}
 		return model.release() ? model : null;
+	}
+
+	/** Has the models a unit is shown with built before the other pending ones: a unit of the type was just made. */
+	public void prioritizeModels() {
+		getModel().setUrgent(true);
+		if (this.specialArtModel != null) {
+			this.specialArtModel.setUrgent(true);
+		}
 	}
 
 	/** Made when first asked for: most types are never selected, and their portraits would be read for nothing. */

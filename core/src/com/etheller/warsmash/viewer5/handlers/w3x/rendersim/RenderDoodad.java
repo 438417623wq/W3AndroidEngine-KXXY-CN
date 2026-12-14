@@ -380,6 +380,20 @@ public class RenderDoodad {
 		applyFogAnimation();
 	}
 
+	/**
+	 * The same from a copy of the fog of war cells, so that the render side never reads the game's fog.
+	 *
+	 * @param states the cells of the fog of war, rows of fogWidth
+	 * @param stateByCell the fog state each cell value stands for
+	 */
+	public void updateFog(final byte[] states, final int fogWidth, final PathingGrid pathingGrid,
+			final CFogState[] stateByCell) {
+		final int index = (pathingGrid.getFogOfWarIndexY(this.y) * fogWidth) + pathingGrid.getFogOfWarIndexX(this.x);
+		this.fogState = ((index >= 0) && (index < states.length)) ? stateByCell[states[index] & 0xFF]
+				: CFogState.VISIBLE;
+		applyFogAnimation();
+	}
+
 	public float[] getVertexColor() {
 		return ((MdxComplexInstance) this.instance).vertexColor;
 	}

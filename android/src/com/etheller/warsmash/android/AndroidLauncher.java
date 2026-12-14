@@ -54,6 +54,7 @@ import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.GdxRuntimeException;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadMode;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderUnitTypeData;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CCampaignProgress;
 import com.etheller.warsmash.WarsmashGdxMapScreen;
@@ -82,7 +83,9 @@ import com.etheller.warsmash.movie.Movies;
 import com.etheller.warsmash.units.Element;
 import com.etheller.warsmash.units.DataTable;
 import com.etheller.warsmash.datasources.IndependentStream;
+import com.etheller.warsmash.util.DebugPaths;
 import com.etheller.warsmash.util.DataSourceFileHandle;
+import com.etheller.warsmash.util.InputLatencyProbe;
 import com.etheller.warsmash.util.DisplayRateHint;
 import com.etheller.warsmash.util.StringBundle;
 import com.etheller.warsmash.util.WarsmashConstants;
@@ -129,6 +132,11 @@ public class AndroidLauncher extends AndroidApplication {
 	static final String EXTRA_TEST_PROFILE = "testprofile";
 	/** Memory tier a run started with a map plays as ("low", "medium", "high"), like the desktop -Dwarsmash.memtier. */
 	static final String EXTRA_MEMORY_TIER = "memtier";
+	static final String EXTRA_SIM_THREAD = "simthread";
+	/** Test runs: any value turns the pathing profile on ("coarse" for the cheap clock), reports in the files folder. */
+	static final String EXTRA_PATH_PROFILE = "pathprof";
+	/** Test runs: any value turns the script profile on, report in the files folder. */
+	static final String EXTRA_JASS_PROFILE = "jassprofile";
 	private AndroidPointerSource pointerSource;
 	private AndroidMouseCapture mouseCapture;
 	/** Started by the launcher: the game begins at once and the launcher comes back when it ends. */
@@ -323,6 +331,9 @@ public class AndroidLauncher extends AndroidApplication {
 		final boolean testBuild = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
 		LanProperties.apply(this.fromLauncher || !testBuild ? null : warsmashIni.get("Emulator"));
 		CCampaignProgress.setAllMissionsOpen(testBuild);
+		if (testBuild) {
+			DebugPaths.makeAvailable();
+		}
 		// The process outlives the run, so a later game must not inherit a test run's tier.
 		final String memoryTier = this.fromLauncher || !testBuild ? null : getIntent().getStringExtra(EXTRA_MEMORY_TIER);
 		if (memoryTier != null) {
@@ -330,6 +341,24 @@ public class AndroidLauncher extends AndroidApplication {
 		}
 		else {
 			System.clearProperty(GraphicsSettings.MEMORY_TIER_PROPERTY);
+		}
+		// Same for the simulation scheduling (off / serial / on): a test run names it, every other game takes the default,
+		// the simulation thread, unless the system property says otherwise.
+		final String simThread = this.fromLauncher || !testBuild ? null : getIntent().getStringExtra(EXTRA_SIM_THREAD);
+		SimThreadMode.set(SimThreadMode.parse(simThread != null ? simThread : System.getProperty(SimThreadMode.PROPERTY, "on")));
+		// The profilers read their switches when first used, so a test run turns them on here: the reports go to the
+		// app's files folder (pathprof.g<N>.txt, jassprofile.txt).
+		if (!this.fromLauncher && testBuild) {
+			final String pathProfile = getIntent().getStringExtra(EXTRA_PATH_PROFILE);
+			if (pathProfile != null) {
+				System.setProperty("warsmash.pathprof", new File(getFilesDir(), "pathprof").getPath());
+				if ("coarse".equals(pathProfile)) {
+					System.setProperty("warsmash.pathprof.mode", "coarse");
+				}
+			}
+			if (getIntent().getStringExtra(EXTRA_JASS_PROFILE) != null) {
+				System.setProperty("warsmash.jassprofile", new File(getFilesDir(), "jassprofile.txt").getPath());
+			}
 		}
 		GraphicsSettings.applyDefaultTextureSize(warsmashIni, defaultTextureSize(this));
 		GraphicsSettings.setDeviceMemoryMb(totalMemoryMb(this));
@@ -360,15 +389,21 @@ public class AndroidLauncher extends AndroidApplication {
 		config.useGL30 = true;
 		config.useImmersiveMode = true;
 		final String fileToLoad = getIntent().getStringExtra(EXTRA_LOAD_FILE);
-		final String seed = getIntent().getStringExtra(EXTRA_SEED);
+		// Only a test build takes a seed or the model switch from the intent; the process outlives the run, so a later
+		// game must not inherit them.
+		final String seed = this.fromLauncher || !testBuild ? null : getIntent().getStringExtra(EXTRA_SEED);
 		if (seed != null) {
 			System.setProperty("warsmash.seed", seed);
 		}
+		else {
+			System.clearProperty("warsmash.seed");
+		}
+		InputLatencyProbe.setEnabled(!this.fromLauncher && testBuild && getIntent().getBooleanExtra("inputlatency", false));
 		// A map started from outside the launcher (automated runs) may name its own profile, as the desktop
 		// -Dwarsmash.profile does, so its saves and caches stay out of the player's. The process outlives the run, so
 		// a later game must not inherit it.
 		// Automated runs may keep the models of unit types that are no longer shown, to measure what letting them go saves.
-		if (getIntent().getBooleanExtra("keepmodels", false)) {
+		if (!this.fromLauncher && testBuild && getIntent().getBooleanExtra("keepmodels", false)) {
 			System.setProperty(RenderUnitTypeData.KEEP_MODELS_PROPERTY, "true");
 		}
 		else {

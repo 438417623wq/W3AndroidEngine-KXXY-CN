@@ -50,6 +50,8 @@ public class ABLocalStoreKeys {
 	public static final String INTERRUPTED = "_interrupted#";
 	public static final String PERIODICNEXTTICK = "_periodicNextTick#";
 	public static final String PREVENTENDEVENTS = "_preventEndEvents#";
+	/** Set by a transformation whose spell events are only the start ones: no finish, and only an effect on the way back. */
+	public static final String QUIET_TRANSFORM_EVENTS = "_quietTransformEvents";
 
 	public static final String CANTUSEREASON = "_cantUseReason";
 

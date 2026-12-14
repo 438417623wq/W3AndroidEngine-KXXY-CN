@@ -160,8 +160,6 @@
     <string name="data_folder_import_language">%1$s · %2$s 언어 · 파일 %3$s개 · %4$s</string>
     <string name="options_files_unreadable">%1$s · %2$d개 읽을 수 없음</string>
     <string name="shortcut_game_data">게임 데이터</string>
-    <string name="launcher_preparing">준비 중</string>
-    <string name="launcher_art">런처 이미지 · %1$d / %2$d</string>
     <string name="launcher_reading">게임 데이터 읽는 중…</string>
     <string name="launcher_failed">런처 이미지를 준비하지 못했습니다: %1$s</string>
     <string name="launcher_other_source">다른 소스 선택</string>
@@ -470,6 +468,7 @@
     <string name="map_issue_no_single_player">이 지도는 싱글 플레이를 지원하지 않습니다.</string>
     <string name="map_issue_old_script">이 지도는 이전 워크래프트 III 버전(1.26-1.28)의 스크립트 기법을 사용하여 실행할 수 없습니다.</string>
     <string name="map_issue_newer_data">이 지도는 더 최신 게임 데이터가 필요합니다. 스크립트가 이 게임 파일에 없는 함수를 호출합니다.</string>
+    <string name="map_issue_needs_de">이 맵은 DE 그래픽 전용이며, 게임 데이터에 DE 그래픽이 없습니다.</string>
     <string name="map_tag_lua">Lua 스크립트</string>
     <string name="map_tag_no_script">스크립트 없음</string>
     <string name="map_tag_protected">보호됨</string>
@@ -478,6 +477,7 @@
     <string name="map_tag_no_single_player">멀티플레이 전용</string>
     <string name="map_tag_old_script">구버전 스크립트</string>
     <string name="map_tag_newer_data">새 데이터 필요</string>
+    <string name="map_tag_needs_de">DE 전용</string>
     <string name="game_cannot_load">이 게임을 불러올 수 없습니다</string>
     <string name="game_delete_save">저장된 게임 \'%1$s\'을(를) 삭제할까요?</string>
     <string name="game_import_map">지도 가져오기…</string>
@@ -499,6 +499,7 @@
     <string name="game_delete_imported_done">가져온 지도 %1$d개를 삭제했습니다.</string>
     <string name="game_map_problem_unreadable">올바른 지도 파일이 아님</string>
     <string name="game_map_problem_information">지도 정보 없음</string>
+    <string name="game_map_folder_up">상위 폴더</string>
     <string name="game_save_damaged">저장된 게임이 손상되었습니다.</string>
     <string name="game_save_other_version">다른 엔진 버전에서 저장됨.</string>
     <string name="game_save_other_scripts">다른 지도 스크립트로 저장됨.</string>
@@ -859,11 +860,8 @@
     <string name="import_fail_io">오류로 작업이 중단되었습니다.</string>
     <string name="import_seconds">%1$d초</string>
     <string name="import_minutes">%1$d분</string>
-    <string name="setup_found_title">워크래프트 III를 찾았습니다</string>
     <string name="setup_looking">워크래프트 III를 확인하는 중…</string>
     <string name="setup_searching_line">Searching this device</string>
-    <string name="setup_checking_title">워크래프트 III를 점검하는 중…</string>
-    <string name="setup_checking_line">복사되는 것은 없습니다.</string>
     <string name="setup_title">워크래프트 III 설정 중</string>
     <string name="setup_step_looking">워크래프트 III 찾는 중</string>
     <string name="setup_step_check">게임 파일 확인 중</string>

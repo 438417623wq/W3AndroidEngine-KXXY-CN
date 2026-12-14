@@ -1,7 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.ui.replay;
 
 import java.util.ArrayList;
-import java.util.IdentityHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -38,6 +38,10 @@ import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.camera.GameCameraManager;
 import com.etheller.warsmash.viewer5.handlers.w3x.replay.ReplayPlayback;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.PresentationClock;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimFrame;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.UiFrameState;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.UnitFrameState;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CMapControl;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
@@ -87,7 +91,9 @@ public final class ReplayPanel implements CommandCardCommandListener {
 	private static final String PHONE_PROPERTY = "warsmash.replay.phone";
 	private static final float PHONE_ROW = 0.034f;
 	private static final float PHONE_PAD = 0.004f;
-	private static final float PHONE_WIDTH = 0.5f;
+	/** The border's thickness: nothing is placed closer to the frame's edge than this. */
+	private static final float PHONE_INSET = 0.02f;
+	private static final float PHONE_MAX_WIDTH = 0.78f;
 	private static final float PHONE_TOP = 0.034f;
 	/** A step is never sought to the very end, which would end the replay under the finger. */
 	private static final int SEEK_END_MARGIN = 20;
@@ -120,12 +126,14 @@ public final class ReplayPanel implements CommandCardCommandListener {
 	private Texture expandTexture;
 	private boolean collapsed;
 	private float laidOutWidth = -1;
+	private float panelWidth;
+	private float panelHeight;
 	private int speedIndex = NORMAL_SPEED;
 	private boolean paused;
 	private boolean seeking;
 	private int shownSecond = -1;
 	private float autoCameraTime;
-	private final Map<CUnit, Float> lastLife = new IdentityHashMap<>();
+	private final Map<Integer, Float> lastLife = new HashMap<>();
 
 	/**
 	 * @param commandCard   the command card's buttons: the panel covers the card, its buttons take the bottom row's
@@ -326,25 +334,56 @@ public final class ReplayPanel implements CommandCardCommandListener {
 
 	/**
 	 * The phone's layout: two rows under the top of the screen, Vision and the two switches over the four buttons and
-	 * the time bar, in a frame the first button folds away.
+	 * the time bar, in a frame the first button folds away. One grid holds both rows: they start at the same inner
+	 * left edge, the switches and the time bar end at the same inner right edge, and the frame is as wide as the
+	 * wider row needs (the texts' own widths, so a longer name or a translation widens it) and as tall as the two
+	 * rows with the border's inset around them.
 	 */
 	private void layoutPhone(final boolean touch) {
 		final float row = GameUI.convertY(this.uiViewport, PHONE_ROW);
 		final float pad = GameUI.convertX(this.uiViewport, PHONE_PAD);
+		final float insetX = GameUI.convertX(this.uiViewport, PHONE_INSET);
+		final float insetY = GameUI.convertY(this.uiViewport, PHONE_INSET);
+		final float box = GameUI.convertY(this.uiViewport, 0.022f);
 		hide("SimpleReplayPanelBackdrop");
 		hide("ReplayVisionLabel");
 		hide("ReplaySpeedAtLabel");
 		hide("ReplaySpeedLabel");
+
+		// What the rows need, from the texts as they are drawn.
+		final float fogWidth = textWidth("ReplayFogString");
+		final float cameraWidth = textWidth("ReplayCameraString");
+		float nameWidth = 0;
+		for (final String name : this.visionNames) {
+			this.rootFrame.setText(this.visionTitle, name);
+			nameWidth = Math.max(nameWidth, this.visionTitle.getPredictedViewportWidth());
+		}
+		final float elapsedWidth = measure(this.elapsedTime, this.totalText + " / " + this.totalText);
+		final float speedWidth = measure(this.speedMultiplier, "16X");
+		final float textPad = GameUI.convertX(this.uiViewport, 0.005f);
+		final float maxInner = GameUI.convertX(this.uiViewport, PHONE_MAX_WIDTH) - (2 * insetX);
+		final float switches = (box + pad + fogWidth) + (2 * pad) + (box + pad + cameraWidth);
+		final float menuMin = GameUI.convertX(this.uiViewport, 0.11f);
+		final float menuWanted = Math.max(menuMin, nameWidth + GameUI.convertX(this.uiViewport, 0.045f));
+		final float rowOne = row + pad + menuWanted + pad + switches;
+		final float buttonsWidth = (this.buttons.length * (row + pad));
+		final float barMin = elapsedWidth + speedWidth + (3 * textPad);
+		final float inner = Math.min(maxInner, Math.max(rowOne, buttonsWidth + barMin));
+		final float menuWidth = Math.max(menuMin, Math.min(menuWanted, inner - row - pad - pad - switches));
+		this.panelWidth = inner + (2 * insetX);
+		this.panelHeight = (2 * insetY) + (2 * row) + pad;
+
 		final UIFrame backdrop = this.rootFrame.createFrame("EscMenuBackdrop", this.content, 0, 0);
 		if (backdrop != null) {
 			this.content.add(0, backdrop);
 			backdrop.setSetAllPoints(true);
-			backdrop.setWidth(GameUI.convertX(this.uiViewport, PHONE_WIDTH));
-			backdrop.setHeight(GameUI.convertY(this.uiViewport, (3 * PHONE_PAD) + (2 * PHONE_ROW)));
+			backdrop.setWidth(this.panelWidth);
+			backdrop.setHeight(this.panelHeight);
 		}
-		final float rowOneY = -GameUI.convertY(this.uiViewport, PHONE_PAD + (PHONE_ROW / 2));
-		final float rowTwoY = -GameUI.convertY(this.uiViewport, (2 * PHONE_PAD) + (1.5f * PHONE_ROW));
-		float x = GameUI.convertX(this.uiViewport, PHONE_PAD);
+		final float rowOneY = -(insetY + (row / 2));
+		final float rowTwoY = -(insetY + row + pad + (row / 2));
+		final float right = insetX + inner;
+		float x = insetX;
 
 		this.collapseTexture = reforgedArt(COLLAPSE_ART);
 		this.expandTexture = reforgedArt(EXPAND_ART);
@@ -353,41 +392,52 @@ public final class ReplayPanel implements CommandCardCommandListener {
 		place(this.collapseButton, x, rowOneY);
 		x += row + pad;
 
-		final float menuWidth = GameUI.convertX(this.uiViewport, 0.19f);
 		this.visionMenu.clearFramePointAssignments();
 		this.visionMenu.setWidth(menuWidth);
 		this.visionMenu.setHeight(GameUI.convertY(this.uiViewport, 0.028f));
 		place(this.visionMenu, x, rowOneY);
-		x += menuWidth + pad;
 
-		final float box = GameUI.convertY(this.uiViewport, 0.022f);
-		x = phoneSwitch(this.fogCheckBox, "ReplayFogString", x, rowOneY, box, pad);
-		phoneSwitch(this.cameraCheckBox, "ReplayCameraString", x, rowOneY, box, pad);
+		// The switches end at the inner right edge, where the time bar ends.
+		final float cameraX = right - (box + pad + cameraWidth);
+		final float fogX = cameraX - (2 * pad) - (box + pad + fogWidth);
+		phoneSwitch(this.fogCheckBox, "ReplayFogString", fogX, rowOneY, box, pad);
+		phoneSwitch(this.cameraCheckBox, "ReplayCameraString", cameraX, rowOneY, box, pad);
 
-		x = GameUI.convertX(this.uiViewport, PHONE_PAD);
+		x = insetX;
 		for (final CommandCardIcon button : this.buttons) {
 			button.clearFramePointAssignments();
 			place(button, x, rowTwoY);
 			x += row + pad;
 		}
-		final float width = GameUI.convertX(this.uiViewport, PHONE_WIDTH);
 		this.statusBar.clearFramePointAssignments();
-		this.statusBar.setWidth(width - x - pad);
+		this.statusBar.setWidth(right - x);
 		this.statusBar.setHeight(GameUI.convertY(this.uiViewport, 0.02f));
 		place(this.statusBar, x, rowTwoY);
 		final AbstractRenderableFrame elapsed = (AbstractRenderableFrame) this.elapsedTime;
 		elapsed.clearFramePointAssignments();
-		elapsed.addSetPoint(
-				new SetPoint(FramePoint.LEFT, this.statusBar, FramePoint.LEFT, GameUI.convertX(this.uiViewport, 0.005f), 0));
+		elapsed.addSetPoint(new SetPoint(FramePoint.LEFT, this.statusBar, FramePoint.LEFT, textPad, 0));
 		final AbstractRenderableFrame speed = (AbstractRenderableFrame) this.speedMultiplier;
 		speed.clearFramePointAssignments();
-		speed.addSetPoint(new SetPoint(FramePoint.RIGHT, this.statusBar, FramePoint.RIGHT,
-				-GameUI.convertX(this.uiViewport, 0.005f), 0));
+		speed.addSetPoint(new SetPoint(FramePoint.RIGHT, this.statusBar, FramePoint.RIGHT, -textPad, 0));
 		this.speedLabel.setVisible(false);
 
-		this.holder.setWidth(width);
-		this.holder.setHeight(GameUI.convertY(this.uiViewport, (3 * PHONE_PAD) + (2 * PHONE_ROW)));
+		this.holder.setWidth(this.panelWidth);
+		this.holder.setHeight(this.panelHeight);
 		anchorPhone();
+	}
+
+	/** The width a text frame's text takes as it is drawn. */
+	private float textWidth(final String frameName) {
+		final StringFrame frame = (StringFrame) this.rootFrame.getFrameByName(frameName, 0);
+		return frame == null ? 0 : measure(frame, frame.getText());
+	}
+
+	private float measure(final StringFrame frame, final String text) {
+		final String before = frame.getText();
+		this.rootFrame.setText(frame, text);
+		final float width = frame.getPredictedViewportWidth();
+		this.rootFrame.setText(frame, before == null ? "" : before);
+		return width;
 	}
 
 	private float phoneSwitch(final SimpleCheckBoxFrame checkBox, final String labelName, final float x,
@@ -399,7 +449,7 @@ public final class ReplayPanel implements CommandCardCommandListener {
 		final AbstractRenderableFrame label = (AbstractRenderableFrame) this.rootFrame.getFrameByName(labelName, 0);
 		label.clearFramePointAssignments();
 		label.addSetPoint(new SetPoint(FramePoint.LEFT, checkBox, FramePoint.RIGHT, pad, 0));
-		return x + box + pad + GameUI.convertX(this.uiViewport, 0.07f);
+		return x + box + pad;
 	}
 
 	/** Puts a frame's left edge x pixels right of the panel's, its middle y pixels (negative: below) its top. */
@@ -436,15 +486,14 @@ public final class ReplayPanel implements CommandCardCommandListener {
 
 	/** The phone's panel hangs from the top of the screen, centered; the screen's shape can change. */
 	private void anchorPhone() {
-		final float width = this.collapsed ? GameUI.convertY(this.uiViewport, PHONE_ROW)
-				: GameUI.convertX(this.uiViewport, PHONE_WIDTH);
-		final float full = GameUI.convertX(this.uiViewport, PHONE_WIDTH);
+		final float inset = GameUI.convertY(this.uiViewport, PHONE_INSET);
+		final float collapsedSize = GameUI.convertY(this.uiViewport, PHONE_ROW) + (2 * inset);
+		final float width = this.collapsed ? collapsedSize : this.panelWidth;
 		this.laidOutWidth = uiWidth();
-		this.holder.addAnchor(new AnchorDefinition(FramePoint.TOPLEFT, (this.laidOutWidth - full) / 2,
+		this.holder.addAnchor(new AnchorDefinition(FramePoint.TOPLEFT, (this.laidOutWidth - this.panelWidth) / 2,
 				-GameUI.convertY(this.uiViewport, PHONE_TOP)));
 		this.holder.setWidth(width);
-		this.holder.setHeight(this.collapsed ? GameUI.convertY(this.uiViewport, PHONE_ROW + (2 * PHONE_PAD))
-				: GameUI.convertY(this.uiViewport, (3 * PHONE_PAD) + (2 * PHONE_ROW)));
+		this.holder.setHeight(this.collapsed ? collapsedSize : this.panelHeight);
 		this.holder.positionBounds(this.rootFrame, this.uiViewport);
 	}
 
@@ -615,7 +664,7 @@ public final class ReplayPanel implements CommandCardCommandListener {
 	 */
 	public void seekTo(final int requestedTick) {
 		final int tick = Math.max(0, Math.min(requestedTick, this.playback.getLastTick() - SEEK_END_MARGIN));
-		final int now = this.viewer.simulation.getGameTurnTick();
+		final int now = shownTick();
 		if (this.seeking || this.viewer.isFastForwarding() || (tick == now)) {
 			return;
 		}
@@ -635,6 +684,15 @@ public final class ReplayPanel implements CommandCardCommandListener {
 				this.viewer.setGamePaused(War3MapViewer.PauseSource.REPLAY, true);
 			}
 		});
+	}
+
+	/**
+	 * The step the picture shows. A seek runs the steps on the render thread while the simulation thread waits (no
+	 * frames are shown meanwhile), so the bar follows the simulation itself then.
+	 */
+	private int shownTick() {
+		return this.viewer.isFastForwarding() ? this.viewer.simulation.getGameTurnTick()
+				: this.viewer.getPresentedTick();
 	}
 
 	private void showSpeed() {
@@ -686,7 +744,7 @@ public final class ReplayPanel implements CommandCardCommandListener {
 		if (this.phone && (this.laidOutWidth != uiWidth())) {
 			anchorPhone();
 		}
-		final int tick = this.viewer.simulation.getGameTurnTick();
+		final int tick = shownTick();
 		final int second = (int) (tick * WarsmashConstants.SIMULATION_STEP_TIME);
 		if (second != this.shownSecond) {
 			this.shownSecond = second;
@@ -710,27 +768,65 @@ public final class ReplayPanel implements CommandCardCommandListener {
 		}
 		this.autoCameraTime = 0;
 		final int vision = this.viewer.getReplayVisionPlayer();
-		float sumX = 0;
-		float sumY = 0;
-		float lost = 0;
-		for (final CUnit unit : this.viewer.simulation.getUnits()) {
-			final float life = unit.isDead() ? 0 : unit.getLife();
-			final Float before = this.lastLife.put(unit, life);
-			if ((before == null) || (life >= before) || unit.isHidden()) {
-				continue;
-			}
-			final boolean watched = (vision == War3MapViewer.REPLAY_VISION_ALL_PLAYERS)
-					? this.viewer.isReplayVisionPlayer(this.viewer.simulation.getPlayer(unit.getPlayerIndex()))
-					: (unit.getPlayerIndex() == vision);
-			if (!watched || !this.viewer.isShownToViewer(unit)) {
-				continue;
-			}
-			final float damage = before - life;
-			sumX += unit.getX() * damage;
-			sumY += unit.getY() * damage;
-			lost += damage;
+		final PresentationClock clock = this.viewer.getPresentation();
+		final SimFrame frame = clock == null ? null : clock.frameBefore();
+		if ((clock != null) && (frame == null)) {
+			return;
 		}
-		this.lastLife.keySet().removeIf(CUnit::isDead);
+		final float[] loss = new float[3];
+		if (frame != null) {
+			// the units of the frame on screen: the simulation thread may be changing the live ones
+			final UnitFrameState units = frame.units;
+			for (int row = 0; row < units.count; row++) {
+				final int flags = units.flags[row];
+				final float life = (flags & UnitFrameState.DEAD) != 0 ? 0 : units.life[row];
+				final Float before = this.lastLife.put(units.handle[row], life);
+				if ((before == null) || (life >= before) || ((flags & UnitFrameState.HIDDEN) != 0)) {
+					continue;
+				}
+				final int owner = units.owner[row];
+				final boolean watched = (vision == War3MapViewer.REPLAY_VISION_ALL_PLAYERS)
+						? ((owner < UiFrameState.PLAYER_SLOTS) && (((frame.ui.replayPlayerMask >>> owner) & 1) != 0))
+						: (owner == vision);
+				if (!watched || ((flags & UnitFrameState.VISIBLE_TO_LOCAL) == 0)) {
+					continue;
+				}
+				final float damage = before - life;
+				loss[0] += units.x[row] * damage;
+				loss[1] += units.y[row] * damage;
+				loss[2] += damage;
+			}
+			this.lastLife.keySet().removeIf((handle) -> {
+				final int row = units.indexOf(handle);
+				return (row < 0) || ((units.flags[row] & UnitFrameState.DEAD) != 0);
+			});
+		}
+		else {
+			for (final CUnit unit : this.viewer.simulation.getUnits()) {
+				final float life = unit.isDead() ? 0 : unit.getLife();
+				final Float before = this.lastLife.put(unit.getHandleId(), life);
+				if ((before == null) || (life >= before) || unit.isHidden()) {
+					continue;
+				}
+				final boolean watched = (vision == War3MapViewer.REPLAY_VISION_ALL_PLAYERS)
+						? this.viewer.isReplayVisionPlayer(this.viewer.simulation.getPlayer(unit.getPlayerIndex()))
+						: (unit.getPlayerIndex() == vision);
+				if (!watched || !this.viewer.isShownToViewer(unit)) {
+					continue;
+				}
+				final float damage = before - life;
+				loss[0] += unit.getX() * damage;
+				loss[1] += unit.getY() * damage;
+				loss[2] += damage;
+			}
+			this.lastLife.keySet().removeIf((handle) -> {
+				final CUnit unit = this.viewer.simulation.getUnit(handle);
+				return (unit == null) || unit.isDead();
+			});
+		}
+		final float sumX = loss[0];
+		final float sumY = loss[1];
+		final float lost = loss[2];
 		if (lost <= 0) {
 			return;
 		}

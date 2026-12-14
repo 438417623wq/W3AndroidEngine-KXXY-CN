@@ -8,6 +8,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.autocast.AutocastType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.autocast.CAutocastAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.CAbilityTargetSpellBase;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.orc.units.CAbilityEnsnare;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.orc.units.CBuffEnsnare;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityPointTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
@@ -96,6 +97,8 @@ public class CAbilityWeb extends CAbilityTargetSpellBase implements CAutocastAbi
 	public boolean doEffect(final CSimulation simulation, final CUnit caster, final AbilityTarget target) {
 		final CUnit targetUnit = target.visit(AbilityTargetVisitor.UNIT);
 		if (targetUnit != null) {
+			// Measured on 1.29: the damaged event is raised once at the cast as well, besides the two at the landing.
+			targetUnit.raiseSpellEffectHitEvents(simulation, caster, 1);
 			simulation.createProjectile(caster, getAlias(), caster.getX(), caster.getY(),
 					(float) caster.angleTo(targetUnit), this.projectileSpeed, this.projectileHomingEnabled,
 					targetUnit, new CAbilityProjectileListener() {
@@ -123,7 +126,7 @@ public class CAbilityWeb extends CAbilityTargetSpellBase implements CAutocastAbi
 												CAbilityWeb.this.airUnitLowerDuration));
 							}
 						}
-					});
+					}, 0, CAbilityEnsnare.SPELL_HIT_EVENTS);
 		}
 		return false;
 	}

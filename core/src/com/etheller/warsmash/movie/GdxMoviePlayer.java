@@ -26,6 +26,7 @@ import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.GdxRuntimeException;
 import com.badlogic.gdx.utils.TimeUtils;
 import com.etheller.warsmash.WarsmashGdxGame;
+import com.etheller.warsmash.util.LineBreaks;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.GameOptions;
 
@@ -313,7 +314,7 @@ public final class GdxMoviePlayer implements Movies.Player {
 		final float lineWidth = width * 0.9f;
 		final SpriteBatch batch = this.batch;
 		batch.begin();
-		this.captionLayout.setText(font, caption, Color.WHITE, lineWidth, Align.center, true);
+		LineBreaks.setWrapped(this.captionLayout, font, caption, Color.WHITE, lineWidth, Align.center);
 		font.draw(batch, this.captionLayout, (width - lineWidth) / 2, (height / 16f) + this.captionLayout.height);
 		batch.end();
 	}

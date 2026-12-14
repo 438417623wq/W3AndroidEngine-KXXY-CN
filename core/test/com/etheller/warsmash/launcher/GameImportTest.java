@@ -237,6 +237,23 @@ class GameImportTest {
 	}
 
 	@Test
+	void aPlanIsNotMadeOverAFlowThatHasStartedBeforeItsBuildThreadExists() throws Exception {
+		final FakeBackend backend = new FakeBackend();
+		final GameImport flow = new GameImport(true);
+		final GameImportRunner runner = new GameImportRunner(flow, backend, new File(this.temp, "data"), () -> 6 * GB,
+				null);
+		runner.plan(new File(this.temp, "game"));
+		waitFor(flow, GameImport.Phase.PLANNED);
+		flow.start();
+		runner.plan(new File(this.temp, "other"));
+		assertEquals(GameImport.Phase.RUNNING, flow.phase());
+		runner.build();
+		assertTrue(backend.started.await(5, TimeUnit.SECONDS));
+		backend.release.countDown();
+		waitFor(flow, GameImport.Phase.DONE);
+	}
+
+	@Test
 	void aFreshPlanStartsByItselfAndAStoppedOneWaitsForTheAnswer() throws Exception {
 		final FakeBackend backend = new FakeBackend();
 		final GameImport flow = new GameImport(true);

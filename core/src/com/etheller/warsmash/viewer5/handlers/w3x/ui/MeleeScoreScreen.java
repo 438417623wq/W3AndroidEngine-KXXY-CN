@@ -58,6 +58,8 @@ public class MeleeScoreScreen {
 	private static final float ICON_SIZE = 0.028f;
 	private static final float TEAM_LEFT = 0.0225f;
 	private static final float NAME_LEFT = 0.0307f;
+	// The banner ends in a point; the name stops this short of its end.
+	private static final float NAME_TAIL = 0.012f;
 	private static final Color GOLD = new Color(1.0f, 0.86f, 0.28f, 1.0f);
 	private static final int VISIBLE_ROWS = 12;
 	private static final float TEAM_COLOR_ICON_INSET = 0.004f;
@@ -741,7 +743,11 @@ public class MeleeScoreScreen {
 				this.keyboardMark.setTexture(MeleeScoreScreen.this.keyboardAndMouseMark());
 			}
 			root.setText(this.team, Integer.toString(player.team + 1));
-			root.setText(this.name, player.name);
+			// The name stays on its banner: past it the text would run over the first value column.
+			final float nameRoom = GameUI.convertX(MeleeScoreScreen.this.uiViewport, BANNER_WIDTH - NAME_LEFT
+					- NAME_TAIL - (keyboardAndMouse ? ICON_SIZE * 1.25f : 0));
+			root.setText(this.name, com.etheller.warsmash.util.TextFit.cut(this.name.getFrameFont(), player.name,
+					nameRoom));
 			this.name.setColor(winner ? GOLD : Color.WHITE);
 		}
 

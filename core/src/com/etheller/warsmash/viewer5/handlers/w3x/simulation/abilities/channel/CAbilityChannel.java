@@ -8,8 +8,13 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.CA
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
 
 /** Channel with no target. */
-public class CAbilityChannel extends CAbilityNoTargetSpellBase {
+public class CAbilityChannel extends CAbilityNoTargetSpellBase implements ChannelAbility {
 	private final ChannelSpell spell = new ChannelSpell();
+
+	@Override
+	public ChannelSpell getChannelSpell() {
+		return this.spell;
+	}
 
 	public CAbilityChannel(final int handleId, final War3ID alias) {
 		super(handleId, alias);

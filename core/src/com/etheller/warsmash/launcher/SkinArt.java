@@ -588,6 +588,11 @@ public final class SkinArt {
 		}
 	}
 
+	/** The width of the holder's frame as a fraction of its height: the blue button sits this far in. */
+	public static final float HOLDER_RIM = 0.188f;
+	/** The holder's corner piece, as a fraction of its height, for stretching it round a button of any shape. */
+	public static final float HOLDER_CORNER = 24f / 101f;
+
 	/** The holder's frame part of the 512 x 128 image, scaled to the image's width: left, top, width, height, end. */
 	public static int[] holderCut(final int imageWidth) {
 		final float unit = imageWidth / 512f;

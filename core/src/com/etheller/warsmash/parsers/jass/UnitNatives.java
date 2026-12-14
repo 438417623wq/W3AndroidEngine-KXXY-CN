@@ -45,6 +45,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTargetVisitor;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorAttack;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorMove;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.harvest.CBehaviorHarvest;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.nightelf.units.CAbilityShadowmeld;
@@ -233,7 +234,7 @@ final class UnitNatives extends CommonNatives {
 				(arguments, globalScope, triggerScope) -> {
 					final CUnit whichUnit = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
 					if (whichUnit != null) {
-						for (final CUnit transport : this.simulation.getUnitsIncludingNew()) {
+						for (final CUnit transport : this.simulation.viewUnitsIncludingNew()) {
 							if ((transport.getCargoData() != null) && transport.getCargoData().contains(whichUnit)) {
 								return BooleanJassValue.TRUE;
 							}
@@ -1505,9 +1506,10 @@ final class UnitNatives extends CommonNatives {
 						orderId = whichUnit.getEventOrderId();
 					}
 					else if ((whichUnit != null) && whichUnit.isBuilding()
-							&& !isRootingOrder(whichUnit.getCurrentOrder())) {
-						// 1.29: a structure always reads 0, whatever it trains, builds or attacks; an ancient
-						// that is uprooting or rooting still reads that order.
+							&& !isRootingOrder(whichUnit.getCurrentOrder()) && !isOrderedTowerAttack(whichUnit)) {
+						// 1.29: a structure reads 0, whatever it trains or builds, and when it attacks on its own; an
+						// ancient that is uprooting or rooting still reads that order, and a tower attacking on an
+						// attack order reads it.
 						orderId = 0;
 					}
 					else if ((whichUnit != null) && whichUnit.isPaused() && whichUnit.isHidden()
@@ -1597,6 +1599,12 @@ final class UnitNatives extends CommonNatives {
 		final CWidget target = ((COrderTargetWidget) order).getTarget(this.simulation);
 		return (target == null) || ((target instanceof CUnit) && (((CUnit) target).isRemovedFromGame()
 				|| this.simulation.isRemovalPending((CUnit) target)));
+	}
+
+	private static boolean isOrderedTowerAttack(final CUnit unit) {
+		final COrder order = unit.getCurrentOrder();
+		return (order != null) && (unit.getCurrentBehavior() instanceof CBehaviorAttack)
+				&& ((order.getOrderId() == OrderIds.attack) || (order.getOrderId() == OrderIds.smart));
 	}
 
 	private static boolean isRootingOrder(final COrder order) {
@@ -1902,7 +1910,7 @@ final class UnitNatives extends CommonNatives {
 	}
 
 	private boolean isInEntangledMine(final CUnit unit) {
-		for (final CUnit transport : this.simulation.getUnitsIncludingNew()) {
+		for (final CUnit transport : this.simulation.viewUnitsIncludingNew()) {
 			if ((transport.getCargoData() != null) && transport.getCargoData().contains(unit)) {
 				return transport.getFirstAbilityOfType(CAbilityEntangledMine.class) != null;
 			}
@@ -1911,7 +1919,7 @@ final class UnitNatives extends CommonNatives {
 	}
 
 	private boolean isLoaded(final CUnit unit) {
-		for (final CUnit transport : this.simulation.getUnitsIncludingNew()) {
+		for (final CUnit transport : this.simulation.viewUnitsIncludingNew()) {
 			if ((transport.getCargoData() != null) && transport.getCargoData().contains(unit)) {
 				return true;
 			}

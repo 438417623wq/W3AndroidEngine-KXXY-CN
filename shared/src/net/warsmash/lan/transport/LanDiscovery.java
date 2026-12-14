@@ -59,6 +59,10 @@ public final class LanDiscovery implements LanLoop.Handler {
 	private LanLoop.Timer announceTimer;
 	private LanLoop.Timer expiryTimer;
 	private boolean lockHeld;
+	/** Open from {@link #open()} to {@link #close()}, also while the socket is being replaced. */
+	private boolean opened;
+	private int boundRevision;
+	private volatile int binds;
 
 	public LanDiscovery(final LanLoop loop, final LanNetwork network, final int bindPort, final int targetPort) {
 		this.loop = loop;
@@ -94,11 +98,31 @@ public final class LanDiscovery implements LanLoop.Handler {
 	}
 
 	private void openOnLoop() throws IOException {
-		if (this.channel != null) {
+		if (this.opened) {
 			return;
 		}
 		this.network.acquireDiscoveryLock();
 		this.lockHeld = true;
+		try {
+			bindChannel();
+		}
+		catch (final IOException e) {
+			releaseLock();
+			throw e;
+		}
+		this.opened = true;
+		this.loop.addShutdownHook(new Runnable() {
+			@Override
+			public void run() {
+				closeOnLoop();
+			}
+		});
+		scheduleExpiry();
+	}
+
+	private void bindChannel() throws IOException {
+		// read first: a change during the bind is then seen as a change at the next check
+		final int revision = this.network.networkRevision();
 		final DatagramChannel ch = DatagramChannel.open();
 		try {
 			ch.setOption(StandardSocketOptions.SO_REUSEADDR, Boolean.TRUE);
@@ -109,17 +133,49 @@ public final class LanDiscovery implements LanLoop.Handler {
 		}
 		catch (final IOException e) {
 			ch.close();
-			releaseLock();
 			throw e;
 		}
 		this.channel = ch;
-		this.loop.addShutdownHook(new Runnable() {
-			@Override
-			public void run() {
-				closeOnLoop();
+		this.boundRevision = revision;
+		this.binds++;
+	}
+
+	private void closeChannel() {
+		if (this.key != null) {
+			this.key.cancel();
+			this.key = null;
+		}
+		if (this.channel != null) {
+			try {
+				this.channel.close();
 			}
-		});
-		scheduleExpiry();
+			catch (final IOException e) {
+				LanLog.warn("closing discovery socket", e);
+			}
+			this.channel = null;
+		}
+	}
+
+	/**
+	 * A socket keeps the network it was opened on, so after a Wi-Fi switch or a VPN coming up it sends and hears
+	 * nothing useful. It is replaced when the network revision moved, and again at the next check if that failed.
+	 */
+	private void rebindIfNetworkChanged() {
+		if (!this.opened || (this.channel != null && this.boundRevision == this.network.networkRevision())) {
+			return;
+		}
+		closeChannel();
+		try {
+			bindChannel();
+		}
+		catch (final IOException e) {
+			LanLog.warn("cannot reopen discovery socket", e);
+		}
+	}
+
+	/** How many sockets this discovery has opened: one, plus one for every network change it followed. */
+	public int bindCount() {
+		return this.binds;
 	}
 
 	public int boundPort() {
@@ -148,6 +204,7 @@ public final class LanDiscovery implements LanLoop.Handler {
 		this.loop.run(new Runnable() {
 			@Override
 			public void run() {
+				rebindIfNetworkChanged();
 				if (LanDiscovery.this.channel == null) {
 					return;
 				}
@@ -200,7 +257,7 @@ public final class LanDiscovery implements LanLoop.Handler {
 
 	private void announceTick() {
 		this.announceTimer = null;
-		if (this.announced == null || this.channel == null) {
+		if (this.announced == null || !this.opened) {
 			return;
 		}
 		broadcastAnnouncement(this.announced);
@@ -247,23 +304,14 @@ public final class LanDiscovery implements LanLoop.Handler {
 			this.expiryTimer.cancel();
 			this.expiryTimer = null;
 		}
-		if (this.key != null) {
-			this.key.cancel();
-		}
-		if (this.channel != null) {
-			try {
-				this.channel.close();
-			}
-			catch (final IOException e) {
-				LanLog.warn("closing discovery socket", e);
-			}
-			this.channel = null;
-		}
+		closeChannel();
+		this.opened = false;
 		releaseLock();
 		this.games.clear();
 	}
 
 	private void broadcast(final LanCodec.Datagram d) {
+		rebindIfNetworkChanged();
 		if (this.channel == null) {
 			return;
 		}
@@ -376,6 +424,7 @@ public final class LanDiscovery implements LanLoop.Handler {
 	}
 
 	private void expire() {
+		rebindIfNetworkChanged();
 		final long limit = LanLoop.nowMs() - this.loop.timings().gameExpiryMs;
 		final Iterator<Map.Entry<Long, Found>> it = this.games.entrySet().iterator();
 		while (it.hasNext()) {
@@ -387,7 +436,7 @@ public final class LanDiscovery implements LanLoop.Handler {
 				}
 			}
 		}
-		if (this.channel != null) {
+		if (this.opened) {
 			scheduleExpiry();
 		}
 	}

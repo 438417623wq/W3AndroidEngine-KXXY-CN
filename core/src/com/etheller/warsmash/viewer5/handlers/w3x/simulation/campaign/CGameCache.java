@@ -19,7 +19,9 @@ import com.etheller.warsmash.util.Log;
  *
  * Measured on 1.29, on disk: SaveGameCache writes every cache as it is at that moment, not only the one it names, and
  * returns false for a dead handle; nothing else writes (a store or a flush after the last save is lost at exit);
- * ReloadGameCachesFromDisk puts every cache back to the last save, and a new game starts from it.
+ * ReloadGameCachesFromDisk puts every cache back to the last save, and a new game starts from it. The file drops the
+ * spaces of mission names and keys: a cache read back holds {@code "key two"} as {@code "keytwo"} and reads 0 for the
+ * name with the space, while the cache in memory keeps the spaces until it is reloaded.
  */
 public final class CGameCache {
 	private static final String STORE_FILE = "GameCaches.w3v";
@@ -55,7 +57,7 @@ public final class CGameCache {
 	public static boolean saveAllToDisk() {
 		final byte[] bytes;
 		try {
-			bytes = toBytes();
+			bytes = toBytes(true);
 		}
 		catch (final IOException e) {
 			Log.error(e);
@@ -106,7 +108,7 @@ public final class CGameCache {
 			return null;
 		}
 		try {
-			return toBytes();
+			return toBytes(false);
 		}
 		catch (final IOException e) {
 			throw new IllegalStateException(e);
@@ -122,10 +124,10 @@ public final class CGameCache {
 		restoreAll(new DataInputStream(new ByteArrayInputStream(snapshot)));
 	}
 
-	private static byte[] toBytes() throws IOException {
+	private static byte[] toBytes(final boolean toDisk) throws IOException {
 		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 		try (DataOutputStream out = new DataOutputStream(bytes)) {
-			writeAll(out);
+			writeAll(out, toDisk);
 		}
 		return bytes.toByteArray();
 	}
@@ -175,11 +177,15 @@ public final class CGameCache {
 	}
 
 	public static void writeAll(final DataOutputStream out) throws IOException {
+		writeAll(out, false);
+	}
+
+	private static void writeAll(final DataOutputStream out, final boolean toDisk) throws IOException {
 		out.writeInt(STORE_VERSION);
 		out.writeInt(FILES.size());
 		for (final Map.Entry<String, Data> file : FILES.entrySet()) {
 			out.writeUTF(file.getKey());
-			file.getValue().write(out);
+			file.getValue().write(out, toDisk);
 		}
 	}
 
@@ -346,12 +352,12 @@ public final class CGameCache {
 		private final Map<String, Map<String, String>> strings = new HashMap<>();
 		private final Map<String, Map<String, CStoredUnit>> units = new HashMap<>();
 
-		private void write(final DataOutputStream out) throws IOException {
-			writeValues(out, this.integers, DataOutputStream::writeInt);
-			writeValues(out, this.reals, DataOutputStream::writeFloat);
-			writeValues(out, this.booleans, DataOutputStream::writeBoolean);
-			writeValues(out, this.strings, (stream, text) -> stream.writeUTF(text == null ? "" : text));
-			writeValues(out, this.units, (stream, unit) -> unit.write(stream));
+		private void write(final DataOutputStream out, final boolean toDisk) throws IOException {
+			writeValues(out, this.integers, DataOutputStream::writeInt, toDisk);
+			writeValues(out, this.reals, DataOutputStream::writeFloat, toDisk);
+			writeValues(out, this.booleans, DataOutputStream::writeBoolean, toDisk);
+			writeValues(out, this.strings, (stream, text) -> stream.writeUTF(text == null ? "" : text), toDisk);
+			writeValues(out, this.units, (stream, unit) -> unit.write(stream), toDisk);
 		}
 
 		private void read(final DataInputStream in) throws IOException {
@@ -371,8 +377,9 @@ public final class CGameCache {
 		T read(DataInputStream in) throws IOException;
 	}
 
-	private static <T> void writeValues(final DataOutputStream out, final Map<String, Map<String, T>> values,
-			final ValueWriter<T> writer) throws IOException {
+	private static <T> void writeValues(final DataOutputStream out, final Map<String, Map<String, T>> memory,
+			final ValueWriter<T> writer, final boolean toDisk) throws IOException {
+		final Map<String, Map<String, T>> values = toDisk ? withoutSpaces(memory) : memory;
 		out.writeInt(values.size());
 		for (final Map.Entry<String, Map<String, T>> mission : values.entrySet()) {
 			out.writeUTF(mission.getKey());
@@ -382,6 +389,18 @@ public final class CGameCache {
 				writer.write(out, entry.getValue());
 			}
 		}
+	}
+
+	private static <T> Map<String, Map<String, T>> withoutSpaces(final Map<String, Map<String, T>> values) {
+		final Map<String, Map<String, T>> kept = new HashMap<>();
+		for (final Map.Entry<String, Map<String, T>> mission : values.entrySet()) {
+			final Map<String, T> entries = kept.computeIfAbsent(mission.getKey().replace(" ", ""),
+					ignored -> new HashMap<>());
+			for (final Map.Entry<String, T> entry : mission.getValue().entrySet()) {
+				entries.put(entry.getKey().replace(" ", ""), entry.getValue());
+			}
+		}
+		return kept;
 	}
 
 	private static <T> void readValues(final DataInputStream in, final Map<String, Map<String, T>> values,

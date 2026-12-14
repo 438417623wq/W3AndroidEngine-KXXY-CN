@@ -5,12 +5,13 @@ import java.util.function.UnaryOperator;
 import com.badlogic.gdx.graphics.Texture;
 
 public class IconUI {
-	private IconTexture icon;
-	private IconTexture iconDisabled;
-	private int buttonPositionX;
-	private int buttonPositionY;
-	private String toolTip;
-	private String uberTip;
+	// Written by the simulation thread's natives (Blz setters), read by it and by the interface's thread.
+	private volatile IconTexture icon;
+	private volatile IconTexture iconDisabled;
+	private volatile int buttonPositionX;
+	private volatile int buttonPositionY;
+	private volatile String toolTip;
+	private volatile String uberTip;
 	/** Reads the object data the text refers to; null when the text is final. Run on first use, not for every icon. */
 	private UnaryOperator<String> uberTipParser;
 	private final char hotkey;

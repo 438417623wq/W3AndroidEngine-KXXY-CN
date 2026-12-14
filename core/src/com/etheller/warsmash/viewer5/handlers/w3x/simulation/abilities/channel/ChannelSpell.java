@@ -50,21 +50,30 @@ public final class ChannelSpell {
 		this.artDuration = abilityData.getFieldAsFloat(AbilityFields.DATA_D + level, 0);
 		this.disableOtherAbilities = abilityData.getFieldAsInteger(AbilityFields.DATA_E + level, 0) != 0;
 		this.areaOfEffect = abilityData.getFieldAsFloat(AbilityFields.AREA_OF_EFFECT + level, 0);
-		// Measured on 1.29: the Base Order ID field picks the built-in order a Channel ability answers to ("channel"
-		// when it names none), the Order String field does not; the strings a map invents (that no built-in order
-		// has) are its own order names.
+		this.baseOrderId = baseOrderId(abilityData, level);
+	}
+
+	/**
+	 * Measured on 1.29: the Base Order ID field picks the built-in order a Channel ability answers to ("channel"
+	 * when it names none), the Order String field does not; the strings a map invents (that no built-in order
+	 * has) are its own order names.
+	 */
+	public static int baseOrderId(final GameObject abilityData, final int level) {
 		final String baseOrder = abilityData.getField(AbilityFields.DATA_F + level);
 		String customName = OrderIdUtils.customOrderName(abilityData.getField("Order"));
 		if (customName == null) {
 			customName = OrderIdUtils.customOrderName(baseOrder);
 		}
 		if (customName != null) {
-			this.baseOrderId = OrderIdUtils.customOrderId(customName);
+			return OrderIdUtils.customOrderId(customName);
 		}
-		else {
-			final int builtIn = baseOrder == null ? 0 : OrderIdUtils.getOrderId(baseOrder.trim());
-			this.baseOrderId = builtIn == 0 ? OrderIds.channel : builtIn;
-		}
+		final int builtIn = baseOrder == null ? 0 : OrderIdUtils.getOrderId(baseOrder.trim());
+		return builtIn == 0 ? OrderIds.channel : builtIn;
+	}
+
+	/** Whether the cast channeling now has the caster's other abilities disabled and its stop orders refused. */
+	public boolean isLockingOrders() {
+		return this.othersDisabled;
 	}
 
 	public int getBaseOrderId() {
@@ -113,11 +122,15 @@ public final class ChannelSpell {
 		}
 	}
 
-	// Passive abilities such as auras keep working (measured); the abilities that can be ordered do not.
+	// Passive abilities such as auras keep working (measured); the abilities that can be ordered do not, and neither
+	// do move, attack, hold position and smart, so every order but a stop is refused (the stop is ignored), the channel's own too.
 	private void setOthersDisabled(final CUnit caster, final CAbility self, final boolean disabled) {
 		this.othersDisabled = disabled;
+		caster.setChannelOrdersLocked(disabled);
 		for (final CAbility ability : caster.getAbilities()) {
-			if ((ability != self) && (ability.getAbilityCategory() == CAbilityCategory.SPELL)) {
+			final CAbilityCategory category = ability.getAbilityCategory();
+			if ((ability == self) || ((category == CAbilityCategory.SPELL) || (category == CAbilityCategory.ATTACK)
+					|| (category == CAbilityCategory.MOVEMENT) || (category == CAbilityCategory.CORE))) {
 				ability.setDisabled(disabled, CAbilityDisableType.CHANNEL);
 			}
 		}

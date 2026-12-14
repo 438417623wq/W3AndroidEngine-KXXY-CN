@@ -208,18 +208,7 @@ final class ProfileAchievementsPage extends ProfileViews {
 				final float pad = size * 0.06f;
 				ring(body, x - pad, y - (size / 2) - pad, size + (2 * pad), size + (2 * pad));
 			}
-			final CharSequence mark = chipText(def);
-			if (mark != null) {
-				final float chipSize = d(34, 16);
-				final float chipW = (mark.length() * chipSize * 0.62f) + (chipSize * 1.5f);
-				// Centred on the frame's lower border, over it, wherever the skin's frame art puts that border.
-				final FrameGeometry frame = this.activity.art.reforged()
-						? this.activity.art.geometry(SkinArt.PORTRAIT_FRAME) : FrameGeometry.WHOLE;
-				final float edgeX = frame == FrameGeometry.WHOLE ? 0.5f : frame.centreX();
-				final float edgeY = frame == FrameGeometry.WHOLE ? 0.95f : frame.bottomEdgeY();
-				place(body, chip(mark, chipSize, open), x + (size * edgeX) - (chipW / 2),
-						(y - (size / 2)) + (size * edgeY) - (chipSize * 0.85f), chipW, chipSize * 1.7f);
-			}
+			placeChip(body, def, x, y - (size / 2), size, open);
 			final float underY = y + (size / 2) + d(52, 28);
 			final double[] counter = this.data.progress.achievementCounter(def.id);
 			if (open) {
@@ -319,7 +308,7 @@ final class ProfileAchievementsPage extends ProfileViews {
 		}
 
 		final float listY = barY + d(50, 22);
-		final float buttonY = h - inset - b.buttonH;
+		final float buttonY = h - inset - actionH(b.buttonH);
 		final float listH = buttonY - listY - d(24, 10);
 		final List<ProfileLogic.MissionLine> lines = missionsOf(def);
 		if (!lines.isEmpty()) {
@@ -353,8 +342,34 @@ final class ProfileAchievementsPage extends ProfileViews {
 			}
 			endAt(body, (rowsPerColumn * pitch) + d(10, 4));
 		}
-		place(box, button(glueLabel("OK", getString(R.string.game_ok)), b.buttonH, b.buttonText,
-				v -> this.activity.dialogs.closeDialog()), w - inset - d(400, 240), buttonY, d(400, 240), b.buttonH);
+		place(box, actionButton(glueLabel("OK", getString(R.string.game_ok)), b.buttonH, b.buttonText,
+				v -> this.activity.dialogs.closeDialog()), w - inset - d(400, 240), buttonY, d(400, 240),
+				actionH(b.buttonH));
+	}
+
+	/** Where on a tile its chip sits and how far the chip reaches above and below that line: {edgeY, half height}. */
+	float[] chipReach() {
+		final float chipSize = d(34, 16);
+		final FrameGeometry frame = this.activity.art.reforged()
+				? this.activity.art.geometry(SkinArt.PORTRAIT_FRAME) : FrameGeometry.WHOLE;
+		return new float[] { frame == FrameGeometry.WHOLE ? 0.95f : frame.bottomEdgeY(), chipSize * 0.85f };
+	}
+
+	/** The corner chip of an achievement tile whose top left is at x, top: the wins a series asks for, or Hard. */
+	void placeChip(final android.widget.FrameLayout body, final AchievementDefs.Def def, final float x, final float top,
+			final float size, final boolean open) {
+		final CharSequence mark = chipText(def);
+		if (mark != null) {
+			final float chipSize = d(34, 16);
+			final float chipW = (mark.length() * chipSize * 0.62f) + (chipSize * 1.5f);
+			// Centred on the frame's lower border, over it, wherever the skin's frame art puts that border.
+			final FrameGeometry frame = this.activity.art.reforged()
+					? this.activity.art.geometry(SkinArt.PORTRAIT_FRAME) : FrameGeometry.WHOLE;
+			final float edgeX = frame == FrameGeometry.WHOLE ? 0.5f : frame.centreX();
+			final float edgeY = frame == FrameGeometry.WHOLE ? 0.95f : frame.bottomEdgeY();
+			place(body, chip(mark, chipSize, open), x + (size * edgeX) - (chipW / 2),
+					top + (size * edgeY) - (chipSize * 0.85f), chipW, chipSize * 1.7f);
+		}
 	}
 
 	/** The number on an achievement's corner: the wins a series asks for, or Hard for the campaigns won on Hard. */

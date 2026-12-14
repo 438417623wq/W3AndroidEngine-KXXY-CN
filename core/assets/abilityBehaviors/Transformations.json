@@ -1170,6 +1170,8 @@
 			},{
 				"type": "setPreventEndEvents"
 			},{
+				"type": "setQuietTransformEvents"
+			},{
 				"type": "transformUnit",
 				"unit": {
 					"type": "getCastingUnit"

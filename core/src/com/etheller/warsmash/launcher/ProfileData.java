@@ -135,7 +135,16 @@ public final class ProfileData {
 		final ProfileProgress progress = ProfileProgress.load(new File(profiles.folder(name), ProfileProgress.FILE), games, inputs);
 		// A progress read from its file has not worked the games out, so each game's experience is worked out again.
 		ProfileProgress.rebuild(games, inputs(campaigns, null), null);
-		final ProfileData data = new ProfileData(name, profiles.created(name), games, progress);
+		long created = profiles.created(name);
+		if (created <= 0) {
+			// A profile the engine's menu made has no date of its own; its first game stands in for it.
+			for (final ProfileGame game : games) {
+				if ((game.time > 0) && ((created <= 0) || (game.time < created))) {
+					created = game.time;
+				}
+			}
+		}
+		final ProfileData data = new ProfileData(name, created, games, progress);
 		data.achievements = achievements;
 		data.inputs = inputs;
 		data.icon = profiles.icon(name);

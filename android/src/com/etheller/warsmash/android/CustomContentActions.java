@@ -3,6 +3,7 @@ package com.etheller.warsmash.android;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_CAMPAIGN;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_CUSTOM_CAMPAIGN;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MAP;
+import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MAP_FOLDER;
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MISSION;
 
 import java.io.File;
@@ -253,7 +254,7 @@ final class CustomContentActions {
 					}
 					// The list opens with the new map chosen.
 					final String file = CustomContent.mapFileName(name);
-					this.activity.preferences.edit().putString(KEY_MAP, "Maps\\Custom\\" + file).apply();
+					this.activity.preferences.edit().putString(KEY_MAP, "Maps\\Custom\\" + file).remove(KEY_MAP_FOLDER).apply();
 					if (!gone) {
 						this.activity.customPage.forget();
 						this.activity.customPage.showCustom();

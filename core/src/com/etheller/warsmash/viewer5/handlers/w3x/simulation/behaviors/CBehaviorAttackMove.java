@@ -68,7 +68,7 @@ public class CBehaviorAttackMove implements CRangedBehavior {
 		this.orderTime = -1;
 		final int tick = simulation.getGameTurnTick();
 		this.justAutoAttacked = false;
-		if (tick >= this.nextScanTick) {
+		if ((tick >= this.nextScanTick) && this.unit.hasMadeFirstLook(tick)) {
 			this.nextScanTick = tick + SCAN_TICKS;
 			this.justAutoAttacked = this.unit.autoAcquireAttackTargets(simulation, false);
 		}

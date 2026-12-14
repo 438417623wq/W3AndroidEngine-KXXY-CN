@@ -6,6 +6,14 @@
 			"castlessNoTarget": {
 				"type": "rawBoolean",
 				"value": "true"
+			},
+			"castlessStopsLooking": {
+				"type": "rawBoolean",
+				"value": "true"
+			},
+			"castlessStopsOrder": {
+				"type": "rawBoolean",
+				"value": "true"
 			}
 		},
 		"reuseActions": {
@@ -53,7 +61,8 @@
 							"value": "false"
 						}
 					}
-				},{
+				}],
+			"addDisableMods": [{
 					"type": "addStateModBuff",
 					"targetUnit": {
 						"type": "getBuffedUnit"
@@ -71,6 +80,39 @@
 					}
 				},{
 					"type": "addStateModBuff",
+					"targetUnit": {
+						"type": "getBuffedUnit"
+					},
+					"buff": {
+						"type": "getStoredStateModBuffByKey",
+						"key": {
+							"type": "rawString",
+							"value": "datkBuff"
+						},
+						"instanceValue": {
+							"type": "rawBoolean",
+							"value": "false"
+						}
+					}
+			}],
+			"removeDisableMods": [{
+					"type": "removeStateModBuff",
+					"targetUnit": {
+						"type": "getBuffedUnit"
+					},
+					"buff": {
+						"type": "getStoredStateModBuffByKey",
+						"key": {
+							"type": "rawString",
+							"value": "dcstBuff"
+						},
+						"instanceValue": {
+							"type": "rawBoolean",
+							"value": "false"
+						}
+					}
+				},{
+					"type": "removeStateModBuff",
 					"targetUnit": {
 						"type": "getBuffedUnit"
 					},
@@ -342,6 +384,12 @@
 				"onAddActions": [{
 						"type": "disableAbility"
 					},{
+						"type": "runReuseAction",
+						"name": {
+							"type": "rawString",
+							"value": "addDisableMods"
+						}
+					},{
 						"type": "setUnitMovementTypeNoCollision",
 						"unit": {
 							"type": "getBuffedUnit"
@@ -490,6 +538,12 @@
 										"type": "rawString",
 										"value": "fadeTimer"
 									}
+								}
+							},{
+								"type": "runReuseAction",
+								"name": {
+									"type": "rawString",
+									"value": "removeDisableMods"
 								}
 							}],
 							"elseActions": [{

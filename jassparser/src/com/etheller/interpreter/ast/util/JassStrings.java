@@ -134,6 +134,9 @@ public final class JassStrings {
 			return null;
 		}
 		final int length = length(s);
+		// Before its start the original game reads whatever bytes lie in front of the string, which no script can
+		// rely on; such a start counts as 0.
+		final boolean startsBeforeString = start < 0;
 		if (start > length) {
 			start = length;
 		}
@@ -143,8 +146,9 @@ public final class JassStrings {
 		if (end > length) {
 			end = length;
 		}
+		// A range that ends before it starts reads to the end of the string; an empty range stays empty.
 		if (end < start) {
-			end = start;
+			end = startsBeforeString ? start : length;
 		}
 		if (isAscii(s)) {
 			return s.substring(start, end);

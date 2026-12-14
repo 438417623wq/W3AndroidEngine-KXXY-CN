@@ -383,8 +383,84 @@ public class CReplayTest {
 		final CSimulation played = gameWithPlayers(0);
 		final CReplayPlayer player = play(bytes.toByteArray(), played, new HostLog(played));
 		assertEquals(40, played.getGameTurnTick());
+		assertEquals(3, player.getChecksumsCompared());
+		assertEquals(-1, player.getDesyncTick());
+	}
+
+	@Test
+	public void aGameEndedInAStepThatIsNoMultipleOfTheIntervalHasAFinalChecksum() throws IOException {
+		final CSimulation game = gameWithPlayers(5);
+		game.setPlayerCommandHost(new HostLog(game));
+		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		final CReplayWriter writer = new CReplayWriter(bytes, header());
+		final CReplayRecorder recorder = new CReplayRecorder(game, writer, INTERVAL, GOLD_CHECKSUM);
+		while (game.getGameTurnTick() < 36) {
+			step(game);
+			recorder.afterStep();
+		}
+		step(game);
+		recorder.gameEnded();
+		recorder.afterStep();
+		assertTrue(recorder.isEnded());
+
+		final byte[] recording = bytes.toByteArray();
+		final CReplay replay = CReplay.read(new ByteArrayInputStream(recording));
+		assertEquals(37, replay.getLastTick());
+		assertEquals(1, replay.getChecksums().size());
+		assertEquals(37, replay.getFinalChecksum().getTick());
+		final CSimulation played = gameWithPlayers(5);
+		final CReplayPlayer player = play(recording, played, new HostLog(played));
 		assertEquals(2, player.getChecksumsCompared());
 		assertEquals(-1, player.getDesyncTick());
+
+		// The last step played differently: only the final checksum can tell.
+		final CSimulation different = gameWithPlayers(5);
+		different.setPlayerCommandHost(new HostLog(different));
+		final CReplayPlayer wrong = new CReplayPlayer(replay, different, GOLD_CHECKSUM);
+		while (wrong.canStep()) {
+			wrong.beforeStep();
+			step(different);
+			if (different.getGameTurnTick() == 37) {
+				TestObjects.set(different.getPlayer(0), "gold", 6);
+			}
+			wrong.afterStep();
+		}
+		assertEquals(37, wrong.getDesyncTick());
+	}
+
+	@Test
+	public void aGameEndedBetweenStepsHasAFinalChecksumOnlyIfNoCommandCameAfterTheStep() throws IOException {
+		final CSimulation game = gameWithPlayers(5);
+		game.setPlayerCommandHost(new HostLog(game));
+		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		final CReplayWriter writer = new CReplayWriter(bytes, header());
+		final CReplayRecorder recorder = new CReplayRecorder(game, writer, INTERVAL, GOLD_CHECKSUM);
+		while (game.getGameTurnTick() < 37) {
+			step(game);
+			recorder.afterStep();
+		}
+		recorder.gameEnded();
+		assertTrue(recorder.isEnded());
+		assertEquals(37, CReplay.read(new ByteArrayInputStream(bytes.toByteArray())).getFinalChecksum().getTick());
+
+		// A quit from the menu: a command came after the last step, which a playback never applies.
+		final CSimulation moved = gameWithPlayers(5);
+		moved.setPlayerCommandHost(new HostLog(moved));
+		final ByteArrayOutputStream movedBytes = new ByteArrayOutputStream();
+		final CReplayRecorder movedRecorder = new CReplayRecorder(moved, new CReplayWriter(movedBytes, header()),
+				INTERVAL, GOLD_CHECKSUM);
+		final CPlayerCommandRecorder player0 = new CPlayerCommandRecorder(moved, 0,
+				new CPlayerUnitOrderExecutor(moved, 0));
+		while (moved.getGameTurnTick() < 37) {
+			step(moved);
+			movedRecorder.afterStep();
+		}
+		player0.transferResources(1, 1, 1);
+		movedRecorder.gameEnded();
+		assertTrue(movedRecorder.isEnded());
+		final CReplay replay = CReplay.read(new ByteArrayInputStream(movedBytes.toByteArray()));
+		assertEquals(37, replay.getLastTick());
+		assertEquals(null, replay.getFinalChecksum());
 	}
 
 	@Test

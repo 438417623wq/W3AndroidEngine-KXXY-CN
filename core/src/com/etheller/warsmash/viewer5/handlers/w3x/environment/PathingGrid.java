@@ -689,6 +689,15 @@ public class PathingGrid implements SavedAddedFields {
 		return false;
 	}
 
+	/** Whether the box round every cell a script has changed the walkability of reaches into the given area. */
+	public boolean isTerrainScriptedBetween(final float minX, final float minY, final float maxX, final float maxY) {
+		if ((this.scriptFlags == null) || (this.scriptedCells == 0)) {
+			return false;
+		}
+		return !((getCellX(maxX) < this.scriptedMinX) || (getCellX(minX) > this.scriptedMaxX)
+				|| (getCellY(maxY) < this.scriptedMinY) || (getCellY(minY) > this.scriptedMaxY));
+	}
+
 	/** The peon harvest and amphibious flags scripts set on the cell, as {@link #SCRIPT_PEON_BLOCKED} and the like. */
 	public short getScriptFlags(final float x, final float y) {
 		final int cellX = getCellX(x);

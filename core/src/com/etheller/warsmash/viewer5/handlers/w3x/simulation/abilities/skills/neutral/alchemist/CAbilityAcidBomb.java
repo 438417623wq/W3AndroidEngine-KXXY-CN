@@ -66,6 +66,7 @@ public class CAbilityAcidBomb extends CAbilityTargetSpellBase {
 		this.buffId = AbstractCAbilityTypeDefinition.getBuffId(worldEditorAbility, level);
 	}
 
+	// Measured on 1.29: the flask raises the damaged event twice on the unit it lands on.
 	@Override
 	public boolean doEffect(final CSimulation simulation, final CUnit caster, final AbilityTarget target) {
 		final CUnit targetUnit = target.visit(AbilityTargetVisitor.UNIT);
@@ -88,7 +89,7 @@ public class CAbilityAcidBomb extends CAbilityTargetSpellBase {
 							splash(game, caster, hitUnit);
 						}
 					}
-				});
+				}, 0, 2);
 		return false;
 	}
 

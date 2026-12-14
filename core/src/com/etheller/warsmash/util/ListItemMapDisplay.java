@@ -19,12 +19,16 @@ public class ListItemMapDisplay extends AbstractListItemDisplay {
     private final SingleStringFrame mapPlayerCount;
 
     private final GameUI gameUI;
+    private final ListBoxFrame rootList;
+    private final float iconSize;
 
     public ListItemMapDisplay(ListItemEnum dataType, String name, ListBoxFrame rootList, GameUI gameUI, Viewport viewport) {
         super(dataType, name, rootList, gameUI, viewport);
         final float mapIconSize = (float)Math.floor(GameUI.convertY(viewport, 0.018f));
         final BitmapFont refFont = ((StringFrame)gameUI.getFrameByName("MaxPlayersValue", 0)).getFrameFont();
         this.gameUI = gameUI;
+        this.rootList = rootList;
+        this.iconSize = mapIconSize;
 
         mapBackdrop = (BackdropFrame) gameUI.createOwnedFrameByType("BACKDROP", name + "_BACKDROP", parentFrame, "", 0);
         mapName = new SingleStringFrame(name + "_NAME", parentFrame, Color.WHITE, TextJustify.LEFT, TextJustify.MIDDLE, rootList.getFrameFont());
@@ -57,7 +61,7 @@ public class ListItemMapDisplay extends AbstractListItemDisplay {
 
         ListItemMapProperty mapProperty = (ListItemMapProperty) itemProperty;
 
-        mapName.setText(mapProperty.mapName);
+        mapName.setText(TextFit.cut(rootList.getFrameFont(), mapProperty.mapName, rootList.getTextRoom() - iconSize));
         mapPlayerCount.setText(mapProperty.unreadable ? "!" : Integer.toString(mapProperty.playerCount));
         if (mapProperty.mapType == MapType.MELEE_MAP) {
             mapBackdrop.setBackground(gameUI.loadTexture("ui\\widgets\\glues\\icon-file-melee.blp"));

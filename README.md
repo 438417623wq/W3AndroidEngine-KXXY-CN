@@ -1,12 +1,12 @@
 ![Warsmash Reforged](docs/images/banner.png)
 
 <p align="center">
-  <b>W3 on Windows and on Android phones and tablets: an engine and a launcher that play from your own copy of the game.</b>
+  <b>W3 on Windows, macOS and on Android phones and tablets: an engine and a launcher that play from your own copy of the game.</b>
 </p>
 
 <p align="center">
-  <img alt="Platform: Windows and Android" src="https://img.shields.io/badge/platform-Windows%20%7C%20Android%208.0%2B-3DDC84?logo=android&logoColor=white">
-  <img alt="Version 0.5.359" src="https://img.shields.io/badge/version-0.5.359-blue">
+  <img alt="Platform: Windows, macOS and Android" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Android%208.0%2B-3DDC84?logo=android&logoColor=white">
+  <img alt="Version 0.5.467" src="https://img.shields.io/badge/version-0.5.467-blue">
   <img alt="Licence: AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-orange">
   <img alt="Engine: Warsmash" src="https://img.shields.io/badge/engine-Warsmash-8a2be2">
   <img alt="Languages: Java 17, JASS2, GLSL" src="https://img.shields.io/badge/code-Java%2017%20%7C%20JASS2%20%7C%20GLSL-lightgrey">
@@ -14,7 +14,7 @@
 </p>
 
 > [!IMPORTANT]
-> **This project contains no game content.** The Android APK and the Windows build hold the engine and the launcher only.
+> **This project contains no game content.** The Android APK and the desktop builds (Windows, macOS) hold the engine and the launcher only.
 > Models, textures, sound, music, maps, campaigns, movies and texts are read at run time from **your own, legally
 > owned copy of W3**, whose folder you choose when the app starts for the first time.
 > No game data is distributed here and none may be requested here.
@@ -38,8 +38,8 @@
 
 ## What it is
 
-Warsmash Reforged is a continuation of Retera's [Warsmash](https://github.com/Retera/WarsmashModEngine) engine for Windows
-and Android. It has two parts:
+Warsmash Reforged is a continuation of Retera's [Warsmash](https://github.com/Retera/WarsmashModEngine) engine for Windows,
+macOS (community-supported) and Android. It has two parts:
 
 - **The engine** — a Java 17 / [libGDX](https://libgdx.com/) engine that reads the game's own data (CASC install or
   extracted files), runs the game simulation and the map scripts in its own JASS2 interpreter, and draws the game
@@ -174,6 +174,7 @@ Legend: **Working** — used in the regular test runs or played on real devices 
 - An Android phone or tablet with Android 8.0 (API 26) or later and OpenGL ES 3.0 (`arm64-v8a`, `armeabi-v7a` or `x86_64`).
   Development devices are a Samsung Galaxy Tab S8 Ultra, a Galaxy S20+ and a Galaxy S23 Ultra.
 - Or a Windows PC with Java 17 (movies need Windows x64).
+- Or, community-supported and not tested by the maintainer, a Mac (Apple Silicon or Intel) with Java 17; movies are not expected to work there.
 - Your own copy of W3 with The Frozen Throne: an installed game folder or files extracted from it, for example with
   the [Reforged Extractor toolkit](https://github.com/nikoltu/W3-Android-prep-tool).
   Supported game file versions: 1.29.2 and older (MPQ, experimental), 1.31.1 (CASC), 1.32.10 and 3.0.1 (Reforged).
@@ -228,6 +229,15 @@ engine directly instead:
    ./gradlew desktop:runGame -Pargs="-window -ini warsmash.local.ini"
    ```
 
+### macOS (community-supported)
+
+The macOS desktop build was contributed by a user and is not tested by the maintainer. The engine is built with an
+LWJGL 2 rebuild that ships Apple Silicon natives, and a GLSL 330 core compatibility header is added to the shaders on
+macOS only. Build and run it as on Windows, with the game folder given as a macOS path, for example
+`Path00="/Applications/Warcraft III"` and `Prefixes00` using forward slashes. The Android SDK is not needed: the
+`android` module is included in the build only when an SDK is found. Movies are not expected to work on macOS yet. Bug reports
+and fixes for macOS are welcome.
+
 ## How it fits together
 
 ```mermaid
@@ -258,7 +268,8 @@ flowchart LR
 |---|---|
 | Windows host, JDK 17, debug APK and Windows build | Tested — this is how every development build is made |
 | Release APK (minified) | Tested — `android:assembleRelease`, then signed with your own key (`zipalign` + `apksigner`) |
-| Linux / macOS host | Not tested |
+| macOS host (Apple Silicon arm64 and Intel x86_64), JDK 17 | Community-supported (contributed by a user); not tested by the maintainer, who has no Mac |
+| Linux host | Not tested |
 
 **Android:**
 
@@ -313,7 +324,7 @@ docs/images/            images used in this file
 
 ## Status and roadmap
 
-Current version: **v0.5.359**
+Current version: **v0.5.467**
 
 - **Custom games:** work end-to-end.
 - **Campaigns:** Reign of Chaos and The Frozen Throne can be completed to the end. Tweaking required.
@@ -335,7 +346,8 @@ Known issues: Forsaken Kingdom campaigns cannot be played yet; movies on Windows
 - **[Retera](https://github.com/Retera)** for [Warsmash](https://github.com/Retera/WarsmashModEngine), the engine this
   repository continues, and everyone who contributed to it.
 - **[libGDX](https://libgdx.com/)** with `gdx-freetype`, **LWJGL 2**, **ANTLR 4**, **Gson**, **Guava**,
-  **Apache Commons Compress and IO**, and **FFmpeg** (JavaCPP) for movies on Windows, each under its own licence.
+  **Apache Commons Compress and IO**, and **FFmpeg** (JavaCPP) for movies on Windows, each under its own licence. The macOS build uses the LWJGL 2 rebuild
+  from Legacy Fabric (BSD licence) for Apple Silicon support.
 - **[Lua](https://www.lua.org/) 5.3.6** (MIT, PUC-Rio), **[Eris](https://github.com/fnuecke/eris)** (MIT, Florian Nücke) and
   the math routines of **[musl](https://musl.libc.org/)** (MIT) run the Lua scripts of custom maps.
 

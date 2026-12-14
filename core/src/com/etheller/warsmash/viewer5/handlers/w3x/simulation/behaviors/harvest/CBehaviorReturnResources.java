@@ -218,15 +218,12 @@ public class CBehaviorReturnResources extends CAbstractRangedBehavior implements
 		CDestructable nearestMine = null;
 		double nearestMineDistance = Float.MAX_VALUE;
 		for (final CDestructable unit : simulation.getDestructables()) {
-			if (!unit.isDead()
+			// The distance is a few multiplications, the checks look in sets: most trees are farther than the best so far.
+			final double distance = unit.distanceSquaredNoCollision(toObject);
+			if ((distance < nearestMineDistance) && !unit.isDead()
 					&& unit.canBeTargetedBy(simulation, worker, abilityHarvest.getTreeAttack().getTargetsAllowed())) {
-				// TODO maybe use distance squared, problem is that we're using this
-				// inefficient more complex distance function on unit
-				final double distance = unit.distanceSquaredNoCollision(toObject);
-				if (distance < nearestMineDistance) {
-					nearestMineDistance = distance;
-					nearestMine = unit;
-				}
+				nearestMineDistance = distance;
+				nearestMine = unit;
 			}
 		}
 		return nearestMine;

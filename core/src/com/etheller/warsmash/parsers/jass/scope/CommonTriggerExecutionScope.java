@@ -327,6 +327,15 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope implement
 		return this.triggeringPlayer;
 	}
 
+	/**
+	 * Whether this script runs for the click of a dialog button that another player than the local one made. A click
+	 * runs the map's triggers on every machine, but leaving the game is what only the clicking player's machine does.
+	 */
+	public boolean isDialogClickOfOtherPlayer(final int localPlayerIndex) {
+		return (this.clickedButton != null) && (this.triggeringPlayer != null)
+				&& (this.triggeringPlayer.getId() != localPlayerIndex);
+	}
+
 	public CUnit getLevelingUnit() {
 		return this.levelingUnit;
 	}
@@ -978,8 +987,10 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope implement
 	}
 
 	public static CommonTriggerExecutionScope triggerDialogScope(final JassGameEventsWar3 triggerEventId,
-			final Trigger trigger, final CScriptDialog clickedDialog, final CScriptDialogButton clickedButton) {
+			final Trigger trigger, final CScriptDialog clickedDialog, final CScriptDialogButton clickedButton,
+			final CPlayerJass clickingPlayer) {
 		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(trigger, TriggerExecutionScope.EMPTY);
+		scope.triggeringPlayer = clickingPlayer;
 		scope.clickedDialog = clickedDialog;
 		scope.clickedButton = clickedButton;
 		scope.triggerEventId = triggerEventId;

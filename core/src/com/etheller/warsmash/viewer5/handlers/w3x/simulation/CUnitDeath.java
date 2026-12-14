@@ -31,6 +31,7 @@ final class CUnitDeath {
 	static void kill(final CUnit self, final CSimulation simulation, final CUnit source) {
 		self.deadScriptLife = Float.NaN;
 		self.beginBehavior(simulation, null, true);
+		self.releaseChannelOrdersLock();
 
 		final CUnitDeathReplacementResult result = new CUnitDeathReplacementResult();
 		CUnitDeathReplacementStacking allowContinue = new CUnitDeathReplacementStacking();
@@ -231,6 +232,7 @@ final class CUnitDeath {
 
 	static void resurrect(final CUnit self, final CSimulation simulation, final boolean animatedCorpse) {
 		final boolean wasCounted = !self.isDead() || self.death.animatedCorpse;
+		self.releaseChannelOrdersLock();
 		self.death.animatedCorpse = animatedCorpse;
 		simulation.getWorldCollision().removeUnit(self);
 		self.death.corpse = false;

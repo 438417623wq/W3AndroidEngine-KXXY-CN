@@ -17,6 +17,8 @@ public class AbilityBuilderSpecialDisplayFields {
 	private ABFloatCallback areaCursorOverride;
 	private ABBooleanCallback instantCast;
 	private ABBooleanCallback castlessNoTarget;
+	private ABBooleanCallback castlessStopsOrder;
+	private ABBooleanCallback castlessStopsLooking;
 	private ABBooleanCallback noSpellEvents;
 	private ABBooleanCallback noFinishEvent;
 	private ABBooleanCallback effectAtCastStart;
@@ -48,6 +50,10 @@ public class AbilityBuilderSpecialDisplayFields {
 			this.instantCast = parent.instantCast;
 		if (this.castlessNoTarget == null)
 			this.castlessNoTarget = parent.castlessNoTarget;
+		if (this.castlessStopsOrder == null)
+			this.castlessStopsOrder = parent.castlessStopsOrder;
+		if (this.castlessStopsLooking == null)
+			this.castlessStopsLooking = parent.castlessStopsLooking;
 		if (this.noSpellEvents == null)
 			this.noSpellEvents = parent.noSpellEvents;
 		if (this.noFinishEvent == null)
@@ -94,6 +100,12 @@ public class AbilityBuilderSpecialDisplayFields {
 	}
 	public ABBooleanCallback getCastlessNoTarget() {
 		return castlessNoTarget;
+	}
+	public ABBooleanCallback getCastlessStopsOrder() {
+		return castlessStopsOrder;
+	}
+	public ABBooleanCallback getCastlessStopsLooking() {
+		return castlessStopsLooking;
 	}
 	public ABBooleanCallback getNoSpellEvents() {
 		return noSpellEvents;

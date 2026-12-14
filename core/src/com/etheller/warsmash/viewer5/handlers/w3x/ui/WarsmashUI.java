@@ -52,6 +52,14 @@ public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 		return null;
 	}
 
+	/**
+	 * Whether {@link #getNamedFrame} may find a frame by this name, now or later. False lets a script's lookup that found
+	 * nothing be remembered; true when this interface cannot say.
+	 */
+	default boolean mayNameFrame(final String name) {
+		return true;
+	}
+
 	/** Where the interface tells the script what the player does to its frames; null for none. */
 	default void setFrameEventSink(final FrameEventSink sink) {
 	}
@@ -133,7 +141,7 @@ public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 
 	boolean isPlacingBuilding();
 
-	void screenToWorld(int screenX, int screenY, float[] out);
+	boolean screenToWorld(int screenX, int screenY, float[] out);
 
 	void worldToScreen(float[] world, float[] out);
 
@@ -191,6 +199,11 @@ public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 
 	default boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
 			final float screenY, final long timeMillis) {
+		return false;
+	}
+
+	default boolean touchItemPickup(final PointerEvent.Action action, final int pointerId, final float screenX,
+			final float screenY) {
 		return false;
 	}
 

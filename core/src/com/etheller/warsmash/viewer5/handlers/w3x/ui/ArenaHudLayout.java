@@ -21,6 +21,8 @@ final class ArenaHudLayout {
 	static final int MINION_SLOTS = 3;
 	private static final float[] INNER_ANGLES = { 180, 150, 120, 90 };
 	private static final float INNER_MIDDLE = 135;
+	/** The direction of Deny from Attack's middle, in degrees: left and a little below. */
+	private static final float DENY_ANGLE = 210;
 	private static final float[] OUTER_ANGLES = { 165, 135, 105 };
 	private static final float TABLET_HEIGHT_DP = 924;
 	private static final float PHONE_HEIGHT_DP = 411;
@@ -71,6 +73,8 @@ final class ArenaHudLayout {
 	final float[] block = new float[4];
 	/** Attack: middle x, middle y, radius; then each spell slot. */
 	final float[] attack = new float[3];
+	/** Deny, the small button beside Attack: middle x, middle y, radius. */
+	final float[] deny = new float[3];
 	final float[][] abilities = new float[ABILITY_SLOTS][3];
 	/** The minion buttons beside the inner arc, and further out for a hero whose outer arc is shown. */
 	final float[][] minions = new float[MINION_SLOTS][3];
@@ -78,6 +82,7 @@ final class ArenaHudLayout {
 	/** How large the block is drawn against its usual size. */
 	float blockScale = 1;
 	private final float[] usualAttack = new float[3];
+	private final float[] usualDeny = new float[3];
 	private final float[][] usualAbilities = new float[ABILITY_SLOTS][3];
 	private final float[][] usualMinions = new float[MINION_SLOTS][3];
 	private final float[][] usualMinionsFar = new float[MINION_SLOTS][3];
@@ -167,6 +172,13 @@ final class ArenaHudLayout {
 		final float cx = widthPx - d(t ? 64 : 44) - attackRadius;
 		final float cy = d(t ? 40 : 24) + attackRadius;
 		set3(this.usualAttack, cx, cy, attackRadius);
+		// Deny stands below and left of Attack, off the arc of the spells: the first one, level with Attack's middle,
+		// drops below it when the spells are spread wide.
+		final float denyRadius = d(t ? 24 : 20);
+		final double denyAngle = Math.toRadians(DENY_ANGLE);
+		final float denyDistance = attackRadius + d(9) + denyRadius;
+		set3(this.usualDeny, cx + (float) (Math.cos(denyAngle) * denyDistance),
+				cy + (float) (Math.sin(denyAngle) * denyDistance), denyRadius);
 		final float spread = fittingGap(skillGap, cx, cy, arc, spellRadius, widthPx, heightPx, d(6));
 		for (int i = 0; i < INNER_SLOTS; i++) {
 			final double angle = Math.toRadians(INNER_MIDDLE + ((INNER_ANGLES[i] - INNER_MIDDLE) * spread));
@@ -193,7 +205,7 @@ final class ArenaHudLayout {
 		}
 		// The block's box holds the inner arc; the outer one, shown only for a hero with more spells, may reach past it.
 		final float blockLeft = cx - arc - spellRadius;
-		final float blockBottom = cy - attackRadius;
+		final float blockBottom = Math.min(cy - attackRadius, this.usualDeny[1] - denyRadius);
 		final float blockRight = cx + attackRadius;
 		final float blockTop = cy + arc + spellRadius;
 		set(this.blockUsual, blockLeft, blockBottom, blockRight - blockLeft, blockTop - blockBottom);
@@ -235,6 +247,7 @@ final class ArenaHudLayout {
 		final float scale = placed[2] / this.blockUsual[2];
 		this.blockScale = scale;
 		move(this.usualAttack, this.attack, placed, scale);
+		move(this.usualDeny, this.deny, placed, scale);
 		final float cell = d(this.tablet ? 56 : 48) * scale;
 		final float gap = d(4) * scale;
 		final float gridLeft = (placed[0] + placed[2]) - (GRID_COLUMNS * cell) - ((GRID_COLUMNS - 1) * gap);

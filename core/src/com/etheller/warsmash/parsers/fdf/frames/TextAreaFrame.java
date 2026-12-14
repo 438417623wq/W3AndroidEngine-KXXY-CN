@@ -11,6 +11,7 @@ import com.badlogic.gdx.utils.viewport.Viewport;
 import com.etheller.warsmash.parsers.fdf.GameUI;
 import com.etheller.warsmash.parsers.fdf.datamodel.FramePoint;
 import com.etheller.warsmash.parsers.fdf.datamodel.TextJustify;
+import com.etheller.warsmash.util.LineBreaks;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 
 public class TextAreaFrame extends ControlFrame implements ScrollBarFrame.ScrollBarChangeListener {
@@ -135,19 +136,23 @@ public class TextAreaFrame extends ControlFrame implements ScrollBarFrame.Scroll
 			final StringBuilder line = new StringBuilder(color);
 			boolean lineHasWord = false;
 			for (final String word : paragraph.split(" ", -1)) {
-				final String candidate = lineHasWord ? line + " " + word : line + word;
-				glyphLayout.setText(this.frameFont, withoutColorCodes(candidate));
-				if (lineHasWord && (glyphLayout.width > width)) {
-					lines.add(line.toString());
-					line.setLength(0);
-					line.append(color).append(word);
+				final List<String> pieces = LineBreaks.pieces(word);
+				for (int pieceIndex = 0; pieceIndex < pieces.size(); pieceIndex++) {
+					final String piece = pieces.get(pieceIndex);
+					final String candidate = lineHasWord ? line + (pieceIndex == 0 ? " " : "") + piece : line + piece;
+					glyphLayout.setText(this.frameFont, withoutColorCodes(candidate));
+					if (lineHasWord && (glyphLayout.width > width)) {
+						lines.add(line.toString());
+						line.setLength(0);
+						line.append(color).append(piece);
+					}
+					else {
+						line.setLength(0);
+						line.append(candidate);
+					}
+					lineHasWord = true;
+					color = activeColorCode(piece, color);
 				}
-				else {
-					line.setLength(0);
-					line.append(candidate);
-				}
-				lineHasWord = true;
-				color = activeColorCode(word, color);
 			}
 			lines.add(line.toString());
 		}

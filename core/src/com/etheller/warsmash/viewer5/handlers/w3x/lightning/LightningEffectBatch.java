@@ -54,6 +54,8 @@ public class LightningEffectBatch extends RenderBatch {
 			final LightningEffectNode instance = (LightningEffectNode)instances.get(i);
 			LightningEffectNode source = instance.getSource();
 			LightningEffectNode target = source.friend;
+			source.refreshWorldLocation();
+			target.refreshWorldLocation();
 			final Matrix4 worldMatrix = instance.worldMatrix;
 			int offset = i * LIGHTNING_EFFECT_INSTANCE_BYTES / 4;
 

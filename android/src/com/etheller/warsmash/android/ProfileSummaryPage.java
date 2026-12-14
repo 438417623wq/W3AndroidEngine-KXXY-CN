@@ -120,8 +120,8 @@ final class ProfileSummaryPage extends ProfileViews {
 		final LauncherBoard b = this.activity.board;
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_NONE);
 		// Without a bottom row the page reaches the bottom of the screen.
-		final float fullH = b.contentH + b.fullExtra();
-		final FrameLayout content = content(view, b.fullExtra());
+		final float fullH = b.contentH + b.fullExtra() + b.profileLift();
+		final FrameLayout content = contentLifted(view, b.fullExtra());
 		final float top = tabs(content);
 		if (this.tab == TAB_MASTERY) {
 			mastery(content, top, fullH);
@@ -138,6 +138,7 @@ final class ProfileSummaryPage extends ProfileViews {
 		else {
 			final FrameLayout panel = framed(content, 0, top, b.contentW, fullH - top);
 			final FrameLayout body = scrolled(panel, b.contentW, fullH - top);
+			this.summaryBottom = (fullH - top) - (2 * b.pageInset) - d(10, 5);
 			summary(body);
 		}
 		this.activity.setPage(view, LauncherActivity.PAGE_PROFILE);
@@ -149,6 +150,7 @@ final class ProfileSummaryPage extends ProfileViews {
 		final int[] names = { R.string.profile_tab_summary, R.string.profile_tab_mastery, R.string.profile_tab_matches,
 			R.string.profile_tab_achievements, R.string.profile_tab_icons };
 		final float tabW = (b.contentW - b.tabH - (TABS * b.tabGap)) / TABS;
+		final java.util.List<LauncherKit.GlueButton> buttons = new java.util.ArrayList<>();
 		for (int i = 0; i < TABS; i++) {
 			final int number = i;
 			final LauncherKit.GlueButton button = button(getString(names[i]), b.tabH, b.tabText,
@@ -156,16 +158,46 @@ final class ProfileSummaryPage extends ProfileViews {
 			if (this.activity.art.reforged()) {
 				button.setTone(LauncherKit.GlueButton.TONE_TAB);
 			}
+			else {
+				button.setGlow(true);
+			}
+			button.setHolder();
 			button.setSelected(i == this.tab);
 			button.setHorizontallyScrolling(false);
-			final int fullSize = Math.round(b.tabText * this.activity.scale);
-			button.setAutoSizeTextTypeUniformWithConfiguration(Math.max(1, Math.round(fullSize * 0.6f)), fullSize, 1,
-					android.util.TypedValue.COMPLEX_UNIT_PX);
+			// The frame's rim stays free; the row shares one label size (below).
+			final int rim = Math.round(((button.holderRim() > 0) ? 0 : b.tabH * 0.18f * this.activity.scale)
+					+ button.holderRim());
+			button.setPadding(rim, 0, rim, 0);
+			button.setAutoSizeTextTypeWithDefaults(android.widget.TextView.AUTO_SIZE_TEXT_TYPE_NONE);
+			buttons.add(button);
 			place(content, button, i * (tabW + b.tabGap), 0, tabW, b.tabH);
 			if ((i == TAB_ACHIEVEMENTS) && !this.data.progress.unseen.isEmpty()) {
 				// Something new among the achievements rings their tab until each category with news was looked at.
 				ring(content, i * (tabW + b.tabGap), 0, tabW, b.tabH);
 			}
+		}
+		// The tabs of the row share the size that lets the longest label fit between the rims; the tabs' real width is
+		// known once they are laid out.
+		final boolean[] fitted = new boolean[1];
+		final View.OnLayoutChangeListener fitter = (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+			if (fitted[0] || (right <= left)) {
+				return;
+			}
+			fitted[0] = true;
+			float widest = 0;
+			for (final LauncherKit.GlueButton tab : buttons) {
+				widest = Math.max(widest, tab.getPaint().measureText(tab.getText().toString()));
+			}
+			final float room = (right - left) - view.getPaddingLeft() - view.getPaddingRight();
+			final float fit = widest > room ? Math.max(0.45f, 0.96f * room / widest) : 1;
+			view.post(() -> {
+				for (final LauncherKit.GlueButton tab : buttons) {
+					tab.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, tab.getTextSize() * fit);
+				}
+			});
+		};
+		for (final LauncherKit.GlueButton tab : buttons) {
+			tab.addOnLayoutChangeListener(fitter);
 		}
 		final LauncherKit.GlueButton list = button("", b.tabH, 20,
 				v -> this.activity.profilePage.showProfileList(this.activity.profiles.current()));
@@ -179,6 +211,7 @@ final class ProfileSummaryPage extends ProfileViews {
 		if (this.activity.art.reforged()) {
 			list.setTone(LauncherKit.GlueButton.TONE_TAB);
 		}
+		list.setHolder();
 		list.setContentDescription(title);
 		hint(list, title);
 		place(content, list, b.contentW - b.tabH, 0, b.tabH, b.tabH);
@@ -186,6 +219,9 @@ final class ProfileSummaryPage extends ProfileViews {
 	}
 
 	// ---- Summary ----
+
+	/** Where the Summary's last row may end, so that nothing of it is cut off by the panel. */
+	private float summaryBottom;
 
 	private void summary(final FrameLayout body) {
 		final float identityEnd = identity(body);
@@ -263,8 +299,11 @@ final class ProfileSummaryPage extends ProfileViews {
 		final int columns = this.activity.board.tablet ? 3 : 4;
 		final int slots = this.activity.board.tablet ? 9 : 8;
 		final float pitchX = w / columns;
-		final float rowPitch = d(194, 85.3f);
-		final float size = Math.min(pitchX * 0.73f, rowPitch * 0.72f);
+		final float[] reach = this.achievements.chipReach();
+		final float[] grid = ProfileLogic.achievementGrid(d(909, 447.5f), pitchX, d(194, 85.3f), this.summaryBottom,
+				(slots + columns - 1) / columns, reach[0], reach[1]);
+		final float size = grid[0];
+		final float rowPitch = grid[1];
 		float lastY = headY + headH;
 		for (int i = 0; i < Math.min(slots, newest.size()); i++) {
 			final AchievementDefs.Def def = newest.get(i);
@@ -273,6 +312,7 @@ final class ProfileSummaryPage extends ProfileViews {
 			final boolean open = this.data.progress.isUnlocked(def.id);
 			place(body, iconTile(this.achievements.achievementArt(def), size, !open, true), cx - (size / 2),
 					y - (size / 2), size, size);
+			this.achievements.placeChip(body, def, cx - (size / 2), y - (size / 2), size, open);
 			if (this.data.progress.unseen.contains(def.id)) {
 				final float pad = size * 0.06f;
 				ring(body, cx - (size / 2) - pad, y - (size / 2) - pad, size + (2 * pad), size + (2 * pad));
@@ -282,9 +322,9 @@ final class ProfileSummaryPage extends ProfileViews {
 			onTap(hit, false, v -> show(TAB_ACHIEVEMENTS));
 			hint(hit, this.achievements.tipOf(def));
 			place(body, hit, cx - (size / 2), y - (size / 2), size, size);
-			lastY = y + (size / 2);
+			lastY = y + Math.max(size / 2, (size * (reach[0] - 0.5f)) + reach[1]);
 		}
-		return lastY + d(40, 16);
+		return lastY + d(6, 3);
 	}
 
 	/** The achievements the Summary shows: the unlocked ones, the newest first, then the locked ones nearest to done. */

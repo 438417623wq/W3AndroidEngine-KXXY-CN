@@ -14,9 +14,30 @@ public final class PendingLightning extends AllocatedHandle implements Simulatio
 	private volatile SimulationRenderComponentLightningMovable lightning;
 	private boolean removed;
 	private float[] color;
+	private final String lightningName;
+	/** Both ends: x, y, z; a height of NaN is the ground there, which only the drawing side can read. */
+	private final float[] points;
+	private final boolean checkVisibility;
 
-	public PendingLightning(final RenderCommands commands) {
+	public PendingLightning(final RenderCommands commands, final String lightningName, final float[] points,
+			final boolean checkVisibility) {
 		this.commands = commands;
+		this.lightningName = lightningName;
+		this.points = points;
+		this.checkVisibility = checkVisibility;
+	}
+
+	public String lightningName() {
+		return this.lightningName;
+	}
+
+	/** Where the script last put the lightning; the same array is not handed out twice. */
+	public float[] points() {
+		return this.points.clone();
+	}
+
+	public boolean isCheckVisibility() {
+		return this.checkVisibility;
 	}
 
 	/** Render thread: the lightning the creating command made. */
@@ -60,6 +81,7 @@ public final class PendingLightning extends AllocatedHandle implements Simulatio
 
 	@Override
 	public void move(final float x1, final float y1, final float x2, final float y2) {
+		setPoints(x1, y1, Float.NaN, x2, y2, Float.NaN);
 		this.commands.send(() -> {
 			final SimulationRenderComponentLightningMovable made = this.lightning;
 			if (made != null) {
@@ -70,12 +92,23 @@ public final class PendingLightning extends AllocatedHandle implements Simulatio
 
 	@Override
 	public void move(final float x1, final float y1, final float z1, final float x2, final float y2, final float z2) {
+		setPoints(x1, y1, z1, x2, y2, z2);
 		this.commands.send(() -> {
 			final SimulationRenderComponentLightningMovable made = this.lightning;
 			if (made != null) {
 				made.move(x1, y1, z1, x2, y2, z2);
 			}
 		});
+	}
+
+	private void setPoints(final float x1, final float y1, final float z1, final float x2, final float y2,
+			final float z2) {
+		this.points[0] = x1;
+		this.points[1] = y1;
+		this.points[2] = z1;
+		this.points[3] = x2;
+		this.points[4] = y2;
+		this.points[5] = z2;
 	}
 
 	@Override

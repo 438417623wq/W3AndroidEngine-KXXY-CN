@@ -98,6 +98,9 @@ final class CUnitOrders {
 		if (self.isDead() || CAbilityMirrorImage.isHidingCaster(self)) {
 			return;
 		}
+		if (self.isChannelOrdersLocked() && !autoOrder && ((order == null) || (order.getOrderId() == OrderIds.stop))) {
+			return;
+		}
 		if (!queue) {
 			self.adoptOrderAlias();
 		}

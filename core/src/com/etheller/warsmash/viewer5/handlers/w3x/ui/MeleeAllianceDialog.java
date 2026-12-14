@@ -33,9 +33,6 @@ public class MeleeAllianceDialog {
 	private static final float FIRST_ROW_LEFT = 0.024f;
 	private static final float FIRST_ROW_TOP = -0.0745f;
 	private static final float ROW_HEIGHT = 0.024f;
-	// miscdata.txt TradingIncSmall and TradingIncLarge.
-	private static final int TRADING_INC_SMALL = 100;
-	private static final int TRADING_INC_LARGE = 200;
 	private static final long AVAILABLE_RECHECK_NANOS = 250_000_000L;
 
 	private final GameUI rootFrame;
@@ -53,6 +50,11 @@ public class MeleeAllianceDialog {
 	 */
 	private final boolean campaign;
 	private java.util.function.Consumer<Runnable> simulationHold = Runnable::run;
+	/** Runs the action when no step runs and says whether it did; for the look at the slots, which can wait. */
+	private java.util.function.Predicate<Runnable> availabilityHold = action -> {
+		action.run();
+		return true;
+	};
 	private java.util.function.BooleanSupplier simulationThreaded = () -> false;
 	private boolean availableShown;
 	private long availableCheckedAt;
@@ -120,13 +122,20 @@ public class MeleeAllianceDialog {
 		if (!this.simulationThreaded.getAsBoolean()) {
 			return computeAvailable();
 		}
-		// Asked every frame; the players' slots change rarely, so the simulation is held for a look only now and then.
+		// Asked every frame; the players' slots change rarely, so the simulation is looked at only now and then, and
+		// only between two steps: a frame that finds one running asks again on the next.
 		final long now = System.nanoTime();
 		if ((now - this.availableCheckedAt) >= AVAILABLE_RECHECK_NANOS) {
-			this.availableCheckedAt = now;
-			this.simulationHold.accept(() -> this.availableShown = computeAvailable());
+			if (this.availabilityHold.test(() -> this.availableShown = computeAvailable())) {
+				this.availableCheckedAt = now;
+			}
 		}
 		return this.availableShown;
+	}
+
+	/** How the look at the slots is made: between two steps only, saying whether the action ran. */
+	public void setAvailabilityHold(final java.util.function.Predicate<Runnable> hold) {
+		this.availabilityHold = hold;
 	}
 
 	/**
@@ -193,7 +202,8 @@ public class MeleeAllianceDialog {
 
 	private boolean tradeClickHeld(final float uiX, final float uiY, final boolean decrease,
 			final boolean largeStep) {
-		final int step = largeStep ? TRADING_INC_LARGE : TRADING_INC_SMALL;
+		final int step = largeStep ? this.simulation.getGameplayConstants().getTradingIncLarge()
+				: this.simulation.getGameplayConstants().getTradingIncSmall();
 		for (final Row row : this.rows) {
 			if (!row.isInGame() || !row.canTrade()) {
 				continue;

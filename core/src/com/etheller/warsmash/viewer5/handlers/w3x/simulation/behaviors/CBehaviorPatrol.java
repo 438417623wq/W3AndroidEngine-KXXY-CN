@@ -61,7 +61,7 @@ public class CBehaviorPatrol implements CRangedBehavior {
 	public boolean isWithinRange(final CSimulation simulation) {
 		final int tick = simulation.getGameTurnTick();
 		this.justAutoAttacked = false;
-		if (tick >= this.nextScanTick) {
+		if ((tick >= this.nextScanTick) && this.unit.hasMadeFirstLook(tick)) {
 			this.nextScanTick = tick + CBehaviorAttackMove.SCAN_TICKS;
 			this.justAutoAttacked = this.unit.autoAcquireTargets(simulation, false);
 		}

@@ -13,6 +13,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.CUni
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.replacement.CUnitAttackModifier;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.replacement.CUnitAttackSettings;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.COrderTargetWidget;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CExactExpiry;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.BooleanAbilityTargetCheckReceiver;
@@ -63,6 +64,7 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 	private CUnitAttackModifier forcedModifier;
 	private CUnitAttackSettings settings;
 	private boolean throughFog;
+	private boolean autoAcquired;
 
 	private float orderX;
 	private float orderY;
@@ -77,7 +79,9 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 		this.highlightOrderId = highlightOrderId;
 		this.attackListener = attackListener;
 		this.throughFog = false;
+		this.autoAcquired = false;
 
+		dropSwing(game);
 		this.unitAttack = unitAttack;
 		this.damagePointLaunchTime = 0;
 		this.damagePoint.cancel(game);
@@ -93,6 +97,24 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 		this.orderY = this.unit.getY();
 		this.besideAtOrder = true;
 		return super.innerReset(game, target);
+	}
+
+	/**
+	 * Measured on 1.29: an attack order on the target of the swing under way, given before the damage point, leaves
+	 * the swing alone (its hit lands on time and its cooldown stands) when the swing came from an order; a swing the
+	 * unit started on a target it took itself is dropped and begun again, costing no cooldown.
+	 */
+	public boolean continuesSwing(final CUnitAttack attack, final AbilityTarget target) {
+		return (this.damagePointLaunchTime != 0) && (this.unit.getCurrentBehavior() == this) && (this.unitAttack == attack)
+				&& (this.target == target) && (this.highlightOrderId == OrderIds.attack) && (this.forcedModifier == null)
+				&& !this.autoAcquired
+				&& !this.unit.isDead();
+	}
+
+	/** The swing goes on as the unit's own order now: nothing is left of what it was started for. */
+	public void continueSwing() {
+		this.attackListener = CBehaviorAttackListener.DO_NOTHING;
+		setDisableMove(false);
 	}
 
 	/**
@@ -203,6 +225,15 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 		return StrictMath.hypot(this.unit.getX() - this.orderX, this.unit.getY() - this.orderY) < 1;
 	}
 
+	/**
+	 * The target was taken by the unit's own acquisition, so a better ranked enemy that shows up can replace it. The
+	 * chase goes on when the fog hides the target; only the guard limits end it.
+	 */
+	public void markAutoAcquired() {
+		this.autoAcquired = true;
+		this.throughFog = true;
+	}
+
 	/** A chase that keeps its target while the fog hides it (attacking back an unseen attacker). */
 	public void setThroughFog(final boolean throughFog) {
 		this.throughFog = throughFog;
@@ -233,13 +264,7 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 	@Override
 	protected CBehavior updateOnInvalidTarget(final CSimulation simulation) {
 		if (this.damagePointLaunchTime != 0) {
-			// Measured on 1.29: a swing that loses its target before the damage point is dropped at once and costs no
-			// cooldown; after the damage point the backswing still plays out.
-			this.unit.setCooldownEndTime(this.cooldownEndTimeBeforeSwing);
-			this.cooldownReadyTime = this.cooldownReadyTimeBeforeSwing;
-			this.damagePointLaunchTime = 0;
-			this.damagePoint.cancel(simulation);
-			cancelBackswing(simulation);
+			dropSwing(simulation);
 			return this.attackListener.onFinish(simulation, this.unit);
 		}
 		if ((this.backSwingTime != 0) && !backswingOver(simulation)) {
@@ -247,6 +272,21 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 		}
 		this.backSwingTime = 0;
 		return this.attackListener.onFinish(simulation, this.unit);
+	}
+
+	/**
+	 * Measured on 1.29: a swing dropped before its damage point (the target lost, or another attack order) is gone at
+	 * once and costs no cooldown; after the damage point the backswing still plays out.
+	 */
+	private void dropSwing(final CSimulation simulation) {
+		if (this.damagePointLaunchTime == 0) {
+			return;
+		}
+		this.unit.setCooldownEndTime(this.cooldownEndTimeBeforeSwing);
+		this.cooldownReadyTime = this.cooldownReadyTimeBeforeSwing;
+		this.damagePointLaunchTime = 0;
+		this.damagePoint.cancel(simulation);
+		cancelBackswing(simulation);
 	}
 
 	private void cancelBackswing(final CSimulation simulation) {
@@ -419,6 +459,12 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 		int cooldownEndTime = this.unit.getCooldownEndTime();
 		final int currentTurnTick = simulation.getGameTurnTick();
 		this.lastWithinFacingWindow = withinFacingWindow;
+		if (this.autoAcquired && withinFacingWindow && (this.damagePointLaunchTime == 0) && (this.backSwingTime == 0)) {
+			final CUnit targetUnit = this.target.visit(AbilityTargetVisitor.UNIT);
+			if ((targetUnit != null) && this.unit.reacquireBetterTarget(simulation, targetUnit, this.unit.isMovementDisabled())) {
+				return this.unit.getCurrentBehavior();
+			}
+		}
 		if (withinFacingWindow) {
 			if (this.damagePointLaunchTime != 0) {
 				if (this.damagePoint.check(simulation, this::launchAtDamagePoint)) {

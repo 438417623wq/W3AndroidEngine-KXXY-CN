@@ -48,11 +48,11 @@ class CScriptDialogClickTest {
 		dialog.addEvent(first);
 		dialog.addEvent(second);
 		first.onFire = () -> dialog.addEvent(later);
-		button.click(dialog);
+		button.click(dialog, null, true);
 		assertEquals(List.of("first", "second"), fired);
 		fired.clear();
 		first.onFire = null;
-		dialog.onButtonClick(button);
+		dialog.onButtonClick(button, null, true);
 		assertEquals(List.of("first", "second", "later"), fired);
 	}
 
@@ -66,10 +66,10 @@ class CScriptDialogClickTest {
 		final var registration = button.addEvent(first);
 		button.addEvent(second);
 		first.onFire = registration::remove;
-		button.click(dialog);
+		button.click(dialog, null, true);
 		assertEquals(List.of("first", "second"), fired);
 		fired.clear();
-		button.click(dialog);
+		button.click(dialog, null, true);
 		assertEquals(List.of("second"), fired);
 	}
 }

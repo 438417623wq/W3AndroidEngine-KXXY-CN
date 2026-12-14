@@ -31,6 +31,7 @@ public abstract class AbstractCBehaviorRepair extends CAbstractRangedBehavior {
 	protected float goldPerUpdate = 0;
 	protected float lumberPerUpdate = 0;
 	protected float hpPerUpdate = 0;
+	private boolean autoOrder;
 
 	public AbstractCBehaviorRepair(final CUnit unit, final AbstractCAbilityRepair ability) {
 		super(unit);
@@ -39,6 +40,11 @@ public abstract class AbstractCBehaviorRepair extends CAbstractRangedBehavior {
 	}
 
 	public CBehavior reset(final CSimulation game, final CWidget target) {
+		return reset(game, target, false);
+	}
+
+	public CBehavior reset(final CSimulation game, final CWidget target, final boolean autoOrder) {
+		this.autoOrder = autoOrder;
 		this.nextNotifyTick = 0;
 		this.totalGoldCharged = 0;
 		this.totalLumberCharged = 0;
@@ -203,6 +209,11 @@ public abstract class AbstractCBehaviorRepair extends CAbstractRangedBehavior {
 	@Override
 	public int getHighlightOrderId() {
 		return this.ability.getBaseOrderId();
+	}
+
+	@Override
+	public boolean isAutoOrder() {
+		return this.autoOrder;
 	}
 
 	@Override

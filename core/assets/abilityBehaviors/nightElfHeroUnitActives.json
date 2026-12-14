@@ -67,6 +67,14 @@
 											"dataField": "E"
 										}
 									},{
+										"type": "raiseSpellHitEvents",
+										"source": {
+											"type": "getBuffCastingUnit"
+										},
+										"target": {
+											"type": "getBuffedUnit"
+										}
+									},{
 										"type": "createNumericFloatingTextOnUnit",
 										"target": {
 											"type": "getBuffedUnit"

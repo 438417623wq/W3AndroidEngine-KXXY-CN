@@ -118,6 +118,8 @@ public abstract class AbstractCAbilityAbilityBuilderAuraTemplate extends Ability
 	@Override
 	public void onTick(final CSimulation game, final CUnit unit) {
 		if (!unit.bestowsAuras(game)) {
+			// A unit that stopped bestowing (it turned invisible, burrowed) takes the buffs it handed out back.
+			emptyAura(game, unit);
 			return;
 		}
 		// A disabled aura (player-disabled or unmet requirements) stays in the unit's ability list and keeps

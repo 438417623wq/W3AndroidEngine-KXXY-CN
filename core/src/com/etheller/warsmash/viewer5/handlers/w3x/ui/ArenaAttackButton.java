@@ -91,18 +91,18 @@ final class ArenaAttackButton {
 	}
 
 	/**
-	 * What lies under the finger let go while aiming asks for. An enemy is attacked; an own or allied unit under half
-	 * its life is denied with the same attack order (the game lets a unit attack its allies with it); anything else,
-	 * the hero himself or a healthy ally included, makes the hero attack-move to the point.
+	 * What lies under the finger let go while aiming asks for. An enemy is attacked; an ally the Deny button may deny
+	 * (see {@link ArenaAttackPick#deniable}) is denied with the same attack order (the game lets a unit attack its
+	 * allies with it); anything else, the hero himself, an allied hero or a healthy ally included, makes the hero
+	 * attack-move to the point.
 	 */
-	static Aim aimed(final boolean unitUnder, final boolean self, final boolean enemy, final float life,
-			final float maxLife) {
+	static Aim aimed(final boolean unitUnder, final boolean self, final boolean enemy, final boolean deniable) {
 		if (!unitUnder || self) {
 			return Aim.GROUND;
 		}
 		if (enemy) {
 			return Aim.ENEMY;
 		}
-		return (maxLife > 0) && (life < (maxLife * 0.5f)) ? Aim.DENY : Aim.GROUND;
+		return deniable ? Aim.DENY : Aim.GROUND;
 	}
 }
