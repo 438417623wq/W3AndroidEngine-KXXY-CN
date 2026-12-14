@@ -50,6 +50,7 @@ import com.etheller.warsmash.parsers.fdf.datamodel.FramePoint;
 import com.etheller.warsmash.parsers.fdf.frames.SetPoint;
 import com.etheller.warsmash.parsers.fdf.frames.StringFrame;
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
+import com.etheller.warsmash.compat.CompatModule;
 import com.etheller.warsmash.parsers.jass.triggers.CForce;
 import com.etheller.warsmash.parsers.jass.triggers.CRect;
 import com.etheller.warsmash.parsers.jass.triggers.LocationJass;
@@ -965,7 +966,7 @@ public class Jass2 {
 			case 8:
 				BlzNatives.register(this.jassProgramVisitor, this.war3MapViewer);
 				CustomMapNatives.register(this.jassProgramVisitor, this.war3MapViewer);
-				PlatformNatives.register(this.jassProgramVisitor, this.war3MapViewer);
+				CompatModule.install(this.jassProgramVisitor, this.war3MapViewer, this.meleeUI);
 				ObjectFieldNatives.register(this.jassProgramVisitor, this.war3MapViewer);
 				break;
 			case 9:

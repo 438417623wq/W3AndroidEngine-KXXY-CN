@@ -2138,6 +2138,11 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		return this.selectedUnit;
 	}
 
+	/** How many units the player has selected, which a map's platform natives can ask for. */
+	public int getSelectedUnitCount() {
+		return this.selectedUnits == null ? 0 : this.selectedUnits.size();
+	}
+
 	/** Window pixel (from the top left) of the middle of a command card button; false when it is not shown. */
 	public boolean commandCardScreenPoint(final int column, final int row, final int[] out) {
 		if ((row < 0) || (row >= COMMAND_CARD_HEIGHT) || (column < 0) || (column >= COMMAND_CARD_WIDTH)) {
@@ -3947,13 +3952,22 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	};
 
 	/**
+	 * Builds the command card of the selected units again, as a map platform's X_RefreshCommandBar asks, so that a
+	 * button the script has just changed shows as it is now.
+	 */
+	public void refreshCommandBar() {
+		if (this.selectedUnit != null) {
+			this.commands.clearAndRepopulateCommandCard();
+		}
+	}
+
+	/**
 	 * The first tap on one of the player's units reads, in the frame of the tap, what a game otherwise reads only
 	 * then: the icons of the unit's command card (read on first use to keep a game's load short), the bars over it
 	 * and the top of its model. Reading them for one unit of each kind the player starts with, behind the loading
 	 * screen, keeps the first taps of a game from stalling for a few hundred milliseconds.
 	 */
-	public void warmSelection() {
-		final long start = System.nanoTime();
+	public void warmSelection() {		final long start = System.nanoTime();
 		final Set<War3ID> kinds = new HashSet<>();
 		final int localPlayerIndex = this.war3MapViewer.getLocalPlayerIndex();
 		for (final RenderWidget widget : this.war3MapViewer.widgets) {

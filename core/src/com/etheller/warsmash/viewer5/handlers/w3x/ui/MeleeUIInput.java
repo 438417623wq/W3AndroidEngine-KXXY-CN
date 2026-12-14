@@ -23,6 +23,7 @@ import com.etheller.warsmash.parsers.fdf.frames.AbstractRenderableFrame;
 import com.etheller.warsmash.parsers.fdf.frames.AbstractUIFrame;
 import com.etheller.warsmash.parsers.fdf.frames.ScrollBarFrame;
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
+import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.handlers.w3x.PickCache;
@@ -84,6 +85,8 @@ final class MeleeUIInput {
 	private final Vector3 mouseEventLocation = new Vector3();
 	private final Vector2 mouseEventScreen = new Vector2();
 	private int mouseMoveSentTick = -1;
+	/** The dialog clicks already logged, so that a run says what happens to them without one line per click. */
+	private int dialogClickLogs;
 	private boolean mouseMovePending;
 	private float mouseMovePendingX;
 	private float mouseMovePendingY;
@@ -796,6 +799,73 @@ final class MeleeUIInput {
 		}
 	}
 
+	/**
+	 * A click that lands on the shown script dialog's box, taken while the player's control is off: the maps put
+	 * their mode dialog over the opening scene, where the answer is the way out of it. A click anywhere else is left
+	 * to the game, as one given without control always was.
+	 */
+	private boolean scriptDialogClick(final int screenX, final int screenY, final int button, final boolean down) {
+		if (!this.ui.isScriptDialogShown()) {
+			return false;
+		}
+		MeleeUI.screenCoordsVector.set(screenX, screenY);
+		this.ui.uiViewport.unproject(MeleeUI.screenCoordsVector);
+		final float uiX = MeleeUI.screenCoordsVector.x;
+		final float uiY = MeleeUI.screenCoordsVector.y;
+		if (down) {
+			if (!isOverScriptDialog(uiX, uiY)) {
+				noteDialogClick(screenX, screenY, "dialog shown, not over its box");
+				return false;
+			}
+			final UIFrame clickedUIFrame = this.ui.rootFrame.touchDown(uiX, uiY, button);
+			if (clickedUIFrame instanceof ClickableFrame) {
+				this.ui.mouseDownUIFrame = (ClickableFrame) clickedUIFrame;
+				this.ui.mouseDownUIFrame.mouseDown(this.ui.rootFrame, this.ui.uiViewport);
+				frameMouseDown(this.ui.mouseDownUIFrame);
+			}
+			noteDialogClick(screenX, screenY, "dialog press on "
+					+ (clickedUIFrame == null ? "nothing" : clickedUIFrame.getName()));
+			return true;
+		}
+		final ClickableFrame pressed = this.ui.mouseDownUIFrame;
+		if (pressed == null) {
+			return false;
+		}
+		final UIFrame clickedUIFrame = this.ui.rootFrame.touchUp(uiX, uiY, button);
+		this.ui.mouseDownUIFrame = null;
+		pressed.mouseUp(this.ui.rootFrame, this.ui.uiViewport);
+		if (clickedUIFrame == pressed) {
+			final String soundKey = pressed.getSoundKey();
+			if (soundKey != null) {
+				this.ui.war3MapViewer.getUiSounds().getSound(soundKey).play(this.ui.uiScene.audioContext, 0, 0, 0);
+			}
+			pressed.onClick(button);
+			frameClick(pressed);
+			noteDialogClick(screenX, screenY, "dialog click on " + pressed.getName());
+		}
+		else {
+			noteDialogClick(screenX, screenY, "dialog release off " + pressed.getName());
+		}
+		frameMouseUp(pressed);
+		return true;
+	}
+
+	private boolean isOverScriptDialog(final float uiX, final float uiY) {
+		final UIFrame hover = getHoveredFrame(this.ui.rootFrame, uiX, uiY, this.ui.includeFrames,
+				this.ui.ignoreFrames);
+		final String name = hover == null ? null : hover.getName();
+		return (name != null) && name.startsWith("ScriptDialog");
+	}
+
+	/** What became of a click while a dialog was on the screen: the first few, so a run says it without the spam. */
+	private void noteDialogClick(final int screenX, final int screenY, final String what) {
+		if ((this.dialogClickLogs >= 6) || !this.ui.isScriptDialogShown()) {
+			return;
+		}
+		this.dialogClickLogs++;
+		Log.info("Dialog click at " + screenX + "," + screenY + ": " + what);
+	}
+
 	public boolean touchDown(final int screenX, final int screenY, final float worldScreenY, final int button) {
 		flushScriptSelection();
 		if (this.ui.scoreScreen.isVisible()) {
@@ -813,6 +883,12 @@ final class MeleeUIInput {
 			return true;
 		}
 		if (!this.ui.userControlEnabled) {
+			// A dialog's buttons answer while a cinematic has the player's control: a map shows its mode dialog in
+			// the opening scene and waits for the answer before the game goes on.
+			if (scriptDialogClick(screenX, screenY, button, true)) {
+				return true;
+			}
+			noteDialogClick(screenX, screenY, "dropped, control disabled");
 			return false;
 		}
 		this.ui.allowDrag = false;
@@ -1695,7 +1771,7 @@ final class MeleeUIInput {
 			return true;
 		}
 		if (!this.ui.userControlEnabled) {
-			return false;
+			return scriptDialogClick(screenX, screenY, button, false);
 		}
 		MeleeUI.screenCoordsVector.set(screenX, screenY);
 		this.ui.uiViewport.unproject(MeleeUI.screenCoordsVector);

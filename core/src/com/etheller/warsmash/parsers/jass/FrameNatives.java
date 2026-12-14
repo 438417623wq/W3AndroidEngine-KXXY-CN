@@ -133,6 +133,7 @@ public final class FrameNatives implements FrameEventSink {
 		final Trigger trigger;
 		final int frameId;
 		final int eventType;
+		boolean platformCallback;
 		@SavedTransient
 		private FrameNatives owner;
 
@@ -191,6 +192,7 @@ public final class FrameNatives implements FrameEventSink {
 		natives.registerState();
 		natives.registerEvents();
 		natives.registerCoordinates();
+		natives.registerPlatformFrames();
 		natives.simulation.setFrameEventHandler(natives::onFrameEvent);
 		if (ui != null) {
 			ui.setFrameEventSink(natives);
@@ -252,6 +254,170 @@ public final class FrameNatives implements FrameEventSink {
 			}
 			return this.commands.call(name, () -> function.call(arguments, globalScope, triggerScope));
 		});
+	}
+
+	/** DzAPI uses integer frame IDs; route it through the same frames and render queue as the Blz API. */
+	private void platformAlias(final String name, final String target, final boolean returnsFrame,
+			final int[] frameArguments, final int... pointArguments) {
+		final JassFunction backend = this.program.getJassNativeManager().getUndeclaredNative(target);
+		if (backend == null) throw new IllegalStateException("Missing frame backend: " + target);
+		add(name, (arguments, globals, scope) -> {
+			final List<JassValue> converted = new ArrayList<>(arguments);
+			for (final int index : frameArguments) {
+				converted.set(index, handle(globals, platformFrame(integer(arguments, index))));
+			}
+			for (final int index : pointArguments) {
+				converted.set(index, this.program.getJassNativeManager().convertedConstant(
+						globals.getHandleType("framepointtype"), integer(arguments, index)));
+			}
+			if (name.equals("DzCreateFrame")) converted.add(2, IntegerJassValue.ZERO);
+			final JassValue result = backend.call(converted, globals, scope);
+			if (returnsFrame) {
+				final UIFrame frame = result == null ? null : result.visit(ObjectJassValueVisitor.<UIFrame>getInstance());
+				return IntegerJassValue.of(frame == null ? 0 : idOf(frame));
+			}
+			if (name.equals("DzFrameSetAllPoints") || name.equals("DzFrameSetFocus")) {
+				return BooleanJassValue.of(platformFrame(integer(arguments, 0)) != null);
+			}
+			return result;
+		});
+	}
+
+	private UIFrame platformFrame(final int id) {
+		synchronized (this.frames) {
+			return id > 0 && id <= this.frames.size() ? this.frames.get(id - 1) : null;
+		}
+	}
+
+	static int platformEvent(final int event) {
+		switch (event) {
+		case 10: return EVENT_MOUSE_UP;
+		case 11: return EVENT_POPUPMENU_ITEM_CHANGED;
+		case 12: return EVENT_MOUSE_DOUBLECLICK;
+		case 14: return EVENT_SLIDER_VALUE_CHANGED;
+		case 15: return EVENT_EDITBOX_ENTER;
+		default: return ((event >= 1 && event <= 4) || (event >= 6 && event <= 9)) ? event : -1;
+		}
+	}
+
+	private void registerPlatformFrames() {
+		platformAlias("DzCreateFrame", "BlzCreateFrame", true, new int[] { 1 });
+		platformAlias("DzCreateSimpleFrame", "BlzCreateSimpleFrame", true, new int[] { 1 });
+		platformAlias("DzCreateFrameByTagName", "BlzCreateFrameByType", true, new int[] { 2 });
+		for (final String name : new String[] { "DzFrameFindByName", "DzSimpleFrameFindByName",
+				"DzSimpleFontStringFindByName", "DzSimpleTextureFindByName" }) {
+			platformAlias(name, "BlzGetFrameByName", true, new int[0]);
+		}
+		platformAlias("DzLoadToc", "BlzLoadTOCFile", false, new int[0]);
+		platformAlias("DzDestroyFrame", "BlzDestroyFrame", false, new int[] { 0 });
+		platformAlias("DzFrameSetPoint", "BlzFrameSetPoint", false, new int[] { 0, 2 }, 1, 3);
+		platformAlias("DzFrameSetAbsolutePoint", "BlzFrameSetAbsPoint", false, new int[] { 0 }, 1);
+		platformAlias("DzFrameSetAllPoints", "BlzFrameSetAllPoints", false, new int[] { 0, 1 });
+		platformAlias("DzFrameSetParent", "BlzFrameSetParent", false, new int[] { 0, 1 });
+		platformAlias("DzFrameGetParent", "BlzFrameGetParent", true, new int[] { 0 });
+		platformAlias("DzFrameSetTooltip", "BlzFrameSetTooltip", false, new int[] { 0, 1 });
+		for (final String suffix : new String[] { "ClearAllPoints", "SetSize", "GetWidth", "GetHeight", "SetText",
+				"GetText", "SetTextSizeLimit", "GetTextSizeLimit", "SetTextColor", "SetVertexColor", "SetTexture",
+				"SetModel", "SetEnable", "GetEnable", "SetAlpha", "GetAlpha", "SetValue", "GetValue", "SetScale",
+				"SetFont", "SetMinMaxValue", "SetFocus", "IsVisible" }) {
+			platformAlias("DzFrame" + suffix, "BlzFrame" + suffix, false, new int[] { 0 });
+		}
+		platformAlias("DzFrameShow", "BlzFrameSetVisible", false, new int[] { 0 });
+		platformAlias("DzFrameSetPriority", "BlzFrameSetLevel", false, new int[] { 0 });
+		platformAlias("DzFrameSetStepValue", "BlzFrameSetStepSize", false, new int[] { 0 });
+		platformAlias("DzFrameSetAnimate", "BlzFrameSetSpriteAnimate", false, new int[] { 0 });
+		// The platform numbers an alignment as bits: 1, 2 and 4 for the top, middle and bottom of the text's box,
+		// 8, 16 and 32 for its left, centre and right, so 18 is the middle and the centre. A number without one of
+		// them leaves that side as the layout has it.
+		add("DzFrameSetTextAlignment", (arguments, globalScope, triggerScope) -> {
+			final StringFrame target = textFrame(platformFrame(integer(arguments, 0)));
+			final int alignment = integer(arguments, 1);
+			if (target != null) {
+				final int vertical = alignment & 7;
+				if (vertical == 1) {
+					target.setJustifyV(TextJustify.TOP);
+				}
+				else if (vertical == 2) {
+					target.setJustifyV(TextJustify.MIDDLE);
+				}
+				else if (vertical == 4) {
+					target.setJustifyV(TextJustify.BOTTOM);
+				}
+				final int horizontal = alignment & 56;
+				if (horizontal == 8) {
+					target.setJustifyH(TextJustify.LEFT);
+				}
+				else if (horizontal == 16) {
+					target.setJustifyH(TextJustify.CENTER);
+				}
+				else if (horizontal == 32) {
+					target.setJustifyH(TextJustify.RIGHT);
+				}
+			}
+			return null;
+		});
+		// An offset picks the moment of a sprite's animation; the model instance of a frame here keeps its own.
+		add("DzFrameSetAnimateOffset", (arguments, globalScope, triggerScope) -> null);
+		platformAlias("DzClickFrame", "BlzFrameClick", false, new int[] { 0 });
+		platformAlias("DzOriginalUIAutoResetPoint", "BlzEnableUIAutoPosition", false, new int[0]);
+		platformAlias("DzGetTriggerUIEventFrame", "BlzGetTriggerFrame", true, new int[0]);
+		add("DzGetMouseFocus", (args, globals, context) -> {
+			final Object focus = context instanceof CommonTriggerExecutionScope
+					? ((CommonTriggerExecutionScope) context).getFrame() : null;
+			final Integer id = focus instanceof UIFrame ? knownId((UIFrame) focus) : null;
+			return id == null ? IntegerJassValue.ZERO : IntegerJassValue.of(id);
+		});
+		final String[] originNames = { "DzGetGameUI", "DzFrameGetCommandBarButton", "", "DzFrameGetHeroBarButton",
+				"DzFrameGetHeroHPBar", "DzFrameGetHeroManaBar", "", "DzFrameGetItemBarButton", "DzFrameGetMinimap",
+				"DzFrameGetMinimapButton", "DzFrameGetUpperButtonBarButton", "DzFrameGetTooltip", "", "DzFrameGetChatMessage",
+				"DzFrameGetUnitMessage", "DzFrameGetTopMessage", "DzFrameGetPortrait" };
+		for (int origin = 0; origin < originNames.length; origin++) {
+			if (originNames[origin].isEmpty()) continue;
+			final int type = origin;
+			addCall(originNames[origin], (arguments, globals, scope) -> {
+				final int index = arguments.isEmpty() ? 0 : type == 1
+						? integer(arguments, 0) * 4 + integer(arguments, 1) : integer(arguments, 0);
+				final UIFrame frame = type == 0 ? gameUI() : this.ui == null ? null : this.ui.getOriginFrame(type, index);
+				return IntegerJassValue.of(frame == null ? 0 : idOf(frame));
+			});
+		}
+		add("DzGetTriggerUIEventPlayer", (arguments, globals, scope) -> {
+			final CommonTriggerExecutionScope eventScope = scope instanceof CommonTriggerExecutionScope
+					? (CommonTriggerExecutionScope) scope : null;
+			return new HandleJassValue(globals.getHandleType("player"), eventScope == null ? null : eventScope.getTriggeringPlayer());
+		});
+		for (final String name : new String[] { "DzFrameSetScript", "DzFrameSetScriptByCode", "DzFrameSetScriptByCodeAsync" }) {
+			add(name, (arguments, globals, scope) -> {
+				final UIFrame frame = platformFrame(integer(arguments, 0));
+				if (frame == null) return null;
+				final int frameId = idOf(frame), event = platformEvent(integer(arguments, 1));
+				if (event < 0) return null;
+				final List<Registration> list = this.registrations.computeIfAbsent(frameId,
+						key -> new java.util.concurrent.CopyOnWriteArrayList<>());
+				for (final Registration old : new ArrayList<>(list)) {
+					if (old.platformCallback && old.eventType == event) forget(old);
+				}
+				final Trigger trigger = new Trigger();
+				if (name.equals("DzFrameSetScript")) {
+					final Integer pointer = globals.getUserFunctionInstructionPtr(string(arguments, 2));
+					if (pointer == null) return null;
+					trigger.addAction((args, globalScope, triggerScope) -> {
+						globalScope.runThreadUntilSleep(globalScope.createThread(pointer, triggerScope));
+						return null;
+					});
+				}
+				else {
+					final com.etheller.interpreter.ast.value.CodeJassValue callback = (com.etheller.interpreter.ast.value.CodeJassValue) arguments.get(2);
+					if (callback == null || callback.isNull()) return null;
+					trigger.addAction(callback);
+				}
+				final Registration registration = new Registration(this, globals, trigger, frameId, event);
+				registration.platformCallback = true;
+				list.add(registration);
+				this.commands.send(() -> hook(frame, frameId));
+				return null;
+			});
+		}
 	}
 
 	private GameUI gameUI() {
@@ -1146,7 +1312,8 @@ public final class FrameNatives implements FrameEventSink {
 	/** The frame's events go out only when a trigger listens for the frame, as the registration made it known. */
 	private void deliver(final UIFrame frame, final int eventType, final float value) {
 		final Integer frameId = knownId(frame);
-		if ((frameId != null) && this.registrations.containsKey(frameId)) {
+		if ((frameId != null) && (this.registrations.containsKey(frameId) || eventType == EVENT_MOUSE_DOWN
+				|| eventType == EVENT_MOUSE_UP)) {
 			send(frameId, eventType, value, "");
 		}
 	}
@@ -1169,17 +1336,22 @@ public final class FrameNatives implements FrameEventSink {
 		deliver(frame, EVENT_MOUSE_LEAVE, 0);
 	}
 
-	// The buttons the script made hook their own press and click; only the game's frames come here for these.
+	private boolean hooksPress(final UIFrame frame) {
+		final Integer id = knownId(frame);
+		return id != null && isScriptOwned(frame) && frame instanceof GlueButtonFrame
+				&& !(frame instanceof CheckBoxFrame) && !(frame instanceof PopupMenuFrame) && this.registrations.containsKey(id);
+	}
+
 	@Override
 	public void mouseDown(final UIFrame frame) {
-		if (!isScriptOwned(frame)) {
+		if (!hooksPress(frame)) {
 			deliver(frame, EVENT_MOUSE_DOWN, 0);
 		}
 	}
 
 	@Override
 	public void mouseUp(final UIFrame frame) {
-		if (!isScriptOwned(frame)) {
+		if (!hooksPress(frame)) {
 			deliver(frame, EVENT_MOUSE_UP, 0);
 		}
 	}
@@ -1209,11 +1381,16 @@ public final class FrameNatives implements FrameEventSink {
 		final List<Registration> list = this.registrations.get(frameId);
 		final UIFrame frame;
 		synchronized (this.frames) {
-			if ((list == null) || (frameId < 1) || (frameId > this.frames.size())) {
+			if ((frameId < 1) || (frameId > this.frames.size())) {
 				return;
 			}
 			frame = this.frames.get(frameId - 1);
 		}
+		if (frame == null) return;
+		if (eventType == EVENT_MOUSE_DOWN || eventType == EVENT_MOUSE_UP) {
+			player.fireFrameButtonEvents(frame, eventType == EVENT_MOUSE_DOWN);
+		}
+		if (list == null) return;
 		for (final Registration registration : EventLists.firing(list)) {
 			if (registration.eventType == eventType) {
 				final CommonTriggerExecutionScope scope = CommonTriggerExecutionScope.frameScope(registration.trigger,

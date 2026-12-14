@@ -387,6 +387,16 @@ public class AndroidLauncher extends AndroidApplication {
 		else {
 			System.clearProperty("warsmash.profile");
 		}
+		// An automated run may name the answer to the script dialogs a map shows, as the desktop -Dwarsmash.dialogAuto
+		// does: first, last, an index, or part of a button's text. The process outlives the run, so a later game must
+		// not inherit it.
+		final String dialogAuto = this.fromLauncher ? null : getIntent().getStringExtra("dialogauto");
+		if ((fileToLoad != null) && (dialogAuto != null) && !dialogAuto.isEmpty()) {
+			System.setProperty("warsmash.dialogAuto", dialogAuto);
+		}
+		else {
+			System.clearProperty("warsmash.dialogAuto");
+		}
 		final WarsmashGdxMultiScreenGame game = new WarsmashGdxMultiScreenGame();
 		initialize(GlContextWatch.watch(game, () -> contextLost(game, warsmashIni, fileToLoad)), config);
 		keepSystemBarsHidden();

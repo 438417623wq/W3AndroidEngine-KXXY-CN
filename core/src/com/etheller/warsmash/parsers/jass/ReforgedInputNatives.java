@@ -9,6 +9,7 @@ import com.etheller.interpreter.ast.function.JassFunction;
 import com.etheller.interpreter.ast.scope.TriggerExecutionScope;
 import com.etheller.interpreter.ast.util.JassProgram;
 import com.etheller.interpreter.ast.value.BooleanJassValue;
+import com.etheller.interpreter.ast.value.CodeJassValue;
 import com.etheller.interpreter.ast.value.HandleJassType;
 import com.etheller.interpreter.ast.value.HandleJassValue;
 import com.etheller.interpreter.ast.value.IntegerJassValue;
@@ -28,6 +29,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CGameCacheSync;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerMouseButtonEvent;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayerUnitOrderListener;
 
 /**
@@ -141,17 +143,73 @@ final class ReforgedInputNatives {
 			sink.syncData(prefix, data);
 			return BooleanJassValue.TRUE;
 		});
-		add("BlzGetTriggerSyncPrefix", (arguments, globalScope, triggerScope) -> {
+		final JassFunction prefixReader = (arguments, globalScope, triggerScope) -> {
 			final CommonTriggerExecutionScope scope = scope(triggerScope);
 			return new StringJassValue(scope == null || scope.getSyncPrefix() == null ? "" : scope.getSyncPrefix());
-		});
-		add("BlzGetTriggerSyncData", (arguments, globalScope, triggerScope) -> {
+		};
+		final JassFunction dataReader = (arguments, globalScope, triggerScope) -> {
 			final CommonTriggerExecutionScope scope = scope(triggerScope);
 			return new StringJassValue(scope == null || scope.getSyncData() == null ? "" : scope.getSyncData());
-		});
+		};
+		add("BlzGetTriggerSyncPrefix", prefixReader);
+		add("DzGetTriggerSyncPrefix", prefixReader);
+		add("BlzGetTriggerSyncData", dataReader);
+		add("DzGetTriggerSyncData", dataReader);
+		add("DzGetTriggerSyncPlayer", eventPlayer());
+	}
+
+	private static JassFunction eventPlayer() {
+		return (arguments, globals, triggerScope) -> {
+			final CommonTriggerExecutionScope scope = scope(triggerScope);
+			return new HandleJassValue(globals.getHandleType("player"), scope == null ? null : scope.getTriggeringPlayer());
+		};
 	}
 
 	private void registerKeys() {
+		add("DzGetTriggerKeyPlayer", eventPlayer());
+		add("DzGetTriggerKey", (args, globals, context) -> {
+			final CommonTriggerExecutionScope event = scope(context);
+			if (event == null) return IntegerJassValue.ZERO;
+			final int button = event.getMouseButton();
+			return IntegerJassValue.of(button == 0 ? event.getKeyCode() : button == 2 ? 4 : button == 3 ? 2 : 1);
+		});
+		add("DzIsKeyDown", (args, globals, context) -> {
+			final int key = OsKeys.toGdx(integer(args, 0));
+			return BooleanJassValue.of(key >= 0 && this.link.input().key(key));
+		});
+		for (final String nameOfEvent : new String[] { "KeyEvent", "KeyEventByCode", "MouseEvent", "MouseEventByCode" }) {
+			add("DzTriggerRegister" + nameOfEvent, (args, globals, context) -> {
+				final Trigger provided = object(args, 0);
+				final Trigger trigger = provided == null ? new Trigger() : provided;
+				if (provided == null) {
+					if (nameOfEvent.endsWith("ByCode")) {
+						final CodeJassValue callback = (CodeJassValue) args.get(4);
+						if (callback == null || callback.isNull()) return null;
+						trigger.addAction(callback);
+					}
+					else {
+						final String name = string(args, 4);
+						final Integer pointer = name == null ? null : globals.getUserFunctionInstructionPtr(name);
+						if (pointer == null) return null;
+						trigger.addAction((values, globalScope, scope) -> {
+							globalScope.runThreadUntilSleep(globalScope.createThread(pointer, scope));
+							return null;
+						});
+					}
+				}
+				final CPlayer player = this.simulation.getPlayer(this.viewer.getLocalPlayerIndex());
+				final int key = integer(args, 1);
+				final boolean down = integer(args, 2) == 1;
+				if (nameOfEvent.startsWith("Mouse")) {
+					final int button = key == 1 ? 1 : key == 2 ? 3 : key == 4 ? 2 : 0;
+					if (button != 0) player.addEvent(new CPlayerMouseButtonEvent(globals, player, trigger, button, down));
+				}
+				else {
+					player.addKeyEvent(globals, trigger, key, 0, down);
+				}
+				return null;
+			});
+		}
 		add("BlzTriggerRegisterPlayerKeyEvent", (arguments, globalScope, triggerScope) -> {
 			final Trigger trigger = object(arguments, 0);
 			final CPlayer player = object(arguments, 1);
@@ -214,7 +272,7 @@ final class ReforgedInputNatives {
 			});
 			return null;
 		});
-		add("BlzGetMouseFocusUnit", (arguments, globalScope, triggerScope) -> {
+		final JassFunction mouseFocusUnit = (arguments, globalScope, triggerScope) -> {
 			final CUnit unit;
 			if (this.commands.isQueued()) {
 				final int handle = this.link.input().hoveredUnitHandle();
@@ -225,7 +283,9 @@ final class ReforgedInputNatives {
 			}
 			return new HandleJassValue(globalScope.getHandleType("unit"),
 					(unit == null) || unit.isRemovedFromGame() ? null : unit);
-		});
+		};
+		add("BlzGetMouseFocusUnit", mouseFocusUnit);
+		add("DzGetUnitUnderMouse", mouseFocusUnit);
 		add("BlzEnableCursor", (arguments, globalScope, triggerScope) -> {
 			final boolean enabled = bool(arguments, 0);
 			this.commands.send(() -> this.viewer.scriptUiState.setCursorEnabled(enabled));

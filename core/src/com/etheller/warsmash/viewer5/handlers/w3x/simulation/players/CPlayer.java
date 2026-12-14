@@ -653,6 +653,18 @@ public class CPlayer extends CBasePlayer {
 		return playerEvent;
 	}
 
+	public void fireFrameButtonEvents(final Object frame, final boolean down) {
+		final JassGameEventsWar3 type = down ? JassGameEventsWar3.EVENT_PLAYER_MOUSE_DOWN : JassGameEventsWar3.EVENT_PLAYER_MOUSE_UP;
+		final List<CPlayerEvent> events = getEventList(type);
+		if (events != null) {
+			for (final CPlayerEvent event : CEventLists.firing(events)) {
+				if (event instanceof CPlayerMouseButtonEvent) {
+					event.fire(this, CommonTriggerExecutionScope.frameMouseScope(type, event.getTrigger(), this, frame));
+				}
+			}
+		}
+	}
+
 	public void fireSyncEvents(final String prefix, final String data) {
 		final List<CPlayerEvent> eventList = getEventList(JassGameEventsWar3.EVENT_PLAYER_SYNC_DATA);
 		if (eventList != null) {

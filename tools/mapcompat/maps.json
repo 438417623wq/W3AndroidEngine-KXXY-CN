@@ -1,0 +1,109 @@
+{
+  "about": "The maps this engine has been run with, how each one's script was recovered, and what was checked. One entry per map: the source map is never written to; everything lands in .cache/kk-map-compat and on the test device.",
+  "maps": [
+    {
+      "id": "kk-west",
+      "name": "西方世界的劫难 8",
+      "source": {
+        "file": "F:/KKKKKKKK/Warcraft III：Frozen Throne/Maps/dz/rpg/53C547A3B15F3DC629B9F3950ED1F888.w3x",
+        "bytes": 238132091,
+        "sha256_32": "9759fe14e151ce253ebc515ea4ebf369"
+      },
+      "script": {
+        "entry": "kkmap.jc",
+        "entryBytes": 2398869,
+        "method": "kkwe-bytecode",
+        "instructions": 963283,
+        "note": "the map's war3map.j holds only a KKWE comment; the real script is the bytecode beside it",
+        "recovered": ".cache/kk-map-compat/west.j"
+      },
+      "output": {
+        "file": ".cache/kk-map-compat/west.w3x",
+        "writes": [ "war3map.j" ]
+      },
+      "verified": {
+        "readback": "war3map.j read back out of the written MPQ is byte-identical to the recovered script",
+        "headless": "700 steps, no error",
+        "device": "loads, terrain decodes, opening scene and hero grid reached"
+      },
+      "onDevice": "KK-west.w3x"
+    },
+    {
+      "id": "kk-legion",
+      "name": "军团战争 5",
+      "source": {
+        "file": "F:/KKKKKKKK/Warcraft III：Frozen Throne/Maps/dz/rpg/897E40EAF55E87AF68E162F236AEE7CA.w3x",
+        "bytes": 550632362,
+        "sha256_32": "086d20f4c77f60d0417273b79a191ad0"
+      },
+      "script": {
+        "entry": "war3map?.bin",
+        "entryBytes": 7814344,
+        "method": "j2b (2SAJ)",
+        "instructions": 931310,
+        "note": "the JASS bootstrap loads a bytecode blob through a Windows DLL; running the bootstrap alone does nothing, so the blob is converted directly",
+        "recovered": ".cache/kk-map-compat/legion.j"
+      },
+      "output": {
+        "file": ".cache/kk-map-compat/legion.w3x",
+        "writes": [ "war3map.j" ]
+      },
+      "verified": {
+        "readback": "byte-identical",
+        "headless": "700 steps, no error",
+        "device": "run to wave 35 unattended: kills, income, two kings, wave state machine"
+      },
+      "onDevice": "KK-legion.w3x"
+    },
+    {
+      "id": "kk-zombie",
+      "name": "我在僵尸岛搜打撤",
+      "source": {
+        "file": "F:/KKKKKKKK/Warcraft III：Frozen Throne/Maps/dz/rpg/129C12685FCC600CB66FBC40B1AC6260.w3x",
+        "bytes": 149175216,
+        "sha256_32": "998e3978a7a4dce2d9371ad8d6fdf660"
+      },
+      "script": {
+        "entry": "kkmap.jc",
+        "method": "kkwe-bytecode after unpacking the hidden stream",
+        "instructions": 618892,
+        "note": "the outer MPQ header sits at offset 2560 with six files and its tables before the header; the real resources are an XOR+LZMA stream after the MPQ, unpacked with every=True so that entries with unknown names keep their hashes",
+        "expanded": ".cache/kk-map-compat/zbase.w3x",
+        "recovered": ".cache/kk-map-compat/zombie.j"
+      },
+      "output": {
+        "file": ".cache/kk-map-compat/zombie.w3x",
+        "writes": [ "war3map.j" ]
+      },
+      "verified": {
+        "readback": "byte-identical",
+        "headless": "no error",
+        "device": "mode dialog, wave countdown, kills counter, HUD; base falls when the waves arrive"
+      },
+      "onDevice": "KK-zombie.w3x"
+    },
+    {
+      "id": "kk-soulring",
+      "name": "我在魔兽刷魂环",
+      "source": {
+        "file": "F:/KKKKKKKK/Warcraft III：Frozen Throne/Maps/dz/rpg/455F347AA40EECB5E47ECBFF22537D0D.w3x",
+        "bytes": 425347906,
+        "sha256_32": "60e9cdc2490d669735311ff563d02b64"
+      },
+      "script": {
+        "entry": "war3map.j",
+        "method": "none",
+        "note": "the script is plain JASS in the map; no restore was needed"
+      },
+      "output": {
+        "file": null,
+        "writes": []
+      },
+      "verified": {
+        "headless": "not run (the map runs from the source itself)",
+        "device": "hero pick, joystick movement, sign-in panel, wave broadcast, defeat screen"
+      },
+      "onDevice": "KK-SoulRing.w3x"
+    }
+  ]
+}

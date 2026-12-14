@@ -15,6 +15,61 @@ import com.etheller.warsmash.util.StringBundle;
  * cell last).
  */
 class DataTableSlkTest {
+	@Test
+	void repeatedHeaderWithCellCoordinatesDoesNotBecomeAUnit() throws Exception {
+		final DataTable table = read("ID;PWXL;N;E", "B;X2;Y3;D0", "C;X1;Y1;K\"unitAbilID\"",
+				"C;X2;K\"abilList\"", "C;X1;Y2;K\"unitAbilID\"", "C;X2;K\"abilList\"",
+				"C;X1;Y3;K\"hfoo\"", "C;X2;K\"Adef\"", "E");
+		assertNull(table.get("unitAbilID"));
+		assertEquals("Adef", table.get("hfoo").getField("abilList"));
+	}
+
+	@Test
+	void excelCoordinatesAndRepeatedHeaderDoNotCreateFakeUnits() throws Exception {
+		final DataTable table = read("ID;PWXL;N;E", "B;Y4;X2;D0 0 3 1", "F;W1 1 9",
+				"F;Y1;X1", "C;K\"unitWeapID\"", "F;X2", "C;K\"rangeN1\"",
+				"F;Y2;X1", "C;K\"unitWeapID\"", "F;X2", "C;K\"rangeN1\"",
+				"F;Y3;X1", "C;K\"hfoo\"", "F;X2", "C;K100",
+				"F;Y4;X1", "C;K\"hrif\"", "F;X2", "C;K400", "E");
+		assertEquals(2, table.keySet().size());
+		assertNull(table.get("unitWeapID"));
+		assertEquals("100", table.get("hfoo").getField("rangeN1"));
+		assertEquals("400", table.get("hrif").getField("rangeN1"));
+	}
+
+	@Test
+	void optimizedKeyOnlyBuffTableKeepsEveryAlias() throws Exception {
+		final DataTable table = read("ID;PWXL;N;E", "B;X1;Y4;D0",
+				"C;X1;Y1;K\"alias\"", "C;Y2;K\"AEsd\"", "C;Y3;K\"AEtr\"", "C;Y4;K\"BCbf\"", "E");
+		assertEquals(3, table.keySet().size());
+		assertEquals("AEsd", table.get("AEsd").getId());
+		assertEquals("AEtr", table.get("AEtr").getId());
+		assertEquals("BCbf", table.get("BCbf").getId());
+	}
+
+	@Test
+	void cachedFormulaAfterAValueDoesNotSpoilIt() throws Exception {
+		// Excel cells carry a cached formula after the value; a map's upgrade levels read from them as none.
+		final DataTable table = read("ID;PWXL;N;E", "B;Y4;X3;D0", //
+				"C;X1;Y1;K\"upgradeid\"", "C;X2;K\"goldbase\"", "C;X3;K\"maxlevel\"", //
+				"C;X1;Y2;K\"R0A1\"", "C;X2;K60;E(R[-20]C)", "C;X3;K8;E(R[-20]C)", //
+				"C;X1;Y3;K\"R0A2\"", "C;X2;K\"a;b\"", "C;X3;K4", //
+				"E");
+		assertEquals("60", table.get("R0A1").getField("goldbase"));
+		assertEquals("8", table.get("R0A1").getField("maxlevel"));
+		assertEquals(8, table.get("R0A1").getFieldAsInteger("maxlevel", 0));
+		assertEquals("a;b", table.get("R0A2").getField("goldbase"));
+		assertEquals(4, table.get("R0A2").getFieldAsInteger("maxlevel", 0));
+
+		// The same rows with Excel column records, which the reader places by coordinates.
+		final DataTable byCoordinates = read("ID;PWXL;N;E", "B;Y2;X3;D0", //
+				"F;Y1;X1", "C;K\"upgradeid\"", "F;X2", "C;K\"goldbase\"", "F;X3", "C;K\"maxlevel\"", //
+				"C;Y2;X1;K\"R0A1\"", "C;X2;K60;E(R[-20]C)", "C;X3;K8;E(R[-20]C)", //
+				"E");
+		assertEquals("60", byCoordinates.get("R0A1").getField("goldbase"));
+		assertEquals(8, byCoordinates.get("R0A1").getFieldAsInteger("maxlevel", 0));
+	}
+
 	private static DataTable read(final String... records) throws Exception {
 		final DataTable table = new DataTable(StringBundle.EMPTY);
 		table.readSLK(new ByteArrayInputStream(String.join("\r\n", records).getBytes(StandardCharsets.UTF_8)));

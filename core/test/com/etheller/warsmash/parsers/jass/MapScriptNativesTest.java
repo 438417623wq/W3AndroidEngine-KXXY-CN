@@ -71,8 +71,24 @@ class MapScriptNativesTest {
 	}
 
 	@Test
+	void kkRequestEntryPointsAreAcceptedWithoutAllowingArbitraryRequests() {
+		assertNull(MapScriptNatives.refusal(Collections.emptyList(), natives("RequestExtraIntegerData",
+				"RequestExtraBooleanData", "RequestExtraStringData", "RequestExtraRealData"), Collections.emptySet()));
+		assertEquals("Native RequestExtraUnknownData does not exist", MapScriptNatives.refusal(
+				Collections.emptyList(), natives("RequestExtraUnknownData"), Collections.emptySet()));
+	}
+
+	@Test
 	void aPlatformNativeTheGameAlreadyHasIsStillDeclaredTwice() {
 		assertEquals("Native BitAnd is declared twice",
 				MapScriptNatives.refusal(natives("BitAnd"), natives("BitAnd"), Collections.emptySet()));
+	}
+
+	@Test
+	void theXNativesWithAMeaningAreAcceptedAndTheRestOfTheFamilyIsNot() {
+		assertNull(MapScriptNatives.refusal(natives("GetUnitName"), natives("X_EnableCrashDump",
+				"X_TriggerRegisterPlayerUnitEventSimple", "X_RefreshCommandBar"), Collections.emptySet()));
+		assertEquals("Native X_TriggerRegisterPlayerUnitEvent does not exist", MapScriptNatives.refusal(
+				natives("GetUnitName"), natives("X_TriggerRegisterPlayerUnitEvent"), Collections.emptySet()));
 	}
 }

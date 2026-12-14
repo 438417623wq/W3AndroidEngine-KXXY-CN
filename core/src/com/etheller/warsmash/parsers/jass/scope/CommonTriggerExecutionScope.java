@@ -1288,6 +1288,13 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope implement
 		return scope;
 	}
 
+	public static CommonTriggerExecutionScope frameMouseScope(final JassGameEventsWar3 type, final Trigger trigger,
+			final CPlayerJass player, final Object frame) {
+		final CommonTriggerExecutionScope scope = playerMouseScope(type, trigger, player, 0, 0, 1);
+		scope.frame = frame;
+		return scope;
+	}
+
 	public static CommonTriggerExecutionScope playerMouseScope(final JassGameEventsWar3 triggerEventId,
 			final Trigger trigger, final CPlayerJass player, final float x, final float y, final int button) {
 		final CommonTriggerExecutionScope scope = guiPlayerEventTriggerScope(triggerEventId, trigger, player);

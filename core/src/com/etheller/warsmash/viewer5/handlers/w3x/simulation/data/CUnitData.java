@@ -1322,7 +1322,12 @@ public class CUnitData {
 		}
 		final long end = System.nanoTime() + nanos;
 		while (this.lightweightScan.hasNext()) {
-			getUnitTypeLightweight(War3ID.fromString(this.lightweightScan.next()));
+			final String key = this.lightweightScan.next();
+			// Optimized tables can retain a repeated column header among the object rows.
+			// Such metadata has no rawcode and cannot describe a unit type.
+			if ((key.length() == 4) || (key.length() == 3)) {
+				getUnitTypeLightweight(War3ID.fromString(key));
+			}
 			if (System.nanoTime() >= end) {
 				return false;
 			}
@@ -1339,7 +1344,9 @@ public class CUnitData {
 		if ((this.lightweightScannedKeyCount != keys.size())
 				&& (this.unitIdToUnitTypeLightweight.size() < keys.size())) {
 			for (final String key : keys) {
-				this.getUnitTypeLightweight(War3ID.fromString(key));
+				if ((key.length() == 4) || (key.length() == 3)) {
+					this.getUnitTypeLightweight(War3ID.fromString(key));
+				}
 			}
 		}
 		this.lightweightScannedKeyCount = keys.size();

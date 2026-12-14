@@ -68,8 +68,8 @@ public class MPQArchive {
 		if( buffer.position() < ArchiveHeader.STRUCT_SIZE_V1 ) return null;
 		
 		if( strict ){
-			long hashPosition = (long) archiveheader.getHashTablePosition() & 0xFFFFFFFFL;
-			long blockPosition = (long) archiveheader.getBlockTablePosition() & 0xFFFFFFFFL;
+			long hashPosition = tableOffset(archiveheader.getHashTablePosition(), offset, size);
+			long blockPosition = tableOffset(archiveheader.getBlockTablePosition(), offset, size);
 			int hashCount = archiveheader.getHashTableSize();
 			int blockCount = archiveheader.getBlockTableSize();
 			if( hashCount <= 0 || hashCount > MAX_TABLE_ENTRIES || (hashCount & hashCount - 1) != 0 ) return null;
@@ -78,6 +78,15 @@ public class MPQArchive {
 			if( offset + blockPosition + (long) blockCount * BlockTableEntry.STRUCT_SIZE > size ) return null;
 		}
 		return archiveheader;
+	}
+
+	// Classic archives can put tables before the header using wrapping 32-bit offsets.
+	// Keep the unsigned interpretation for large files and never seek before byte zero.
+	private static long tableOffset(int raw, long base, long size) {
+		if (size <= 0xFFFFFFFFL && raw < 0 && base + raw >= 0) {
+			return raw;
+		}
+		return Integer.toUnsignedLong(raw);
 	}
 	
 	// locates the archive header from within a SeekableByteChannel
@@ -129,7 +138,7 @@ public class MPQArchive {
 	private void deserializeHashTable(SeekableByteChannel in, ArchiveHeader archiveheader) throws IOException, MPQException{
 		// *** deserialize header
 		// version 1
-		long htoffset = (long) archiveheader.getHashTablePosition() & 0xFFFFFFFFL;
+		long htoffset = tableOffset(archiveheader.getHashTablePosition(), archiveOffset, in.size());
 		int htsize = archiveheader.getHashTableSize();
 		int rsize = htsize * HashTableEntry.STRUCT_SIZE;
 		// version 2; the high bits only matter in a channel that is larger than 32 bits reach, protectors fill them with junk
@@ -190,7 +199,7 @@ public class MPQArchive {
 	private void deserializeBlockTable(SeekableByteChannel in, ArchiveHeader archiveheader) throws IOException, MPQException{
 		// *** deserialize header
 		// version 1
-		long btoffset = (long) archiveheader.getBlockTablePosition() & 0xFFFFFFFFL;
+		long btoffset = tableOffset(archiveheader.getBlockTablePosition(), archiveOffset, in.size());
 		int btsize = archiveheader.getBlockTableSize();
 		int rsize = btsize * BlockTableEntry.STRUCT_SIZE;
 		// version 2

@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.etheller.warsmash.compat.CompatModule;
 import com.etheller.interpreter.ast.definition.JassDefinitionBlock;
 import com.etheller.interpreter.ast.definition.JassNativeDefinitionBlock;
 
@@ -53,7 +54,7 @@ final class MapScriptNatives {
 			if (known.contains(name)) {
 				return "Native " + name + " is declared twice";
 			}
-			if (!sharedWithAI.contains(name) && !PlatformNatives.provides(name)) {
+			if (!sharedWithAI.contains(name) && !CompatModule.provides(name)) {
 				return "Native " + name + " does not exist";
 			}
 		}
