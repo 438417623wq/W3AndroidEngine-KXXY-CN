@@ -77,7 +77,6 @@ import com.etheller.warsmash.launcher.GameResult;
 import com.etheller.warsmash.launcher.LaunchRequest;
 import com.etheller.warsmash.launcher.LauncherKeys;
 import com.etheller.warsmash.launcher.SkinChoice;
-import com.etheller.warsmash.launcher.MapListCache;
 import com.etheller.warsmash.launcher.RenderScaleStore;
 import com.etheller.warsmash.launcher.TouchHudLayoutStore;
 import com.etheller.warsmash.movie.Movies;
@@ -282,7 +281,7 @@ public class AndroidLauncher extends AndroidApplication {
 			finish();
 			return;
 		}
-		MapListCache.setShared(GameCatalog.mapListFile(this));
+		GameCatalog.shareMaps(this);
 		RenderScaleStore.Holder.install(new RenderScaleStore() {
 			@Override
 			public int percent() {

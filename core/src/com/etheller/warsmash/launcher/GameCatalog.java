@@ -771,6 +771,7 @@ public class GameCatalog {
 					listing = MapListCache.scan(source, MapListCache.readReusable(this.mapList, header));
 					MapListCache.write(this.mapList, header, listing, source);
 				}
+				listing = MapListCache.visible(listing, MapListCache.removed(this.ini));
 				this.mapsHeader = header;
 				this.maps = listing.maps;
 				this.skipped = listing.skipped;
@@ -983,6 +984,13 @@ public class GameCatalog {
 	/** The checksum of the game data, which the players of a LAN game compare. */
 	public void dataChecksum(final Consumer<Long> done) {
 		run(() -> com.etheller.warsmash.lan.LanGameStart.dataChecksum(data()), done);
+	}
+
+	/** Resolve the winning data layer on the catalog worker, without extracting archives. */
+	public void previewRemoval(final List<String> paths, final boolean campaigns,
+			final Consumer<List<LibraryRemoval>> done) {
+		run(() -> LibraryRemoval.preview(this.ini, campaigns ? null : data(), paths, campaigns), done,
+				() -> done.accept(null));
 	}
 
 	/** The maps of the player's own folders left out of the list by the last answer of maps(), with the reason. */

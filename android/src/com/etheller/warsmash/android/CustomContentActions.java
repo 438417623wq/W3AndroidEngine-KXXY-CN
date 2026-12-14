@@ -473,15 +473,14 @@ final class CustomContentActions {
 				if (done) {
 					if (chosen == null) {
 						new EngineSettings(this.activity).setCustomFolder(root);
-						if (!gone) {
-							this.activity.reloadContent();
-						}
 					}
 					// The list opens with the new map chosen.
 					final String file = CustomContent.mapFileName(name);
+					GameCatalog.restoreImport(this.activity.preferences, this.activity.ini, "Maps\\Custom\\" + file);
 					this.activity.preferences.edit().putString(KEY_MAP, "Maps\\Custom\\" + file).apply();
 					if (!gone) {
-						this.activity.customPage.forget();
+						this.activity.customPage.imported();
+						this.activity.reloadContent();
 						this.activity.customPage.showCustom();
 					}
 				}
@@ -542,6 +541,7 @@ final class CustomContentActions {
 					this.activity.preferences.edit().putInt(KEY_CAMPAIGN, CampaignCatalog.CUSTOM_CAMPAIGN)
 							.putString(KEY_CUSTOM_CAMPAIGN, campaign.getName()).remove(KEY_MISSION).apply();
 					if (!gone) {
+						this.activity.campaignPage.imported();
 						this.activity.reloadContent();
 						this.activity.showPage(LauncherActivity.PAGE_CUSTOM_CAMPAIGNS);
 					}

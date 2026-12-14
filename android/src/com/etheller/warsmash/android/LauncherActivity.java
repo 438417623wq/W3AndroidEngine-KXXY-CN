@@ -802,6 +802,12 @@ public class LauncherActivity extends AndroidApplication {
 	static final String HINT_TAG = "launcher-hint";
 
 	void setPage(final FrameLayout view, final int kind) {
+		if ((this.shown == PAGE_CUSTOM) && (kind != PAGE_CUSTOM)) {
+			this.customPage.libraryPageLeft();
+		}
+		if ((this.shown == PAGE_CUSTOM_CAMPAIGNS) && (kind != PAGE_CUSTOM_CAMPAIGNS)) {
+			this.campaignPage.libraryPageLeft();
+		}
 		for (final BackdropView backdrop : this.backdrops) {
 			backdrop.stop();
 		}

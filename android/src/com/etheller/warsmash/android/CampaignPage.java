@@ -50,6 +50,11 @@ import com.etheller.warsmash.viewer5.handlers.w3x.ui.menu.CampaignMission;
 final class CampaignPage extends LauncherViews {
 	/** A section header of the campaign list is this part of a row high. */
 	private static final float SECTION_HEIGHT = 0.62f;
+	private final LibraryPanel.State libraryState = new LibraryPanel.State();
+
+	void imported() { this.libraryState.reset(); }
+
+	void libraryPageLeft() { this.libraryState.leavePage(); }
 
 	/** The header and name of each Forsaken Kingdom campaign, listed as still to come. */
 	private static final int[][] FORSAKEN_NAMES = {
@@ -159,8 +164,12 @@ final class CampaignPage extends LauncherViews {
 	/** A custom campaign with a picture of its own shows it in the arrow's place. */
 	private View campaignRow(final String header, final String name, final boolean chosen,
 			final View.OnClickListener listener, final MapIssue issue, final Bitmap picture) {
+		return campaignRow(header, name, chosen, listener, issue, picture, campaignListW());
+	}
+
+	private View campaignRow(final String header, final String name, final boolean chosen,
+			final View.OnClickListener listener, final MapIssue issue, final Bitmap picture, final float w) {
 		final float rowH = campaignRowH();
-		final float w = campaignListW();
 		final FrameLayout row = new FrameLayout(this.activity);
 		// The design's row: the button takes 86 % of the row, the header and name follow at fixed fractions of it;
 		// 15 % of the text size stands for the space the page's text boxes keep above the letters.
@@ -330,22 +339,26 @@ final class CampaignPage extends LauncherViews {
 
 	/** A campaign's row of a list: tapped, the campaign is chosen and its missions shown. */
 	private View chooseRow(final CampaignCatalog.Entry entry, final CampaignCatalog.Entry chosen) {
-		return campaignRow(entry.getData().getHeader(), entry.getData().getName(), entry == chosen, v -> {
-			final String custom = CampaignChoice.customChoice(entry);
-			if ((this.activity.preferences.getInt(KEY_CAMPAIGN, -1) != entry.getNumber())
-					|| ((custom != null) && !custom.equals(
-							this.activity.preferences.getString(KEY_CUSTOM_CAMPAIGN, null)))) {
-				this.activity.preferences.edit().putInt(KEY_CAMPAIGN, entry.getNumber())
-						.putString(KEY_CUSTOM_CAMPAIGN, custom).remove(KEY_MISSION).apply();
-			}
-			showMissions();
-		}, MapIssue.NONE, GameCatalog.bitmap(this.activity.campaigns.customPictures.get(entry)));
+		return chooseRow(entry, chosen, campaignListW());
 	}
 
-	/**
-	 * The Custom Campaigns page: the imported campaigns as the campaign page lists the game's, in front of the chosen
-	 * campaign's scene (Arthas's when none is chosen), with Import Campaign in the bottom row; the rail leads back as from the campaign page.
-	 */
+	View chooseRow(final CampaignCatalog.Entry entry, final CampaignCatalog.Entry chosen, final float width) {
+		return campaignRow(entry.getData().getHeader(), entry.getData().getName(), entry == chosen,
+				v -> choose(entry), MapIssue.NONE, GameCatalog.bitmap(this.activity.campaigns.customPictures.get(entry)), width);
+	}
+
+	void choose(final CampaignCatalog.Entry entry) {
+		final String custom = CampaignChoice.customChoice(entry);
+		if ((this.activity.preferences.getInt(KEY_CAMPAIGN, -1) != entry.getNumber())
+				|| ((custom != null) && !custom.equals(
+						this.activity.preferences.getString(KEY_CUSTOM_CAMPAIGN, null)))) {
+			this.activity.preferences.edit().putInt(KEY_CAMPAIGN, entry.getNumber())
+					.putString(KEY_CUSTOM_CAMPAIGN, custom).remove(KEY_MISSION).apply();
+		}
+		showMissions();
+	}
+
+	/** Only imported campaigns go through the library. The story campaigns keep their own page. */
 	void showCustomCampaigns() {
 		if (!campaignsReady(LauncherActivity.PAGE_CUSTOM_CAMPAIGNS)) {
 			return;
@@ -364,31 +377,9 @@ final class CampaignPage extends LauncherViews {
 					human != null ? human.getData().getBackgroundFogSettings() : null);
 		}
 		final FrameLayout content = content(view, 0);
-		final float rowH = campaignRowH();
-		final LinearLayout rows = scrollList(content, campaignListX(), 0, campaignListW(), b.contentH);
-		View chosenRow = null;
-		for (final CampaignChoice.ListLine line : CampaignChoice.customCampaignList(this.activity.campaigns.custom)) {
-			if (line.kind == CampaignChoice.ListLine.SECTION) {
-				rows.addView(sectionHeader(line.index), new LinearLayout.LayoutParams(MATCH,
-						px(rowH * SECTION_HEIGHT)));
-				continue;
-			}
-			final View row = chooseRow(line.entry, chosen);
-			rows.addView(row, new LinearLayout.LayoutParams(MATCH, px(rowH)));
-			if (line.entry == chosen) {
-				chosenRow = row;
-			}
-		}
-		if (this.activity.campaigns.custom.isEmpty()) {
-			place(content, lines(getString(R.string.campaign_custom_none), b.body, this.activity.art.text2(), 3),
-					campaignListX(), 0, campaignListW(), -1);
-		}
-		else if (chosenRow != null) {
-			reveal(chosenRow);
-		}
-		final View importButton = action(view, 0, getString(R.string.campaign_import),
-				v -> this.activity.customContent.chooseMap());
-		holdForTip(importButton, getString(R.string.campaign_import_tip));
+		final FrameLayout panel = framed(content, campaignListX(), 0, campaignListW(), b.contentH);
+		new CampaignLibraryPanel(this, this.libraryState, panel, campaignListW() - (2 * b.pageInset),
+				b.contentH, b.pageInset, campaignRowH(), chosen);
 		this.activity.setPage(view, LauncherActivity.PAGE_CUSTOM_CAMPAIGNS);
 	}
 

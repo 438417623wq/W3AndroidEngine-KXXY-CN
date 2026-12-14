@@ -111,6 +111,10 @@ final class CustomGamePage extends LauncherViews {
 		this.maps = null;
 	}
 
+	void imported() { this.libraryState.reset(); }
+
+	void libraryPageLeft() { this.libraryState.leavePage(); }
+
 	/** A file of the player's own map folders that is not listed: its name and why. */
 	View skippedRow(final MapListCache.Skipped left, final float w, final float rowH) {
 		final LinearLayout row = new LinearLayout(this.activity);
