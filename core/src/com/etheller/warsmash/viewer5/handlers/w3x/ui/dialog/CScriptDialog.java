@@ -195,7 +195,13 @@ public class CScriptDialog extends AllocatedHandle {
 	}
 
 	public void onButtonClick(final CScriptDialogButton cScriptDialogButton, final CPlayerJass player) {
-		setVisible(false);
+		onButtonClick(cScriptDialogButton, player, true);
+	}
+
+	public void onButtonClick(final CScriptDialogButton cScriptDialogButton, final CPlayerJass player, final boolean localPlayer) {
+		if (localPlayer) {
+			setVisible(false);
+		}
 		// The triggers run as they are queued and may register or remove events of this dialog meanwhile.
 		for (final Trigger trigger : EventLists.firing(this.eventTriggers)) {
 			final CommonTriggerExecutionScope scope = CommonTriggerExecutionScope

@@ -13,7 +13,6 @@ class CampaignFrameAnchorsTest {
 
     private void scriptPoint(final SimpleFrame frame, final SimpleFrame root,
             final FramePoint point, final float x, final float y) {
-        frame.clearFillParentPoints();
         frame.addSetPoint(new SetPoint(point, root, FramePoint.BOTTOMLEFT, x, y));
         frame.anchorsDecideSize();
     }

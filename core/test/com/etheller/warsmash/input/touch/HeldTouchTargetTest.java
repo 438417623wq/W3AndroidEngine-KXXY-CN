@@ -35,14 +35,14 @@ class HeldTouchTargetTest {
 	/** What reads or changes the game's units: only while the simulation is held. */
 	private static final Set<String> GAME_READS = new HashSet<>(Arrays.asList("pointKindAt", "selectionRoles",
 			"isOwnOrderTargetAt", "selectControlGroupSlot", "assignControlGroupSlot",
-			"dragControlGroupSlot", "touchCenterOnHero", "touchArenaTap", "touchSelectArenaHero", "touchClearSelection", "touchArenaHud",
-			"touchItemPickup"));
+			"dragControlGroupSlot", "touchCenterOnHero", "touchArenaTap", "touchSelectArenaHero",
+			"autoSelectionCapabilities", "autoTargetKindAt", "attackMoveAt", "mobileControlPointer", "touchStick"));
 	/** What only reads the interface, the camera or the frame on screen, some of it on every pointer move. */
 	private static final Set<String> INTERFACE_ONLY = new HashSet<>(Arrays.asList("isOverClickableUi",
 			"isOverInventorySlot", "inventorySlotAt", "isCarryingItem", "cancelCarriedItem", "isOverInterface",
 			"isOverAutocastButton", "hasActiveCommand", "isPlacingBuilding", "screenToWorld", "worldToScreen",
 			"touchOverlaySlotAt", "cancelPointerDrag", "endTouchHover", "skipCinematic", "hasOrderableSelection",
-			"touchScrollBounds", "touchScroll", "touchRing", "touchStick", "touchCameraAwayFromHero", "touchArenaSlotAt",
+			"touchScrollBounds", "touchScroll", "touchRing", "isOverMinimap", "controlSchemeChanged", "touchCameraAwayFromHero", "touchArenaSlotAt",
 			"touchArenaHold"));
 	private static final int SLOT_X = 900;
 	private static final int OWN_TARGET_X = 300;
@@ -137,22 +137,24 @@ class HeldTouchTargetTest {
 
 		@Override
 		public void touchStick(final float right, final float up, final boolean held) {
-			// works from the frame's copy: no unit is read, the game holds the simulation itself when it must
-			this.reads.add("touchStick");
+			read("touchStick");
 		}
 
 		@Override
-		public boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
-				final float screenY, final long timeMillis) {
-			read("touchArenaHud");
-			return false;
+		public int autoSelectionCapabilities() {
+			read("autoSelectionCapabilities");
+			return 0;
 		}
 
 		@Override
-		public boolean touchItemPickup(final PointerEvent.Action action, final int pointerId, final float screenX,
-				final float screenY) {
-			read("touchItemPickup");
-			return false;
+		public AutoMouseResolver.TargetKind autoTargetKindAt(final int x, final int y) {
+			read("autoTargetKindAt");
+			return null;
+		}
+
+		@Override
+		public void attackMoveAt(final int x, final int y) {
+			read("attackMoveAt");
 		}
 
 		@Override
@@ -172,8 +174,8 @@ class HeldTouchTargetTest {
 		}
 
 		@Override
-		public boolean touchClearSelection() {
-			read("touchClearSelection");
+		public boolean mobileControlPointer(final int pointer, final int action, final float x, final float y) {
+			read("mobileControlPointer");
 			return true;
 		}
 
@@ -393,14 +395,15 @@ class HeldTouchTargetTest {
 		// the drag of a control group off the bar is made by the one finger gestures of the layouts, whose recognizer
 		// needs the slot overlay of a real screen; the wrapper's hold is asked for directly
 		this.screen.target.dragControlGroupSlot(3, SLOT_X + 50, 100, false);
-		// the Hero Arena scheme's stick and centring are given by the router only with a ring on screen
+		// the mobile scheme's stick and centring are given by the router only with a ring on screen
 		this.screen.target.touchStick(0.5f, 0.5f, true);
 		this.screen.target.touchCenterOnHero();
 		this.screen.target.touchArenaTap(0);
 		this.screen.target.touchSelectArenaHero();
-		this.screen.target.touchClearSelection();
-		this.screen.target.touchArenaHud(PointerEvent.Action.DOWN, 0, 0f, 0f, 0L);
-		this.screen.target.touchItemPickup(PointerEvent.Action.DOWN, 0, 0f, 0f);
+		this.screen.target.autoSelectionCapabilities();
+		this.screen.target.autoTargetKindAt(0, 0);
+		this.screen.target.attackMoveAt(0, 0);
+		this.screen.target.mobileControlPointer(0, 0, 0f, 0f);
 	}
 
 	@Test

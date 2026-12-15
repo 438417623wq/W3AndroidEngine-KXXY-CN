@@ -171,7 +171,7 @@ class RpgAutoAttackTest {
 			case 5: f.ui.userControlEnabled = false; break;
 			case 6: f.sim.unit.current = new CBehaviorMove(f.sim.unit); break;
 			case 7: f.sim.unit.stunned = true; break;
-			case 8: TestObjects.set(f.ui.war3MapViewer, "pauseSources", EnumSet.of(War3MapViewer.PauseSource.MENU)); break;
+			case 8: TestObjects.set(f.ui.war3MapViewer, "pauseSources", 1 << War3MapViewer.PauseSource.MENU.ordinal()); break;
 			case 9: TestObjects.set(f.ui.war3MapViewer, "replaySession", TestObjects.allocate(ReplayPlayback.class)); break;
 			}
 			f.auto();
@@ -398,7 +398,7 @@ class RpgAutoAttackTest {
 			this.sim.unit.hero = true;
 			this.sim.units.add(this.sim.enemy);
 			this.sim.unit.abilitiesForTest = List.of(this.sim.ability, new CAbilityMove(104));
-			TestObjects.set(this.ui.war3MapViewer, "pauseSources", EnumSet.noneOf(War3MapViewer.PauseSource.class));
+			TestObjects.set(this.ui.war3MapViewer, "pauseSources", 0);
 			TestObjects.set(this.ui.war3MapViewer, "scriptDialogPause", (BooleanSupplier) () -> false);
 			TestObjects.set(this.ui.war3MapViewer, "unitToRenderPeer", new HashMap<>());
 			TestObjects.set(this.sim.game, "handleIdToUnit", Map.of(101, this.sim.unit, 102, this.sim.enemy));

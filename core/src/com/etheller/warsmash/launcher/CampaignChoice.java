@@ -45,9 +45,9 @@ public final class CampaignChoice {
 		}
 	}
 
-	/** The section of a campaign: the expansion's campaigns are named with "Ex". */
+	/** The list identifies classic expansion campaigns even when their names have no Ex suffix. */
 	public static int section(final CampaignCatalog.Entry entry) {
-		return entry.getSection().toLowerCase(Locale.ROOT).endsWith("ex") ? SECTION_FROZEN : SECTION_REIGN;
+		return entry.isExpansion() ? SECTION_FROZEN : SECTION_REIGN;
 	}
 
 	/** The custom campaigns' list: their header, then each campaign; empty without any. */

@@ -92,6 +92,7 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 	private CBehavior reset(final CSimulation game, final int highlightOrderId, final CUnitAttack unitAttack,
 			final AbilityTarget target, final boolean disableMove, final CBehaviorAttackListener attackListener,
 			final boolean rpgSingleSwing, final boolean rpgEmptySwing) {
+		dropSwing(game);
 		this.rpgSingleSwing = rpgSingleSwing;
 		this.rpgEmptySwing = rpgEmptySwing;
 		this.rpgSwingStarted = false;
@@ -100,7 +101,6 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 		this.throughFog = false;
 		this.autoAcquired = false;
 
-		dropSwing(game);
 		this.unitAttack = unitAttack;
 		this.damagePointLaunchTime = 0;
 		this.damagePoint.cancel(game);
@@ -357,8 +357,12 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 		if (this.damagePointLaunchTime == 0) {
 			return;
 		}
-		this.unit.setCooldownEndTime(this.cooldownEndTimeBeforeSwing);
-		this.cooldownReadyTime = this.cooldownReadyTimeBeforeSwing;
+		// Native attack orders refund interrupted windups; custom single swings reserve their cooldown from
+		// the start, so repeated RPG input cannot bypass it by continuously resetting an unfinished swing.
+		if (!this.rpgSingleSwing) {
+			this.unit.setCooldownEndTime(this.cooldownEndTimeBeforeSwing);
+			this.cooldownReadyTime = this.cooldownReadyTimeBeforeSwing;
+		}
 		this.damagePointLaunchTime = 0;
 		this.damagePoint.cancel(simulation);
 		cancelBackswing(simulation);

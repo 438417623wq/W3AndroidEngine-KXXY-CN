@@ -987,6 +987,7 @@ public final class SavedGame {
 		private void finishObjects() {
 			try (DataInputStream bodies = this.bodies) {
 				this.root = (Root) this.reader.root();
+				this.viewer.simulation.restoreTimerQueueStates();
 				restoreHandleIds(this.reader, this.viewer.simulation, this.header.formatVersion);
 				this.sounds = this.reader.objectsOf(CSound.class);
 				this.restoredSounds = this.reader.objectsOf(SimSound.class);

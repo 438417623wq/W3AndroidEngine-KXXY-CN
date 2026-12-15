@@ -20,7 +20,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.replay.ReplayPlayback;
 
 class ArenaModeIsolationTest {
 	@Test
-	void hudCameraAndBoardGateRequiresNativeArenaAndStopsDuringTransitions() {
+	void retiredArenaControlsStayDisabledInEveryScheme() {
 		final Input previousInput = Gdx.input;
 		final TouchInputRouter previousRouter = TouchInputRouter.installedRouter();
 		final InputAdapter screen = new InputAdapter();
@@ -36,8 +36,7 @@ class ArenaModeIsolationTest {
 					TouchInputRouter.install(router);
 					router.setTouchLayout(layout);
 					router.drain();
-					assertEquals((scheme == ControlScheme.TOUCH) && (layout == TouchLayout.HERO_ARENA),
-							ui.arenaSchemeOn(), scheme + " / " + layout);
+					assertFalse(ui.arenaSchemeOn(), scheme + " / " + layout);
 					router.setScheme(ControlScheme.RPG);
 					assertFalse(ui.arenaSchemeOn(), "Stop before the next drain, too");
 				}

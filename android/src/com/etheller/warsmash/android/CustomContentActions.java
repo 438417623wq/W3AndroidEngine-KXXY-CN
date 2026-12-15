@@ -201,7 +201,7 @@ final class CustomContentActions {
 		this.activity.startActivityForResult(intent, REQUEST_MAP);
 	}
 
-	/** Opens the system file picker to import an external .mpq or .mix mod pack into Mods/. */
+	/** Opens the system file picker to import an external .mpq, .mix or .asi mod pack into Mods/. */
 	void chooseMod() {
 		final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
 		intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -209,7 +209,7 @@ final class CustomContentActions {
 		this.activity.startActivityForResult(intent, REQUEST_MOD);
 	}
 
-	/** Whether external MPQ/MIX mod mounting is enabled. */
+	/** Whether external MPQ/MIX/ASI mod mounting is enabled. */
 	boolean modsEnabled() {
 		return new EngineSettings(this.activity).modsEnabled();
 	}
@@ -220,7 +220,7 @@ final class CustomContentActions {
 		this.activity.reloadContent();
 	}
 
-	/** Lists all .mpq and .mix packs in the Mods folder in configured load order. */
+	/** Lists all .mpq, .mix and .asi packs in the Mods folder in configured load order. */
 	List<CustomMods.ModEntry> listMods() {
 		final File root = folder();
 		final EngineSettings engine = new EngineSettings(this.activity);
@@ -310,7 +310,7 @@ final class CustomContentActions {
 		return kept;
 	}
 
-	/** The file picker answered for an external .mpq / .mix mod pack. */
+	/** The file picker answered for an external .mpq / .mix / .asi mod pack. */
 	void modChosen(final Uri uri) {
 		final String name = displayName(uri);
 		if (CustomMods.modFileName(name) == null) {
@@ -350,7 +350,8 @@ final class CustomContentActions {
 			}
 			catch (final CustomContent.ImportException e) {
 				message = e.problem == CustomContent.Problem.NO_SPACE ? noSpaceText(name, e)
-						: getString(modImportMessage(e.problem), name);
+						: getString(e.problem == CustomContent.Problem.UNREADABLE && name.toLowerCase(java.util.Locale.ROOT).endsWith(".asi")
+								? R.string.mod_import_asi_unreadable : modImportMessage(e.problem), name);
 				Log.w(TAG, "The mod pack was not imported: " + name, e);
 			}
 			catch (final IOException | RuntimeException e) {

@@ -348,10 +348,10 @@ public class AndroidLauncher extends AndroidApplication {
 		else {
 			System.clearProperty(GraphicsSettings.MEMORY_TIER_PROPERTY);
 		}
-		// Same for the simulation scheduling (off / serial / on): a test run names it, every other game takes the default,
-		// the simulation thread, unless the system property says otherwise.
+		// Same for the simulation scheduling (off / serial / on): a test run names it, every other game takes the
+		// serialized mode by default. RPG/LOL UI code still reads simulation collections on the render thread.
 		final String simThread = this.fromLauncher || !testBuild ? null : getIntent().getStringExtra(EXTRA_SIM_THREAD);
-		SimThreadMode.set(SimThreadMode.parse(simThread != null ? simThread : System.getProperty(SimThreadMode.PROPERTY, "on")));
+		SimThreadMode.set(SimThreadMode.parse(simThread != null ? simThread : System.getProperty(SimThreadMode.PROPERTY, "serial")));
 		// The profilers read their switches when first used, so a test run turns them on here: the reports go to the
 		// app's files folder (pathprof.g<N>.txt, jassprofile.txt).
 		if (!this.fromLauncher && testBuild) {

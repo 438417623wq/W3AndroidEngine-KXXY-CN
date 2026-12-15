@@ -836,6 +836,11 @@ public class RenderUnit implements RenderWidget {
 	}
 
 	public void repositioned(final War3MapViewer map) {
+		this.lastSimTick = -1;
+		this.simRate = 0;
+		if (this.instance != null) {
+			this.instance.clearWalkAnimationTime();
+		}
 		final float prevX = this.location[0];
 		final float prevY = this.location[1];
 		final float simulationX = simulationX();

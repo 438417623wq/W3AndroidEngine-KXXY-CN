@@ -33,9 +33,9 @@ import mpq.MPQArchive;
 import mpq.MPQException;
 
 /**
- * External MPQ / MIX resource packs kept in the player's content folder (Mods/) and toggled in warsmash.ini [Mods].
+ * External MPQ / MIX / ASI resource packs kept in the player's content folder (Mods/) and toggled in warsmash.ini [Mods].
  * Classic Warcraft III .mix archives are DLLs with a 512-byte aligned MPQ archive appended; MPQArchive locates the
- * embedded MPQ header without executing any native code, so both .mpq and .mix packs are mounted uniformly as
+ * embedded MPQ header without executing any native code, so .mpq, .mix and resource-bearing .asi packs are mounted uniformly as
  * streaming MpqDataSource layers.
  * <p>
  * Two mounting tiers match classic Frozen Throne priority rules:
@@ -50,7 +50,7 @@ public final class CustomMods {
 	public static final String KEY_ORDER = "Order";
 	public static final String KEY_ACTIVE = "Active";
 	public static final String KEY_OVERRIDE = "OverrideMap";
-	/** Subfolder of the custom content folder where external .mpq / .mix packs live. */
+	/** Subfolder of the custom content folder where external .mpq / .mix / .asi packs live. */
 	public static final String FOLDER = "Mods";
 	/** Warcraft III classic map archive priority; priorities strictly above this override map imports. */
 	public static final int MAP_PRIORITY = 16;
@@ -77,18 +77,18 @@ public final class CustomMods {
 	private CustomMods() {
 	}
 
-	/** Whether a file name has an external resource pack extension (.mpq or .mix). */
+	/** Whether a file name has a supported resource-pack extension. ASI files must contain a readable MPQ. */
 	public static boolean isModFile(final String name) {
 		if (name == null) {
 			return false;
 		}
 		final String lower = name.toLowerCase(Locale.ROOT);
-		return lower.endsWith(".mpq") || lower.endsWith(".mix");
+		return lower.endsWith(".mpq") || lower.endsWith(".mix") || lower.endsWith(".asi");
 	}
 
 	/**
 	 * The file name a picked mod pack is kept under: its name without folders, sanitized for all filesystems,
-	 * or null when it is not named like a .mpq or .mix pack.
+	 * or null when it is not named like a .mpq, .mix or .asi pack.
 	 */
 	public static String modFileName(final String displayName) {
 		if (displayName == null) {
@@ -113,7 +113,7 @@ public final class CustomMods {
 		return root == null ? null : new File(root, FOLDER);
 	}
 
-	/** All .mpq and .mix files directly in the content folder's Mods folder, sorted by name. */
+	/** All .mpq, .mix and .asi files directly in the content folder's Mods folder, sorted by name. */
 	public static List<File> listFiles(final File root) {
 		final List<File> files = new ArrayList<>();
 		final File dir = folder(root);
@@ -172,7 +172,7 @@ public final class CustomMods {
 	}
 
 	/**
-	 * Copies an external .mpq or .mix archive into the content folder's Mods folder after verifying it is a readable
+	 * Copies an external .mpq, .mix or .asi archive into the content folder's Mods folder after verifying it is a readable
 	 * MPQ archive; invalid files are removed. An existing pack of the same name is replaced.
 	 */
 	public static File importMod(final File root, final String displayName, final InputStream in, final long size)
@@ -223,7 +223,7 @@ public final class CustomMods {
 		return target.isFile() && target.delete();
 	}
 
-	/** Verifies the file contains a valid, readable MPQ archive (plain .mpq or embedded .mix). */
+	/** Verifies the file contains a valid, readable MPQ archive (plain MPQ or MPQ embedded in MIX/ASI). */
 	public static void check(final File file) throws CustomContent.ImportException {
 		try (FileReadChannel channel = new FileReadChannel(file)) {
 			new MPQArchive(channel);
@@ -234,7 +234,7 @@ public final class CustomMods {
 	}
 
 	/**
-	 * Reads the optional classic Warcraft III {@code (priority)} file inside a .mix / .mpq archive.
+	 * Reads the optional classic Warcraft III {@code (priority)} file inside a .mix / .mpq / .asi resource archive.
 	 *
 	 * @return the declared priority integer, or -1 if the archive has no readable {@code (priority)} file
 	 */
@@ -340,7 +340,7 @@ public final class CustomMods {
 	}
 
 	/**
-	 * Opens an external .mpq / .mix pack as a streaming MpqDataSource (backed by FileReadChannel so large model packs
+	 * Opens an external .mpq / .mix / .asi pack as a streaming MpqDataSource (backed by FileReadChannel so large model packs
 	 * are never buffered into the heap). Returns null and logs a warning if the archive cannot be opened.
 	 */
 	public static MpqDataSource openArchive(final File file) {
@@ -411,7 +411,7 @@ public final class CustomMods {
 	}
 
 	/**
-	 * Wraps an external mod MPQ/MIX archive so map-list enumeration never decompresses tens of thousands of mod
+	 * Wraps an external mod MPQ/MIX/ASI archive so map-list enumeration never decompresses tens of thousands of mod
 	 * {@code (listfile)} entries and map archive/metadata lookups never trigger MPQ lookup exceptions on mods.
 	 */
 	static final class ModDataSource implements DataSource {

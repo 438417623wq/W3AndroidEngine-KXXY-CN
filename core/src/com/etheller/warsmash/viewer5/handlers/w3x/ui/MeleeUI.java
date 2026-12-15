@@ -452,7 +452,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 				if (dialog.getHandleId() == dialogHandleId) {
 					for (final CScriptDialogButton button : dialog.getButtons()) {
 						if (button.getHandleId() == buttonHandleId) {
-							runSimulationDriven(() -> button.click(dialog, MeleeUI.this.war3MapViewer.simulation.getPlayer(playerIndex)));
+							runSimulationDriven(() -> button.click(dialog, MeleeUI.this.war3MapViewer.simulation.getPlayer(playerIndex), playerIndex == MeleeUI.this.war3MapViewer.getLocalPlayerIndex()));
 							return;
 						}
 					}

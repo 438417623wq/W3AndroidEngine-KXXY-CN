@@ -136,7 +136,7 @@ public final class TouchInputRouter {
 				|| ((scheme == ControlScheme.TOUCH) && shiftShownFor(router.touchLayout));
 	}
 
-	/** The Hero Arena scheme gives the left thumb to the stick and leaves no Shift. */
+	/** Native layouts keep Shift; custom overlay schemes manage their own visibility. */
 	public static boolean shiftShownFor(final TouchLayout layout) {
 		return true;
 	}

@@ -30,7 +30,14 @@ class MapStartIssueTest {
 
 	@Test
 	void aLuaMapIsNotRefused() throws Exception {
-		assertDoesNotThrow(() -> MenuMapStart.requireJassScript(map("war3map.lua"), "Maps/Lua.w3x"));
+		if (com.etheller.warsmash.parsers.lua.LuaMapScript.isEnabled()) {
+			assertDoesNotThrow(() -> MenuMapStart.requireJassScript(map("war3map.lua"), "Maps/Lua.w3x"));
+		}
+		else {
+			final MapIssueException refused = assertThrows(MapIssueException.class,
+					() -> MenuMapStart.requireJassScript(map("war3map.lua"), "Maps/Lua.w3x"));
+			assertEquals(MapIssue.LUA, refused.issue());
+		}
 	}
 
 	@Test

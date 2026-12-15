@@ -177,3 +177,7 @@ Thumbs.db
 /Replay/
 /texture-cache/
 /ui-textures.lst
+
+## Android release assets are uploaded to GitHub Releases
+/artifacts/*.apk
+/artifacts/*.apk.sha256

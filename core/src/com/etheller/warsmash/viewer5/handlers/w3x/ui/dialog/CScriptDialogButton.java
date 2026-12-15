@@ -71,13 +71,17 @@ public class CScriptDialogButton extends AllocatedHandle {
 	}
 
 	public void click(final CScriptDialog dialog, final CPlayerJass player) {
+		click(dialog, player, true);
+	}
+
+	public void click(final CScriptDialog dialog, final CPlayerJass player, final boolean localPlayer) {
 		for (final Trigger trigger : EventLists.firing(this.eventTriggers)) {
 			final CommonTriggerExecutionScope scope = CommonTriggerExecutionScope
 					.triggerDialogScope(JassGameEventsWar3.EVENT_DIALOG_BUTTON_CLICK, trigger, player, dialog, this);
 			dialog.getGlobalScope().queueTrigger(null, null, trigger, scope, scope);
 		}
-		dialog.onButtonClick(this, player);
-		if (this.afterClick != null) {
+		dialog.onButtonClick(this, player, localPlayer);
+		if (localPlayer && (this.afterClick != null)) {
 			this.afterClick.run();
 		}
 	}

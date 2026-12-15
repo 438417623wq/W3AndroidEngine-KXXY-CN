@@ -35,10 +35,13 @@ class CustomModsTest {
 	}
 
 	@Test
-	void modFileNameAcceptsMpqAndMixOnly() {
+	void modFileNameAcceptsMpqMixAndAsi() {
 		assertEquals("HeroPack.mpq", CustomMods.modFileName("HeroPack.mpq"));
 		assertEquals("HD_Models.MIX", CustomMods.modFileName("downloads/sub\\HD_Models.MIX"));
 		assertEquals("pack_1.mpq", CustomMods.modFileName("pack:1.mpq"));
+		assertEquals("HeroPack.asi", CustomMods.modFileName("HeroPack.asi"));
+		assertEquals("Models.ASI", CustomMods.modFileName("downloads/Models.ASI"));
+		assertNull(CustomMods.modFileName(".asi"));
 		assertNull(CustomMods.modFileName("map.w3x"));
 		assertNull(CustomMods.modFileName("archive.zip"));
 		assertNull(CustomMods.modFileName(".mpq"));

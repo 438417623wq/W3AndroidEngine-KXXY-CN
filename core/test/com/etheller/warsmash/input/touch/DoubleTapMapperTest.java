@@ -434,6 +434,7 @@ class DoubleTapMapperTest {
 
 	@Test
 	void penButtonTapIsTheRightClickOrder() {
+		this.recognizer.setPenButton(PenButton.RIGHT_CLICK);
 		penAt(PointerEvent.Action.DOWN, 100, 100, 32, 0);
 		penAt(PointerEvent.Action.UP, 100, 100, 32, 40);
 		assertEquals(List.of("order 100,100"), this.recorder.calls);
@@ -441,6 +442,7 @@ class DoubleTapMapperTest {
 
 	@Test
 	void penButtonPressedAfterTheTipTouchedStillGivesTheOrder() {
+		this.recognizer.setPenButton(PenButton.RIGHT_CLICK);
 		penAt(PointerEvent.Action.DOWN, 100, 100, 0, 0);
 		penAt(PointerEvent.Action.MOVE, 100, 101, 32, 10);
 		penAt(PointerEvent.Action.UP, 100, 101, 0, 40);

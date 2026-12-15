@@ -433,13 +433,13 @@ class SavedObjectGraphTest {
 		timer.setTimeoutTime(10);
 		timer.start(simulation);
 		// Same-length field rename models a save from before the membership field existed.
-		final byte[][] saved = savedAs(timer, "inActiveQueue", "oldQueueFlagX");
+		final byte[][] saved = savedAs(timer, "queueState", "oldQueueXX");
 		SavedObjectGraph.checkClassesMatch(saved[0]);
 		final CTimerJass loaded = (CTimerJass) readSaved(saved);
 		final LinkedList<CTimer> active = new LinkedList<>();
 		active.add(loaded);
 		TestObjects.set(simulation, "activeTimers", active);
-		assertTrue(loaded.isInActiveQueue());
+		simulation.restoreTimerQueueStates();
 		loaded.pause(simulation);
 		assertTrue(active.isEmpty(), "A paused timer from an old save must leave the active queue");
 	}

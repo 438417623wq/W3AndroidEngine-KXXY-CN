@@ -39,7 +39,8 @@ class MeleeUISelectionSortTest {
 		// The sorter reads a unit's type through the frame view of the interface, so it is given one; the view
 		// answers from the unit it was last asked about, which is enough to compare two of them.
 		final MeleeUI ui = TestObjects.allocate(MeleeUI.class);
-		TestObjects.set(ui, "unitView", TestObjects.allocate(UnitFrameView.class));
+		TestObjects.set(ui, "unitView", new UnitFrameView(TestObjects.allocate(
+				com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer.class)));
 		final MeleeUIInput input = TestObjects.allocate(MeleeUIInput.class);
 		TestObjects.set(input, "ui", ui);
 		return (List<RenderUnit>) method.invoke(input, widgets);

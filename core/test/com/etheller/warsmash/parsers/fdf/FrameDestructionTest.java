@@ -26,7 +26,7 @@ class FrameDestructionTest {
 
     private GameUI root() {
         GameUI ui = TestObjects.allocate(GameUI.class);
-        for (String field : List.of("nameToFrame","namedByContext")) TestObjects.set(ui,field,new HashMap<>());
+        for (String field : List.of("nameToFrame","namedByContext","nameStamps")) TestObjects.set(ui,field,new HashMap<>());
         for (String field : List.of("portraitFrames","spriteFrames","focusableFrames","childFrames"))
             TestObjects.set(ui,field,new ArrayList<>());
         return ui;
@@ -53,7 +53,8 @@ class FrameDestructionTest {
         ui.destroyFrame(panel); ui.destroyFrame(panel); portrait.dispose();
         assertEquals(1,disposed[0]); assertTrue(portraits.isEmpty()); assertTrue(names.isEmpty());
         assertTrue(contexts.isEmpty()); assertTrue(ui.getChildFrames().isEmpty());
-        assertTrue(panel.getChildFrames().isEmpty()); assertNull(portrait.getParent());
+        assertTrue(panel.getChildFrames().isEmpty(), "panel children should be removed");
+        assertNull(portrait.getParent(), "portrait should be detached");
         assertNull(TestObjects.get(ui,"addUnder"));
     }
     @Test void removingOldSameNameFramePreservesReplacement() {

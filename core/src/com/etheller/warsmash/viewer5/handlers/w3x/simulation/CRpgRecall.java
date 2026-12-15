@@ -20,7 +20,7 @@ public final class CRpgRecall {
 		for (final CUnit unit : game.getUnits()) {
 			if (unit.getPlayerIndex() != player || unit.isDead() || unit.isHidden() || unit.removedFromGame
 					|| !unit.getClassifications().contains(CUnitClassification.TOWNHALL)) continue;
-			final double distance = Math.pow(unit.getX() - start[0], 2) + Math.pow(unit.getY() - start[1], 2);
+			final double distance = StrictMath.pow(unit.getX() - start[0], 2) + StrictMath.pow(unit.getY() - start[1], 2);
 			if (distance < nearest) { nearest = distance; base = unit; }
 		}
 		return base == null ? new float[] { start[0], start[1] } : new float[] { base.getX(), base.getY() };

@@ -46,7 +46,8 @@ class LanDiscoveryTest {
             closing.start();
             int port = discovery.boundPort();
             assertTrue(port == -1 || port > 0);
-            closing.join(2000); assertFalse(closing.isAlive());
+			closing.join(2000); assertFalse(closing.isAlive());
+			waitFor("discovery socket closed", 1000, () -> discovery.boundPort() == -1);
             assertEquals(-1, discovery.boundPort());
         }
     }
@@ -69,13 +70,6 @@ class LanDiscoveryTest {
 	private static final class LoopbackNetwork extends DefaultLanNetwork {
 		int acquired;
 		int released;
-		volatile long revision;
-
-		@Override
-		public long revision() {
-			return this.revision;
-		}
-
 		void changeNetwork() {
 			networkChanged();
 		}
@@ -320,8 +314,8 @@ class LanDiscoveryTest {
 		channel.setAccessible(true);
 		final DatagramChannel oldHost = this.env.hostLoop.call(() -> (DatagramChannel) channel.get(hostDisc));
 		final DatagramChannel oldSearch = searchLoop.call(() -> (DatagramChannel) channel.get(searchDisc));
-		hostNet.revision++;
-		searchNet.revision++;
+		hostNet.changeNetwork();
+		searchNet.changeNetwork();
 		searchDisc.searchAt(InetAddress.getByName("127.0.0.1"));
 		waitFor("both discovery sockets rebound", () -> !oldHost.isOpen() && !oldSearch.isOpen()
 				&& hostDisc.boundPort() == hostUdp && searchDisc.boundPort() == searchUdp);

@@ -146,6 +146,30 @@ class StringFrameWrappingTest {
     }
 
     @Test
+    void blankAndColorOnlyLinesKeepSpacingWithoutRenderingGlyphs() throws Exception {
+        final BitmapFont font = font("");
+        final StringFrame frame = layout("|cffff0000|r|n\r\n", 20, font);
+        assertEquals(List.of("", "", ""), lines(frame));
+        assertEquals(3 * font.getLineHeight(), frame.getPredictedViewportHeight());
+        assertEquals(0, frame.getPredictedViewportWidth());
+        for (final SingleStringFrame piece : pieces(frame)) {
+            piece.setFontShadowColor(Color.BLACK);
+            // Empty lines need neither a layout nor a graphics context, even with shadows enabled.
+            assertDoesNotThrow(() -> piece.internalRender(null, font, null));
+        }
+    }
+
+    @Test
+    void missingGlyphsAndEmptyTextDoNotBreakMeasurement() throws Exception {
+        final BitmapFont font = font("A");
+        assertDoesNotThrow(() -> layout("\u0001|n甲|nA", 20, font));
+        final StringFrame empty = layout("", 20, font);
+        assertEquals(List.of(""), lines(empty));
+        assertEquals(font.getLineHeight(), empty.getPredictedViewportHeight());
+        assertEquals(0, empty.getPredictedViewportWidth());
+    }
+
+    @Test
     void wrappingUsesGlyphMetricsAndReflowsWhenWidthOrScaleChanges() throws Exception {
         final String text = "甲乙丙丁戊己";
         final BitmapFont font = font(text);

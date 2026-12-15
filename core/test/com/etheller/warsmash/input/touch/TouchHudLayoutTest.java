@@ -347,10 +347,9 @@ class TouchHudLayoutTest {
 	}
 
 	@Test
-	void shiftIsGoneInHeroArenaAndStaysInTheOtherSchemes() {
-		assertFalse(TouchInputRouter.shiftShownFor(TouchLayout.HERO_ARENA));
+	void nativeLayoutsKeepShiftAfterArenaControlsWereDisabled() {
 		for (final TouchLayout layout : TouchLayout.values()) {
-			assertEquals(layout != TouchLayout.HERO_ARENA, TouchInputRouter.shiftShownFor(layout));
+			assertTrue(TouchInputRouter.shiftShownFor(layout));
 		}
 	}
 }

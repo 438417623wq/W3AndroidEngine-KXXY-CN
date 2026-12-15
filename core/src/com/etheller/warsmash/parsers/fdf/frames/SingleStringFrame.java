@@ -86,6 +86,11 @@ public class SingleStringFrame extends AbstractRenderableFrame {
 
 	@Override
 	protected void internalRender(final SpriteBatch batch, final BitmapFont baseFont, final GlyphLayout glyphLayout) {
+		// StringFrame keeps empty pieces to preserve blank-line spacing. They have nothing to draw; keep their
+		// layout without touching the shared font cache or glyph-layout pools.
+		if (this.text.isEmpty()) {
+			return;
+		}
 		glyphLayout.setText(this.frameFont, this.text);
 		final float x;
 		switch (this.justifyH) {

@@ -55,6 +55,7 @@ public final class CampaignCatalog {
 		private final CampaignMenuData data;
 		private final int number;
 		private final String section;
+		private boolean expansion;
 		private List<CampaignMission> reforgedMissions;
 		/** A custom campaign's file; null for a campaign of the game's list. */
 		private File customFile;
@@ -75,6 +76,7 @@ public final class CampaignCatalog {
 			this.data = data;
 			this.number = number;
 			this.section = section;
+			this.expansion = section.toLowerCase(Locale.ROOT).endsWith("ex");
 			this.reforgedMissions = data.getMissions();
 		}
 
@@ -135,6 +137,10 @@ public final class CampaignCatalog {
 		public String getSection() {
 			return this.section;
 		}
+
+		public boolean isExpansion() {
+			return this.expansion;
+		}
 	}
 
 	private final DataTable strings;
@@ -171,7 +177,9 @@ public final class CampaignCatalog {
 				this.datas[i] = new CampaignMenuData(element);
 				// Scripts number the campaigns by their place among the list's named entries (SetMissionAvailable,
 				// SetCampaignAvailable); a blank entry is a gap between groups of campaigns on the screen.
-				named.add(new Entry(this.datas[i], named.size(), this.campaignList[i]));
+				final Entry entry = new Entry(this.datas[i], named.size(), this.campaignList[i]);
+				entry.expansion |= list == CCampaignProgress.CampaignList.FROZEN_THRONE;
+				named.add(entry);
 			}
 		}
 		this.entries = Collections.unmodifiableList(named);

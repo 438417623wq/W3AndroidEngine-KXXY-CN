@@ -1,0 +1,31 @@
+// Run with: gradlew -I tools/stability-review.init.gradle :core:stabilityReview
+// Keep the ordinary test suite intact while obsolete merged tests are being ported.
+gradle.projectsEvaluated {
+    def core = gradle.rootProject.project(':core')
+    core.sourceSets.create('stabilityReview') {
+        java.srcDir 'test'
+        java.include '**/testing/**', '**/StringFrameWrappingTest.java', '**/SerialSimThreadTest.java',
+                '**/SimThreadTest.java', '**/ControlSchemeTest.java', '**/TouchRouterFlowTest.java',
+                '**/Rpg*Test.java', '**/Lol*Test.java', '**/RtsKey*Test.java'
+        resources.srcDirs = core.sourceSets.test.resources.srcDirs
+        compileClasspath += core.sourceSets.main.output + core.configurations.testCompileClasspath
+        runtimeClasspath += core.sourceSets.main.output + core.configurations.testRuntimeClasspath
+    }
+    core.tasks.register('stabilityReview', Test) {
+        testClassesDirs = core.sourceSets.stabilityReview.output.classesDirs
+        classpath = core.sourceSets.stabilityReview.runtimeClasspath
+        useJUnitPlatform()
+        jvmArgs '-XX:-OmitStackTraceInFastThrow'
+    }
+    core.tasks.register('stabilitySmokeTest', Test) {
+        testClassesDirs = core.sourceSets.stabilityReview.output.classesDirs
+        classpath = core.sourceSets.stabilityReview.runtimeClasspath
+        useJUnitPlatform()
+        filter {
+            includeTestsMatching '*SerialSimThreadTest'
+            includeTestsMatching '*SimThreadTest'
+            includeTestsMatching '*StringFrameWrappingTest.blankAndColorOnlyLinesKeepSpacingWithoutRenderingGlyphs'
+            includeTestsMatching '*StringFrameWrappingTest.missingGlyphsAndEmptyTextDoNotBreakMeasurement'
+        }
+    }
+}

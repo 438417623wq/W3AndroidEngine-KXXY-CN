@@ -602,6 +602,13 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 
 	/** The frame whose children list has this frame, or null when none has it. */
 	public AbstractUIFrame holderOf(final UIFrame frame) {
+		if (frame instanceof AbstractRenderableFrame) {
+			final UIFrame heldHolder = ((AbstractRenderableFrame) frame).getHeldHolder();
+			if ((heldHolder instanceof AbstractUIFrame)
+					&& ((AbstractUIFrame) heldHolder).getChildFrames().contains(frame)) {
+				return (AbstractUIFrame) heldHolder;
+			}
+		}
 		final UIFrame parent = frame.getParent();
 		if ((parent instanceof AbstractUIFrame) && ((AbstractUIFrame) parent).getChildFrames().contains(frame)) {
 			return (AbstractUIFrame) parent;
@@ -2380,6 +2387,12 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 
 	/** A destroyed frame and what it holds no longer keep a model in the interface scene. */
 	public void releaseSprites(final UIFrame frame) {
+		for (final SpriteFrame2 portrait : new ArrayList<>(this.portraitFrames)) {
+			if ((portrait == frame) || isUnder(portrait, frame)) {
+				this.portraitFrames.remove(portrait);
+				portrait.dispose();
+			}
+		}
 		if (frame instanceof SpriteFrame) {
 			this.spriteFrames.remove(frame);
 			((SpriteFrame) frame).setModel(null);
