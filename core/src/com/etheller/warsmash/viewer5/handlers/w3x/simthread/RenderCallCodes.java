@@ -149,4 +149,9 @@ public final class RenderCallCodes {
 
 	private RenderCallCodes() {
 	}
+
+	/** a = source, b = target, c = spell flag, f0 = damage. */
+	public static final int FLOATING_DAMAGE = 165;
+	/** a = source, o0 = weapon sound, o1 = weapon type. */
+	public static final int ATTACK_SWING_SOUND = 166;
 }

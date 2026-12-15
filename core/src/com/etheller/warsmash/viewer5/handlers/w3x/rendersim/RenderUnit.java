@@ -78,6 +78,11 @@ public class RenderUnit implements RenderWidget {
 	public SplatMover selectionCircle;
 	public SplatMover selectionPreviewHighlight;
 
+	/** Applies the script's animation speed to this unit's render-side animation listener. */
+	public void setAnimationTimeScale(final float timeScale) {
+		this.unitAnimationListenerImpl.setAnimationTimeScale(timeScale);
+	}
+
 	private float facing;
 
 	private boolean swimming;
@@ -831,6 +836,11 @@ public class RenderUnit implements RenderWidget {
 	}
 
 	public void repositioned(final War3MapViewer map) {
+		this.lastSimTick = -1;
+		this.simRate = 0;
+		if (this.instance != null) {
+			this.instance.clearWalkAnimationTime();
+		}
 		final float prevX = this.location[0];
 		final float prevY = this.location[1];
 		final float simulationX = simulationX();
@@ -1257,5 +1267,16 @@ public class RenderUnit implements RenderWidget {
 	public void resetLookAt() {
 		this.unitAnimationListenerImpl.clearHeadFacing();
 		this.unitAnimationListenerImpl.clearTurretFacing();
+	}
+
+	public boolean isShownToLocalPlayer(final War3MapViewer map) {
+		if (map.isObserverView()) {
+			return true;
+		}
+		if (this.simulationUnit.isDead()) {
+			return map.getFogOfWar().isVisible(map.simulation, map.simulation.getPathingGrid(),
+					this.simulationUnit.getX(), this.simulationUnit.getY());
+		}
+		return map.isShownToViewer(this.simulationUnit);
 	}
 }

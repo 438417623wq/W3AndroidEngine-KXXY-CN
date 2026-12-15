@@ -22,6 +22,7 @@ final class BackCallbacks {
 		return true;
 	}
 
+	@android.annotation.TargetApi(33)
 	private static final class Registration {
 		static void register(final Activity activity, final Runnable handler) {
 			final OnBackInvokedCallback callback = handler::run;

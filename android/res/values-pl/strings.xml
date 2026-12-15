@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Warsmash</string>
+    <string name="app_name">War3开心版</string>
     <string name="lan_channel_name">Gra w sieci lokalnej</string>
     <string name="lan_notification_title">Trwa gra w sieci lokalnej</string>
     <string name="lan_notification_text">Dotknij, aby wrócić</string>
@@ -322,11 +322,21 @@ Android nie zainstaluje wydania nad tą kopią, ponieważ jest podpisana innym k
     <string name="options_control_scheme">Sterowanie</string>
     <string name="options_scheme_mouse">Mysz i klawiatura</string>
     <string name="options_scheme_touch">Dotyk</string>
+    <string name="options_scheme_rts">Dotyk RTS</string>
+    <string name="options_touch_style">Prawy przycisk</string>
+    <string name="options_touch_style_pen">Prawy przycisk rysika</string>
     <string name="options_tip_right_click">Prawy przycisk</string>
     <string name="options_mouse_sensitivity">Czułość myszy</string>
     <string name="options_mouse_sensitivity_tip">Szybkość wskaźnika; 3 odpowiada myszy bez zmian.</string>
     <string name="options_mouse_note">Palce klikają jak mysz; poniższe ustawienia dotyczą rysika.</string>
     <string name="options_touch_note">Palce używają sterowania dotykowego na mapie.</string>
+    <string name="options_rts_note">Palce przesuwaja kamere jak w grze strategicznej czasu rzeczywistego; kulka w grze zmienia schemat i reguluje czulosc.</string>
+    <string name="options_tip_rts_pan">Przesun</string>
+    <string name="options_tip_rts_pan_line">Przesuwa kamere w kierunku palca</string>
+    <string name="options_tip_rts_hold">Przytrzymaj i przeciagnij</string>
+    <string name="options_tip_rts_hold_line">Rysuje ramke zaznaczania</string>
+    <string name="options_tip_rts_keys">Klawisze na ekranie</string>
+    <string name="options_tip_rts_keys_line">Dowolny klawisz, modyfikator lub przycisk myszy, gdzie chcesz</string>
     <string name="options_tip_left_click">Lewy przycisk</string>
     <string name="options_tip_tap">Dotknięcie</string>
     <string name="options_tip_tap_line">Wybierz jednostkę, naciśnij przycisk</string>
@@ -743,6 +753,15 @@ Android nie zainstaluje wydania nad tą kopią, ponieważ jest podpisana innym k
     <string name="update_error_not_apk">Pobrany plik nie jest użytecznym APK.</string>
     <string name="map_folder_reign">Reign of Chaos</string>
     <string name="map_folder_frozen">Frozen Throne</string>
+    <string name="options_rpg_haptics">RPG: button vibration</string>
+    <string name="options_rpg_invert">RPG: invert camera drag</string>
+    <string name="options_scheme_rpg">RPG</string>
+    <string name="options_rpg_note">RPG: układ mobilny RPG z joystickiem 2.63 (martwa strefa 0.02, śledzenie 3s, ochrona rzucania), przełączaniem bohatera/magazynu, paskiem statystyk, komendami (hg/qb), ekwipunkiem 2×3 z szybkim użyciem, zmianą plecaka i podnoszeniem.</string>
+    <string name="options_rpg_quick_cast">RPG: szybkie rzucanie umiejętności i przedmiotów</string>
+    <string name="options_rpg_compact_stats">RPG: kompaktowy dolny pasek statystyk</string>
+    <string name="options_scheme_auto_lr">Auto L/P</string>
+    <string name="options_scheme_custom">LOL</string>
+    <string name="options_auto_lr_note">Auto L/P: pojedyncze dotknięcie automatycznie wybiera lewy lub prawy przycisk myszy według kontekstu (czysty ruch PPM po ziemi, atak/zbieranie/punkt zborny/podnoszenie na celach, LPM na własnych jednostkach, sklepach i interfejsie). Przeciągnięcie przesuwa kamerę; przytrzymaj i przeciągnij dla ramki zaznaczenia lub przytrzymaj i puść, aby wymusić LPM. Przytrzymaj minimapę dla rozkazu PPM.</string>
     <string name="profile_tab_summary">Podsumowanie</string>
     <string name="profile_tab_mastery">Mistrzostwo kampanii</string>
     <string name="profile_tab_matches">Mecze</string>

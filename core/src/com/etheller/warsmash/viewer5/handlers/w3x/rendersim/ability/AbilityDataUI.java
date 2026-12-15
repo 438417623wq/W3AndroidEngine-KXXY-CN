@@ -1,6 +1,5 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability;
 
-import java.io.File;
 import java.io.UnsupportedEncodingException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -294,6 +293,11 @@ public class AbilityDataUI {
 						iconUberTip, uberTipParser(iconUberTip), iconHotkey));
 			}
 			this.rawcodeToUpgradeUI.put(War3ID.fromString(alias), upgradeIconsByLevel);
+			if (upgradeIconsByLevel.isEmpty()) {
+				// Nothing to show for its research; say so, as the map may mean this upgrade to have levels.
+				Log.warn("Upgrade " + alias + " has no level in the tables (maxlevel "
+						+ upgradeTypeData.getFieldAsString(UPGRADE_LEVELS, 0) + ") and gets no command icon");
+			}
 		}
 		this.moveUI = createBuiltInIconUI(gameUI, "CmdMove", this.disabledPrefix);
 		this.stopUI = createBuiltInIconUI(gameUI, "CmdStop", this.disabledPrefix);
@@ -447,10 +451,9 @@ public class AbilityDataUI {
 	/** The player's CustomKeys.txt in the engine's own folder and their hotkey layout; none without a game. */
 	private static CustomKeys playerKeys() {
 		try {
-			final File file = CustomKeys.playerFile();
-			final boolean grid = CustomKeys.gridLayout(file,
-					Gdx.app.getPreferences("WarsmashWC3Engine").getString(CustomKeys.KEY_LAYOUT, ""));
-			return CustomKeys.read(file, grid);
+			final boolean grid = CustomKeys.LAYOUT_GRID
+					.equals(Gdx.app.getPreferences("WarsmashWC3Engine").getString(CustomKeys.KEY_LAYOUT, ""));
+			return CustomKeys.read(CustomKeys.playerFile(), grid);
 		}
 		catch (final RuntimeException e) {
 			return new CustomKeys(false);
@@ -708,15 +711,15 @@ public class AbilityDataUI {
 
 	public IconUI getUpgradeUI(final War3ID rawcode, final int level) {
 		final List<IconUI> upgradeUI = this.rawcodeToUpgradeUI.get(rawcode);
-		if (upgradeUI != null) {
-			if (level < upgradeUI.size()) {
-				return upgradeUI.get(level);
-			}
-			else {
-				return upgradeUI.get(upgradeUI.size() - 1);
-			}
+		if ((upgradeUI == null) || upgradeUI.isEmpty()) {
+			// An upgrade whose level count the tables do not give has no icon to show; the card leaves it out
+			// instead of the game ending when its level is asked for.
+			return null;
 		}
-		return null;
+		if (level < upgradeUI.size()) {
+			return upgradeUI.get(Math.max(0, level));
+		}
+		return upgradeUI.get(upgradeUI.size() - 1);
 	}
 
 	public void setIconPath(final IconUI iconUI, final String path) {

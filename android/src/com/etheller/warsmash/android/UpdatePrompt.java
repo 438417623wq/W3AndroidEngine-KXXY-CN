@@ -286,6 +286,8 @@ final class UpdatePrompt {
 		}
 	}
 
+	// Legacy overload only below API 33; modern systems explicitly use NOT_EXPORTED.
+	@android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
 	private void attach() {
 		if (this.receiving) {
 			return;

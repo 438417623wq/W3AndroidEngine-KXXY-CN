@@ -175,7 +175,11 @@ public class LauncherActivity extends AndroidApplication {
 	private ProfileData returnData;
 	final LanPage lanPage = new LanPage(this);
 	final LobbyPage lobbyPage = new LobbyPage(this);
+	HallPage hallPage;
 	final LauncherDialogs dialogs = new LauncherDialogs(this);
+	/** The hall's floating entry over the launcher's pages: the same pill the game shows, with the hall's state. */
+	private com.etheller.warsmash.android.hall.HallOverlay hallBall;
+	private com.etheller.warsmash.android.hall.HallManager.Listener hallBallListener;
 
 	private static LanLauncherModel lanModel;
 	private static AndroidLanEnv lanEnv;
@@ -211,6 +215,12 @@ public class LauncherActivity extends AndroidApplication {
 			if (lanModel == null) {
 				lanEnv = new AndroidLanEnv(getApplicationContext());
 				lanModel = new LanLauncherModel(lanEnv);
+				// The search asks the hall's members directly: a virtual network made of mobile data carries no
+				// broadcasts, so only the addresses EasyTier reports can be probed.
+				final LanLauncherModel model = lanModel;
+				com.etheller.warsmash.android.hall.HallManager.get(getApplicationContext())
+						.addListener(state -> model.setHallHosts(com.etheller.warsmash.android.hall.HallManager
+								.get(getApplicationContext()).memberAddresses()));
 			}
 			lanModel.attention().setReducedMotion(!ValueAnimator.areAnimatorsEnabled());
 			return lanModel;
@@ -262,6 +272,9 @@ public class LauncherActivity extends AndroidApplication {
 	@Override
 	protected void onCreate(final Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
+		// The hall page asks for the application context, which an activity has only after super.onCreate; built with
+		// the other pages' field initializers it was made before the base context was attached and crashed startup.
+		this.hallPage = new HallPage(this);
 		if (GlesSupport.redirect(this)) {
 			return;
 		}
@@ -311,6 +324,7 @@ public class LauncherActivity extends AndroidApplication {
 		addSceneView();
 		setContentView(outer);
 		this.dialogs.trackOnscreenKeyboard();
+		installHallBall();
 		this.catalog = newCatalog();
 		takeReturn();
 		if (this.cache.isCurrent()) {
@@ -586,6 +600,8 @@ public class LauncherActivity extends AndroidApplication {
 
 	@Override
 	protected void onResume() {
+		// A hall of the previous run comes back with its tunnel; its invitation was saved when it was made.
+		com.etheller.warsmash.android.hall.HallManager.get(this).restore();
 		super.onResume();
 		this.resumed = true;
 		currentActivity = this;
@@ -683,6 +699,17 @@ public class LauncherActivity extends AndroidApplication {
 	@Override
 	protected void onDestroy() {
 		stopMusic();
+		if (this.hallBallListener != null) {
+			com.etheller.warsmash.android.hall.HallManager.get(this).removeListener(this.hallBallListener);
+			this.hallBallListener = null;
+		}
+		if (this.hallBall != null) {
+			this.hallBall.dispose();
+			this.hallBall = null;
+		}
+		if (this.hallPage != null) {
+			this.hallPage.dispose();
+		}
 		if (this.clicks != null) {
 			this.clicks.release();
 			this.clicks = null;
@@ -700,7 +727,9 @@ public class LauncherActivity extends AndroidApplication {
 		return this.optionsPage.hotkeys.handleKey(event) || super.dispatchKeyEvent(event);
 	}
 
+	// API 33+ uses BackCallbacks; older systems use this override.
 	@Override
+	@android.annotation.SuppressLint("GestureBackNavigation")
 	@SuppressWarnings("deprecation")
 	public void onBackPressed() {
 		goBack();
@@ -775,6 +804,12 @@ public class LauncherActivity extends AndroidApplication {
 	static final String HINT_TAG = "launcher-hint";
 
 	void setPage(final FrameLayout view, final int kind) {
+		if ((this.shown == PAGE_CUSTOM) && (kind != PAGE_CUSTOM)) {
+			this.customPage.libraryPageLeft();
+		}
+		if ((this.shown == PAGE_CUSTOM_CAMPAIGNS) && (kind != PAGE_CUSTOM_CAMPAIGNS)) {
+			this.campaignPage.libraryPageLeft();
+		}
 		for (final BackdropView backdrop : this.backdrops) {
 			backdrop.stop();
 		}
@@ -784,6 +819,9 @@ public class LauncherActivity extends AndroidApplication {
 		this.page = view;
 		if ((this.shown == PAGE_LAN) && (kind != PAGE_LAN) && (lanModel != null)) {
 			lanModel.pageHidden();
+			if (this.hallPage != null) {
+				this.hallPage.hide();
+			}
 		}
 		this.shown = kind;
 		// Preparing the skin comes before the page a game returns to, and keeps its result for it.
@@ -809,7 +847,12 @@ public class LauncherActivity extends AndroidApplication {
 				this.root.removeView(previous);
 			}
 		}
+		if (this.hallBall != null) {
+			// The page is added over the dot; the dot must stay on top of it to be dragged and tapped.
+			this.hallBall.bringToFront();
+		}
 		loadClicks();
+		updateHallBall(kind);
 		this.toasts.poke();
 		if (this.resumed) {
 			for (final BackdropView backdrop : this.backdrops) {
@@ -822,6 +865,31 @@ public class LauncherActivity extends AndroidApplication {
 			this.buildingSceneViews[i] = null;
 		}
 		updateMusic();
+	}
+
+	/**
+	 * The hall's floating dot over the launcher: on the LAN pages, while this phone is in a hall, it carries the
+	 * connection's colour, can be dragged anywhere and tapped for the members, their latency and the invitation.
+	 */
+	private void installHallBall() {
+		final com.etheller.warsmash.android.hall.HallOverlay ball = new com.etheller.warsmash.android.hall.HallOverlay(
+				this, true);
+		this.hallBall = ball;
+		ball.setVisibility(View.GONE);
+		this.root.addView(ball, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.MATCH_PARENT));
+		this.hallBallListener = state -> runOnUiThread(() -> updateHallBall(this.shown));
+		com.etheller.warsmash.android.hall.HallManager.get(this).addListener(this.hallBallListener);
+		updateHallBall(this.shown);
+	}
+
+	/** The pill is shown on the LAN and hall pages; on the others it would only cover them. */
+	private void updateHallBall(final int kind) {
+		if (this.hallBall == null) {
+			return;
+		}
+		final boolean inHall = com.etheller.warsmash.android.hall.HallManager.get(this).state().active();
+		this.hallBall.setVisibility(inHall && (kind == PAGE_LAN) ? View.VISIBLE : View.GONE);
 	}
 
 	/** Asks the renderer for a layer's scene; the view's still gives way when the scene is drawn. */
@@ -913,14 +981,14 @@ public class LauncherActivity extends AndroidApplication {
 		final Bitmap still = this.art.poster(scene);
 		final float aspect = still != null ? still.getWidth() / (float) still.getHeight()
 				: CampaignChoice.RECORDING_ASPECT;
-		final ScenePlacement placed = ScenePlacement.onBoard(recorded, b, aspect);
+		final ScenePlacement placed = ScenePlacement.fullBoard(recorded, b, aspect);
 		final RectF place = new RectF(px(placed.x), px(placed.y), px(placed.x + placed.w), px(placed.y + placed.h));
 		final Drawable shown = still != null ? new LauncherKit.PlacedDrawable(still, place) : stand;
 		final BackdropView view = new BackdropView(this, shown, animated() ? this.art.recording(scene) : null, place);
 		this.building.add(view);
 		if (!view.hasRecording() && animated() && (this.renderer != null)) {
-			// The live scene is placed as its recording would be.
-			final ScenePlacement live = ScenePlacement.onBoard(recorded, b, CampaignChoice.RECORDING_ASPECT);
+			// The live scene is placed as its recording would be, spanning the full screen edge-to-edge.
+			final ScenePlacement live = ScenePlacement.fullBoard(recorded, b, CampaignChoice.RECORDING_ASPECT);
 			final Rectangle clip = glRect(0, 0, b.width, b.height);
 			this.buildingScenes[layer] = new GlueBackdropRenderer.Request(++this.sceneRequests, skinField,
 					fallbackField, fog, fogVersion, glRect(live.x, live.y, live.w, live.h), clip);
@@ -1065,6 +1133,10 @@ public class LauncherActivity extends AndroidApplication {
 	@Override
 	protected void onActivityResult(final int requestCode, final int resultCode, final Intent data) {
 		super.onActivityResult(requestCode, resultCode, data);
+		if (requestCode == HallPage.REQUEST_VPN) {
+			this.hallPage.onVpnResult(resultCode == RESULT_OK);
+			return;
+		}
 		if ((resultCode != RESULT_OK) || (data == null) || (data.getData() == null)) {
 			return;
 		}
@@ -1073,6 +1145,9 @@ public class LauncherActivity extends AndroidApplication {
 		}
 		else if (requestCode == CustomContentActions.REQUEST_MAP) {
 			this.customContent.mapChosen(data.getData());
+		}
+		else if (requestCode == CustomContentActions.REQUEST_MOD) {
+			this.customContent.modChosen(data.getData());
 		}
 	}
 

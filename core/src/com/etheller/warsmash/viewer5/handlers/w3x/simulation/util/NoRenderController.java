@@ -143,6 +143,14 @@ public class NoRenderController implements SimulationRenderController {
 	}
 
 	@Override
+	public void spawnAttackSwingSound(final CUnit source, final String weaponSound,
+			final com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CWeaponType weaponType) {
+		if (this.presenting) {
+			this.world.spawnAttackSwingSound(source, weaponSound, weaponType);
+		}
+	}
+
+	@Override
 	public void removeUnit(final CUnit unit) {
 		this.world.removeUnit(unit);
 	}

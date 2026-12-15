@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import com.badlogic.gdx.Input;
+import com.etheller.warsmash.input.touch.VirtualModifiers;
 
 class MeleeUIInputKeyTest {
 	@Test
@@ -30,6 +31,21 @@ class MeleeUIInputKeyTest {
 	@Test
 	void escapeAnswersToTheTildeKey() {
 		assertTrue(MeleeUIInput.slotMatches(false, '~', ' ', Input.Keys.ESCAPE, Input.Keys.C));
+	}
+
+	@Test
+	void aLatchedCtrlOnTheLayerCountsAsCtrlDown() {
+		// The layer presses Ctrl through the engine's own input processor, which libGDX's keyboard state never hears
+		// of. Without this the digit handling treats Ctrl+1 as a bare 1 and a control group can never be overwritten.
+		try {
+			VirtualModifiers.setHeld(Input.Keys.CONTROL_LEFT, true);
+			assertTrue(MeleeUIInput.isControlDown());
+			assertTrue(VirtualModifiers.isDown(Input.Keys.CONTROL_RIGHT));
+		}
+		finally {
+			VirtualModifiers.setHeld(Input.Keys.CONTROL_LEFT, false);
+		}
+		assertFalse(VirtualModifiers.isControlDown());
 	}
 
 	@Test

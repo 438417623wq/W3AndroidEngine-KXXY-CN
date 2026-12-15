@@ -394,6 +394,7 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 	private boolean replayNotSaved;
 	volatile boolean gameEnded;
 	private Runnable gameEndScreen;
+	private Runnable beforeRenderHook;
 
 	final Map<String, ArgbImage> filePathToPathingMap = new HashMap<>();
 	private CPathingTextures pathingTextures;
@@ -4185,5 +4186,15 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 
 	public float getSelectionCircleScaleFactor() {
 		return this.selectionCircleScaleFactor;
+	}
+
+	public void setBeforeRenderHook(final Runnable beforeRenderHook) {
+		this.beforeRenderHook = beforeRenderHook;
+	}
+
+	void runBeforeRenderHook() {
+		if (this.beforeRenderHook != null) {
+			this.beforeRenderHook.run();
+		}
 	}
 }

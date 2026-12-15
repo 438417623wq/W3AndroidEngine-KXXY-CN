@@ -151,6 +151,17 @@ class MPQArchiveTest {
 		}
 	}
 
+	@Test
+	void readsTablesStoredBeforeArchiveHeader() throws Exception {
+		final Builder builder = new Builder(8);
+		builder.chain("war3map.w3i", 0, builder.file(TEXT));
+		final byte[] archive = builder.build(new byte[512]);
+		final ByteBuffer header = ByteBuffer.wrap(archive).order(ByteOrder.LITTLE_ENDIAN);
+		System.arraycopy(archive, 512 + header.getInt(528), archive, 512 - 144, 144);
+		header.putInt(528, -144).putInt(532, -16);
+		assertArrayEquals(TEXT, read(archive, "war3map.w3i"));
+	}
+
 	private static void encrypt(final byte[] bytes, final int key) {
 		final ByteBuffer buffer = ByteBuffer.wrap(bytes);
 		Cryption.encryptData(buffer, buffer, key);

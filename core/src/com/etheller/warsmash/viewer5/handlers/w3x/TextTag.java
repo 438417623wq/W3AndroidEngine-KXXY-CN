@@ -5,6 +5,7 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.etheller.interpreter.ast.util.CHandle;
 import com.etheller.warsmash.parsers.fdf.frames.ColorCodedText;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.TextTagConfigType;
 
 public class TextTag implements CHandle {
 	public static final int NO_RECEIVING_PLAYER = -1;
@@ -27,6 +28,8 @@ public class TextTag implements CHandle {
 	private boolean centered;
 	private boolean centeredOnPoint;
 	private int receivingPlayer = NO_RECEIVING_PLAYER;
+	private TextTagConfigType configType;
+	private boolean rpgOnly;
 	private final ColorCodedText layout = new ColorCodedText();
 
 	public TextTag(final Vector3 position, final Vector2 velocity, final String text, final Color color,
@@ -206,6 +209,22 @@ public class TextTag implements CHandle {
 
 	public boolean isShownTo(final int playerIndex) {
 		return (this.receivingPlayer == NO_RECEIVING_PLAYER) || (this.receivingPlayer == playerIndex);
+	}
+
+	public TextTagConfigType getConfigType() {
+		return this.configType;
+	}
+
+	public void setConfigType(final TextTagConfigType configType) {
+		this.configType = configType;
+	}
+
+	public boolean isRpgOnly() {
+		return this.rpgOnly;
+	}
+
+	public void setRpgOnly(final boolean rpgOnly) {
+		this.rpgOnly = rpgOnly;
 	}
 
 	/** The text laid out for drawing, kept by the renderer between frames. */

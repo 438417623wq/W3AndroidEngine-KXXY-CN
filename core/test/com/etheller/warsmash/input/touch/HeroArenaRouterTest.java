@@ -12,6 +12,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -24,9 +26,6 @@ class HeroArenaRouterTest {
 	private final List<float[]> scrolls = new ArrayList<>();
 	private int barSlot = -1;
 	private boolean ringShown = true;
-	/** The console of the scheme covers the screen right of this x. */
-	private float hudLeft = Float.MAX_VALUE;
-	private boolean activeCommand;
 	private Object screen;
 	private Input savedInput;
 	private TouchInputRouter router;
@@ -47,16 +46,6 @@ class HeroArenaRouterTest {
 						return true;
 					case "touchArenaSlotAt":
 						return this.barSlot;
-					case "touchArenaHud": {
-						final PointerEvent.Action action = (PointerEvent.Action) args[0];
-						if ((action == PointerEvent.Action.DOWN) && ((Float) args[2] < this.hudLeft)) {
-							return false;
-						}
-						this.calls.add("hud " + action);
-						return true;
-					}
-					case "hasActiveCommand":
-						return this.activeCommand;
 					case "touchArenaHold":
 						this.calls.add("hold" + args[0]);
 						return null;
@@ -185,45 +174,6 @@ class HeroArenaRouterTest {
 	}
 
 	@Test
-	void aFingerOnTheConsoleStaysWithItAndReachesNoGesture() {
-		start(TouchLayout.HERO_ARENA);
-		this.hudLeft = 1500;
-		send(0, PointerEvent.Action.DOWN, 1700, 900, 1000);
-		send(0, PointerEvent.Action.MOVE, 1200, 600, 1050);
-		send(0, PointerEvent.Action.UP, 1200, 600, 1100);
-		send(0, PointerEvent.Action.HOVER_EXIT, 0, 0, 2000);
-		assertEquals(List.of("hud DOWN", "hud MOVE", "hud UP"), this.calls);
-	}
-
-	@Test
-	void aSpellPickedOnTheConsoleIsCastByTheNextTapOnTheWorld() {
-		start(TouchLayout.HERO_ARENA);
-		this.hudLeft = 1500;
-		send(0, PointerEvent.Action.DOWN, 1700, 900, 1000);
-		send(0, PointerEvent.Action.UP, 1700, 900, 1050);
-		// The console's button started the aiming; the next finger on the world is the target's click.
-		this.activeCommand = true;
-		send(1, PointerEvent.Action.DOWN, 800, 300, 1300);
-		send(1, PointerEvent.Action.UP, 800, 300, 1350);
-		send(1, PointerEvent.Action.HOVER_EXIT, 0, 0, 2000);
-		assertEquals(List.of("hud DOWN", "hud UP", "touchDown", "touchUp"), this.calls);
-	}
-
-	@Test
-	void theConsoleAndTheStickTakeTwoFingersAtOnce() {
-		start(TouchLayout.HERO_ARENA);
-		this.hudLeft = 1500;
-		send(0, PointerEvent.Action.DOWN, 230, 500, 1000);
-		send(1, PointerEvent.Action.DOWN, 1700, 900, 1010);
-		assertTrue(TouchInputRouter.ringHeld());
-		send(0, PointerEvent.Action.MOVE, 330, 500, 1050);
-		send(1, PointerEvent.Action.UP, 1700, 900, 1060);
-		send(0, PointerEvent.Action.UP, 330, 500, 1200);
-		assertEquals(List.of("hud DOWN", "hud UP"), this.calls);
-		assertFalse(this.scrolls.isEmpty());
-	}
-
-	@Test
 	void aFingerThatLeavesTheHeroBeforeLiftingTapsNothing() {
 		assertFalse(TouchInputRouter.isArenaTap(true, 3, 4, 50));
 		assertFalse(TouchInputRouter.isArenaTap(true, 3, -1, 50));
@@ -258,6 +208,56 @@ class HeroArenaRouterTest {
 		start(TouchLayout.HERO_ARENA);
 		send(0, PointerEvent.Action.DOWN, 230, 500, 1000);
 		this.router.setTouchLayout(TouchLayout.SMART);
+		this.router.drain(); // Platform settings are applied on the input owner's render thread.
 		assertFalse(TouchInputRouter.ringHeld());
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = ControlScheme.class, names = { "MOUSE_KEYBOARD", "RTS", "AUTO_LR", "RPG" })
+	void savedArenaLayoutCannotCaptureOtherModes(final ControlScheme scheme) {
+		start(TouchLayout.HERO_ARENA);
+		this.router.setScheme(scheme);
+		this.barSlot = 3;
+		send(0, PointerEvent.Action.DOWN, 230, 500, 1000);
+		assertFalse(TouchInputRouter.ringHeld(), scheme.name());
+		send(0, PointerEvent.Action.UP, 230, 500, 1060);
+		send(1, PointerEvent.Action.DOWN, 900, 40, 1200);
+		send(1, PointerEvent.Action.UP, 900, 40, 1260);
+		assertFalse(this.calls.contains("center"), scheme.name());
+		assertFalse(this.calls.contains("hold3"), scheme.name());
+		assertTrue(this.scrolls.isEmpty(), scheme.name());
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = ControlScheme.class, names = { "MOUSE_KEYBOARD", "RTS", "AUTO_LR", "RPG" })
+	void modeSwitchReleasesBothArenaPointersBeforeAnyNewInput(final ControlScheme next) {
+		start(TouchLayout.HERO_ARENA);
+		send(0, PointerEvent.Action.DOWN, 230, 500, 1000);
+		send(0, PointerEvent.Action.MOVE, 330, 500, 1100);
+		this.barSlot = 3;
+		send(1, PointerEvent.Action.DOWN, 900, 40, 1110);
+		assertTrue(TouchInputRouter.ringHeld());
+		this.router.setScheme(next);
+		this.router.drain();
+		assertFalse(TouchInputRouter.ringHeld());
+		assertTrue(this.calls.contains("hold-1"));
+		assertEquals(0f, this.scrolls.get(this.scrolls.size() - 1)[2]);
+		this.router.setScheme(ControlScheme.TOUCH);
+		this.router.drain();
+		assertFalse(TouchInputRouter.ringHeld());
+	}
+
+	@Test
+	void changingScreensReleasesTheArenaOnItsOriginalOwner() {
+		start(TouchLayout.HERO_ARENA);
+		send(0, PointerEvent.Action.DOWN, 230, 500, 1000);
+		send(0, PointerEvent.Action.MOVE, 330, 500, 1100);
+		this.barSlot = 3;
+		send(1, PointerEvent.Action.DOWN, 900, 40, 1110);
+		this.screen = new com.badlogic.gdx.InputAdapter();
+		this.router.drain();
+		assertFalse(TouchInputRouter.ringHeld());
+		assertTrue(this.calls.contains("hold-1"), "Release belongs to the old screen");
+		assertEquals(0f, this.scrolls.get(this.scrolls.size() - 1)[2]);
 	}
 }

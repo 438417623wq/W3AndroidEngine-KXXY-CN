@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hall_connection_settings">连接设置</string>
+    <string name="hall_low_latency">低延迟模式</string>
+    <string name="hall_mode_standard">标准模式</string>
+    <string name="hall_mode_fast">低延迟模式</string>
+    <string name="hall_mode_help">优先尝试 UDP 玩家连接，保留中继回退。由你创建的新对局在实测质量合适时使用 50ms 指令批次，游戏模拟速度不变。</string>
+    <string name="hall_mode_locked">请先退出大厅再切换连接模式。正在进行的对局保留现有连接和同步节奏。</string>
+    <string name="hall_mode_host_rule">游戏房主统一决定所有玩家的同步节奏。实测网络不稳定时，新对局保留标准节奏。</string>
+    <string name="hall_measure_nodes">节点测速</string>
+    <string name="hall_node_test_help">此处仅测 TCP 建连耗时，不代表玩家延迟。UDP 节点需入厅后测量。点击测速结果可设为下次大厅的节点。</string>
+    <string name="hall_testing">测速中…</string>
+    <string name="hall_node_untested">尚未测量</string>
+    <string name="hall_node_udp_test">UDP：入厅后测量</string>
+    <string name="hall_node_unreachable">建连测试失败</string>
+    <string name="hall_node_connect_result">TCP %1$d ms · 波动 %2$d ms · 失败 %3$d%%</string>
+    <string name="hall_node_recommended">当前网络推荐</string>
+    <string name="hall_node_selected">已选为下次大厅的节点。</string>
+    <string name="hall_measured_rtt">实测 %1$d ms</string>
+    <string name="hall_estimated_rtt">估计 %1$d ms</string>
+    <string name="hall_quality_detail">P95 %1$d ms · 抖动 %2$d ms · 超时 %3$d%%</string>
+    <string name="hall_quality_waiting">等待玩家实测结果</string>
+    <string name="hall_quality_timeout">近期未收到回复 · 超时 %1$d%%</string>
+    <string name="hall_quality_poor">网络波动较大：下次开局建议使用标准同步节奏。</string>
+    <string name="hall_host_rtt">游戏房主 RTT：%1$d ms</string>
+    <string name="hall_game_fast">对局同步：低延迟（50ms）</string>
+    <string name="hall_game_standard">对局同步：标准（100ms）</string>
+    <string name="hall_peer_route">%1$s · %2$s</string>
+    <string name="hall_route_unknown">路径未知</string>
+    <string name="hall_latency_probe_note">玩家实测经过虚拟局域网。超时表示探测未获回复，估计值来自 EasyTier。</string>
+</resources>

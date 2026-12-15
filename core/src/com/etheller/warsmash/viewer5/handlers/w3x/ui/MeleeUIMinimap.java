@@ -110,7 +110,7 @@ public class MeleeUIMinimap {
 
 	/** The minimap frame's area in interface units. */
 	public Rectangle getDisplayArea() {
-		return this.minimap;
+		return new Rectangle(this.minimap);
 	}
 
 	/** Where the minimap sits in the interface: a map script moves and resizes the minimap frame. */
@@ -704,5 +704,9 @@ public class MeleeUIMinimap {
 
 	public void setTerrainVisible(final boolean terrainVisible) {
 		this.terrainVisible = terrainVisible;
+	}
+
+	public void setDisplayArea(final Rectangle area) {
+		setDisplayArea(area.x, area.y, area.width, area.height);
 	}
 }

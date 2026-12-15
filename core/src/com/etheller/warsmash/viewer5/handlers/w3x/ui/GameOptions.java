@@ -193,6 +193,33 @@ public final class GameOptions {
 		setFlag("cinePortraits", value);
 	}
 
+	/** Which enemy the mobile controls' hero attack button and quick-cast skills pick within reach. */
+	public static final int TARGET_CLOSEST = 0;
+	public static final int TARGET_LOWEST_HEALTH_PERCENT = 1;
+	public static final int TARGET_LOWEST_HEALTH = 2;
+
+	public int getTargetPriority() {
+		return number("targetPriority", TARGET_CLOSEST, TARGET_LOWEST_HEALTH);
+	}
+
+	public void setTargetPriority(final int value) {
+		this.values.put("targetPriority", value);
+	}
+
+	/** Which creep the mobile controls' minion/creep attack button picks within reach. */
+	public int getCreepPriority() {
+		return number("creepPriority", TARGET_CLOSEST, TARGET_LOWEST_HEALTH);
+	}
+
+	/** A light vibration as a mobile control is pressed, a stronger one when it cannot be used. */
+	public boolean isMobileHaptics() {
+		return flag("mobileHaptics", true);
+	}
+
+	public void setMobileHaptics(final boolean value) {
+		setFlag("mobileHaptics", value);
+	}
+
 	/** Heroes get the composed overhead bar; off gives them the plain bars of the earlier releases. */
 	public boolean isNewHeroBars() {
 		return flag("newHeroBars", true);
@@ -343,6 +370,14 @@ public final class GameOptions {
 
 	public void setVSync(final boolean value) {
 		setFlag("vsync", value);
+	}
+
+	public boolean isInvertScreenDrag() {
+		return flag("invertScreenDrag", false);
+	}
+
+	public void setInvertScreenDrag(final boolean value) {
+		setFlag("invertScreenDrag", value);
 	}
 
 	/** The most frames a second to draw, 0 for no cap: on a device that cannot turn vertical sync off, the way to spare it. */

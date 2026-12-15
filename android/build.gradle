@@ -19,20 +19,27 @@ android {
             java.srcDirs = ["src"]
             res.srcDirs = ["res"]
             assets.srcDirs = ["assets", "build/generated/engineAssets"]
-            jniLibs.srcDirs = ["libs"]
+            // The GDX natives land in libs (ignored by git); EasyTier's own libraries are kept in easytier, with
+            // their LGPL-3.0 notice beside them.
+            jniLibs.srcDirs = ["libs", "easytier"]
         }
         debug {
             java.srcDirs = ["src-debug"]
             manifest.srcFile("src-debug/AndroidManifest.xml")
         }
+        test {
+            java.srcDirs = ["test"]
+        }
     }
 
     defaultConfig {
-        applicationId = "com.etheller.warsmash.android"
+        // The fork's own package: an update of the engine installs beside the original app, and the game data lives
+        // under Android/data/com.warsmash.KXXY.
+        applicationId = "com.warsmash.KXXY"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5467
-        versionName = "0.5.467"
+        versionCode = 5920
+        versionName = "0.5.920-upstream-stable"
         // The ABIs of the libGDX natives below; the project's own small library is built for the same ones.
         ndk {
             abiFilters "armeabi-v7a", "arm64-v8a", "x86_64"
@@ -62,6 +69,13 @@ android {
     }
 
     buildTypes {
+        // The debug build uses the same key as the release one when the key is present, so a locally built APK
+        // upgrades the installed game instead of being refused for a changed signature.
+        debug {
+            if (signingFile.isFile()) {
+                signingConfig = signingConfigs.release
+            }
+        }
         release {
             if (signingFile.isFile()) {
                 signingConfig = signingConfigs.release
@@ -89,6 +103,7 @@ configurations {
 }
 
 dependencies {
+    testImplementation "junit:junit:4.13.2"
     implementation project(":core")
     implementation project(":lua")
     implementation "com.badlogicgames.gdx:gdx-backend-android:$gdxVersion"
@@ -128,8 +143,14 @@ tasks.matching { it.name.contains("merge") && it.name.contains("JniLibFolders") 
 tasks.register("copyAbilityBehaviors", Sync) {
     from("../core/assets/abilityBehaviors") { into "abilityBehaviors" }
     from("../core/assets/abilityBehaviors_compatibility") { into "abilityBehaviors_compatibility" }
+    from("../core/assets/rpgAudio") { into "rpgAudio" }
     from("../resources") { into "engineResources" }
     into "build/generated/engineAssets"
 }
 
 tasks.named("preBuild") { dependsOn "copyAbilityBehaviors" }
+
+// All release entry points must verify identity before packaging.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn ":core:validateReleaseIdentity"
+}

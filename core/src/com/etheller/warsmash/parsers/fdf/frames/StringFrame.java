@@ -365,6 +365,7 @@ public class StringFrame extends AbstractRenderableFrame {
 		private final GlyphLayout glyphLayout;
 		private final float wrapWidth;
 		private final StringBuilder word = new StringBuilder();
+		private final List<Color> wordColors = new ArrayList<>();
 		private final StringBuilder run = new StringBuilder();
 		private final TextPen pen = new TextPen(StringFrame.this.frameFont);
 		private Color runColor = StringFrame.this.color;
@@ -384,14 +385,14 @@ public class StringFrame extends AbstractRenderableFrame {
 				endWord();
 			}
 			this.word.append(c);
+			this.wordColors.add(this.color);
 			if (c == ' ') {
 				endWord();
 			}
 		}
 
 		void setColor(final Color color) {
-			endWord();
-			endRun();
+			// A color code changes the next glyph, not the legal word/line boundaries.
 			this.color = color;
 		}
 
@@ -419,16 +420,29 @@ public class StringFrame extends AbstractRenderableFrame {
 			final String wordString = this.word.toString();
 			this.word.setLength(0);
 			if ((this.wrapWidth > 0) && this.pen.isLineStarted()
-					&& ((this.pen.nextX(wordString.charAt(0)) + measure(wordString)) >= this.wrapWidth)) {
+					&& ((this.pen.nextX(wordString.charAt(0)) + measure(wordString)) > this.wrapWidth)) {
 				endRun();
 				newLine();
 			}
-			final float wordX = this.pen.place(wordString);
-			if (this.run.length() == 0) {
-				this.runX = wordX;
-				this.runColor = this.color;
+			for (int start = 0; start < wordString.length();) {
+				final Color color = this.wordColors.get(start);
+				int end = start + 1;
+				while ((end < wordString.length()) && (this.wordColors.get(end) == color)) {
+					end++;
+				}
+				if ((this.run.length() > 0) && (this.runColor != color)) {
+					endRun();
+				}
+				final String piece = wordString.substring(start, end);
+				final float pieceX = this.pen.place(piece);
+				if (this.run.length() == 0) {
+					this.runX = pieceX;
+					this.runColor = color;
+				}
+				this.run.append(piece);
+				start = end;
 			}
-			this.run.append(wordString);
+			this.wordColors.clear();
 		}
 
 		private void endRun() {

@@ -15,7 +15,7 @@ public class SingleStringFrame extends AbstractRenderableFrame {
 	private String text = "Default string";
 	private final TextJustify justifyH;
 	private final TextJustify justifyV;
-	private BitmapFont frameFont;
+	private final BitmapFont frameFont;
 	private Color fontShadowColor;
 	private float fontShadowOffsetX;
 	private float fontShadowOffsetY;
@@ -54,10 +54,6 @@ public class SingleStringFrame extends AbstractRenderableFrame {
 		return this.lineY;
 	}
 
-	public void setFont(final BitmapFont frameFont) {
-		this.frameFont = frameFont;
-	}
-
 	public void setText(final String text) {
 		if (text == null) {
 			throw new IllegalArgumentException();
@@ -90,6 +86,11 @@ public class SingleStringFrame extends AbstractRenderableFrame {
 
 	@Override
 	protected void internalRender(final SpriteBatch batch, final BitmapFont baseFont, final GlyphLayout glyphLayout) {
+		// StringFrame keeps empty pieces to preserve blank-line spacing. They have nothing to draw; keep their
+		// layout without touching the shared font cache or glyph-layout pools.
+		if (this.text.isEmpty()) {
+			return;
+		}
 		glyphLayout.setText(this.frameFont, this.text);
 		final float x;
 		switch (this.justifyH) {

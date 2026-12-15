@@ -45,7 +45,7 @@ public final class CampaignChoice {
 		}
 	}
 
-	/** The section of a campaign: the expansion's own list, or the combined list's "Ex" names, are its campaigns. */
+	/** The list identifies classic expansion campaigns even when their names have no Ex suffix. */
 	public static int section(final CampaignCatalog.Entry entry) {
 		return entry.isExpansion() ? SECTION_FROZEN : SECTION_REIGN;
 	}

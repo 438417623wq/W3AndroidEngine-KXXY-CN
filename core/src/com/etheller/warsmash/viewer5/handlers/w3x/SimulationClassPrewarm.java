@@ -58,7 +58,7 @@ final class SimulationClassPrewarm {
 				"abilitybuilder.ability.template.AbstractCAbilityAbilityBuilderAuraTemplate",
 				"abilitybuilder.ability.template.CAbilityAbilityBuilderStatAuraTemplate",
 				"abilitybuilder.ability.template.AuraCheckClock",
-				"abilitybuilder.parser.template.StatBuffType$1",
+				"abilitybuilder.parser.template.StatBuffType",
 				"abilitybuilder.ability.template.CAbilityAbilityBuilderStatAuraTemplate$1",
 				"abilitybuilder.buff.ABGenericAuraBuff",
 				"com.etheller.warsmash.viewer5.handlers.w3x.MapViewerEffects$1",

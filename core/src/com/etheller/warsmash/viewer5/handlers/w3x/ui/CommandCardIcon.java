@@ -3,7 +3,6 @@ package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 import java.util.Locale;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.utils.TimeUtils;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -47,13 +46,15 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 	private int tipFoodCost;
 	private int tipManaCost;
 	private char hotkey;
+	private int commandRow = -1;
+	private int commandColumn = -1;
 	private boolean leftClickPlacesItem;
-	private Texture texture;
-	private boolean active;
-	private boolean notEnoughMana;
+	// What the mobile skill and item buttons draw of this button: they stand in for the console when it is hidden.
+	private Texture iconTexture;
 	private float cooldownRemaining;
 	private float cooldownMax;
-	private long cooldownSetMillis;
+	private long cooldownSetAt;
+	private boolean manaShort;
 	private int numberOverlay = -1;
 
 	public CommandCardIcon(final String name, final UIFrame parent,
@@ -126,12 +127,12 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 		}
 		setVisible(false);
 		this.hotkey = '\0';
+		this.iconTexture = null;
+		this.cooldownRemaining = 0;
+		this.numberOverlay = -1;
 		this.abilityHandleId = 0;
 		this.orderId = 0;
 		this.autoCastOrderId = 0;
-		this.texture = null;
-		this.cooldownRemaining = 0;
-		this.numberOverlay = -1;
 	}
 
 	public void setCommandButtonData(final Texture texture, final int abilityHandleId, final int orderId,
@@ -178,12 +179,11 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 			this.cooldownActive = false;
 		}
 		this.iconFrame.setTexture(texture);
-		this.texture = texture;
-		this.active = active;
-		this.notEnoughMana = notEnoughMana;
+		this.iconTexture = texture;
 		this.cooldownRemaining = cooldownRemaining;
 		this.cooldownMax = cooldownMax;
-		this.cooldownSetMillis = TimeUtils.millis();
+		this.cooldownSetAt = System.nanoTime();
+		this.manaShort = notEnoughMana;
 		this.numberOverlay = numberOverlay;
 		this.abilityHandleId = abilityHandleId;
 		this.orderId = orderId;
@@ -199,20 +199,6 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 		}
 		else {
 			this.iconFrame.setColor(1f, 1f, 1f, 1f);
-		}
-	}
-
-	/** Hides or shows the button's models with the button: they hang from the root frame, not from the button. */
-	public void setModelsReplaced(final boolean replaced) {
-		replaceModel(this.cooldownFrame, replaced);
-		replaceModel(this.autocastFrame, replaced);
-		replaceModel(this.effectFrame, replaced);
-	}
-
-	private static void replaceModel(final SpriteFrame frame, final boolean replaced) {
-		if ((frame != null) && (frame.isReplaced() != replaced)) {
-			frame.setReplaced(replaced);
-			frame.refreshInstance();
 		}
 	}
 
@@ -265,7 +251,7 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 			this.effectFrame.render(batch, baseFont, glyphLayout);
 		}
 		if ((this.hotkeyStringFrame != null) && !TouchInputRouter.isActive()) {
-			final String label = hotkeyLabel(this.hotkey);
+			final String label = hotkeyLabel(displayedHotkey());
 			if (label != null) {
 				this.hotkeyStringFrame.setText(label);
 				this.hotkeyStringFrame.render(batch, baseFont, glyphLayout);
@@ -282,6 +268,18 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 			}
 		}
 		return super.touchDown(screenX, screenY, button);
+	}
+
+	public void setCommandCell(final int row, final int column) {
+		this.commandRow = row;
+		this.commandColumn = column;
+	}
+
+	char displayedHotkey() {
+		final TouchInputRouter router = TouchInputRouter.installedRouter();
+		final int slot = com.etheller.warsmash.input.touch.LolCommandGrid.slotForCell(this.commandRow, this.commandColumn);
+		return router != null && router.scheme() == com.etheller.warsmash.input.touch.ControlScheme.CUSTOM && slot >= 0
+				? com.etheller.warsmash.input.touch.LolCommandGrid.letter(slot) : this.hotkey;
 	}
 
 	public char getHotkey() {
@@ -305,6 +303,37 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 		return super.touchUp(screenX, screenY, button);
 	}
 
+	public Texture getIconTexture() {
+		return this.iconTexture;
+	}
+
+	/** The part of the cooldown still to run, 1 just after the cast, 0 when ready. */
+	public float getCooldownFraction() {
+		if ((this.cooldownMax <= 0) || (this.cooldownRemaining <= 0)) {
+			return 0;
+		}
+		final float remaining = this.cooldownRemaining - ((System.nanoTime() - this.cooldownSetAt) / 1e9f);
+		return Math.max(0, Math.min(1, remaining / this.cooldownMax));
+	}
+
+	/** Seconds remaining on this icon's cooldown, or 0 when ready. */
+	public float getCooldownRemainingSeconds() {
+		if ((this.cooldownMax <= 0) || (this.cooldownRemaining <= 0)) {
+			return 0f;
+		}
+		final float remaining = this.cooldownRemaining - ((System.nanoTime() - this.cooldownSetAt) / 1e9f);
+		return Math.max(0f, remaining);
+	}
+
+	public boolean isManaShort() {
+		return this.manaShort;
+	}
+
+	/** The number shown on the button (charges, stacks), or -1. */
+	public int getNumberOverlay() {
+		return this.numberOverlay;
+	}
+
 	/** A button that takes back the unit's queue, research, upgrade or construction. */
 	public boolean isCancelOrderButton() {
 		return !this.menuButton && (this.orderId == OrderIds.cancel);
@@ -317,6 +346,14 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 
 	public boolean isMenuButton() {
 		return this.menuButton;
+	}
+
+	public int getAbilityHandleId() {
+		return this.abilityHandleId;
+	}
+
+	public int getOrderId() {
+		return this.orderId;
 	}
 
 	@Override
@@ -351,6 +388,11 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 
 	public boolean isAutoCastCapable() {
 		return this.autoCastOrderId != 0;
+	}
+
+	/** Whether the button's autocast is on now (a skill that also casts on a click, as Frost Arrows does). */
+	public boolean isAutoCastActive() {
+		return (this.autoCastOrderId != 0) && this.autoCastActive;
 	}
 
 	@Override
@@ -456,50 +498,6 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 	@Override
 	public int getToolTipManaCost() {
 		return this.tipManaCost;
-	}
-
-	/** The picture the button shows, for an interface that draws the button in a look of its own. */
-	public Texture getTexture() {
-		return this.texture;
-	}
-
-	public int getAbilityHandleId() {
-		return this.abilityHandleId;
-	}
-
-	public int getOrderId() {
-		return this.orderId;
-	}
-
-	/** Whether the unit is doing what the button orders, which the button shows lit. */
-	public boolean isActive() {
-		return this.active;
-	}
-
-	public boolean isAutoCastActive() {
-		return this.autoCastActive;
-	}
-
-	public boolean isNotEnoughMana() {
-		return this.notEnoughMana;
-	}
-
-	public float getCooldownMax() {
-		return this.cooldownMax;
-	}
-
-	/** The number in the button's corner (charges, stock, level), -1 for none. */
-	public int getNumberOverlay() {
-		return this.numberOverlay;
-	}
-
-	/** How much of the cooldown is still to run at this time, 0 to 1; 0 when the button is ready. */
-	public float cooldownLeft(final long nowMillis) {
-		if ((this.cooldownRemaining <= 0) || (this.cooldownMax <= 0)) {
-			return 0;
-		}
-		final float left = this.cooldownRemaining - ((nowMillis - this.cooldownSetMillis) / 1000f);
-		return left <= 0 ? 0 : Math.min(1, left / this.cooldownMax);
 	}
 
 	@Override

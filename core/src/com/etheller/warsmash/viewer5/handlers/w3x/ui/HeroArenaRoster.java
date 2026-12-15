@@ -1,8 +1,5 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
-import com.etheller.warsmash.util.War3ID;
-import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ui.ArenaRosterModel;
-
 /**
  * Who stands on which team of a hero arena and how each hero is doing, for the Hero Arena bar. Only reads: the teams
  * come from the alliances the game holds now (a map's scripts change them while it runs), the heroes from the players'
@@ -14,7 +11,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ui.ArenaRosterModel;
  * and else the hero is only dead.
  */
 final class HeroArenaRoster {
-	static final int MAX_SLOTS = ArenaRosterModel.MAX_SLOTS;
+	static final int MAX_SLOTS = 12;
 	/** How often the lists are made again, in milliseconds. */
 	static final long UPDATE_MS = 500;
 	/** A hero back this soon after its death was reborn on the spot, which says nothing of a revival's time. */
@@ -22,7 +19,7 @@ final class HeroArenaRoster {
 	static final int MAX_LEVEL = 50;
 	private static final int TRACKED = 48;
 	/** The revival time that is not known. */
-	static final int NO_TIME = ArenaRosterModel.NO_TIME;
+	static final int NO_TIME = -1;
 
 	/** What the roster reads. */
 	interface Source {
@@ -84,8 +81,7 @@ final class HeroArenaRoster {
 	static final class Hero {
 		int id;
 		int player;
-		/** The unit type, read while the simulation was held; the roster keeps no reference to the unit itself. */
-		War3ID type;
+		Object unit;
 		String name;
 		boolean dead;
 		boolean seen;
@@ -98,10 +94,28 @@ final class HeroArenaRoster {
 	}
 
 	/** One place of the bar. */
-	static final class Slot extends ArenaRosterModel.Slot {
+	static final class Slot {
+		int player;
+		Object unit;
+		boolean enemy;
+		boolean mine;
+		/** False for an enemy that has not been seen yet: the place shows a question mark. */
+		boolean known;
+		boolean dead;
+		boolean visibleNow;
+		int level;
+		int skillPoints;
+		float life;
+		/** The seconds to the revival, or {@link #NO_TIME}. */
+		int reviveSeconds = NO_TIME;
+		/** Whether the time is a guess from earlier revivals of the same level. */
+		boolean approximate;
+		int color;
+		String heroName;
+		String playerName;
+
 		void clear() {
-			this.heroId = 0;
-			this.type = null;
+			this.unit = null;
 			this.known = false;
 			this.dead = false;
 			this.visibleNow = false;
@@ -126,9 +140,6 @@ final class HeroArenaRoster {
 	private int enemyKills;
 	private long scoreChangedMs = Long.MIN_VALUE / 2;
 	private long lastUpdateMs = Long.MIN_VALUE / 2;
-	/** Counts the passes made; what a frame carries is told apart by it. */
-	private int version;
-	private int readVersion;
 	private final Hero scratch = new Hero();
 	private final Hero counting = new Hero();
 
@@ -197,52 +208,12 @@ final class HeroArenaRoster {
 		return (nowMs - this.lastUpdateMs) >= UPDATE_MS;
 	}
 
-	/** The simulation side: puts the lists made into the frame, where the render side takes them from. */
-	void writeTo(final ArenaRosterModel model) {
-		model.version = this.version;
-		model.allyCount = this.allyCount;
-		model.enemyCount = this.enemyCount;
-		model.allyOverflow = this.allyOverflow;
-		model.enemyOverflow = this.enemyOverflow;
-		model.allyKills = this.allyKills;
-		model.enemyKills = this.enemyKills;
-		model.scoreChangedMs = this.scoreChangedMs;
-		for (int i = 0; i < this.allyCount; i++) {
-			model.allies[i].copyFrom(this.allies[i]);
-		}
-		for (int i = 0; i < this.enemyCount; i++) {
-			model.enemies[i].copyFrom(this.enemies[i]);
-		}
-	}
-
-	/** The render side: takes the lists a frame carries, unless it has them already. */
-	void readFrom(final ArenaRosterModel model) {
-		if ((model.version == this.readVersion) && (model.version != 0)) {
-			return;
-		}
-		this.readVersion = model.version;
-		this.allyCount = model.allyCount;
-		this.enemyCount = model.enemyCount;
-		this.allyOverflow = model.allyOverflow;
-		this.enemyOverflow = model.enemyOverflow;
-		this.allyKills = model.allyKills;
-		this.enemyKills = model.enemyKills;
-		this.scoreChangedMs = model.scoreChangedMs;
-		for (int i = 0; i < model.allyCount; i++) {
-			this.allies[i].copyFrom(model.allies[i]);
-		}
-		for (int i = 0; i < model.enemyCount; i++) {
-			this.enemies[i].copyFrom(model.enemies[i]);
-		}
-	}
-
 	/** Makes the lists again when they are due; true when it did. */
 	boolean update(final Source source, final long nowMs) {
 		if ((nowMs - this.lastUpdateMs) < UPDATE_MS) {
 			return false;
 		}
 		this.lastUpdateMs = nowMs;
-		this.version++;
 		source.begin();
 		final int players = source.playerCount();
 		final int ref = referenceOf(source, players);
@@ -384,8 +355,7 @@ final class HeroArenaRoster {
 		slot.known = ally || hero.seen || wasSeen(hero.id);
 		slot.dead = hero.dead;
 		if (slot.known) {
-			slot.heroId = hero.id;
-			slot.type = hero.type;
+			slot.unit = hero.unit;
 			slot.heroName = hero.name;
 			slot.playerName = source.playerName(hero.player);
 			slot.level = hero.level;

@@ -55,7 +55,6 @@ public final class CampaignCatalog {
 		private final CampaignMenuData data;
 		private final int number;
 		private final String section;
-		/** Whether the campaign belongs to The Frozen Throne. */
 		private boolean expansion;
 		private List<CampaignMission> reforgedMissions;
 		/** A custom campaign's file; null for a campaign of the game's list. */
@@ -77,6 +76,7 @@ public final class CampaignCatalog {
 			this.data = data;
 			this.number = number;
 			this.section = section;
+			this.expansion = section.toLowerCase(Locale.ROOT).endsWith("ex");
 			this.reforgedMissions = data.getMissions();
 		}
 
@@ -138,7 +138,6 @@ public final class CampaignCatalog {
 			return this.section;
 		}
 
-		/** Whether the campaign is one of The Frozen Throne's. */
 		public boolean isExpansion() {
 			return this.expansion;
 		}
@@ -179,9 +178,7 @@ public final class CampaignCatalog {
 				// Scripts number the campaigns by their place among the list's named entries (SetMissionAvailable,
 				// SetCampaignAvailable); a blank entry is a gap between groups of campaigns on the screen.
 				final Entry entry = new Entry(this.datas[i], named.size(), this.campaignList[i]);
-				// The expansion's own list names its campaigns without the "Ex" the combined list gives them.
-				entry.expansion = unified ? this.campaignList[i].toLowerCase(Locale.ROOT).endsWith("ex")
-						: list == CCampaignProgress.CampaignList.FROZEN_THRONE;
+				entry.expansion |= list == CCampaignProgress.CampaignList.FROZEN_THRONE;
 				named.add(entry);
 			}
 		}

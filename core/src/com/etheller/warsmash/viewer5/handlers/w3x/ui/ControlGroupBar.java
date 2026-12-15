@@ -12,6 +12,8 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.viewport.ExtendViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
+import com.etheller.warsmash.input.touch.ControlScheme;
+import com.etheller.warsmash.input.touch.RtsOverlayState;
 import com.etheller.warsmash.input.touch.TouchHudGeometry;
 import com.etheller.warsmash.input.touch.TouchHudLayout;
 import com.etheller.warsmash.input.touch.TouchHudLayout.Element;
@@ -118,14 +120,16 @@ final class ControlGroupBar {
 		}
 		float bottom = this.screen[3] + TouchHudGeometry.GROUP_GAP;
 		TouchHudGeometry.groupsFromBottom(this.screen[1], bottom, top, usualTop, this.column);
-		// The column stands above what the console has under it at the right edge: the strip of console art beside the
-		// 4:3 console (vines included), or the round buttons of the Hero Arena console.
-		final float art = this.consoleTop.over(this.column[0], this.screen[1]);
-		if (!Float.isNaN(art) && ((art + TouchHudGeometry.GROUP_GAP) > bottom)) {
-			bottom = art + TouchHudGeometry.GROUP_GAP;
-			// The buttons keep their size; only the column starts higher.
-			this.column[1] = bottom;
-			this.column[3] = Math.max(this.column[2], top - bottom);
+		if (this.screen[1] > TouchHudGeometry.DESIGN_WIDTH) {
+			// On the strip of console art beside the 4:3 console the column stands above the art's own top, vines included.
+			final float art = this.consoleTop.over(Math.max(this.column[0], TouchHudGeometry.DESIGN_WIDTH),
+					this.screen[1]);
+			if (!Float.isNaN(art) && ((art + TouchHudGeometry.GROUP_GAP) > bottom)) {
+				bottom = art + TouchHudGeometry.GROUP_GAP;
+				// The buttons keep their size; only the column starts higher.
+				this.column[1] = bottom;
+				this.column[3] = Math.max(this.column[2], top - bottom);
+			}
 		}
 		this.column[0] = GameUI.convertX(this.uiViewport, this.column[0]);
 		this.column[1] = GameUI.convertY(this.uiViewport, this.column[1]);
@@ -201,11 +205,35 @@ final class ControlGroupBar {
 		return this.shift[1];
 	}
 
+	/** RTS and Auto-LR overlays may hide the native column so custom keys can sit on the edge instead. */
+	private static ControlScheme overlayHideScheme() {
+		final TouchInputRouter router = TouchInputRouter.installedRouter();
+		if (router == null) {
+			return null;
+		}
+		final ControlScheme scheme = router.scheme();
+		return ((scheme == ControlScheme.RTS) || (scheme == ControlScheme.AUTO_LR)) ? scheme : null;
+	}
+
+	private static boolean barHidden() {
+		final ControlScheme scheme = overlayHideScheme();
+		return (scheme != null) && !RtsOverlayState.get().groupBarVisible(scheme);
+	}
+
+	private static boolean shiftHidden() {
+		final ControlScheme scheme = overlayHideScheme();
+		return (scheme != null) && !RtsOverlayState.get().shiftVisible(scheme);
+	}
+
 	/**
 	 * @return the slot under the screen point: 0 to 9 for the groups in key order 1..9, 0, {@link #SHIFT_SLOT} for
 	 *         Shift, {@link #PLUS_SLOT} for the plus button, -1 for none
 	 */
 	int slotAt(final int screenX, final int screenY) {
+		// A hidden bar must not keep invisible hit areas over the world.
+		if (barHidden()) {
+			return -1;
+		}
 		measure();
 		this.temp.set(screenX, screenY);
 		this.uiViewport.unproject(this.temp);
@@ -213,7 +241,8 @@ final class ControlGroupBar {
 		final float right = columnRight();
 		final float shiftBottom = shiftBottom();
 		final float shiftX = shiftX();
-		if (TouchInputRouter.shiftShown() && (this.temp.x >= shiftX) && (this.temp.x <= (shiftX + shiftWidth()))
+		if ((TouchInputRouter.shiftShown() || (TouchInputRouter.isActive() && !shiftHidden()))
+				&& (this.temp.x >= shiftX) && (this.temp.x <= (shiftX + shiftWidth()))
 				&& (this.temp.y >= shiftBottom)
 				&& (this.temp.y <= (shiftBottom + shiftHeight()))) {
 			return SHIFT_SLOT;
@@ -254,6 +283,10 @@ final class ControlGroupBar {
 	}
 
 	void render(final SpriteBatch batch, final BitmapFont font, final int[] groupSizes, final Texture[] groupIcons) {
+		if (barHidden()) {
+			font.setColor(Color.WHITE);
+			return;
+		}
 		measure();
 		final float fontScaleX = font.getData().scaleX;
 		final float fontScaleY = font.getData().scaleY;
@@ -310,7 +343,7 @@ final class ControlGroupBar {
 	}
 
 	private void renderShift(final SpriteBatch batch, final BitmapFont font) {
-		if (!TouchInputRouter.shiftShown()) {
+		if (!TouchInputRouter.shiftShown() && !(TouchInputRouter.isActive() && !shiftHidden())) {
 			font.setColor(Color.WHITE);
 			return;
 		}

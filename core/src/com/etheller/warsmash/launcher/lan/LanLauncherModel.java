@@ -110,6 +110,11 @@ public final class LanLauncherModel {
 		/** Where this device keeps the keys of the games it can come back to; null for none. */
 		RejoinStore rejoinStore();
 
+		/** Whether newly hosted games batch one 50 ms simulation step per network turn. Read once on creation. */
+		default boolean lowLatency() {
+			return false;
+		}
+
 		/** Whether a leaving host hands the game to another player (else it ends for all). */
 		boolean hostMigration();
 	}
@@ -206,6 +211,8 @@ public final class LanLauncherModel {
 	private final java.util.Set<String> mapChecking = new java.util.HashSet<>();
 	private Mode mode = Mode.JOIN;
 	private LanBrowser browser;
+	private boolean pageShown;
+	private long lastBrowseAttempt;
 	private String browseError;
 	private List<GameRow> games = Collections.emptyList();
 	private long lastRefresh;
@@ -234,6 +241,9 @@ public final class LanLauncherModel {
 	private int mapIssueCheck;
 	private int rejoinPercent;
 	private long lastProbe;
+	/** Addresses of the online hall's other members, which the search asks directly. */
+	private final java.util.Set<InetAddress> hallHosts = new java.util.LinkedHashSet<>();
+	private long hallProbeAt;
 	private final java.util.Set<Long> seenGames = new java.util.HashSet<>();
 	private long hostingSince;
 	private boolean launched;
@@ -253,6 +263,25 @@ public final class LanLauncherModel {
 	/** Grows with every change a page would draw; pages that are not redrawn every frame compare it. */
 	public int version() {
 		return this.version;
+	}
+
+	/** The profile name a hall shows this phone as, the engine's own for a LAN game. */
+	public String playerName() {
+		return this.env.playerName();
+	}
+
+	/** The profile's portrait among the ones the LauncherBoard's skin has, or -1. */
+	public int portraitIndex() {
+		final String portrait = this.env.portrait();
+		if ((portrait == null) || portrait.isEmpty()) {
+			return -1;
+		}
+		return LanPortraitId.decode(portrait, this.env.reforgedSkin());
+	}
+
+	/** The profile's portrait picture in the skin the player runs, or null when the data has none: what a hall draws. */
+	public String portraitFile() {
+		return LanPortraitId.file(this.env.portrait(), this.env.reforgedSkin());
 	}
 
 	private void touch() {
@@ -404,6 +433,7 @@ public final class LanLauncherModel {
 			return;
 		}
 		setMode(Mode.JOIN);
+		this.pageShown = true;
 		this.ipError = null;
 		startBrowsing();
 	}
@@ -418,6 +448,7 @@ public final class LanLauncherModel {
 
 	/** Another page of the launcher is shown (or the launcher closes): the search stops, a lobby stays. */
 	public void pageHidden() {
+		this.pageShown = false;
 		this.attention.setPageShown(false);
 		if (!inSession()) {
 			stopBrowsing();
@@ -426,6 +457,7 @@ public final class LanLauncherModel {
 
 	/** The LAN page is shown: the flash on the rail's button ends. */
 	public void pageShown() {
+		this.pageShown = true;
 		this.attention.setPageShown(true);
 		if (!inSession() && ((this.mode == Mode.LOBBY) || (this.mode == Mode.COUNTDOWN))) {
 			setMode(Mode.JOIN);
@@ -439,6 +471,7 @@ public final class LanLauncherModel {
 		if (this.browser != null) {
 			return;
 		}
+		this.lastBrowseAttempt = System.currentTimeMillis();
 		if (!networkAvailable()) {
 			this.games = Collections.emptyList();
 			return;
@@ -450,6 +483,9 @@ public final class LanLauncherModel {
 			this.browseError = null;
 			this.lastProbe = 0;
 			probeRejoinHosts(System.currentTimeMillis());
+			// A search started while the phone is in a hall asks the hall's members at once.
+			this.hallProbeAt = 0;
+			probeHallHosts(System.currentTimeMillis());
 		}
 		catch (final IOException | RuntimeException e) {
 			LauncherLog.w("The search for LAN games cannot run", e);
@@ -491,9 +527,51 @@ public final class LanLauncherModel {
 		this.gamesSignature = "";
 	}
 
+	/**
+	 * The addresses of the other players of the online hall this phone is in: the search asks them directly, because a
+	 * virtual network built from mobile data reaches no broadcasts. Passing an empty list forgets them.
+	 */
+	public void setHallHosts(final java.util.Collection<String> addresses) {
+		final java.util.Set<InetAddress> next = new java.util.HashSet<>();
+		if (addresses != null) {
+			for (final String address : addresses) {
+				final InetSocketAddress parsed = parseAddress(address);
+				if (parsed != null) {
+					next.add(parsed.getAddress());
+				}
+			}
+		}
+		if (next.equals(this.hallHosts)) {
+			return;
+		}
+		this.hallHosts.clear();
+		this.hallHosts.addAll(next);
+		this.hallProbeAt = 0;
+		if (!this.hallHosts.isEmpty()) {
+			probeHallHosts(System.currentTimeMillis());
+		}
+	}
+
+	/** Whether the search is asking the hall's members: the page draws its hint from it. */
+	public boolean hallSearchActive() {
+		return !this.hallHosts.isEmpty();
+	}
+
+	private void probeHallHosts(final long now) {
+		if ((this.browser == null) || this.hallHosts.isEmpty() || ((now - this.hallProbeAt) < PROBE_MS)) {
+			return;
+		}
+		this.hallProbeAt = now;
+		this.browser.probe(new java.util.ArrayList<>(this.hallHosts));
+	}
+
 	/** Once per frame: the clock of the flash, the countdown, the list of games. */
 	public void update(final float deltaTime) {
 		this.attention.update(deltaTime);
+		if (this.pageShown && this.mode == Mode.JOIN && !inSession() && this.browser == null
+				&& System.currentTimeMillis() - this.lastBrowseAttempt >= PROBE_MS) {
+			startBrowsing();
+		}
 		if (this.mode == Mode.COUNTDOWN) {
 			this.countdownLeft = Math.max(0, this.countdownLeft - deltaTime);
 			final int shown = (int) Math.ceil(this.countdownLeft);
@@ -506,6 +584,7 @@ public final class LanLauncherModel {
 			final long now = System.currentTimeMillis();
 			this.browser.poll(now);
 			probeRejoinHosts(now);
+			probeHallHosts(now);
 			if ((now - this.lastRefresh) >= LIST_REFRESH_MS) {
 				this.lastRefresh = now;
 				refreshGames();
@@ -770,6 +849,11 @@ public final class LanLauncherModel {
 			this.hosting = true;
 			this.connecting = true;
 			final LanHost.Config hc = new LanHost.Config();
+			final boolean lowLatency = this.env.lowLatency();
+			hc.turnSteps = lowLatency ? 1 : 2;
+			hc.turnIntervalMs = lowLatency ? 50 : 100;
+			// Keep roughly one second of unacknowledged turns in either mode.
+			hc.syncLimit = lowLatency ? 20 : 10;
 			hc.engineVersion = this.env.engineVersion();
 			hc.buildCommit = this.env.buildCommit();
 			hc.officialBuild = this.env.official();

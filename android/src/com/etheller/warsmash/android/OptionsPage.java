@@ -22,6 +22,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.text.format.Formatter;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -35,6 +36,8 @@ import com.etheller.warsmash.datasources.GraphicsSet;
 import com.etheller.warsmash.datasources.GraphicsSettings;
 import com.etheller.warsmash.input.touch.CapturedMouse;
 import com.etheller.warsmash.input.touch.ControlScheme;
+import com.etheller.warsmash.input.touch.PenButton;
+import com.etheller.warsmash.input.touch.RtsOverlayState;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.input.touch.TouchHudEditor;
 import com.etheller.warsmash.input.touch.TouchHudLayout.Element;
@@ -42,6 +45,7 @@ import com.etheller.warsmash.input.touch.TouchHudGeometry;
 import com.etheller.warsmash.input.touch.TouchSettings;
 import com.etheller.warsmash.input.touch.TouchLayout;
 import com.etheller.warsmash.launcher.ControlTips;
+import com.etheller.warsmash.launcher.CustomMods;
 import com.etheller.warsmash.launcher.DataFolderCheck;
 import com.etheller.warsmash.launcher.DataManifest;
 import com.etheller.warsmash.launcher.GameCatalog;
@@ -291,10 +295,15 @@ final class OptionsPage extends LauncherViews {
 			schemeTips[scheme.ordinal()] = ControlTips.tip(scheme, engine.touchLayout(), this::stringNamed);
 		}
 		radioRow(rows, R.string.options_control_scheme,
-				new String[] { getString(R.string.options_scheme_mouse), getString(R.string.options_scheme_touch) },
+				new String[] { getString(R.string.options_scheme_mouse), getString(R.string.options_scheme_touch),
+						getString(R.string.options_scheme_rts),
+						getString(R.string.options_scheme_rpg), getString(R.string.options_scheme_auto_lr),
+						getString(R.string.options_scheme_custom) },
 				null, engine.controlScheme(ControlScheme.TOUCH).ordinal(),
 				choice -> {
 					engine.setControlScheme(ControlScheme.values()[choice]);
+					// The in-game ball remembers its own choice; it must agree with the options or it would win.
+					new RtsOverlaySettings(this.activity).setScheme(ControlScheme.values()[choice]);
 					final TouchInputRouter router = TouchInputRouter.installedRouter();
 					if (router != null) {
 						router.setScheme(ControlScheme.values()[choice]);
@@ -304,6 +313,23 @@ final class OptionsPage extends LauncherViews {
 					showOptions(TAB_TOUCH);
 				}, null, null, schemeTips);
 		holdTip(rows, R.string.options_control_scheme, getString(R.string.options_control_scheme_tip));
+		if (engine.controlScheme(ControlScheme.TOUCH) == ControlScheme.RPG) {
+			final RtsOverlayState rpgState = RtsOverlayState.get();
+			final RtsOverlaySettings overlaySettings = new RtsOverlaySettings(this.activity);
+			overlaySettings.loadInto(rpgState);
+			checkRow(rows, R.string.options_rpg_quick_cast, rpgState.rpgQuickCast(), on -> {
+				rpgState.setRpgQuickCast(on);
+				overlaySettings.saveFrom(rpgState);
+			});
+			checkRow(rows, R.string.options_rpg_compact_stats, rpgState.rpgCompactStats(), on -> {
+				rpgState.setRpgCompactStats(on);
+				overlaySettings.saveFrom(rpgState);
+			});
+			checkRow(rows, R.string.options_rpg_haptics, engine.flag("mobileHaptics", true),
+					on -> engine.setFlag("mobileHaptics", on));
+			checkRow(rows, R.string.options_rpg_invert, engine.flag("invertScreenDrag", false),
+					on -> engine.setFlag("invertScreenDrag", on));
+		}
 		if (mouseScheme) {
 			final String[] steps = new String[CapturedMouse.SENSITIVITY_STEPS];
 			for (int i = 0; i < steps.length; i++) {
@@ -316,8 +342,8 @@ final class OptionsPage extends LauncherViews {
 					});
 			holdTip(rows, R.string.options_mouse_sensitivity, getString(R.string.options_mouse_sensitivity_tip));
 		}
-		// Fingers are a mouse under the mouse and keyboard scheme and the pen too, so no layout applies there.
-		if (!mouseScheme) {
+		// Upstream layouts configure native touch only; custom controllers keep their own settings.
+		if (engine.controlScheme(ControlScheme.TOUCH).usesNativeTouchLayout()) {
 			final TouchLayout[] layouts = TouchLayout.selectable(engine.experimentalControls());
 			radioRow(rows, R.string.options_touch_layout,
 					layoutTexts(layouts, ""),
@@ -366,7 +392,7 @@ final class OptionsPage extends LauncherViews {
 		holdTip(rows, R.string.options_palm, getString(R.string.options_palm_tip));
 		touchRow(rows, R.string.options_tap_reach, engine, "GhostTapRadiusDp", 48, 16, 96, R.string.options_dp);
 		holdTip(rows, R.string.options_tap_reach, getString(R.string.options_tap_reach_tip));
-		if (!mouseScheme) {
+		if (engine.controlScheme(ControlScheme.TOUCH).usesNativeTouchLayout()) {
 			touchRow(rows, R.string.options_magnet_tap, engine, "MagnetTapDp", 20, 0, 48, R.string.options_dp);
 			holdTip(rows, R.string.options_magnet_tap, getString(R.string.options_magnet_tap_tip));
 		}
@@ -555,6 +581,7 @@ final class OptionsPage extends LauncherViews {
 		place(row, button(getString(R.string.options_recheck), buttonH, b.tablet ? 36 : 26, v -> recheck()),
 				b.labelX + buttonW + (b.tablet ? 32 : 24), (b.rowH - buttonH) / 2, buttonW, buttonH);
 		customContentRows(rows, buttonW, buttonH);
+		modRows(rows, buttonW, buttonH);
 		profileStorageRows(rows);
 	}
 
@@ -619,22 +646,239 @@ final class OptionsPage extends LauncherViews {
 		}
 	}
 
+	/** Scheme B: master toggle, concise status line, Import button, and Manage Mods modal trigger. */
+	private void modRows(final LinearLayout rows, final float buttonW, final float buttonH) {
+		final LauncherBoard b = this.activity.board;
+		final boolean enabled = this.activity.customContent.modsEnabled();
+		final List<CustomMods.ModEntry> entries = this.activity.customContent.listMods();
+		int activeCount = 0;
+		int standardCount = 0;
+		int overrideCount = 0;
+		for (final CustomMods.ModEntry entry : entries) {
+			if (entry.enabled) {
+				activeCount++;
+				if (entry.overrideMap) {
+					overrideCount++;
+				}
+				else {
+					standardCount++;
+				}
+			}
+		}
+		askedCheckRow(rows, getString(R.string.options_mods_enable), enabled, on -> {
+			this.activity.customContent.setModsEnabled(on);
+			showOptions(TAB_GAME_DATA);
+			return true;
+		}, getString(R.string.options_mods_enable_tip));
+		final String status;
+		if (!enabled) {
+			status = getString(R.string.options_mods_status_off);
+		}
+		else if (entries.isEmpty()) {
+			status = getString(R.string.options_mods_status_empty);
+		}
+		else {
+			status = getString(R.string.options_mods_status_active, activeCount, entries.size(), standardCount,
+					overrideCount);
+		}
+		infoRow(rows, R.string.options_mods_status, status, false);
+		final FrameLayout row = row(rows);
+		final float importW = buttonW * 1.45f;
+		final float manageW = buttonW * 1.15f;
+		place(row, button(getString(R.string.options_mods_import), buttonH, b.tablet ? 30 : 21,
+				v -> this.activity.customContent.chooseMod()),
+				b.labelX, (b.rowH - buttonH) / 2, importW, buttonH);
+		final LauncherKit.GlueButton manageBtn = button(
+				getString(R.string.options_mods_manage, activeCount, entries.size()), buttonH, b.tablet ? 30 : 21,
+				v -> showModManagerDialog());
+		place(row, manageBtn, b.labelX + importW + (b.tablet ? 32 : 24), (b.rowH - buttonH) / 2, manageW, buttonH);
+	}
+
+	/** Modal dialog for enabling/disabling individual .mpq / .mix packs, switching P10/P42 tier, ordering, and deletion. */
+	private void showModManagerDialog() {
+		final LauncherBoard b = this.activity.board;
+		final boolean t = b.tablet;
+		final float w = Math.min(b.width - (t ? 120 : 60), t ? 1780 : 1240);
+		final float h = Math.min(b.height - (t ? 100 : 48), t ? 1140 : 720);
+		final FrameLayout box = this.activity.dialogs.dialogBox(w, h);
+		if (box == null) {
+			return;
+		}
+		final float inset = t ? 64 : 44;
+		final float titleH = t ? 60 : 44;
+		final float hintH = t ? 58 : 44;
+		final float footerH = t ? 108 : 78;
+		final float gap = t ? 20 : 14;
+		final float innerW = w - (2 * inset);
+
+		final TextView title = text(getString(R.string.options_mods_dialog_title), t ? 42 : 30,
+				this.activity.art.gold());
+		place(box, title, inset, inset, innerW, titleH);
+
+		final TextView hint = lines(getString(R.string.options_mods_dialog_hint), t ? 24 : 18,
+				this.activity.art.text2(), 2);
+		place(box, hint, inset, inset + titleH + (gap * 0.4f), innerW, hintH);
+
+		final float listTop = inset + titleH + hintH + gap;
+		final float listH = h - listTop - inset - footerH - gap;
+		final ScrollView scroll = new ScrollView(this.activity);
+		scroll.setVerticalScrollBarEnabled(true);
+		scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+		final LinearLayout list = new LinearLayout(this.activity);
+		list.setOrientation(LinearLayout.VERTICAL);
+		scroll.addView(list, new FrameLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT));
+		place(box, scroll, inset, listTop, innerW, Math.max(120, listH));
+
+		populateModManagerRows(list, innerW);
+
+		final float btnGap = t ? 28 : 18;
+		final float btnW = Math.min(t ? 460 : 340, (innerW - btnGap) / 2);
+		final float footerY = h - inset - footerH;
+		place(box, button(getString(R.string.options_mods_import), footerH, t ? 32 : 22, v -> {
+			this.activity.dialogs.closeDialog();
+			this.activity.customContent.chooseMod();
+		}), inset, footerY, btnW, footerH);
+		place(box, button(getString(R.string.options_touch_done), footerH, t ? 32 : 22, v -> {
+			this.activity.dialogs.closeDialog();
+			showOptions(TAB_GAME_DATA);
+		}), w - inset - btnW, footerY, btnW, footerH);
+	}
+
+	private void populateModManagerRows(final LinearLayout list, final float innerW) {
+		list.removeAllViews();
+		final LauncherBoard b = this.activity.board;
+		final boolean t = b.tablet;
+		final List<CustomMods.ModEntry> entries = this.activity.customContent.listMods();
+		if (entries.isEmpty()) {
+			final TextView empty = lines(getString(R.string.options_mods_empty), t ? 30 : 22,
+					this.activity.art.text2(), 4);
+			empty.setPadding(px(12), px(28), px(12), px(28));
+			list.addView(empty, new LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT));
+			return;
+		}
+		final float rowH = t ? 124 : 92;
+		final float checkSize = t ? 56 : 42;
+		final float ctrlH = t ? 76 : 56;
+		final float ctrlText = t ? 24 : 18;
+		final float ctrlGap = t ? 12 : 8;
+		final float tierW = t ? 250 : 178;
+		final float arrowW = t ? 74 : 54;
+		final float deleteW = t ? 124 : 88;
+		final float controlsTotalW = tierW + arrowW + arrowW + deleteW + (ctrlGap * 3);
+		final float nameX = checkSize + (t ? 24 : 16);
+		final float nameW = Math.max(t ? 240 : 160, innerW - nameX - controlsTotalW - (t ? 20 : 12));
+
+		for (int i = 0; i < entries.size(); i++) {
+			final int index = i;
+			final CustomMods.ModEntry entry = entries.get(i);
+			final FrameLayout item = new FrameLayout(this.activity);
+			final GradientDrawable bg = new GradientDrawable();
+			bg.setColor(entry.enabled ? Color.argb(0x28, 0xE6, 0xBE, 0x6A) : Color.argb(0x14, 0xFF, 0xFF, 0xFF));
+			bg.setStroke(Math.max(1, px(1)), Color.argb(0x50, 0xA4, 0x87, 0x52));
+			bg.setCornerRadius(px(8));
+			item.setBackground(bg);
+
+			final LauncherKit.CheckDrawable checkDrawable = new LauncherKit.CheckDrawable(this.activity.art);
+			checkDrawable.setChecked(entry.enabled);
+			final View checkBox = new View(this.activity);
+			checkBox.setBackground(checkDrawable);
+			place(item, checkBox, t ? 12 : 8, (rowH - checkSize) / 2, checkSize, checkSize);
+
+			final TextView nameView = text(entry.name, t ? 28 : 21,
+					entry.enabled ? this.activity.art.text() : this.activity.art.text2());
+			nameView.setSingleLine(true);
+			nameView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+			nameView.setGravity(Gravity.CENTER_VERTICAL);
+			place(item, nameView, nameX, t ? 14 : 10, nameW, t ? 48 : 36);
+
+			final String sizeLabel = Formatter.formatShortFileSize(this.activity, entry.sizeBytes);
+			final TextView metaView = text(sizeLabel, t ? 22 : 16, this.activity.art.text2());
+			metaView.setSingleLine(true);
+			metaView.setGravity(Gravity.CENTER_VERTICAL);
+			place(item, metaView, nameX, t ? 64 : 48, nameW, t ? 40 : 30);
+
+			final View toggleZone = new View(this.activity);
+			place(item, toggleZone, 0, 0, nameX + nameW, rowH);
+			onTap(toggleZone, false, v -> {
+				this.activity.customContent.toggleMod(entry.name);
+				populateModManagerRows(list, innerW);
+			});
+
+			float x = innerW - controlsTotalW - (t ? 10 : 6);
+			final float ctrlY = (rowH - ctrlH) / 2;
+
+			final TextView tierBtn = ModernUiKit.menuButton(this.activity,
+					getString(entry.overrideMap ? R.string.options_mods_tier_override
+							: R.string.options_mods_tier_standard),
+					ctrlText * this.activity.scale, this.activity.art.font(), px(8), Math.max(1, px(2)),
+					entry.overrideMap, px(6), null);
+			tierBtn.setSelected(entry.overrideMap);
+			onTap(tierBtn, false, v -> {
+				this.activity.customContent.toggleModOverride(entry.name);
+				populateModManagerRows(list, innerW);
+			});
+			place(item, tierBtn, x, ctrlY, tierW, ctrlH);
+			x += tierW + ctrlGap;
+
+			final TextView upBtn = ModernUiKit.menuButton(this.activity, "↑", ctrlText * this.activity.scale,
+					this.activity.art.font(), px(8), Math.max(1, px(2)), false, px(4), null);
+			upBtn.setEnabled(index > 0);
+			upBtn.setAlpha(index > 0 ? 1f : 0.35f);
+			onTap(upBtn, false, v -> {
+				if (index > 0) {
+					this.activity.customContent.moveMod(entry.name, -1);
+					populateModManagerRows(list, innerW);
+				}
+			});
+			place(item, upBtn, x, ctrlY, arrowW, ctrlH);
+			x += arrowW + ctrlGap;
+
+			final TextView downBtn = ModernUiKit.menuButton(this.activity, "↓", ctrlText * this.activity.scale,
+					this.activity.art.font(), px(8), Math.max(1, px(2)), false, px(4), null);
+			downBtn.setEnabled(index < (entries.size() - 1));
+			downBtn.setAlpha(index < (entries.size() - 1) ? 1f : 0.35f);
+			onTap(downBtn, false, v -> {
+				if (index < (entries.size() - 1)) {
+					this.activity.customContent.moveMod(entry.name, 1);
+					populateModManagerRows(list, innerW);
+				}
+			});
+			place(item, downBtn, x, ctrlY, arrowW, ctrlH);
+			x += arrowW + ctrlGap;
+
+			final TextView delBtn = ModernUiKit.menuButton(this.activity, getString(R.string.options_mods_delete),
+					ctrlText * this.activity.scale, this.activity.art.font(), px(8), Math.max(1, px(2)), false, px(4),
+					null);
+			onTap(delBtn, false, v -> {
+				this.activity.dialogs.closeDialog();
+				this.activity.dialogs.showQuestion(getString(R.string.options_mods_delete_question, entry.name),
+						getString(R.string.options_mods_delete_warning),
+						new CharSequence[] { this.activity.customPage.glueLabel("NO", getString(R.string.game_no)),
+							this.activity.customPage.glueLabel("YES", getString(R.string.game_yes)) },
+						new Runnable[] { this::showModManagerDialog, () -> {
+							this.activity.customContent.deleteModNow(entry.name);
+							showOptions(TAB_GAME_DATA);
+							showModManagerDialog();
+						} });
+			});
+			place(item, delBtn, x, ctrlY, deleteW, ctrlH);
+
+			final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, px(rowH));
+			lp.bottomMargin = px(t ? 14 : 10);
+			list.addView(item, lp);
+		}
+	}
+
 	private void aboutRows(final LinearLayout rows) {
+		final LauncherBoard b = this.activity.board;
 		infoRow(rows, R.string.options_launcher, this.activity.homePage.buildLine(), false);
 		launcherLanguageRow(rows);
 		infoRow(rows, R.string.options_engine, getString(R.string.options_engine_value), false);
 		infoRow(rows, R.string.options_license, getString(R.string.options_license_value), false);
-		infoRow(rows, R.string.options_source_code, ProjectLink.shortUrl(), false);
-		final View sourceRow = rows.getChildAt(rows.getChildCount() - 1);
-		sourceRow.setContentDescription(getString(R.string.options_source_code));
-		onTap(sourceRow, false, v -> {
-			try {
-				this.activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ProjectLink.url())));
-			}
-			catch (final RuntimeException e) {
-				// No browser on the device; the address stays readable in the row.
-			}
-		});
+		final FrameLayout sourceRow = labelledRow(rows, R.string.options_source_code);
+		final float sourceWidth = b.contentW - b.controlX - b.pageFrame - 24;
+		place(sourceRow, new SourceLinks(this.activity).create(sourceWidth, b.rowH),
+				controlX(0), 0, sourceWidth, b.rowH);
 		infoRow(rows, R.string.options_art, getString(R.string.options_art_value), false);
 		checkRow(rows, R.string.options_check_updates, this.activity.preferences.getBoolean(KEY_UPDATE_CHECK, true),
 				on -> this.activity.preferences.edit().putBoolean(KEY_UPDATE_CHECK, on).apply());
@@ -884,7 +1128,7 @@ final class OptionsPage extends LauncherViews {
 		final FrameLayout row = new FrameLayout(this.activity);
 		if (rows.getChildCount() > 0) {
 			final View line = new View(this.activity);
-			line.setBackgroundColor(Color.argb(0x14, 0xFF, 0xFF, 0xFF));
+			line.setBackgroundColor(ModernUiKit.DIVIDER);
 			row.addView(line, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, px(2))));
 		}
 		rows.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(b.rowH)));

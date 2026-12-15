@@ -138,12 +138,13 @@ final class LanPage extends LauncherViews {
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
 		final float gap = t ? 16 : 8;
-		// On the phone the three buttons share the width of their column.
-		final float w = t ? 380 : (columnW - (2 * gap)) / 3;
+		// On the phone the four buttons share the width of their column.
+		final float w = t ? 300 : (columnW - (3 * gap)) / 4;
 		final boolean net = this.activity.lan().networkAvailable();
 		final String[] labels = { LauncherText.get("lan_tab_join"), LauncherText.get("lan_tab_host"),
-			LauncherText.get("lan_tab_ip") };
-		for (int i = 0; i < 3; i++) {
+			LauncherText.get("lan_tab_ip"), LauncherText.get("hall_tab") };
+		final boolean hallShown = this.activity.hallPage.isShown();
+		for (int i = 0; i < labels.length; i++) {
 			final int tab = i;
 			final LauncherKit.GlueButton button = button(labels[i], 96, t ? 32 : 22, v -> {
 				if (tab == 0) {
@@ -152,20 +153,37 @@ final class LanPage extends LauncherViews {
 				else if (tab == 1) {
 					showCreate();
 				}
-				else {
+				else if (tab == 2) {
 					showIpDialog();
 				}
+				else {
+					this.activity.hallPage.showHall();
+				}
 			});
-			button.setSelected((i < 2) && (i == (create ? 1 : 0)));
-			button.setEnabled(net);
+			button.setSelected((i == 3) ? hallShown : (i == (create ? 1 : 0)));
+			// The hall needs no local network of its own: its tunnel is one.
+			button.setEnabled(net || (tab == 3));
 			place(content, button, x + (i * (w + gap)), y, w, 96);
 		}
+	}
+
+	/**
+	 * The same buttons over a page of another kind (the hall), heading the whole column.
+	 *
+	 * @return the height they take, which that page keeps its content below
+	 */
+	float tabsHeading(final FrameLayout content, final boolean create) {
+		tabs(content, create, 0, 0, this.activity.board.contentW);
+		return tabsHeight();
 	}
 
 	// -------------------------------------------------------------------- join
 
 	void showJoin() {
 		this.activity.lobbyPage.hide();
+		if (this.activity.hallPage != null) {
+			this.activity.hallPage.hide();
+		}
 		final LanLauncherModel model = this.activity.lan();
 		model.showJoin();
 		final LauncherBoard b = this.activity.board;
@@ -482,6 +500,9 @@ final class LanPage extends LauncherViews {
 
 	void showCreate() {
 		this.activity.lobbyPage.hide();
+		if (this.activity.hallPage != null) {
+			this.activity.hallPage.hide();
+		}
 		final LanLauncherModel model = this.activity.lan();
 		model.showCreate();
 		if (this.maps == null) {

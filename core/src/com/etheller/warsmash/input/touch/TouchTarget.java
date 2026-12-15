@@ -57,7 +57,6 @@ public interface TouchTarget {
 	boolean isPlacingBuilding();
 
 	/** Writes the map point under the screen point (x, y, z) to out. */
-	/** False when the point is off the map; {@code out} is then left unchanged. */
 	boolean screenToWorld(int screenX, int screenY, float[] out);
 
 	/** Writes the screen point of the map point to out (x, y); it may lie outside the screen. */
@@ -100,15 +99,31 @@ public interface TouchTarget {
 		return PointKind.INTERFACE;
 	}
 
+	int POINTER_DOWN = 0;
+	int POINTER_MOVE = 1;
+	int POINTER_UP = 2;
+	int POINTER_CANCEL = 3;
+
+	/** On the render thread, after old input is cancelled. Null closes the screen's controls. */
+	default void controlSchemeChanged(final ControlScheme scheme) {
+	}
+
+	/**
+	 * A finger for the on-screen game controls (the mobile joystick and buttons), at screen pixels with y down.
+	 *
+	 * @param action {@link #POINTER_DOWN}, {@link #POINTER_MOVE}, {@link #POINTER_UP} or {@link #POINTER_CANCEL}
+	 * @return whether the controls took it; a finger they took down is theirs until it lifts
+	 */
+	default boolean mobileControlPointer(final int pointerId, final int action, final float x, final float y) {
+		return false;
+	}
+
 	/** Whether the selection holds a unit of the player's that can take an order. */
 	default boolean hasOrderableSelection() {
 		return false;
 	}
 
-	/**
-	 * The {@link TapOrders} role bits of the selection, 0 when it holds no unit of the player's that can move or building
-	 * of the player's that sets a rally point.
-	 */
+	/** The {@link TapOrders} role bits of the selection, 0 when it holds no unit of the player's that can move. */
 	default int selectionRoles() {
 		return 0;
 	}
@@ -119,6 +134,36 @@ public interface TouchTarget {
 	 */
 	default boolean isOwnOrderTargetAt(final int screenX, final int screenY) {
 		return false;
+	}
+
+	/** Whether the screen point (pixels, y down) lies inside the minimap rectangle. */
+	default boolean isOverMinimap(final int screenX, final int screenY) {
+		return false;
+	}
+
+	/**
+	 * Extended selection capability bits for {@link AutoMouseResolver} (movable, attacker including static towers,
+	 * worker, rallyable production building, inventory).
+	 */
+	default int autoSelectionCapabilities() {
+		return selectionRoles();
+	}
+
+	/** Extended target classification for {@link AutoMouseResolver}. */
+	default AutoMouseResolver.TargetKind autoTargetKindAt(final int screenX, final int screenY) {
+		if (isOverMinimap(screenX, screenY)) {
+			return AutoMouseResolver.TargetKind.MINIMAP;
+		}
+		final PointKind kind = pointKindAt(screenX, screenY);
+		final boolean ownOrderTarget = (kind == PointKind.OTHER) && isOwnOrderTargetAt(screenX, screenY);
+		return AutoMouseResolver.TargetKind.fromPointKind(kind, ownOrderTarget);
+	}
+
+	/**
+	 * Gives the attack-move order at the point as an attack command and a left click give it, to the army of the
+	 * selection only; its other units get the smart order there.
+	 */
+	default void attackMoveAt(final int screenX, final int screenY) {
 	}
 
 	/**
@@ -146,28 +191,6 @@ public interface TouchTarget {
 	}
 
 	/**
-	 * A finger on the console of the Hero Arena scheme, in screen pixels with y down: the press, and the moves and the
-	 * lift of a finger whose press it took.
-	 *
-	 * @return whether the console takes the finger; one it does not take goes on to the gestures
-	 */
-	default boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
-			final float screenY, final long timeMillis) {
-		return false;
-	}
-
-	/**
-	 * A finger on the round button that stands over an item on the ground, in screen pixels with y down: the press, and
-	 * the moves and the lift of a finger whose press it took. The lift sends the hero that suits the item to pick it up.
-	 *
-	 * @return whether a button takes the finger; one it does not take goes on to the gestures
-	 */
-	default boolean touchItemPickup(final PointerEvent.Action action, final int pointerId, final float screenX,
-			final float screenY) {
-		return false;
-	}
-
-	/**
 	 * The stick of the Hero Arena scheme, given on every frame while a finger leans on it past its middle, and once
 	 * more with held false when the finger lets go or comes back to the middle.
 	 *
@@ -183,20 +206,10 @@ public interface TouchTarget {
 	}
 
 	/**
-	 * A tap on the ring: brings the camera back to the player's hero in a short glide, to follow it from then on
-	 * unless another unit is selected for the stick; the selection stays as it is.
+	 * A tap on the ring: selects the player's hero alone, as its hero key does, and brings the camera back to it in a
+	 * short glide, to follow it from then on.
 	 */
 	default void touchCenterOnHero() {
-	}
-
-	/**
-	 * Clears the selection, for a hold released on open ground in the Smart scheme, where every tap on the ground is an
-	 * order.
-	 *
-	 * @return false when nothing was selected or selecting is off
-	 */
-	default boolean touchClearSelection() {
-		return false;
 	}
 
 	/**

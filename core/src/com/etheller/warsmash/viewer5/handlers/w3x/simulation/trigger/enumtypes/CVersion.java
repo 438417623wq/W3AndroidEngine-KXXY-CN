@@ -8,6 +8,11 @@ public enum CVersion implements CHandle {
 
 	public static final CVersion[] VALUES = values();
 
+	/** Script versions name the two game editions, not the newer object-data revisions. */
+	public static CVersion fromGameDataVersion(final int version) {
+		return version <= 0 ? REIGN_OF_CHAOS : FROZEN_THRONE;
+	}
+
 	@Override
 	public int getHandleId() {
 		return ordinal();

@@ -1,6 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.inventory;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import com.etheller.warsmash.util.WarsmashConstants;
@@ -140,7 +141,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 			if (slot < 0) {
 				return false;
 			}
-			final List<CAbility> itemsHeldAbilitiesForSlot = this.itemsHeldAbilities[slot];
+			final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 			if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 				final CAbility cAbility = itemsHeldAbilitiesForSlot.get(0);
 				int forwardedOrderId = orderId;
@@ -274,7 +275,8 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		if (item.isUseAutomaticallyWhenAcquired()) {
 			return true;
 		}
-		final int stackMax = game.getGameplayConstants().isItemStackingEnabled() ? item.getStackMax() : 0;
+		final int stackMax = ((game.getGameplayConstants() == null)
+				|| game.getGameplayConstants().isItemStackingEnabled()) ? item.getStackMax() : 0;
 		for (final CItem held : this.itemsHeld) {
 			if (held == null) {
 				return true;
@@ -287,15 +289,15 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		return false;
 	}
 
-	/** Whether the unit already holds a stack of the item's type that the item's charges still fit into. */
-	public boolean canStackWith(final CSimulation game, final CItem item) {
-		final int stackMax = game.getGameplayConstants().isItemStackingEnabled() ? item.getStackMax() : 0;
-		if ((stackMax <= 0) || (item.getCharges() <= 0)) {
-			return false;
-		}
+	/** Can giveItem take the entire new shop item, without leaving excess charges on the ground? */
+	public boolean canReceiveAll(final CItemType type) {
+		if (this.canUseItems && type.isUseAutomaticallyWhenAcquired()) return true;
+		int remaining = type.getNumberOfCharges();
 		for (final CItem held : this.itemsHeld) {
-			if ((held != null) && held.getTypeId().equals(item.getTypeId()) && (held.getCharges() < stackMax)) {
-				return true;
+			if (held == null) return true;
+			if ((remaining > 0) && (type.getStackMax() > 0) && type.getTypeId().equals(held.getTypeId())) {
+				remaining -= Math.max(0, type.getStackMax() - held.getCharges());
+				if (remaining <= 0) return true;
 			}
 		}
 		return false;
@@ -308,6 +310,18 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		return this.itemsHeld[slotIndex];
 	}
 
+	/** A group item order can name a hero's slot that a selected unit's smaller inventory does not have. */
+	private List<CAbility> getAbilitiesInSlot(final int slot) {
+		return ((slot >= 0) && (slot < this.itemsHeldAbilities.length))
+				? this.itemsHeldAbilities[slot] : Collections.emptyList();
+	}
+
+	/** Primary ability granted by the item in {@code slot}, used for range/aim inspection. */
+	public CAbility getPrimaryItemAbilityInSlot(final int slot) {
+		final List<CAbility> list = getAbilitiesInSlot(slot);
+		return list.isEmpty() ? null : list.get(0);
+	}
+
 	/** The spell book carried in the slot an item-use order names, or null if the order is not for one. */
 	public CAbilityItemSpellBook getSpellBookForOrder(final CSimulation game, final int orderId) {
 		if ((orderId < OrderIds.itemUseFirst(nineSlots(game))) || (orderId > OrderIds.itemUseLast(nineSlots(game)))) {
@@ -317,7 +331,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		if (slot < 0) {
 			return null;
 		}
-		for (final CAbility ability : this.itemsHeldAbilities[slot]) {
+		for (final CAbility ability : getAbilitiesInSlot(slot)) {
 			if (ability instanceof CAbilityItemSpellBook) {
 				return (CAbilityItemSpellBook) ability;
 			}
@@ -342,6 +356,10 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		return false;
 	}
 
+	public boolean isCanUseItems() {
+		return this.canUseItems;
+	}
+
 	public boolean isCanGetItems() {
 		return this.canGetItems;
 	}
@@ -358,7 +376,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 			if (slot < 0) {
 				return caster.pollNextOrderBehavior(game);
 			}
-			final List<CAbility> itemsHeldAbilitiesForSlot = this.itemsHeldAbilities[slot];
+			final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 			if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 				final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
 				int forwardedOrderId = orderId;
@@ -369,6 +387,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 				useItemCharge(game, caster, slot, ability, behavior);
 				return behavior;
 			}
+			return caster.pollNextOrderBehavior(game);
 		}
 		final CItem targetItem = target.visit(AbilityTargetVisitor.ITEM);
 		if (targetItem != null) {
@@ -395,7 +414,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 			if (slot < 0) {
 				return caster.pollNextOrderBehavior(game);
 			}
-			final List<CAbility> itemsHeldAbilitiesForSlot = this.itemsHeldAbilities[slot];
+			final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 			if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 				final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
 				int forwardedOrderId = orderId;
@@ -418,7 +437,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 			if (slot < 0) {
 				return caster.pollNextOrderBehavior(game);
 			}
-			final List<CAbility> itemsHeldAbilitiesForSlot = this.itemsHeldAbilities[slot];
+			final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 			if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 				final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
 				int forwardedOrderId = orderId;
@@ -497,7 +516,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 						receiver.orderIdNotAccepted();
 						return;
 					}
-					final List<CAbility> itemsHeldAbilitiesForSlot = this.itemsHeldAbilities[slot];
+					final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 					if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 						final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
 						int forwardedOrderId = orderId;
@@ -556,7 +575,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 					receiver.orderIdNotAccepted();
 					return;
 				}
-				final List<CAbility> itemsHeldAbilitiesForSlot = this.itemsHeldAbilities[slot];
+				final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 				if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 					final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
 					int forwardedOrderId = orderId;
@@ -587,7 +606,7 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 				receiver.orderIdNotAccepted();
 				return;
 			}
-			final List<CAbility> itemsHeldAbilitiesForSlot = this.itemsHeldAbilities[slot];
+			final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 			if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 				final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
 				int forwardedOrderId = orderId;
@@ -615,11 +634,11 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 		if ((orderId >= OrderIds.itemUseFirst(nineSlots(game))) && (orderId <= OrderIds.itemUseLast(nineSlots(game)))) {
 			if (this.canUseItems) {
 				final int slot = itemUseSlot(game, orderId);
-				if ((slot < 0) || (this.itemsHeldAbilities[slot].size() < 1)) {
+				if ((slot < 0) || (getAbilitiesInSlot(slot).size() < 1)) {
 					receiver.notAnActiveAbility();
 				}
 				else {
-					final List<CAbility> itemsHeldAbilitiesForSlot = this.itemsHeldAbilities[slot];
+					final List<CAbility> itemsHeldAbilitiesForSlot = getAbilitiesInSlot(slot);
 					if (!itemsHeldAbilitiesForSlot.isEmpty()) {
 						final CAbility ability = itemsHeldAbilitiesForSlot.get(0);
 						int forwardedOrderId = orderId;
@@ -795,7 +814,8 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 	 * then removed. Returns that slot, or -1 when the item still has charges and goes to a free slot as usual.
 	 */
 	private int stackCharges(final CSimulation simulation, final CUnit hero, final CItem item) {
-		final int stackMax = simulation.getGameplayConstants().isItemStackingEnabled() ? item.getStackMax() : 0;
+		final int stackMax = ((simulation.getGameplayConstants() == null)
+				|| simulation.getGameplayConstants().isItemStackingEnabled()) ? item.getStackMax() : 0;
 		if ((stackMax <= 0) || (item.getCharges() <= 0)) {
 			return -1;
 		}
@@ -1167,5 +1187,18 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 
 	private static boolean nineSlots(final CSimulation game) {
 		return game.getGameData().isUseNineItemInventory();
+	}
+
+	public boolean canStackWith(final CSimulation game, final CItem item) {
+		final int stackMax = game.getGameplayConstants().isItemStackingEnabled() ? item.getStackMax() : 0;
+		if ((stackMax <= 0) || (item.getCharges() <= 0)) {
+			return false;
+		}
+		for (final CItem held : this.itemsHeld) {
+			if ((held != null) && held.getTypeId().equals(item.getTypeId()) && (held.getCharges() < stackMax)) {
+				return true;
+			}
+		}
+		return false;
 	}
 }

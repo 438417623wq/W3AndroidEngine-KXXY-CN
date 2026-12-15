@@ -135,12 +135,14 @@ public final class LanDiscovery implements LanLoop.Handler {
 			ch.close();
 			throw e;
 		}
-		this.channel = ch;
+		synchronized (this) {
+			this.channel = ch;
+		}
 		this.boundRevision = revision;
 		this.binds++;
 	}
 
-	private void closeChannel() {
+	private synchronized void closeChannel() {
 		if (this.key != null) {
 			this.key.cancel();
 			this.key = null;
@@ -178,7 +180,7 @@ public final class LanDiscovery implements LanLoop.Handler {
 		return this.binds;
 	}
 
-	public int boundPort() {
+	public synchronized int boundPort() {
 		return this.channel == null ? -1 : ((InetSocketAddress) this.channel.socket().getLocalSocketAddress()).getPort();
 	}
 

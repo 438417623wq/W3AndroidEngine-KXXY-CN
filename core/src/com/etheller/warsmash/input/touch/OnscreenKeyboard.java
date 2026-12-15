@@ -16,7 +16,6 @@ public final class OnscreenKeyboard {
 		coveredHeightPixels = Math.max(0, pixels);
 	}
 
-	/** Set by the platform while a physical keyboard is connected: text boxes then need no on-screen keyboard. */
 	public static void setPhysicalKeyboard(final boolean present) {
 		physicalKeyboard = present;
 	}

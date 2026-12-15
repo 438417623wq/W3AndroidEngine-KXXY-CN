@@ -104,6 +104,9 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 	public static final float SCRIPT_SPRITE_DEPTH = 0.7f;
 	private static final boolean PIN_FAIL_IS_FATAL = false;
 	private final DataSource dataSource;
+	private final Map<String, Texture> iconTextures = new HashMap<>();
+	private final Set<String> failedIcons = new java.util.HashSet<>();
+	private int iconSourceRevision = Integer.MIN_VALUE;
 	private final java.util.Map<Texture, Float> textureOpacities = new java.util.IdentityHashMap<>();
 	private final Element skin;
 	private DataTable localizedHotkeys;
@@ -602,6 +605,13 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 
 	/** The frame whose children list has this frame, or null when none has it. */
 	public AbstractUIFrame holderOf(final UIFrame frame) {
+		if (frame instanceof AbstractRenderableFrame) {
+			final UIFrame heldHolder = ((AbstractRenderableFrame) frame).getHeldHolder();
+			if ((heldHolder instanceof AbstractUIFrame)
+					&& ((AbstractUIFrame) heldHolder).getChildFrames().contains(frame)) {
+				return (AbstractUIFrame) heldHolder;
+			}
+		}
 		final UIFrame parent = frame.getParent();
 		if ((parent instanceof AbstractUIFrame) && ((AbstractUIFrame) parent).getChildFrames().contains(frame)) {
 			return (AbstractUIFrame) parent;
@@ -2227,6 +2237,40 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 		return loadTexture(path, true);
 	}
 
+	/** Icons retain their imported extension and decode by content, independently of ordinary UI textures. */
+	public Texture loadIconTexture(final String path) {
+		if ((path == null) || path.trim().isEmpty()) {
+			return null;
+		}
+		final int revision = iconTextureRevision();
+		if (this.iconSourceRevision != revision) {
+			this.iconTextures.clear();
+			this.failedIcons.clear();
+			this.iconSourceRevision = revision;
+		}
+		Texture texture = this.iconTextures.get(path);
+		if ((texture == null) && !this.failedIcons.contains(path)) {
+			try {
+				final com.etheller.warsmash.util.ImageUtils.RgbaImage image =
+						com.etheller.warsmash.util.IconImageLoader.load(this.dataSource, path);
+				if (image != null) {
+					texture = ImageUtils.getTexture(image.getWidth(), image.getHeight(), image.getPixels());
+					this.iconTextures.put(path, texture);
+				}
+			}
+			catch (final IOException | RuntimeException e) {
+				this.failedIcons.add(path);
+				DataErrors.record(DataErrors.BAD_TEXTURE, "UI icon " + path + " (" + e.getMessage() + ")");
+				com.etheller.warsmash.util.Log.warn("UI icon failed: " + path + " (" + e.getMessage() + ")");
+			}
+		}
+		return texture;
+	}
+
+	public int iconTextureRevision() {
+		return this.dataSource.revision();
+	}
+
 	/**
 	 * The mean opacity, 0 to 1, of a texture this interface has loaded, read from the file's own pixels (the texture
 	 * lives on the graphics card); 1 for one that did not come from a file here.
@@ -2380,6 +2424,12 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 
 	/** A destroyed frame and what it holds no longer keep a model in the interface scene. */
 	public void releaseSprites(final UIFrame frame) {
+		for (final SpriteFrame2 portrait : new ArrayList<>(this.portraitFrames)) {
+			if ((portrait == frame) || isUnder(portrait, frame)) {
+				this.portraitFrames.remove(portrait);
+				portrait.dispose();
+			}
+		}
 		if (frame instanceof SpriteFrame) {
 			this.spriteFrames.remove(frame);
 			((SpriteFrame) frame).setModel(null);
@@ -2388,6 +2438,46 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 			for (final UIFrame child : new ArrayList<>(((AbstractUIFrame) frame).getChildFrames())) {
 				releaseSprites(child);
 			}
+		}
+	}
+
+	/** Destroys a frame tree and releases only resources owned by those frames. */
+	public void destroyFrame(final UIFrame frame) {
+		destroyFrame(frame, ignored -> { });
+	}
+
+	/** Also visits logical children held beside their owner and unregisters them from the script frame registry. */
+	public void destroyFrame(final UIFrame frame, final java.util.function.Consumer<UIFrame> unregister) {
+		if ((frame == null) || (frame == this)) {
+			return;
+		}
+		frame.setVisible(false);
+		for (final UIFrame held : takeHeldUnder(frame)) {
+			destroyFrame(held, unregister);
+		}
+		if (frame instanceof AbstractUIFrame) {
+			for (final UIFrame child : new ArrayList<>(((AbstractUIFrame) frame).getChildFrames())) {
+				destroyFrame(child, unregister);
+			}
+		}
+		unregister.accept(frame);
+		releaseSprites(frame);
+		this.nameToFrame.values().removeIf(value -> value == frame);
+		this.namedByContext.values().removeIf(context -> {
+			context.values().removeIf(value -> value == frame);
+			return context.isEmpty();
+		});
+		this.focusableFrames.remove(frame);
+		if (this.addUnder == frame) {
+			this.addUnder = null;
+		}
+		final AbstractUIFrame holder = holderOf(frame);
+		if (holder != null) {
+			holder.remove(frame);
+		}
+		super.remove(frame);
+		if (frame instanceof AbstractRenderableFrame) {
+			((AbstractRenderableFrame) frame).setParent(null);
 		}
 	}
 
@@ -2469,5 +2559,13 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 
 	public boolean isAutoPosition() {
 		return this.autoPosition;
+	}
+
+	public BitmapFont generateOwnedFont(final float fdfFontSize) {
+		this.fontParam.size = fontPixelSize(this.viewport, fdfFontSize);
+		if (this.fontParam.size == 0) {
+			this.fontParam.size = 128;
+		}
+		return this.fontGenerator.generateOwnedFont(this.fontParam);
 	}
 }

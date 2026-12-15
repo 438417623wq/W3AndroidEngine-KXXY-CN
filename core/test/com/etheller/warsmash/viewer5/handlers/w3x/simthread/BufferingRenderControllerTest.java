@@ -92,6 +92,11 @@ class BufferingRenderControllerTest {
 		private final Objects objects;
 		private int made;
 
+		@Override
+		public void spawnAttackSwingSound(final CUnit source, final String sound, final com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CWeaponType type) {
+			this.log.add("spawnAttackSwingSound " + h(source) + " " + sound + " " + type);
+		}
+
 		Recorder(final Objects objects) {
 			this.objects = objects;
 		}
@@ -622,6 +627,9 @@ class BufferingRenderControllerTest {
 						null, null, null, "Instant.mdx"),
 				dest);
 		c.spawnDamageSound(dest, "MetalHeavyBash", "Wood");
+		c.spawnAttackSwingSound(unit, "MetalHeavyBash",
+				com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CWeaponType.NORMAL);
+		c.spawnFloatingDamage(unit, other, 25f, true);
 
 		final SimulationRenderComponentLightning l1 = c.createLightning(null, ALIAS.asStringValue(), unit, other);
 		final SimulationRenderComponentLightning l2 = c.createLightning(null, ALIAS.asStringValue(), unit, other, 2.5f);

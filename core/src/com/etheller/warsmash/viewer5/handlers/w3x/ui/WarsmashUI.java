@@ -4,7 +4,6 @@ package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 import com.badlogic.gdx.audio.Music;
 import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.warsmash.input.touch.PointKind;
-import com.etheller.warsmash.input.touch.PointerEvent;
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
 import com.etheller.warsmash.viewer5.Scene;
 import com.etheller.warsmash.viewer5.handlers.w3x.camera.GameCameraManager;
@@ -20,6 +19,10 @@ import com.etheller.warsmash.viewer5.handlers.w3x.ui.dialog.CScriptDialogButton;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.dialog.CTimerDialog;
 
 public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
+
+	/** Render-thread lifecycle of the exclusive control mode; null closes it. */
+	default void controlSchemeChanged(final com.etheller.warsmash.input.touch.ControlScheme scheme) {
+	}
 
 	/** Once the frame is drawn, before it is shown: a screenshot the interface asked for is taken here. */
 	default void afterFrame() {
@@ -50,14 +53,6 @@ public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 	 */
 	default UIFrame getNamedFrame(final String name) {
 		return null;
-	}
-
-	/**
-	 * Whether {@link #getNamedFrame} may find a frame by this name, now or later. False lets a script's lookup that found
-	 * nothing be remembered; true when this interface cannot say.
-	 */
-	default boolean mayNameFrame(final String name) {
-		return true;
 	}
 
 	/** Where the interface tells the script what the player does to its frames; null for none. */
@@ -165,6 +160,28 @@ public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 		return false;
 	}
 
+	default boolean isOverMinimap(final int screenX, final int screenY) {
+		return false;
+	}
+
+	default int autoSelectionCapabilities() {
+		return selectionRoles();
+	}
+
+	default com.etheller.warsmash.input.touch.AutoMouseResolver.TargetKind autoTargetKindAt(final int screenX,
+			final int screenY) {
+		if (isOverMinimap(screenX, screenY)) {
+			return com.etheller.warsmash.input.touch.AutoMouseResolver.TargetKind.MINIMAP;
+		}
+		final PointKind kind = pointKindAt(screenX, screenY);
+		final boolean ownOrderTarget = (kind == PointKind.OTHER) && isOwnOrderTargetAt(screenX, screenY);
+		return com.etheller.warsmash.input.touch.AutoMouseResolver.TargetKind.fromPointKind(kind, ownOrderTarget);
+	}
+
+	/** The attack-move order of an attack command and a left click, for the army of the selection. */
+	default void attackMoveAt(final int screenX, final int screenY) {
+	}
+
 	/** Where a drag scrolls the camera at the edges: left, top, right, console top; false if it does not now. */
 	default boolean touchScrollBounds(final float[] out) {
 		return false;
@@ -197,25 +214,16 @@ public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 	default void touchArenaTap(final int slot) {
 	}
 
-	default boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
-			final float screenY, final long timeMillis) {
-		return false;
-	}
-
-	default boolean touchItemPickup(final PointerEvent.Action action, final int pointerId, final float screenX,
-			final float screenY) {
-		return false;
-	}
-
 	default boolean touchSelectArenaHero() {
 		return false;
 	}
 
-	default boolean touchClearSelection() {
+	int touchOverlaySlotAt(int screenX, int screenY);
+
+	/** See {@link com.etheller.warsmash.input.touch.TouchTarget#mobileControlPointer}. */
+	default boolean mobileControlPointer(final int pointerId, final int action, final float x, final float y) {
 		return false;
 	}
-
-	int touchOverlaySlotAt(int screenX, int screenY);
 
 	void selectControlGroupSlot(int slot);
 
@@ -264,4 +272,6 @@ public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 
 	void removeTimerDialog(CTimerDialog dialog);
 
+
+	default boolean mayNameFrame(final String name) { return true; }
 }

@@ -25,6 +25,16 @@ public interface WarsmashBaseUI {
 
 	void dispose();
 
+	/**
+	 * The black bars the screen has to paint around the world when the player asked for a fixed picture shape.
+	 *
+	 * @param out up to two rectangles to fill, in screen coordinates
+	 * @return how many were filled; none for an interface that always fills the screen
+	 */
+	default int worldBars(final com.badlogic.gdx.math.Rectangle[] out) {
+		return 0;
+	}
+
 	void resize(int width, int height);
 
 	boolean keyDown(int keycode);

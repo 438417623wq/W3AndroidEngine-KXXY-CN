@@ -5,8 +5,8 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputProcessor;
 
 /**
- * Gives gestures their mouse meaning on whichever screen owns input: tap is a left click, a long press on the world is
- * a right click (an order) the moment it is recognized when the layout gives orders that way, one finger drag is a left drag (selection box), two finger drag is a
+ * Gives gestures their mouse meaning on whichever screen owns input: tap is a left click, a long press is a right
+ * click (an order) the moment it is recognized, one finger drag is a left drag (selection box), two finger drag is a
  * middle drag (camera) and pinch steps are wheel steps. On an interface button a long press shows the tooltip, and on
  * a button with autocast it is the right click that toggles it. A two finger tap cancels an active command.
  * <p>
@@ -24,10 +24,13 @@ public final class RtsTouchAdapter implements GestureListener {
 	private static final String LOG_TAG = "WarsmashTouch";
 	private final TouchSettings settings;
 	private final boolean debugLog;
+	private final java.util.function.Supplier<InputProcessor> processors;
 	private static final int SHIFT_SLOT = 10;
 	private static final int BOX_READY_VIBRATION_MS = 15;
 	/** A drag from an item slot picks the item up, so a tap there may drift further before it becomes one. */
 	private static final float INVENTORY_DRAG_SLOPS = 2.5f;
+	/** How much one step of a pinch changes the eye distance. */
+	private static final float ZOOM_STEP = 1.08f;
 	private volatile boolean longPressOrders;
 	private boolean aiming;
 	/** A drag that means nothing: from the control group bar, or from a slot without an item. */
@@ -52,15 +55,15 @@ public final class RtsTouchAdapter implements GestureListener {
 	private long lastUpdateMs = -1;
 
 	public RtsTouchAdapter(final TouchSettings settings, final boolean debugLog) {
-		this.settings = settings;
-		this.debugLog = debugLog;
-		this.edgeScroll = new EdgeScroll(settings.edgeScrollZonePx, settings.edgeScrollSpeed);
-		this.longPressOrders = settings.touchLayout.longPressOrders();
+		this(settings, debugLog, () -> Gdx.input.getInputProcessor());
 	}
 
-	/** @param layout with Classic a long press on the world gives the order; elsewhere it gives none there */
-	void setTouchLayout(final TouchLayout layout) {
-		this.longPressOrders = layout.longPressOrders();
+	RtsTouchAdapter(final TouchSettings settings, final boolean debugLog,
+			final java.util.function.Supplier<InputProcessor> processors) {
+		this.settings = settings;
+		this.debugLog = debugLog;
+		this.processors = processors;
+		this.edgeScroll = new EdgeScroll(settings.edgeScrollZonePx, settings.edgeScrollSpeed);
 	}
 
 	/** While a finger drags a box, an aimed command or a ghost near the edge, the camera scrolls under it. */
@@ -131,11 +134,16 @@ public final class RtsTouchAdapter implements GestureListener {
 		moveTo(processor, this.aimX, this.aimY);
 	}
 
-	private static InputProcessor processor() {
-		return Gdx.input.getInputProcessor();
+	/** With double tap orders a long press on the world gives no order; on the interface it keeps its meaning. */
+	void setLongPressOrders(final boolean longPressOrders) {
+		this.longPressOrders = longPressOrders;
 	}
 
-	private static TouchTarget target() {
+	private InputProcessor processor() {
+		return this.processors.get();
+	}
+
+	private TouchTarget target() {
 		return TouchTarget.of(processor());
 	}
 
@@ -165,6 +173,15 @@ public final class RtsTouchAdapter implements GestureListener {
 
 	@Override
 	public void tap(final float x, final float y, final boolean pen) {
+		tap(x, y, pen, false);
+	}
+
+	/**
+	 * @param placeAtOnce true under the RTS scheme, where one tap is one click: a building goes down where the finger
+	 *            fell instead of taking a second tap to confirm. A spot the game refuses leaves the ghost standing, so
+	 *            the player can simply tap somewhere else.
+	 */
+	public void tap(final float x, final float y, final boolean pen, final boolean placeAtOnce) {
 		final InputProcessor processor = processor();
 		final TouchTarget target = target();
 		final int slot = (target == null) ? -1 : target.touchOverlaySlotAt(Math.round(x), Math.round(y));
@@ -172,8 +189,18 @@ public final class RtsTouchAdapter implements GestureListener {
 			return;
 		}
 		if (slot >= 0) {
-			target.selectControlGroupSlot(slot);
-			log("select group slot " + slot);
+			// A group button taps out the same three things a keyboard does with the digits: a bare tap selects the
+			// group, Shift stores the selection into it, Ctrl overwrites it. Ctrl wins when both are held, as it does
+			// in the engine's own digit handling.
+			final boolean add = VirtualModifiers.isShiftDown();
+			if (add || VirtualModifiers.isControlDown()) {
+				target.assignControlGroupSlot(slot, add);
+				log("assign group slot " + slot + (add ? " (add)" : " (overwrite)"));
+			}
+			else {
+				target.selectControlGroupSlot(slot);
+				log("select group slot " + slot);
+			}
 			return;
 		}
 		if ((processor != null) && (target != null) && target.isPlacingBuilding()
@@ -188,7 +215,15 @@ public final class RtsTouchAdapter implements GestureListener {
 			else {
 				moveTo(processor, x, y);
 				putGhost(target, x, y);
-				log("ghost moved to " + (int) x + "," + (int) y);
+				if (placeAtOnce) {
+					click(processor, x, y, Input.Buttons.LEFT);
+					this.ghostPlaced = target.isPlacingBuilding();
+					log("tap -> build at " + (int) x + "," + (int) y
+							+ (this.ghostPlaced ? " refused, ghost kept" : ""));
+				}
+				else {
+					log("ghost moved to " + (int) x + "," + (int) y);
+				}
 			}
 			return;
 		}
@@ -211,6 +246,28 @@ public final class RtsTouchAdapter implements GestureListener {
 			click(processor, x, y, Input.Buttons.RIGHT);
 			log("pen button tap " + (int) x + "," + (int) y + " -> right click");
 		}
+	}
+
+	/** A custom key that stands for a mouse button clicks where the cursor is, as the real button would. */
+	public void clickAtCursor(final int button) {
+		final InputProcessor processor = processor();
+		if (processor != null) {
+			click(processor, VirtualCursor.getX(), VirtualCursor.getY(), button);
+			log("key click button " + button + " at " + VirtualCursor.getX() + "," + VirtualCursor.getY());
+		}
+	}
+
+	@Override
+	public void attackMoveTap(final float x, final float y) {
+		final InputProcessor processor = processor();
+		final TouchTarget target = target();
+		if ((processor == null) || (target == null)) {
+			secondaryTap(x, y);
+			return;
+		}
+		moveTo(processor, x, y);
+		target.attackMoveAt(Math.round(x), Math.round(y));
+		log("tap order " + (int) x + "," + (int) y + " -> attack move");
 	}
 
 	@Override
@@ -247,14 +304,13 @@ public final class RtsTouchAdapter implements GestureListener {
 			log("long press on interface: tooltip only");
 			return;
 		}
-		// A command waiting for a target, a ghost or a carried item takes the resting finger as an aim, not an order.
-		if (!this.longPressOrders || (target == null) || target.hasActiveCommand() || target.isPlacingBuilding()
-				|| target.isCarryingItem() || (target.pointKindAt(Math.round(x), Math.round(y)) == PointKind.INTERFACE)) {
-			log("long press on the world: no order");
-			return;
+		if (this.longPressOrders) {
+			click(processor, x, y, Input.Buttons.RIGHT);
+			log("long press on the world: right click");
 		}
-		click(processor, x, y, Input.Buttons.RIGHT);
-		log("long press " + (int) x + "," + (int) y + " -> right click");
+		else {
+			log("long press on the world: no order");
+		}
 	}
 
 	@Override
@@ -513,11 +569,22 @@ public final class RtsTouchAdapter implements GestureListener {
 		}
 	}
 
-	@Override
+	public void zoomStep(final int direction) {
+		// A pinch moves the eye itself rather than stepping through the map's camera presets: two fingers that spread
+		// apart pull the view in, two that close pull it back and show more of the map.
+		if (direction != 0) {
+			RtsOverlayState.get().zoomBy(direction > 0 ? 1f / ZOOM_STEP : ZOOM_STEP);
+			log("zoom " + direction);
+		}
+	}
+
+	/**
+	 * The same pinch, but as part of a step: the gesture recognition the engine now shares reports how far the fingers
+	 * have spread since the last frame, so the camera follows them and holds where they stop.
+	 */
 	public void zoom(final float steps) {
-		final InputProcessor processor = processor();
-		if (processor != null) {
-			processor.scrolled(0, -steps);
+		if (steps != 0f) {
+			RtsOverlayState.get().zoomBy((float) Math.pow(ZOOM_STEP, -steps));
 			log("zoom " + steps);
 		}
 	}
@@ -555,6 +622,12 @@ public final class RtsTouchAdapter implements GestureListener {
 			target.cancelPointerDrag();
 		}
 		log("cancel");
+	}
+
+	/** A building ghost must not keep moving the cursor after this mode has closed. */
+	void deactivate() {
+		cancel();
+		this.ghostPlaced = false;
 	}
 
 	private void log(final String message) {

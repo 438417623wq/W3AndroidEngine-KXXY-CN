@@ -194,20 +194,18 @@ public class CScriptDialog extends AllocatedHandle {
 		}
 	}
 
-	/**
-	 * A click closes the dialog for the player who made it only: the other players' machines may show it as well, and
-	 * the map's triggers run on all of them.
-	 */
-	public void onButtonClick(final CScriptDialogButton cScriptDialogButton, final CPlayerJass clickingPlayer,
-			final boolean clickedHere) {
-		if (clickedHere) {
+	public void onButtonClick(final CScriptDialogButton cScriptDialogButton, final CPlayerJass player) {
+		onButtonClick(cScriptDialogButton, player, true);
+	}
+
+	public void onButtonClick(final CScriptDialogButton cScriptDialogButton, final CPlayerJass player, final boolean localPlayer) {
+		if (localPlayer) {
 			setVisible(false);
 		}
 		// The triggers run as they are queued and may register or remove events of this dialog meanwhile.
 		for (final Trigger trigger : EventLists.firing(this.eventTriggers)) {
 			final CommonTriggerExecutionScope scope = CommonTriggerExecutionScope
-					.triggerDialogScope(JassGameEventsWar3.EVENT_DIALOG_CLICK, trigger, this, cScriptDialogButton,
-							clickingPlayer);
+					.triggerDialogScope(JassGameEventsWar3.EVENT_DIALOG_CLICK, trigger, player, this, cScriptDialogButton);
 			this.globalScope.queueTrigger(null, null, trigger, scope, scope);
 		}
 	}

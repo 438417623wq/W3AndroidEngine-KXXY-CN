@@ -78,6 +78,17 @@ public class FontGeneratorHolder {
 	}
 
 	/**
+	 * A font owned by the caller, with its own glyph pages and mutable drawing state. Dispose it before this
+	 * generator is released. Unlike generateFont, it never borrows or enters the shared size cache.
+	 */
+	public BitmapFont generateOwnedFont(final FreeTypeFontParameter parameter) {
+		final FreeTypeFontParameter owned = copyOf(parameter);
+		// A caller-provided packer would share the texture pages even with a separate BitmapFont.
+		owned.packer = null;
+		return create(owned);
+	}
+
+	/**
 	 * A font keeps the parameters it was made with to rasterize the glyphs that come later, so it needs a copy: callers
 	 * reuse one parameter object for fonts of several sizes, and a glyph made with another size than its font's lands
 	 * on the wrong baseline and at the wrong scale.

@@ -289,6 +289,14 @@ public final class RenderEventPlayer {
 							? ((WorldPeerData.InstantAttack) e.o0).missileArt : (String) e.o0),
 					widget(e.b));
 			break;
+		case RenderCallCodes.FLOATING_DAMAGE:
+			this.target.spawnFloatingDamage(unit(e.a), unit(e.b), e.f0, e.c != 0);
+			break;
+		case RenderCallCodes.ATTACK_SWING_SOUND:
+			final Object[] attackSound = (Object[]) e.o0;
+			this.target.spawnAttackSwingSound(unit(e.a), (String) attackSound[0],
+					(com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CWeaponType) attackSound[1]);
+			break;
 		case RenderCallCodes.DAMAGE_SOUND: {
 			final String[] sounds = (String[]) e.o0;
 			this.target.spawnDamageSound(widget(e.a), sounds[0], sounds[1]);

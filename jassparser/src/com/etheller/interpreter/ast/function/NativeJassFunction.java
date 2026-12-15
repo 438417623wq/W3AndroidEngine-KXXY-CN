@@ -15,6 +15,7 @@ import com.etheller.interpreter.ast.value.JassValue;
 import com.etheller.interpreter.ast.value.UnknownEnumHandle;
 import com.etheller.interpreter.ast.value.visitor.JassTypeGettingValueVisitor;
 import com.etheller.warsmash.util.Log;
+import com.etheller.warsmash.util.NativeGapSink;
 
 public class NativeJassFunction {
 	private final List<JassParameter> parameters;
@@ -196,6 +197,8 @@ public class NativeJassFunction {
 
 	private boolean checkNativeExists() {
 		if (this.implementation == null) {
+			// The game's own record of the gaps in a map's script, when it keeps one, before the line in the log.
+			NativeGapSink.report(this.name);
 			Log.warn(
 					"Call to native function that was declared but had no native implementation: " + this.name);
 			return false;

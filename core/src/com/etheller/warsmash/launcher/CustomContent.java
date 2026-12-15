@@ -29,8 +29,8 @@ public final class CustomContent {
 	public static final String KEY_FOLDER = "Folder";
 	/** The type of the data source that offers the folder's Maps folder, in the engine configuration. */
 	public static final String SOURCE_TYPE = "Maps";
-	/** The folders made inside the content folder: melee maps, other maps (subfolders allowed), campaigns, replays, saves. */
-	public static final String[] FOLDERS = { "Maps/Melee", "Maps/Custom", "Campaigns", "Replays", "Saves" };
+	/** The folders made inside the content folder: melee maps, other maps (subfolders allowed), campaigns, replays, saves, mods. */
+	public static final String[] FOLDERS = { "Maps/Melee", "Maps/Custom", "Campaigns", "Replays", "Saves", "Mods" };
 	/** Where an imported map is put. */
 	public static final String IMPORT_FOLDER = "Maps/Custom";
 	private static final int MAX_NAME = 120;
@@ -242,14 +242,18 @@ public final class CustomContent {
 		}
 	}
 
-	/** The source the configured sources were put together in: the last of a data made with prefixes, else the data. */
+	/** The source the configured sources were put together in: the last compound source of a data made with prefixes, else the data. */
 	private static CompoundDataSource baseOf(final DataSource data) {
 		if (!(data instanceof CompoundDataSource)) {
 			return null;
 		}
 		final List<DataSource> sources = ((CompoundDataSource) data).getSources();
-		final DataSource last = sources.isEmpty() ? null : sources.get(sources.size() - 1);
-		return last instanceof CompoundDataSource ? (CompoundDataSource) last : (CompoundDataSource) data;
+		for (int i = sources.size() - 1; i >= 0; i--) {
+			if (sources.get(i) instanceof CompoundDataSource) {
+				return (CompoundDataSource) sources.get(i);
+			}
+		}
+		return (CompoundDataSource) data;
 	}
 
 	/** The file name a picked file is kept under: its name without folders, or null when it is not named like a map. */

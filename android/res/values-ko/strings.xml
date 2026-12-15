@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Warsmash</string>
+    <string name="app_name">War3开心版</string>
     <string name="lan_channel_name">LAN 게임</string>
     <string name="lan_notification_title">LAN 게임 진행 중</string>
     <string name="lan_notification_text">눌러서 돌아가기</string>
@@ -322,11 +322,21 @@
     <string name="options_control_scheme">조작</string>
     <string name="options_scheme_mouse">마우스와 키보드</string>
     <string name="options_scheme_touch">터치</string>
+    <string name="options_scheme_rts">RTS 터치</string>
+    <string name="options_touch_style">오른쪽 클릭</string>
+    <string name="options_touch_style_pen">펜 오른쪽 클릭</string>
     <string name="options_tip_right_click">오른쪽 클릭</string>
     <string name="options_mouse_sensitivity">마우스 감도</string>
     <string name="options_mouse_sensitivity_tip">포인터 속도. 3이 마우스를 그대로 따릅니다.</string>
     <string name="options_mouse_note">손가락은 마우스처럼 클릭합니다. 아래 설정은 펜용입니다.</string>
     <string name="options_touch_note">지도에서 손가락은 터치 조작을 사용합니다.</string>
+    <string name="options_rts_note">손가락으로 실시간 전략 게임처럼 카메라를 움직입니다. 게임 중 공을 눌러 방식을 바꾸고 감도를 조절하세요.</string>
+    <string name="options_tip_rts_pan">밀기</string>
+    <string name="options_tip_rts_pan_line">손가락 방향으로 카메라를 이동</string>
+    <string name="options_tip_rts_hold">길게 누른 뒤 드래그</string>
+    <string name="options_tip_rts_hold_line">선택 상자를 그립니다</string>
+    <string name="options_tip_rts_keys">화면 키</string>
+    <string name="options_tip_rts_keys_line">원하는 위치에 아무 키, 보조 키, 마우스 버튼 배치</string>
     <string name="options_tip_left_click">왼쪽 클릭</string>
     <string name="options_tip_tap">누르기</string>
     <string name="options_tip_tap_line">유닛 선택, 버튼 누르기</string>
@@ -743,6 +753,15 @@
     <string name="update_error_not_apk">내려받은 파일이 사용할 수 있는 APK가 아닙니다.</string>
     <string name="map_folder_reign">Reign of Chaos</string>
     <string name="map_folder_frozen">Frozen Throne</string>
+    <string name="options_rpg_haptics">RPG: button vibration</string>
+    <string name="options_rpg_invert">RPG: invert camera drag</string>
+    <string name="options_scheme_rpg">RPG</string>
+    <string name="options_rpg_note">RPG: 모바일 RPG 전용 배치(2.63 조이스틱, 0.02 데드존, 3초 카메라 유지, 시전 보호), 영웅/창고 전환, 하단 능력치 바, 단축 명령어(hg/qb), 2×3 빠른 시전 인벤토리, 가방 전환, 아이템 줍기 및 멀티보드 회피.</string>
+    <string name="options_rpg_quick_cast">RPG: 스킬 및 아이템 빠른 시전</string>
+    <string name="options_rpg_compact_stats">RPG: 하단 능력치 바 간소화</string>
+    <string name="options_scheme_auto_lr">자동 좌/우</string>
+    <string name="options_scheme_custom">LOL</string>
+    <string name="options_auto_lr_note">자동 좌/우: 한 번 탭하면 상황에 따라 좌클릭/우클릭을 자동 판별합니다(지형은 순수 우클릭 이동/집결지, 적/자원/아이템/상호작용 대상은 우클릭, 아군/상점/UI는 좌클릭). 드래그로 카메라 이동, 잠시 누른 뒤 드래그하면 박스 선택, 누른 뒤 그대로 떼면 강제 좌클릭. 미니맵을 길게 누르면 우클릭 이동 명령.</string>
     <string name="profile_tab_summary">요약</string>
     <string name="profile_tab_mastery">캠페인 숙련도</string>
     <string name="profile_tab_matches">경기</string>

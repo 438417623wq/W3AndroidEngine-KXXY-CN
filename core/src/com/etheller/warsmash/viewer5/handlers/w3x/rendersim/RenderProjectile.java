@@ -184,9 +184,12 @@ public class RenderProjectile implements RenderEffect {
 			final float startingDistance = d2DToTarget + this.totalTravelDistance;
 			final float halfStartingDistance = startingDistance / 2f;
 
-			final float dtsz = this.targetHeight - this.startingHeight;
 			this.totalTravelDistance += speed;
-			if (halfStartingDistance > 0) {
+			// A missile fired at its own spot (a wave cast on the caster's place, as DotA's scripts do) has no path to
+			// arc over: the arc divides by the path length, and the NaN height it gave turned a light carried by the
+			// missile into a light that blacked out the whole scene.
+			if (halfStartingDistance > 0.001f) {
+				final float dtsz = this.targetHeight - this.startingHeight;
 				final float d1z = dtsz / (halfStartingDistance * 2);
 				final float dz = d1z * this.totalTravelDistance;
 
@@ -197,16 +200,16 @@ public class RenderProjectile implements RenderEffect {
 				this.z = this.startingHeight + dz + arcCurrentHeight;
 
 				if (!this.done) {
-					this.yaw = (float) StrictMath.atan2(dyToTarget, dxToTarget);
-
 					final float slope = (-2 * (normPeakDist) * this.arcPeakHeight) / halfStartingDistance;
 					this.pitch = (float) StrictMath.atan2(slope + d1z, 1);
 				}
 			}
 			else {
-				// Launched onto its own position: there is no path to arc over, the projectile is already at the impact point.
 				this.z = this.targetHeight;
 				this.pitch = 0;
+			}
+			if (!this.done && ((dxToTarget != 0) || (dyToTarget != 0))) {
+				this.yaw = (float) StrictMath.atan2(dyToTarget, dxToTarget);
 			}
 		}
 		if (this.done) {

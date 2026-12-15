@@ -78,6 +78,7 @@ final class LobbyPage extends LauncherViews {
 
 	void showLobby() {
 		this.shown = true;
+		this.activity.hallPage.hide();
 		final LanLauncherModel model = this.activity.lan();
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;

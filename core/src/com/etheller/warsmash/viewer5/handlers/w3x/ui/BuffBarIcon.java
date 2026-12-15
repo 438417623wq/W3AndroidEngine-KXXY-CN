@@ -18,7 +18,6 @@ public class BuffBarIcon extends AbstractClickableActionFrame implements Clickab
 	private String uberTip;
 	private boolean positive;
 	private boolean leveled;
-	private Texture texture;
 
 	public BuffBarIcon(final String name, final UIFrame parent) {
 		super(name, parent);
@@ -30,7 +29,6 @@ public class BuffBarIcon extends AbstractClickableActionFrame implements Clickab
 
 	public void set(final Texture texture, final String toolTip, final String uberTip, final boolean positive, final boolean leveled, final int level) {
 		this.iconFrame.setTexture(texture);
-		this.texture = texture;
 		this.positive = positive;
 		this.leveled = leveled;
 		this.setLevel(level);
@@ -43,15 +41,6 @@ public class BuffBarIcon extends AbstractClickableActionFrame implements Clickab
 //		this.iconFrame.setTexture(texture);
 		setVisible(false);
 //		setVisible(true);
-	}
-
-	/** The icon shown, for an interface that draws the buff row in a look of its own. */
-	public Texture getTexture() {
-		return this.texture;
-	}
-
-	public boolean isPositive() {
-		return this.positive;
 	}
 
 	@Override

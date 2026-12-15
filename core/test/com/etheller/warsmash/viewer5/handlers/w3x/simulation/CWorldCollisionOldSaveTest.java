@@ -122,11 +122,11 @@ class CWorldCollisionOldSaveTest {
 			collision.addUnit(unit);
 		}
 		TestObjects.set(collision, "dyingUnitCollision", null);
-		TestObjects.set(collision, "ownerMasks", null);
-		TestObjects.set(collision, "directWalker", null);
 		strip(TestObjects.get(collision, "anyUnitEnumerableCollision"));
 
-		collision.initAddedFields(Set.of("dyingUnitCollision", "ownerMasks", "directWalker"));
+		// This fork keeps the flat footprint cache instead of the owner masks and the walker, so a save made before
+		// those carries no field of theirs to make again.
+		collision.initAddedFields(Set.of("dyingUnitCollision"));
 
 		assertNotNull(TestObjects.get(collision, "dyingUnitCollision"));
 		final Rectangle all = new Rectangle(0, 0, SIZE, SIZE);

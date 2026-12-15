@@ -783,4 +783,22 @@ public final class BufferingRenderController implements SimulationRenderControll
 		event.c = multiplier ? 1 : 0;
 		emit();
 	}
+
+	@Override
+	public void spawnFloatingDamage(final CUnit source, final CUnit target, final float amount, final boolean spell) {
+		final RenderEvent event = begin(RenderCallCodes.FLOATING_DAMAGE);
+		event.a = handle(source);
+		event.b = handle(target);
+		event.c = spell ? 1 : 0;
+		event.f0 = amount;
+		emit();
+	}
+
+	@Override
+	public void spawnAttackSwingSound(final CUnit source, final String weaponSound, final com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CWeaponType weaponType) {
+		final RenderEvent event = begin(RenderCallCodes.ATTACK_SWING_SOUND);
+		event.a = handle(source);
+		event.o0 = new Object[] { weaponSound, weaponType };
+		emit();
+	}
 }

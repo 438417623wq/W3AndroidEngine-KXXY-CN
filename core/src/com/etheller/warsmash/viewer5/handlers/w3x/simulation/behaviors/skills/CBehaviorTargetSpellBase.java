@@ -388,4 +388,5 @@ public class CBehaviorTargetSpellBase extends CAbstractRangedBehavior {
 	public CBehaviorCategory getBehaviorCategory() {
 		return CBehaviorCategory.SPELL;
 	}
+
 }

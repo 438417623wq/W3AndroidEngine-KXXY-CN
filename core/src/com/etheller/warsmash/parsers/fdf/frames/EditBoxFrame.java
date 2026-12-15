@@ -8,7 +8,6 @@ import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.utils.TimeUtils;
 import com.badlogic.gdx.utils.viewport.Viewport;
-import com.etheller.warsmash.input.touch.OnscreenKeyboard;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.parsers.fdf.GameUI;
 import com.etheller.warsmash.parsers.fdf.datamodel.FramePoint;
@@ -100,7 +99,7 @@ public class EditBoxFrame extends AbstractRenderableFrame implements FocusableFr
 	public void onFocusGained() {
 		this.focused = true;
 		// A touch device has no keyboard of its own; its on-screen one types into the box like keys would.
-		if (TouchInputRouter.isActive() && !OnscreenKeyboard.isPhysicalKeyboard()) {
+		if (TouchInputRouter.isActive()) {
 			Gdx.input.setOnscreenKeyboardVisible(true);
 		}
 	}

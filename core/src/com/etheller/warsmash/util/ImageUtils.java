@@ -338,6 +338,10 @@ public final class ImageUtils {
 
 	public static AnyExtensionImage getAnyExtensionImageFixRGB(final DataSource dataSource, final String path,
 			final String errorType) throws IOException {
+		if (!IMAGE_IO_AVAILABLE) {
+			// A missing class would make the game crash instead of skipping the image.
+			throw new IOException("No decoder for the " + errorType + " " + path + " on this platform");
+		}
 		if (path.toLowerCase(Locale.ROOT).endsWith(".blp")) {
 			try (InputStream stream = dataSource.getResourceAsStream(path)) {
 				if (stream == null) {
@@ -390,11 +394,39 @@ public final class ImageUtils {
 	}
 
 	/**
+	 * The TGA of a BLP path opened directly, for a BLP entry that is listed and still does not open: the last TGA
+	 * step of getAnyExtensionImageFixRGB, without java.awt. Null when there is no such file.
+	 */
+	private static ArgbImage findTgaOfBlpPath(final DataSource dataSource, final String path) throws IOException {
+		if (!path.toLowerCase(Locale.ROOT).endsWith(".blp")) {
+			return null;
+		}
+		final String tgaPath = path.substring(0, path.length() - 4) + ".tga";
+		try (InputStream stream = dataSource.getResourceAsStream(tgaPath)) {
+			return stream == null ? null : TgaFile.readTGAPixels(tgaPath, stream);
+		}
+	}
+
+	/** The ARGB pixels of a decoded TGA as the RGBA bytes the texture uploads take. */
+	private static RgbaImage argbToRgbaImage(final ArgbImage image) {
+		final int[] argb = image.getPixels();
+		final ByteBuffer rgba = ByteBuffer.allocateDirect(argb.length * BYTES_PER_PIXEL)
+				.order(ByteOrder.nativeOrder());
+		for (final int pixel : argb) {
+			rgba.put((byte) ((pixel >> 16) & 0xFF));
+			rgba.put((byte) ((pixel >> 8) & 0xFF));
+			rgba.put((byte) (pixel & 0xFF));
+			rgba.put((byte) ((pixel >>> 24) & 0xFF));
+		}
+		rgba.flip();
+		return new RgbaImage(image.getWidth(), image.getHeight(), rgba, false);
+	}
+
+	/**
 	 * Follows the lookup order of getAnyExtensionImageFixRGB (BLP, then TGA, then
 	 * DDS) and decodes the DDS without java.awt when that is what the path resolves
 	 * to.
-	 */
-	private static DdsDecoder findDdsInsteadOfBlp(final DataSource dataSource, final String path)
+	 */	private static DdsDecoder findDdsInsteadOfBlp(final DataSource dataSource, final String path)
 			throws IOException {
 		return findDdsInsteadOfBlp(dataSource, path, 0);
 	}
@@ -407,21 +439,15 @@ public final class ImageUtils {
 		final String basePath = path.substring(0, path.length() - 4);
 		final String ddsPath = basePath + ".dds";
 		// In one data source the order above holds; a later source (an override folder) wins with any of the three.
-		final String found = dataSource.findFirst(path, basePath + ".tga", ddsPath);
-		if ((found != null) && !found.equals(ddsPath)) {
+		String found = dataSource.findFirst(path, basePath + ".tga", ddsPath);
+		if (found == null) {
+			// New campaign cliffs (Alpha_Cliff0, for example) ship only a diffuse material texture.
+			found = AssetPathFallback.find(dataSource, path);
+		}
+		if ((found == null) || !found.toLowerCase(Locale.ROOT).endsWith(".dds")) {
 			return null;
 		}
-		String readPath = ddsPath;
-		if (found == null) {
-			// Reforged data has some textures only as the new material (TerrainArt\Misc\Alpha_Cliff0 is
-			// alpha_cliff0_diffuse.dds alone), the only picture of it there is.
-			final String fallback = AssetPathFallback.find(dataSource, path);
-			if ((fallback == null) || !fallback.toLowerCase(Locale.ROOT).endsWith(".dds")) {
-				return null;
-			}
-			readPath = fallback;
-		}
-		final ByteBuffer ddsData = readFully(dataSource, readPath);
+		final ByteBuffer ddsData = readFully(dataSource, found);
 		return ddsData == null ? null : DdsDecoder.decode(ddsData, maxSize, false);
 	}
 
@@ -504,6 +530,20 @@ public final class ImageUtils {
 			// The raw colors in a plain RGBA texture match both ImageIO variants: the
 			// sRGB corrected one keeps them, the other is uploaded with an sRGB format.
 			return new RgbaImage(blpImage.getWidth(), blpImage.getHeight(), blpImage.getRgba(), false);
+		}
+		// getAnyExtensionImageFixRGB falls back to the TGA of a BLP path; Android has no
+		// BufferedImage, so the same file is decoded to plain pixels here instead.
+		final ArgbImage tgaImage = findTgaInsteadOfBlp(dataSource, path);
+		if (tgaImage != null) {
+			// Stored colors, like the TGA branch of getAnyExtensionImageFixRGB (needsSRGBFix false).
+			return argbToRgbaImage(tgaImage);
+		}
+		if (!IMAGE_IO_AVAILABLE) {
+			final ArgbImage listedTga = findTgaOfBlpPath(dataSource, path);
+			if (listedTga != null) {
+				return argbToRgbaImage(listedTga);
+			}
+			throw new IOException("No decoder for the " + errorType + " " + path + " on this platform");
 		}
 		final AnyExtensionImage imageInfo = getAnyExtensionImageFixRGB(dataSource, path, errorType);
 		if (imageInfo.getImageData() == null) {

@@ -685,6 +685,10 @@ public abstract class AbstractRenderableFrame implements UIFrame {
 		this.heldHolder = holder;
 	}
 
+	public UIFrame getHeldHolder() {
+		return this.heldHolder;
+	}
+
 	private float heldOwnerAlpha() {
 		float alpha = 1f;
 		for (UIFrame frame = this.heldOwner; (frame != null) && (frame != this.heldHolder); frame = frame.getParent()) {

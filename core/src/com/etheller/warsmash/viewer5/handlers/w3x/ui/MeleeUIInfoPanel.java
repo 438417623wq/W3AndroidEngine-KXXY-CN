@@ -26,7 +26,9 @@ import com.etheller.warsmash.parsers.fdf.frames.SimpleStatusBarFrame;
 import com.etheller.warsmash.parsers.fdf.frames.StringFrame;
 import com.etheller.warsmash.parsers.fdf.frames.TextureFrame;
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
+import com.etheller.warsmash.units.GameObject;
 import com.etheller.warsmash.util.FastNumberFormat;
+import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.Scene;
 import com.etheller.warsmash.viewer5.handlers.mdx.MdxComplexInstance;
@@ -43,21 +45,34 @@ import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderDestructable;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderItem;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderWidget;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.IconUI;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.ItemUI;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.UnitIconUI;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.commandbuttons.CommandCardActivationReceiverPreviewCallback;
-import com.etheller.warsmash.viewer5.handlers.w3x.simthread.UiFrameState;
-import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ui.CommandButtonModel;
-import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ui.CommandCardModel;
-import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ui.SelectedUnitModel;
-import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ui.UnitDetailsModel;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CGameplayConstants;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CItem;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CItemType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit.QueueItemType;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitClassification;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitType;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.cargohold.CAbilityCargoHold;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.hero.CAbilityHero;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.hero.CPrimaryAttribute;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.inventory.CAbilityInventory;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item.shop.CAbilityNeutralBuilding;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CAttackType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CDefenseType;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CUpgradeClass;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CodeKeyType;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.CUnitAttack;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.BooleanAbilityActivationReceiver;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.BooleanAbilityTargetCheckReceiver;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.CWidgetAbilityTargetCheckReceiver;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.command.AbstractClickableActionFrame;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.command.ClickableFrame;
@@ -69,6 +84,10 @@ import com.hiveworkshop.rms.parsers.mdlx.MdlxLayer.FilterMode;
  * build queue, cargo and the icons of a multiple selection.
  */
 final class MeleeUIInfoPanel {
+	/** A caster unit type's rank names, rank icons and spell lists, one per rank. */
+	static final String CASTER_RANK_NAMES = "Casterupgradename";
+	static final String CASTER_RANK_ART = "Casterupgradeart";
+	static final String CASTER_RANK_SPELLS = "Casterupgradetip";
 
 	private final Vector2 projectionTemp1 = new Vector2();
 	private final Vector2 projectionTemp2 = new Vector2();
@@ -103,10 +122,10 @@ final class MeleeUIInfoPanel {
 	private final StringBuilder recycleStringBuilder = new StringBuilder();
 	private MultiSelectionIconListener multiSelectClickListener;
 	private MultiSelectionIconListener cargoClickListener;
+	private CAbilityCargoHold shownCargo;
+	private int shownCargoVersion;
 	private float frontQueueIconWidth;
 	private float selectedUnitIconScale = 1.0f;
-	private int shownActiveUnit;
-	private int shownLayoutVersion = -1;
 	private ClickablePortrait clickablePortrait;
 	private StringFrame smashBuffStatusBar;
 	/** The "Status:" label is only drawn in front of buff icons, and only for a single non-building unit. */
@@ -395,6 +414,16 @@ final class MeleeUIInfoPanel {
 					else if (!MeleeUIInfoPanel.this.ui.war3MapViewer.scriptUiState.isSelectionEnabled()) {
 						return;
 					}
+					else if (MeleeUIInput.isShiftDown() && (MeleeUIInfoPanel.this.ui.selectedUnits.size() > 1)
+							&& MeleeUIInfoPanel.this.ui.selectedUnits.contains(clickUnit)) {
+						// Measured on the original: Shift and a portrait add or remove that unit from the group on
+						// screen, which is how a unit is taken out of a control group on a phone, where the unit
+						// itself is often too small to hit.
+						final List<RenderWidget> newSelection = new ArrayList<>(MeleeUIInfoPanel.this.ui.selectedUnits);
+						newSelection.remove(clickUnit);
+						MeleeUIInfoPanel.this.ui.input.selectWidgets(newSelection);
+						MeleeUIInfoPanel.this.ui.war3MapViewer.doSelectUnit(newSelection);
+					}
 					else if (clickUnit == MeleeUIInfoPanel.this.ui.selectedUnit) {
 						final List<RenderWidget> newSelection = Arrays.asList(MeleeUIInfoPanel.this.ui.selectedUnit);
 						MeleeUIInfoPanel.this.ui.input.selectWidgets(newSelection);
@@ -574,37 +603,54 @@ final class MeleeUIInfoPanel {
 		return wrapper;
 	}
 
-	private void updateRankAndFoodIcons(final UnitDetailsModel unit) {
-		if (unit.rankName != null) {
+	private void updateRankAndFoodIcons(final CUnit unit) {
+		final int rank = MeleeUITooltips.casterRank(this.ui.war3MapViewer.simulation, unit);
+		final String rankName = casterField(unit, CASTER_RANK_NAMES, rank);
+		if (rankName != null) {
 			this.ui.rankIcon.setVisible(true);
-			if (unit.rankArt != null) {
-				this.rankIconBackdrop.setTexture(unit.rankArt, this.ui.rootFrame);
+			final String art = casterField(unit, CASTER_RANK_ART, rank);
+			if (art != null) {
+				this.rankIconBackdrop.setTexture(art, this.ui.rootFrame);
 			}
-			this.ui.rootFrame.setText(this.rankInfoPanelIconValue, unit.rankName);
-			this.ui.rootFrame.setText(this.rankInfoPanelIconLevel, Integer.toString(unit.rank));
+			this.ui.rootFrame.setText(this.rankInfoPanelIconValue, rankName);
+			this.ui.rootFrame.setText(this.rankInfoPanelIconLevel, Integer.toString(rank));
 			return;
 		}
-		if (unit.foodMade > 0) {
+		final int foodMade = unit.getUnitType().getFoodMade();
+		if (foodMade > 0) {
 			this.ui.foodIcon.setVisible(true);
-			this.ui.rootFrame.setText(this.foodInfoPanelIconValue, Integer.toString(unit.foodMade));
+			this.ui.rootFrame.setText(this.foodInfoPanelIconValue, Integer.toString(foodMade));
 		}
 	}
 
+	/** The caster rank data of the unit's type for this rank (the last one past the end); null when it has none. */
+	String casterField(final CUnit unit, final String field, final int rank) {
+		final GameObject row = this.ui.war3MapViewer.getAllObjectData().getUnits().get(unit.getTypeId());
+		if (row == null) {
+			return null;
+		}
+		final List<String> values = row.getFieldAsList(field);
+		if ((values == null) || values.isEmpty()) {
+			return null;
+		}
+		final String value = values.get(Math.min(rank, values.size() - 1));
+		return value.isEmpty() ? null : value;
+	}
+
 	void updateBuildTimeIndicators() {
-		final UiFrameState state = this.ui.commands.frameState(false);
-		final UnitDetailsModel d = state.active;
-		if ((state.activeUnit == 0) || (d.unitHandle != state.activeUnit)) {
-			return;
-		}
-		if ((state.activeUnit != this.shownActiveUnit) || (state.commandCard.layoutVersion != this.shownLayoutVersion)) {
-			// A frame came with another unit or card than the panel shows (the selection leads the frame).
-			reloadSelectedUnitUI(this.ui.selectedUnit);
-		}
 		if (this.ui.simpleBuildTimeIndicator.isVisible()) {
-			this.ui.simpleBuildTimeIndicator.setValue(d.queueProgress);
+			this.ui.simpleBuildTimeIndicator
+					.setValue(Math.min(this.ui.selectedUnit.getSimulationUnit().getConstructionProgress()
+							/ this.ui.selectedUnit.getSimulationUnit()
+									.getConstructionDuration(this.ui.war3MapViewer.simulation),
+							0.99f));
 		}
 		if (this.ui.simpleBuildingBuildTimeIndicator.isVisible()) {
-			this.ui.simpleBuildingBuildTimeIndicator.setValue(d.queueProgress);
+			this.ui.simpleBuildingBuildTimeIndicator
+					.setValue(Math.min(
+							this.ui.selectedUnit.getSimulationUnit().getConstructionProgress() / this.ui.selectedUnit
+									.getSimulationUnit().getBuildQueueTimeRemaining(this.ui.war3MapViewer.simulation),
+							0.99f));
 		}
 	}
 
@@ -624,8 +670,6 @@ final class MeleeUIInfoPanel {
 				.noneOf(AnimationTokens.SecondaryTag.class);
 		private EnumSet<AnimationTokens.SecondaryTag> secondaryTags;
 		private RenderWidget lastUnit;
-		/** The portrait model the unit's picture was made from: a unit that changes type shows the new one. */
-		private MdxModel shownModel;
 		// If animationTargetDuration is 0, it will play the whole animation.
 		private long portraitTargetDuration = 0;
 		private long portraitCurrentDuration = 0;
@@ -650,14 +694,6 @@ final class MeleeUIInfoPanel {
 
 		public void update(final float dt) {
 			this.portraitCurrentDuration += (dt * 1000);
-			if ((this.shownModel != null) && (this.lastUnit instanceof RenderUnit)) {
-				final MdxModel now = ((RenderUnit) this.lastUnit).getPortraitModel();
-				if ((now != null) && (now != this.shownModel)) {
-					final RenderUnit changed = (RenderUnit) this.lastUnit;
-					this.lastUnit = null;
-					setSelectedUnit(changed);
-				}
-			}
 			if (this.modelInstance != null) {
 				if (this.portraitTargetDuration != 0) {
 					if (this.portraitCurrentDuration < this.portraitTargetDuration) {
@@ -737,7 +773,6 @@ final class MeleeUIInfoPanel {
 				else {
 					this.secondaryTags = unit.getSecondaryAnimationTags();
 					final MdxModel portraitModel = unit.getPortraitModel();
-					this.shownModel = portraitModel;
 					if (portraitModel != null) {
 						if (this.modelInstance != null) {
 							this.portraitScene.removeInstance(this.modelInstance);
@@ -871,33 +906,36 @@ final class MeleeUIInfoPanel {
 		}
 	}
 
+	/** Rebuilds the info panel when the shown transport's cargo list has changed since the last build. */
+	void refreshCargoIfChanged() {
+		final CAbilityCargoHold cargo = this.shownCargo;
+		if ((cargo != null) && (cargo.getCargoVersion() != this.shownCargoVersion)) {
+			reloadSelectedUnitUI(this.ui.selectedUnit);
+		}
+	}
+
 	void reloadSelectedUnitUI(final RenderUnit unit) {
 		if (unit == null) {
 			return;
 		}
-		final UiFrameState state = this.ui.commands.frameState(true);
-		final UnitDetailsModel d = state.active;
-		if ((state.activeUnit == 0) || (d.unitHandle != state.activeUnit)
-				|| (state.activeUnit != unit.getSimulationUnit().getHandleId())) {
-			return;
-		}
-		this.shownActiveUnit = state.activeUnit;
-		this.shownLayoutVersion = state.commandCard.layoutVersion;
 		final CUnit simulationUnit = unit.getSimulationUnit();
-		final float lifeRatioRemaining = d.hp / d.maxHp;
+		final float lifeRatioRemaining = simulationUnit.getLife() / simulationUnit.getMaxLife();
 		this.ui.rootFrame.setText(this.ui.unitLifeText,
-				FastNumberFormat.formatWholeNumber(d.hp) + " / " + FastNumberFormat.formatWholeNumber(d.maxHp));
+				FastNumberFormat.formatWholeNumber(simulationUnit.getLife()) + " / " + FastNumberFormat
+						.formatWholeNumber(simulationUnit.getMaxLife()));
 		this.ui.unitLifeText.setColor(new Color(Math.min(1.0f, 2.0f - (lifeRatioRemaining * 2)),
 				Math.min(1.0f, lifeRatioRemaining * 2), 0, 1.0f));
-		final int maximumMana = d.maxManaInt;
+		final int maximumMana = simulationUnit.getMaximumMana();
 		if (maximumMana > 0) {
 			this.ui.rootFrame.setText(this.ui.unitManaText,
-					FastNumberFormat.formatWholeNumber(d.mana) + " / " + maximumMana);
+					FastNumberFormat.formatWholeNumber(simulationUnit.getMana()) + " / " + maximumMana);
 		}
 		else {
 			this.ui.rootFrame.setText(this.ui.unitManaText, "");
 		}
-		final boolean multiSelect = state.selectedCount > 1;
+		final boolean multiSelect = this.ui.selectedUnits.size() > 1;
+		this.ui.commands.repositionRallyPoint(simulationUnit);
+		this.ui.commands.repositionWaypointFlags(simulationUnit);
 		if (!multiSelect) {
 			for (int i = 0; i < this.ui.selectedUnitFrames.length; i++) {
 				this.ui.selectedUnitFrames[i].setVisible(false);
@@ -908,19 +946,50 @@ final class MeleeUIInfoPanel {
 			this.cargoUnitFrames[i].setVisible(false);
 			this.cargoBackdrop[i].setVisible(false);
 		}
+		this.shownCargo = null;
 		this.ui.simpleProgressIndicator.setVisible(false);
 		this.ui.rankIcon.setVisible(false);
 		this.ui.foodIcon.setVisible(false);
-		if (d.queueShown && !multiSelect) {
+		if ((simulationUnit.getBuildQueue()[0] != null)
+				&& (simulationUnit.getPlayerIndex() == this.ui.war3MapViewer.getLocalPlayerIndex()) && !multiSelect) {
 			for (int i = 0; i < this.ui.queueIconFrames.length; i++) {
-				if (i >= d.queueCount) {
+				final QueueItemType queueItemType = simulationUnit.getBuildQueueTypes()[i];
+				if ((queueItemType == null)
+						|| ((i > 0) && QueueItemType.SACRIFICE.equals(simulationUnit.getBuildQueueTypes()[0]))) {
 					this.ui.queueIconFrames[i].setVisible(false);
 				}
 				else {
 					this.ui.queueIconFrames[i].setVisible(true);
-					this.ui.queueIconFrames[i].setTexture(this.ui.commands.icon(d.queueIconPaths[i]));
-					this.ui.queueIconFrames[i].setToolTip(d.queueTips[i]);
-					this.ui.queueIconFrames[i].setUberTip(d.queueUberTips[i]);
+					switch (queueItemType) {
+					case RESEARCH:
+						final War3ID rawcode = simulationUnit.getBuildQueue()[i];
+						final IconUI upgradeUI = this.ui.war3MapViewer.getAbilityDataUI().getUpgradeUI(rawcode,
+								this.ui.war3MapViewer.simulation.getPlayer(simulationUnit.getPlayerIndex())
+										.getTechtreeUnlocked(rawcode));
+						this.ui.queueIconFrames[i].setTexture(upgradeUI.getIcon());
+						this.ui.queueIconFrames[i].setToolTip(upgradeUI.getToolTip());
+						this.ui.queueIconFrames[i].setUberTip(upgradeUI.getUberTip());
+						break;
+					case HERO_REVIVE: {
+						final War3ID handleIdEncoded = simulationUnit.getBuildQueue()[i];
+						final CUnit hero = this.ui.war3MapViewer.simulation.getUnit(handleIdEncoded.getValue());
+						final UnitIconUI unitUI = this.ui.war3MapViewer.getAbilityDataUI().getUnitUI(hero.getTypeId());
+						this.ui.queueIconFrames[i].setTexture(unitUI.getIcon());
+						this.ui.queueIconFrames[i]
+								.setToolTip(unitUI.getReviveTip() + " - " + hero.getHeroData().getProperName());
+						this.ui.queueIconFrames[i].setUberTip(unitUI.getUberTip());
+						break;
+					}
+					case UNIT:
+					default: {
+						final IconUI unitUI = this.ui.war3MapViewer.getAbilityDataUI()
+								.getUnitUI(simulationUnit.getBuildQueue()[i]);
+						this.ui.queueIconFrames[i].setTexture(unitUI.getIcon());
+						this.ui.queueIconFrames[i].setToolTip(unitUI.getToolTip());
+						this.ui.queueIconFrames[i].setUberTip(unitUI.getUberTip());
+						break;
+					}
+					}
 				}
 			}
 			this.ui.simpleInfoPanelBuildingDetail.setVisible(!multiSelect);
@@ -928,23 +997,22 @@ final class MeleeUIInfoPanel {
 			this.ui.simpleInfoPanelDestructableDetail.setVisible(false);
 			this.simpleBuildQueueBackdrop.setVisible(true);
 			this.ui.simpleInfoPanelUnitDetail.setVisible(false);
-			this.ui.rootFrame.setText(this.ui.simpleBuildingNameValue, d.typeName);
+			this.ui.rootFrame.setText(this.ui.simpleBuildingNameValue, simulationUnit.getName());
 			this.ui.rootFrame.setText(this.simpleBuildingDescriptionValue, "");
 
 			this.ui.simpleBuildingBuildTimeIndicator.setVisible(true);
 			this.ui.simpleBuildTimeIndicator.setVisible(false);
 			this.ui.simpleHeroLevelBar.setVisible(false);
-			final int firstKind = d.queueKinds[0];
-			if (firstKind == UnitDetailsModel.QUEUE_UNIT) {
+			if (simulationUnit.getBuildQueueTypes()[0] == QueueItemType.UNIT) {
 				this.ui.rootFrame.setText(this.ui.simpleBuildingBuildingActionLabel,
 						this.ui.rootFrame.getTemplates().getDecoratedString("TRAINING"));
 			}
-			else if (firstKind == UnitDetailsModel.QUEUE_SACRIFICE) {
+			else if (simulationUnit.getBuildQueueTypes()[0] == QueueItemType.SACRIFICE) {
 				this.ui.rootFrame.setText(this.ui.simpleBuildingBuildingActionLabel,
 						this.ui.rootFrame.getTemplates().getDecoratedString("TRAINING"));
 				this.simpleBuildQueueBackdrop.setVisible(false);
 			}
-			else if (firstKind == UnitDetailsModel.QUEUE_HERO_REVIVE) {
+			else if (simulationUnit.getBuildQueueTypes()[0] == QueueItemType.HERO_REVIVE) {
 				this.ui.rootFrame.setText(this.ui.simpleBuildingBuildingActionLabel,
 						this.ui.rootFrame.getTemplates().getDecoratedString("REVIVING"));
 			}
@@ -963,22 +1031,26 @@ final class MeleeUIInfoPanel {
 			for (int i = 0; i < this.ui.queueIconFrames.length; i++) {
 				this.ui.queueIconFrames[i].setVisible(false);
 			}
-			layoutSelectedUnitFrames(state.selectedCount);
+			layoutSelectedUnitFrames(this.ui.selectedUnits.size());
 			for (int i = 0; i < this.ui.selectedUnitFrames.length; i++) {
-				final boolean useIcon = i < state.selectedCount;
+				final boolean useIcon = i < this.ui.selectedUnits.size();
 				this.ui.selectedUnitFrames[i].setVisible(useIcon);
-				final SelectedUnitModel selectedUnit = state.selectedDetails[i];
-				final boolean focused = useIcon && (selectedUnit.typeId == d.typeId);
+				final boolean focused = useIcon && this.ui.selectedUnits.get(i).groupsWith(this.ui.selectedUnit);
 				this.ui.selectedUnitHighlightBackdrop[i].setVisible(focused);
 				if (useIcon) {
-					this.ui.selectedUnitFrames[i].setTexture(this.ui.commands.icon(selectedUnit.iconPath));
-					this.ui.selectedUnitFrames[i].setToolTip(selectedUnit.tip);
-					this.ui.selectedUnitFrames[i].setUberTip(selectedUnit.uberTip);
-					this.ui.selectedUnitFrames[i].setLifeRatioRemaining(selectedUnit.life / selectedUnit.maxLife);
-					final boolean useManaBar = selectedUnit.maxMana > 0;
+					final CUnit multiSelectedUnit = this.ui.selectedUnits.get(i).getSimulationUnit();
+					final CUnitType unitType = multiSelectedUnit.getUnitType();
+					final IconUI unitUI = this.ui.war3MapViewer.getAbilityDataUI().getUnitUI(unitType.getTypeId());
+					this.ui.selectedUnitFrames[i].setTexture(unitUI.getIcon());
+					this.ui.selectedUnitFrames[i].setToolTip(unitUI.getToolTip());
+					this.ui.selectedUnitFrames[i].setUberTip(unitUI.getUberTip());
+					this.ui.selectedUnitFrames[i]
+							.setLifeRatioRemaining(multiSelectedUnit.getLife() / multiSelectedUnit.getMaximumLife());
+					final boolean useManaBar = multiSelectedUnit.getMaximumMana() > 0;
 					this.ui.selectedUnitFrames[i].setManaBarVisible(useManaBar);
 					if (useManaBar) {
-						this.ui.selectedUnitFrames[i].setManaRatioRemaining(selectedUnit.mana / selectedUnit.maxMana);
+						this.ui.selectedUnitFrames[i].setManaRatioRemaining(
+								multiSelectedUnit.getMana() / multiSelectedUnit.getMaximumMana());
 					}
 					if (focused) {
 						this.ui.selectedUnitFrames[i].showFocused(this.ui.rootFrame, this.ui.uiViewport);
@@ -1019,10 +1091,16 @@ final class MeleeUIInfoPanel {
 			this.ui.simpleInfoPanelItemDetail.setVisible(false);
 			this.ui.simpleInfoPanelDestructableDetail.setVisible(false);
 			this.ui.simpleInfoPanelUnitDetail.setVisible(!multiSelect);
-			final boolean constructing = d.constructing;
-			this.buffStatusAllowed = !multiSelect && !d.building && !constructing;
+			final boolean constructing = simulationUnit.isConstructingOrUpgrading();
+			this.buffStatusAllowed = !multiSelect && !simulationUnit.isBuilding() && !constructing;
 			this.smashBuffStatusBar.setVisible(false);
-			if ((d.cargoCount > 0) && !multiSelect && !constructing) {
+			final CAbilityCargoHold cargoData = simulationUnit.getCargoData();
+			if ((cargoData != null) && !multiSelect) {
+				this.shownCargo = cargoData;
+				this.shownCargoVersion = cargoData.getCargoVersion();
+			}
+			if ((cargoData != null) && !cargoData.isEmpty() && !multiSelect && !constructing) {
+				final String unitTypeName = simulationUnit.getName();
 				this.ui.attack1Icon.setVisible(false);
 				this.ui.attack2Icon.setVisible(false);
 				this.ui.armorIcon.setVisible(false);
@@ -1031,25 +1109,38 @@ final class MeleeUIInfoPanel {
 				this.ui.simpleBuildingBuildTimeIndicator.setVisible(false);
 				this.ui.selectWorkerInsideFrame.setVisible(false);
 
-				this.ui.simpleClassValue.setVisible(!d.building);
-				this.ui.rootFrame.setText(this.ui.simpleNameValue, d.typeName);
+				this.ui.simpleClassValue.setVisible(!simulationUnit.isBuilding());
+				this.ui.rootFrame.setText(this.ui.simpleNameValue, unitTypeName);
 				this.ui.rootFrame.setText(this.ui.simpleClassValue, "");
 				this.ui.simpleHeroLevelBar.setVisible(false);
 
 				for (int i = 0; i < this.cargoUnitFrames.length; i++) {
-					final boolean cargoCapacityPresent = i < d.cargoCapacity;
-					final boolean cargoUnitPresent = i < d.cargoCount;
+					final boolean cargoCapacityPresent = i < cargoData.getCargoCapacity();
+					final boolean cargoUnitPresent = i < cargoData.getCargoCount();
 					this.cargoUnitFrames[i].setVisible(cargoUnitPresent);
 					this.cargoBackdrop[i].setVisible(cargoCapacityPresent);
 					if (cargoUnitPresent) {
-						this.cargoUnitFrames[i].setTexture(this.ui.commands.icon(d.cargoIconPaths[i]));
-						this.cargoUnitFrames[i].setToolTip(d.cargoTips[i]);
-						this.cargoUnitFrames[i].setUberTip(d.cargoUberTips[i]);
-						this.cargoUnitFrames[i].setLifeRatioRemaining(d.cargoLife[i]);
+						final CUnit cargoContainedUnit = cargoData.getUnit(i);
+						final UnitIconUI unitUI = this.ui.war3MapViewer.getAbilityDataUI()
+								.getUnitUI(cargoContainedUnit.getTypeId());
+						this.cargoUnitFrames[i].setTexture(unitUI.getIcon());
+						if (cargoContainedUnit.isHero()) {
+							this.cargoUnitFrames[i].setToolTip(cargoContainedUnit.getHeroData().getProperName());
+							this.cargoUnitFrames[i]
+									.setUberTip("Level " + cargoContainedUnit.getHeroData().getHeroLevel());
+						}
+						else {
+							this.cargoUnitFrames[i].setToolTip(cargoContainedUnit.getUnitType().getName());
+							this.cargoUnitFrames[i].setUberTip(unitUI.getUberTip());
+						}
+						this.cargoUnitFrames[i].setLifeRatioRemaining(
+								cargoContainedUnit.getLife() / cargoContainedUnit.getMaximumLife());
 						this.cargoUnitFrames[i].showFocused(this.ui.rootFrame, this.ui.uiViewport);
-						this.cargoUnitFrames[i].setManaBarVisible(d.cargoHasMana[i]);
-						if (d.cargoHasMana[i]) {
-							this.cargoUnitFrames[i].setManaRatioRemaining(d.cargoMana[i]);
+						final boolean manaBar = cargoContainedUnit.getMaximumMana() > 0;
+						this.cargoUnitFrames[i].setManaBarVisible(manaBar);
+						if (manaBar) {
+							this.cargoUnitFrames[i].setManaRatioRemaining(
+									cargoContainedUnit.getMana() / cargoContainedUnit.getMaximumMana());
 						}
 					}
 					else {
@@ -1061,35 +1152,49 @@ final class MeleeUIInfoPanel {
 				for (int i = 0; i < this.cargoUnitFrames.length; i++) {
 					this.cargoUnitFrames[i].setVisible(false);
 				}
-				final String unitTypeName = d.typeName;
+				final CUnitType unitType = simulationUnit.getUnitType();
+				final String unitTypeName = simulationUnit.getName();
 
-				final boolean anyAttacks = d.attackCount > 0;
+				final boolean anyAttacks = simulationUnit.getCurrentAttacks().size() > 0;
 				final UIFrame localArmorIcon = this.ui.armorIcon;
 				final TextureFrame localArmorIconBackdrop = this.armorIconBackdrop;
 				final StringFrame localArmorInfoPanelIconValue = this.armorInfoPanelIconValue;
 				final StringFrame localArmorInfoPanelIconLevel = this.ui.armorInfoPanelIconLevel;
 				if (anyAttacks && !constructing) {
-					final boolean weaponUpgradeLevelVisible = d.weaponUpgradeLevel >= 0;
+					War3ID weaponUpgradeId = unitType.getUpgradeClassToType().get(CUpgradeClass.MELEE);
+					if (weaponUpgradeId == null) {
+						weaponUpgradeId = unitType.getUpgradeClassToType().get(CUpgradeClass.RANGED);
+						if (weaponUpgradeId == null) {
+							weaponUpgradeId = unitType.getUpgradeClassToType().get(CUpgradeClass.ARTILLERY);
+						}
+					}
+					final boolean weaponUpgradeLevelVisible = weaponUpgradeId != null;
 					final InfoPanelIconBackdrops damageBackdrops = weaponUpgradeLevelVisible ? this.damageBackdrops
 							: this.damageBackdropsNeutral;
-					this.ui.attack1Icon.setVisible(true);
-					this.attack1IconBackdrop.setTexture(damageBackdrops.getTexture(CAttackType.values()[d.attackTypes[0]]));
-					this.ui.rootFrame.setText(this.attack1InfoPanelIconValue, d.attackTexts[0]);
+					final CUnitAttack attackOne = simulationUnit.getCurrentAttacks().get(0);
+					this.ui.attack1Icon.setVisible(true);// attackOne.isShowUI());
+					this.attack1IconBackdrop.setTexture(damageBackdrops.getTexture(attackOne.getAttackType()));
+					this.ui.rootFrame.setText(this.attack1InfoPanelIconValue, damageText(attackOne));
 					this.ui.attack1InfoPanelIconLevel.setVisible(weaponUpgradeLevelVisible);
 					if (weaponUpgradeLevelVisible) {
 						this.ui.rootFrame.setText(this.ui.attack1InfoPanelIconLevel,
-								Integer.toString(d.weaponUpgradeLevel));
+								Integer.toString(
+										this.ui.war3MapViewer.simulation.getPlayer(simulationUnit.getPlayerIndex())
+												.getTechtreeUnlocked(weaponUpgradeId)));
 					}
 					// A hero's attribute panel takes the second attack's place, so a hero shows only its first
 					// attack (1.29).
-					if ((d.attackCount > 1) && !d.hero) {
-						this.ui.attack2Icon.setVisible(d.attackShown[1]);
-						this.attack2IconBackdrop.setTexture(damageBackdrops.getTexture(CAttackType.values()[d.attackTypes[1]]));
-						this.ui.rootFrame.setText(this.attack2InfoPanelIconValue, d.attackTexts[1]);
+					if ((simulationUnit.getCurrentAttacks().size() > 1) && !simulationUnit.isHero()) {
+						final CUnitAttack attackTwo = simulationUnit.getCurrentAttacks().get(1);
+						this.ui.attack2Icon.setVisible(attackTwo.isShowUI());
+						this.attack2IconBackdrop.setTexture(damageBackdrops.getTexture(attackTwo.getAttackType()));
+						this.ui.rootFrame.setText(this.attack2InfoPanelIconValue, damageText(attackTwo));
 						this.ui.attack2InfoPanelIconLevel.setVisible(weaponUpgradeLevelVisible);
 						if (weaponUpgradeLevelVisible) {
 							this.ui.rootFrame.setText(this.ui.attack2InfoPanelIconLevel,
-									Integer.toString(d.weaponUpgradeLevel));
+									Integer.toString(
+											this.ui.war3MapViewer.simulation.getPlayer(simulationUnit.getPlayerIndex())
+													.getTechtreeUnlocked(weaponUpgradeId)));
 						}
 					}
 					else {
@@ -1109,42 +1214,55 @@ final class MeleeUIInfoPanel {
 					this.ui.armorIcon.positionBounds(this.ui.rootFrame, this.ui.uiViewport);
 				}
 
-				final boolean hero = d.hero;
+				final CAbilityHero heroData = simulationUnit.getHeroData();
+				final boolean hero = (heroData != null) && !heroData.isDisabled();
 				this.ui.heroInfoPanel.setVisible(hero);
 				if (hero) {
+					final CPrimaryAttribute primaryAttribute = simulationUnit.getUnitType().getPrimaryAttribute();
 					String iconKey;
-					switch (d.primaryAttribute) {
-					case UnitDetailsModel.ATTRIBUTE_AGILITY:
+					switch (primaryAttribute) {
+					case AGILITY:
 						iconKey = "InfoPanelIconHeroIconAGI";
 						break;
-					case UnitDetailsModel.ATTRIBUTE_INTELLIGENCE:
+					case INTELLIGENCE:
 						iconKey = "InfoPanelIconHeroIconINT";
 						break;
 					default:
-					case UnitDetailsModel.ATTRIBUTE_STRENGTH:
+					case STRENGTH:
 						iconKey = "InfoPanelIconHeroIconSTR";
 						break;
 					}
 					this.primaryAttributeIcon.setTexture(iconKey, this.ui.rootFrame);
 
-					this.ui.rootFrame.setText(this.strengthValue, d.strengthText);
-					this.ui.rootFrame.setText(this.agilityValue, d.agilityText);
-					this.ui.rootFrame.setText(this.intelligenceValue, d.intelligenceText);
+					this.ui.rootFrame.setText(this.strengthValue, heroData.getStrength().getDisplayText());
+					this.ui.rootFrame.setText(this.agilityValue, heroData.getAgility().getDisplayText());
+					this.ui.rootFrame.setText(this.intelligenceValue, heroData.getIntelligence().getDisplayText());
 					final String infopanelLevelClass = this.ui.rootFrame.getTemplates()
 							.getDecoratedString("INFOPANEL_LEVEL_CLASS").replace("%u", "%d"); // :(
+					final int heroLevel = heroData.getHeroLevel();
 					this.ui.simpleClassValue.setVisible(true);
 					this.ui.rootFrame.setText(this.ui.simpleClassValue,
-							String.format(Locale.ROOT, infopanelLevelClass, d.level, unitTypeName));
-					this.ui.rootFrame.setText(this.ui.simpleNameValue, d.name);
+							String.format(Locale.ROOT, infopanelLevelClass, heroLevel, unitTypeName));
+					this.ui.rootFrame.setText(this.ui.simpleNameValue, heroData.getProperName());
 					// An illusion hero shows its timed life bar in place of the experience bar.
-					this.ui.simpleHeroLevelBar.setVisible(!d.illusion);
-					this.ui.simpleHeroLevelBar.setValue(d.heroXp / (float) d.heroXpToNextLevel);
+					this.ui.simpleHeroLevelBar.setVisible(!simulationUnit.isIllusion());
+					final CGameplayConstants gameplayConstants = this.ui.war3MapViewer.simulation
+							.getGameplayConstants();
+					this.ui.simpleHeroLevelBar
+							.setValue((heroData.getXp() - gameplayConstants.getNeedHeroXPSum(heroLevel - 1))
+									/ (float) gameplayConstants.getNeedHeroXP(heroLevel));
 				}
 				else {
-					this.ui.simpleClassValue.setVisible(!d.building);
+					this.ui.simpleClassValue.setVisible(!simulationUnit.isBuilding());
 					this.ui.rootFrame.setText(this.ui.simpleNameValue, unitTypeName);
-					if (d.classText != null) {
-						this.ui.rootFrame.setText(this.ui.simpleClassValue, d.classText);
+					String classText = null;
+					for (final CUnitClassification classification : simulationUnit.getClassifications()) {
+						if (classification.getDisplayName() != null) {
+							classText = classification.getDisplayName();
+						}
+					}
+					if (classText != null) {
+						this.ui.rootFrame.setText(this.ui.simpleClassValue, classText);
 					}
 					else {
 						this.ui.rootFrame.setText(this.ui.simpleClassValue, "");
@@ -1154,20 +1272,29 @@ final class MeleeUIInfoPanel {
 
 				localArmorIcon.setVisible(!constructing);
 				if (!constructing && !hero && !this.ui.attack2Icon.isVisible()) {
-					updateRankAndFoodIcons(d);
+					updateRankAndFoodIcons(simulationUnit);
 				}
 				this.ui.simpleBuildTimeIndicator.setVisible(constructing);
 				this.ui.simpleBuildingBuildTimeIndicator.setVisible(false);
 				if (constructing) {
+					War3ID constructingTypeId = simulationUnit.getTypeId();
+					if (simulationUnit.isUpgrading()) {
+						constructingTypeId = simulationUnit.getUpgradeIdType();
+					}
+
 					this.ui.rootFrame.setText(this.ui.simpleBuildingActionLabel,
 							this.ui.rootFrame.getTemplates().getDecoratedString("CONSTRUCTING"));
 					this.ui.queueIconFrames[0].setVisible(true);
-					this.ui.queueIconFrames[0].setTexture(this.ui.commands.icon(d.queueIconPaths[0]));
-					this.ui.queueIconFrames[0].setToolTip(d.queueTips[0]);
-					this.ui.queueIconFrames[0].setUberTip(d.queueUberTips[0]);
-					if (d.workerIconPath != null) {
+					final UnitIconUI constructingUnitUI = this.ui.war3MapViewer.getAbilityDataUI()
+							.getUnitUI(constructingTypeId);
+					this.ui.queueIconFrames[0].setTexture(constructingUnitUI.getIcon());
+					this.ui.queueIconFrames[0].setToolTip(constructingUnitUI.getToolTip());
+					this.ui.queueIconFrames[0].setUberTip(constructingUnitUI.getUberTip());
+					if ((simulationUnit.getWorker() != null) && !simulationUnit.isConstructionConsumesWorker()
+							&& !simulationUnit.isConstructingPaused()) {
 						this.ui.selectWorkerInsideFrame.setVisible(true);
-						this.ui.selectWorkerInsideFrame.setTexture(this.ui.commands.icon(d.workerIconPath));
+						this.ui.selectWorkerInsideFrame.setTexture(this.ui.war3MapViewer.getAbilityDataUI()
+								.getUnitUI(simulationUnit.getWorker().getTypeId()).getIcon());
 					}
 					else {
 						this.ui.selectWorkerInsideFrame.setVisible(false);
@@ -1177,34 +1304,66 @@ final class MeleeUIInfoPanel {
 					this.ui.rootFrame.setText(this.ui.simpleBuildingActionLabel, "");
 					this.ui.selectWorkerInsideFrame.setVisible(false);
 				}
-				final boolean armorUpgradeLevelVisible = d.armorUpgradeLevel >= 0;
+				final War3ID armorUpgradeId = unitType.getUpgradeClassToType().get(CUpgradeClass.ARMOR);
+				final boolean armorUpgradeLevelVisible = armorUpgradeId != null;
 				final Texture defenseTexture = (armorUpgradeLevelVisible ? this.defenseBackdrops
-						: this.defenseBackdropsNeutral).getTexture(CDefenseType.values()[d.armorType]);
+						: this.defenseBackdropsNeutral).getTexture(simulationUnit.getDefenseType());
 				if (defenseTexture == null) {
-					throw new RuntimeException(CDefenseType.values()[d.armorType] + " can't find texture!");
+					throw new RuntimeException(simulationUnit.getDefenseType() + " can't find texture!");
 				}
 				localArmorIconBackdrop.setTexture(defenseTexture);
 
-				this.ui.rootFrame.setText(localArmorInfoPanelIconValue, d.armorText);
+				this.ui.rootFrame.setText(localArmorInfoPanelIconValue, defenseText(this.ui.rootFrame, simulationUnit));
 				localArmorInfoPanelIconLevel.setVisible(armorUpgradeLevelVisible);
 				if (armorUpgradeLevelVisible) {
-					this.ui.rootFrame.setText(localArmorInfoPanelIconLevel, Integer.toString(d.armorUpgradeLevel));
+					this.ui.rootFrame.setText(localArmorInfoPanelIconLevel,
+							Integer.toString(
+							this.ui.war3MapViewer.simulation.getPlayer(simulationUnit.getPlayerIndex())
+							.getTechtreeUnlocked(armorUpgradeId)));
 				}
 			}
 		}
-		this.ui.inventoryCover.setVisible(!d.inventoryShown);
-		this.ui.inventoryBarFrame.setVisible(d.inventoryShown);
-		if (d.inventoryShown) {
-			final boolean nineItems = this.ui.war3MapViewer.getGameData().isUseNineItemInventory();
+		CAbilityInventory inventory = simulationUnit.getInventoryData();
+		if ((inventory != null) && !inventory.isRequirementsMet(this.ui.war3MapViewer.simulation, simulationUnit)) {
+			inventory = null;
+		}
+		if ((inventory != null) && !this.ui.war3MapViewer.simulation.getGameplayConstants().isDisplayEnemyInventory()
+				&& !simulationUnit.isUnitAlly(
+						this.ui.war3MapViewer.simulation.getPlayer(this.ui.war3MapViewer.getLocalPlayerIndex()))) {
+			inventory = null;
+		}
+		boolean inventoryEnabled = simulationUnit.getPlayerIndex() == this.ui.war3MapViewer.getLocalPlayerIndex();
+		if (inventory == null) {
+			final CAbilityNeutralBuilding neutralBuildingData = simulationUnit.getNeutralBuildingData();
+			if (neutralBuildingData != null) {
+				final CUnit selectedPlayerUnit = neutralBuildingData
+						.getSelectedPlayerUnit(this.ui.war3MapViewer.getLocalPlayerIndex());
+				if (selectedPlayerUnit != null) {
+					inventory = selectedPlayerUnit.getInventoryData();
+					inventoryEnabled = false;
+				}
+			}
+		}
+		this.ui.inventoryCover.setVisible(inventory == null);
+		this.ui.inventoryBarFrame.setVisible(inventory != null);
+		this.activationReceiverPreviewCallback.setup(this.ui.war3MapViewer.simulation.getUnitData(),
+				this.ui.war3MapViewer.simulation.getUpgradeData(), this.ui.rootFrame.getTemplates());
+		if (inventory != null) {
 			int index = 0;
 			for (int i = 0; i < MeleeUI.INVENTORY_HEIGHT; i++) {
 				for (int j = 0; j < this.ui.inventoryWidth; j++) {
 					final CommandCardIcon inventoryIcon = this.ui.inventoryIcons[i][j];
-					if (d.itemTypeIds[index] != 0) {
+					final CItem item = inventory.getItemInSlot(index);
+					if (item != null) {
+						final ItemUI itemUI = this.ui.war3MapViewer.getAbilityDataUI().getItemUI(item.getTypeId());
+						final IconUI iconUI = itemUI.getIconUI();
+						final CItemType itemType = item.getItemType();
 						// TODO: below we set menu=false, this is bad, item should be based on item abil
-						final boolean activelyUsed = d.itemActive[index];
+						final boolean activelyUsed = item.isActivelyUsed() && inventoryEnabled;
+						final boolean pawnable = item.isPawnable();
+						final String uberTip = iconUI.getUberTip();
 						this.recycleStringBuilder.setLength(0);
-						if (d.itemPawnable[index]) {
+						if (pawnable) {
 							this.recycleStringBuilder.append(
 									MeleeUICommands.touchItemHint(this.ui.rootFrame,
 									this.ui.rootFrame.getTemplates().getDecoratedString("ITEM_PAWN_TOOLTIP")));
@@ -1216,18 +1375,25 @@ final class MeleeUIInfoPanel {
 									this.ui.rootFrame.getTemplates().getDecoratedString("ITEM_USE_TOOLTIP")));
 							this.recycleStringBuilder.append("|n");
 						}
-						this.recycleStringBuilder.append(d.itemUberTips[index]);
+						inventory.checkCanUse(this.ui.war3MapViewer.simulation,
+								this.ui.selectedUnit.getSimulationUnit(), this.ui.localPlayer.getId(),
+								OrderIds.itemUseFirst(this.ui.war3MapViewer.getGameData().isUseNineItemInventory()) + index, false, this.activationReceiverPreviewCallback.reset());
+						this.recycleStringBuilder.append(uberTip);
 						inventoryIcon.setCommandButtonData(
-								d.inventoryEnabled ? this.ui.commands.icon(d.itemIconPaths[index])
-										: this.ui.commands.iconDisabled(d.itemIconPaths[index]),
-								0, activelyUsed ? OrderIds.itemUseFirst(nineItems) + index : 0, index + 1,
-								activelyUsed, false, false, d.itemNames[index], this.recycleStringBuilder.toString(),
-								'\0', d.itemPawnGold[index], d.itemPawnLumber[index], 0, 0, false,
-								d.itemCooldown[index], d.itemCooldownMax[index],
-								d.itemCharges[index] > 0 ? d.itemCharges[index] : -1);
+								inventoryEnabled ? iconUI.getIcon() : iconUI.getIconDisabled(), 0,
+								activelyUsed ? OrderIds.itemUseFirst(this.ui.war3MapViewer.getGameData().isUseNineItemInventory()) + index : 0, index + 1, activelyUsed, false, false,
+								itemUI.getName(), this.recycleStringBuilder.toString(), '\0',
+								this.ui.war3MapViewer.simulation.getGameplayConstants()
+										.getPawnItemValue(itemType.getGoldCost()),
+								this.ui.war3MapViewer.simulation.getGameplayConstants()
+										.getPawnItemValue(itemType.getLumberCost()),
+								0, 0, false,
+								this.activationReceiverPreviewCallback.getCooldownRemaining(),
+								this.activationReceiverPreviewCallback.getCooldownMax(),
+								item.getCharges() > 0 ? item.getCharges() : -1);
 					}
 					else {
-						if (index >= d.inventoryCapacity) {
+						if (index >= inventory.getItemCapacity()) {
 							inventoryIcon.setCommandButtonData(this.ui.consoleInventoryNoCapacityTexture, 0, 0, 0,
 									false, false, false, null, null, '\0', 0, 0, 0, 0, false, 0, 0, -1);
 						}
@@ -1253,14 +1419,15 @@ final class MeleeUIInfoPanel {
 		this.smashBuffStatusBar.setVisible(false);
 	}
 
-	/** The "Status:" label is drawn in front of the buff icons only. */
-	void showBuffStatus() {
-		this.smashBuffStatusBar.setVisible(this.buffStatusAllowed);
-	}
-
-	/** The buff bar is shown from the frame by {@link MeleeUICommands#showBuffs}; nothing calls the listener now. */
 	public void buff(final Texture icon, final int level, final String tip, final String uberTip,
 			final boolean positive, final boolean leveled) {
+		if ((this.ui.selectedUnit == null) || !this.ui.selectedUnit.getSimulationUnit().isBuilding()) {
+			if (this.ui.currentBuffBarIconIndex < this.ui.buffBarIcons.length) {
+				this.ui.buffBarIcons[this.ui.currentBuffBarIconIndex++].set(icon, tip, uberTip, positive, leveled,
+						level);
+				this.smashBuffStatusBar.setVisible(this.buffStatusAllowed);
+			}
+		}
 	}
 
 	public void timedLifeBar(final int level, final String toolTip, final float durationRemaining,
@@ -1268,17 +1435,13 @@ final class MeleeUIInfoPanel {
 		this.ui.simpleProgressIndicatorDurationRemaining = durationRemaining;
 		this.ui.simpleProgressIndicatorDurationMax = durationMax;
 		this.ui.simpleProgressIndicator.setVisible(true);
-		this.ui.simpleProgressIndicator.setValue(TimedLifeBar.fraction(durationRemaining, durationMax));
+		this.ui.simpleProgressIndicator.setValue(durationRemaining / durationMax);
 		this.ui.simpleClassValue.setVisible(true);
 		this.ui.rootFrame.setText(this.ui.simpleClassValue, toolTip);
 	}
 
 	/** The unit portrait's place in the console, in interface coordinates. */
 	Rectangle portraitBounds(final Rectangle out) {
-		final Rectangle arena = this.ui.arenaHudPortraitBounds(out);
-		if (arena != null) {
-			return arena;
-		}
 		final Rectangle moved = this.ui.originFrames.scriptPortraitBounds();
 		return moved != null ? out.set(moved) : defaultPortraitBounds(out);
 	}
@@ -1293,7 +1456,9 @@ final class MeleeUIInfoPanel {
 	}
 
 	public void positionPortrait() {
-		if (this.ui.cinematicPanel.isVisible() && !(this.ui.cinematics.isInterfaceFading() && this.ui.userUIEnabled)) {
+		// The mobile controls hide the console, and its portrait with it.
+		if ((this.ui.cinematicPanel.isVisible() && !(this.ui.cinematics.isInterfaceFading() && this.ui.userUIEnabled))
+				|| this.ui.mobileConsoleHidden) {
 			this.ui.portrait.portraitScene.show = false;
 			// A hidden scene still clears its viewport, which no letterbox covers in Reforged cinematics.
 			this.ui.portrait.portraitScene.camera.viewport(this.ui.tempRect.set(0, 0, 0, 0));
@@ -1357,41 +1522,36 @@ final class MeleeUIInfoPanel {
 		}
 	}
 
-	/** The state of the selected unit in the frame, null when the frame has none for it yet. */
-	private UnitDetailsModel selectedDetails() {
-		if (this.ui.selectedUnit == null) {
-			return null;
-		}
-		final UiFrameState state = this.ui.commands.frameState(true);
-		final UnitDetailsModel d = state.active;
-		return (state.activeUnit == 0) || (d.unitHandle != state.activeUnit)
-				|| (state.activeUnit != this.ui.selectedUnit.getSimulationUnit().getHandleId()) ? null : d;
-	}
-
 	public void lifeChanged() {
-		final UnitDetailsModel d = selectedDetails();
-		if (d == null) {
+		if (this.ui.selectedUnit == null) {
 			return;
 		}
-		if (d.dead) {
+		if (this.ui.selectedUnit.getSimulationUnit().isDead()) {
 			this.ui.runSimulationDriven(this::removeSubGroupHighlightSelectedUnitFromSelection);
 		}
 		else {
-			final float lifeRatioRemaining = d.hp / d.maxHp;
+			final float lifeRatioRemaining = this.ui.selectedUnit.getSimulationUnit().getLife()
+					/ this.ui.selectedUnit.getSimulationUnit().getMaxLife();
 			this.ui.rootFrame.setText(this.ui.unitLifeText,
-					FastNumberFormat.formatWholeNumber(d.hp) + " / " + FastNumberFormat.formatWholeNumber(d.maxHp));
+					FastNumberFormat.formatWholeNumber(
+					this.ui.selectedUnit.getSimulationUnit()
+					.getLife()) + " / " + FastNumberFormat.formatWholeNumber(
+					this.ui.selectedUnit.getSimulationUnit().getMaxLife()));
 			this.ui.unitLifeText.setColor(new Color(Math.min(1.0f, 2.0f - (lifeRatioRemaining * 2)),
 					Math.min(1.0f, lifeRatioRemaining * 2), 0, 1.0f));
 		}
 	}
 
 	public void hideStateChanged() {
-		final UnitDetailsModel d = selectedDetails();
-		if (d == null) {
+		if (this.ui.selectedUnit == null) {
 			return;
 		}
-		if (d.hidden || !d.visibleToLocal) {
-			if (d.paused || !d.controlShared) {
+		if (this.ui.selectedUnit.getSimulationUnit().isHidden() || !this.ui.selectedUnit.getSimulationUnit()
+				.isVisible(this.ui.war3MapViewer.simulation, this.ui.war3MapViewer.getLocalPlayerIndex())) {
+			if (this.ui.selectedUnit.getSimulationUnit().isPaused()
+					|| !this.ui.war3MapViewer.simulation.getPlayer(
+					this.ui.selectedUnit.getSimulationUnit().getPlayerIndex()).hasAlliance(this.ui.localPlayer.getId(),
+					CAllianceType.SHARED_CONTROL)) {
 				// use "not controllable or paused" as a proxy for whether to unselect a hidden
 				// unit. this tries to mimic the behavior on War3 that workers inside buildings,
 				// and units with 0 vision radius who walk into the fog of war, remain selected
@@ -1422,13 +1582,14 @@ final class MeleeUIInfoPanel {
 	}
 
 	public void manaChanged() {
-		final UnitDetailsModel d = selectedDetails();
-		if (d == null) {
+		if (this.ui.selectedUnit == null) {
 			return;
 		}
-		if (d.maxManaInt > 0) {
+		final int maximumMana = this.ui.selectedUnit.getSimulationUnit().getMaximumMana();
+		if (maximumMana > 0) {
 			this.ui.rootFrame.setText(this.ui.unitManaText,
-					FastNumberFormat.formatWholeNumber(d.mana) + " / " + d.maxManaInt);
+					FastNumberFormat.formatWholeNumber(this.ui.selectedUnit.getSimulationUnit().getMana()) + " / "
+							+ maximumMana);
 		}
 		else {
 			this.ui.rootFrame.setText(this.ui.unitManaText, "");
@@ -1436,37 +1597,70 @@ final class MeleeUIInfoPanel {
 	}
 
 	public void queueIconClicked(final int index) {
-		final UnitDetailsModel d = selectedDetails();
-		if (d == null) {
-			return;
-		}
-		if (d.constructing) {
+		final CUnit simulationUnit = this.ui.selectedUnit.getSimulationUnit();
+		if (simulationUnit.isConstructingOrUpgrading()) {
 			switch (index) {
-			case 0: {
-				final CommandCardModel card = this.ui.commands.frameState(false).commandCard;
-				for (int i = 0; i < card.buttonCount; i++) {
-					final CommandButtonModel button = card.buttons[i];
-					if ((button.id == OrderIds.cancel) && button.enabled && (button.abilityHandleId != 0)) {
-						this.ui.unitOrderListener.issueImmediateOrder(d.unitHandle, button.abilityHandleId,
-								OrderIds.cancel, false);
+			case 0:
+				for (final CAbility ability : simulationUnit.getAbilities()) {
+					ability.checkCanUse(this.ui.war3MapViewer.simulation, simulationUnit, this.ui.localPlayer.getId(),
+							OrderIds.cancel, false, BooleanAbilityActivationReceiver.INSTANCE.reset());
+					if (BooleanAbilityActivationReceiver.INSTANCE.isOk()) {
+
+						final BooleanAbilityTargetCheckReceiver<Void> targetCheckReceiver = BooleanAbilityTargetCheckReceiver
+								.<Void>getInstance().reset();
+						ability.checkCanTargetNoTarget(this.ui.war3MapViewer.simulation, simulationUnit,
+								this.ui.localPlayer.getId(), OrderIds.cancel, false, targetCheckReceiver);
+						if (targetCheckReceiver.isTargetable()) {
+							this.ui.unitOrderListener.issueImmediateOrder(simulationUnit.getHandleId(),
+									ability.getHandleId(), OrderIds.cancel, false);
+						}
 					}
 				}
 				break;
-			}
-			case 1: {
-				final RenderUnit worker = this.ui.commands.renderUnitOf(d.workerHandle);
-				if (worker != null) {
-					final List<RenderWidget> unitList = Arrays.asList(worker);
-					this.ui.war3MapViewer.doSelectUnit(unitList);
-					this.ui.input.selectWidgets(unitList);
-				}
+			case 1: final List<RenderWidget> unitList = Arrays.asList(
+					this.ui.war3MapViewer.getRenderPeer(this.ui.selectedUnit.getSimulationUnit().getWorker()));
+				this.ui.war3MapViewer.doSelectUnit(unitList);
+				this.ui.input.selectWidgets(unitList);
 				break;
-			}
 			}
 		}
 		else {
-			this.ui.unitOrderListener.unitCancelTrainingItem(d.unitHandle, index);
+			this.ui.unitOrderListener.unitCancelTrainingItem(simulationUnit.getHandleId(), index);
 		}
+	}
+
+	/**
+	 * Whole bonuses show without a fraction and fractions use a dot whatever the system language is, as in the
+	 * original game.
+	 */
+	/** The damage range of the attack with its temporary bonus, as the panel and the attack's tool tip show it. */
+	static String damageText(final CUnitAttack attack) {
+		final String damage = attack.getMinDamageDisplay() + " - " + attack.getMaxDamageDisplay();
+		final int bonus = attack.getTotalTemporaryDamageBonus();
+		if (bonus == 0) {
+			return damage;
+		}
+		return damage + (bonus > 0 ? "|cFF00FF00 +" : "|cFFFF0000 ") + bonus;
+	}
+
+	/** The armor with its temporary bonus, as the panel and the armor's tool tip show it. */
+	static String defenseText(final GameUI rootFrame, final CUnit unit) {
+		if (unit.isInvulnerable()) {
+			return rootFrame.getTemplates().getDecoratedString("INVULNERABLE");
+		}
+		final String defense = Integer.toString(unit.getCurrentDefenseDisplay());
+		final float bonus = unit.getTotalTemporaryDefenseBonus();
+		if (bonus == 0) {
+			return defense;
+		}
+		return defense + (bonus > 0 ? "|cFF00FF00 +" : "|cFFFF0000 ") + formatBonus(bonus);
+	}
+
+	private static String formatBonus(final float bonus) {
+		if (bonus == Math.round(bonus)) {
+			return Integer.toString(Math.round(bonus));
+		}
+		return String.format(Locale.ROOT, "%.1f", bonus);
 	}
 
 	private final class ClickablePortrait extends AbstractClickableActionFrame implements ClickableFrame {

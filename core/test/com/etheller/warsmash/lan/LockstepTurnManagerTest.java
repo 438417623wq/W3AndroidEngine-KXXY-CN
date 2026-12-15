@@ -63,6 +63,8 @@ class LockstepTurnManagerTest {
 		boolean catching;
 		int catchTotal;
 		int received = -1;
+		long receivedSteps;
+		final List<Integer> appliedCommands = new ArrayList<Integer>();
 		int caughtUpCalls;
 		int tickAtCaughtUp = -1;
 		java.util.function.IntSupplier tickSource = () -> -1;
@@ -83,19 +85,20 @@ class LockstepTurnManagerTest {
 		}
 
 		@Override
+		public long receivedSteps() {
+			return this.receivedSteps;
+		}
+
+		@Override
+		public void commandApplied(final int slot, final int seq) {
+			this.appliedCommands.add(seq);
+		}
+
+		@Override
 		public void caughtUp() {
 			this.caughtUpCalls++;
 			this.tickAtCaughtUp = this.tickSource.getAsInt();
 			this.catching = false;
-		}
-
-		@Override
-		public int queuedSteps() {
-			int steps = 0;
-			for (final TurnData t : this.queue) {
-				steps += t.steps;
-			}
-			return steps;
 		}
 	}
 
@@ -195,6 +198,122 @@ class LockstepTurnManagerTest {
 		assertEquals(0, frame());
 		assertEquals(0, this.game.tick);
 		assertTrue(this.manager.getLatestCompletedTurn() < this.game.tick);
+	}
+
+	@Test
+	void liveBacklogDrainsWithoutReconnectAndPreservesEveryCommandAndChecksum() {
+		for (int n = 0; n < 10; n++) {
+			this.turns.queue.add(turn(n, 2, new CmdEntry(0, n + 1, move(n, n))));
+		}
+		this.turns.receivedSteps = 20;
+		this.turns.received = 9;
+		int frames = 0;
+		while (this.manager.liveCatchUpSteps() > 0 && frames++ < 20) {
+			final int steps = this.manager.liveCatchUpSteps();
+			for (int i = 0; i < steps; i++) {
+				assertTrue(this.manager.getLatestCompletedTurn() >= this.game.tick);
+				this.manager.turnCompleted(++this.game.tick);
+			}
+		}
+		assertEquals(18, this.game.tick, "backlog drains to 100 ms without reconnecting");
+		assertFalse(this.turns.catching);
+		assertEquals(0, this.turns.caughtUpCalls, "live pacing does not change rejoin state");
+		assertEquals(2, frame());
+		assertEquals(Arrays.asList(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), this.turns.appliedCommands);
+		assertEquals(Arrays.asList(0, 1, 2, 3, 4, 5, 6, 7, 8, 9), this.turns.processed);
+		assertEquals(5, this.turns.checksums.size());
+		for (int tick = 4; tick <= 20; tick += 4) {
+			assertEquals(1000 + tick, this.turns.checksums.get(tick));
+		}
+	}
+
+	@Test
+	void livePacingHasHysteresisAndNeverAuthorizesUnreceivedSteps() {
+		this.turns.receivedSteps = 5;
+		assertEquals(0, this.manager.liveCatchUpSteps());
+		this.turns.receivedSteps = 6;
+		assertEquals(2, this.manager.liveCatchUpSteps());
+		assertEquals(0, frame(), "pacing request alone cannot advance simulation");
+		this.game.tick = 3;
+		assertEquals(1, this.manager.liveCatchUpSteps());
+		this.game.tick = 4;
+		assertEquals(0, this.manager.liveCatchUpSteps());
+		this.turns.receivedSteps = 9;
+		assertEquals(0, this.manager.liveCatchUpSteps(), "small normal buffers must not oscillate into catch up");
+	}
+
+	@Test
+	void bothTurnCadencesRecoverDuringContinuousPlayWithoutPausingTheOtherPlayer() {
+		for (final int turnSteps : new int[] { 1, 2 }) {
+			final FakeTurns fastTurns = new FakeTurns();
+			final FakeTurns slowTurns = new FakeTurns();
+			final FakeGame fastGame = new FakeGame();
+			final FakeGame slowGame = new FakeGame();
+			final LockstepTurnManager fast = new LockstepTurnManager(fastTurns, fastGame, INTERVAL);
+			final LockstepTurnManager slow = new LockstepTurnManager(slowTurns, slowGame, INTERVAL);
+			int n = 0;
+			for (int frame = 0; frame < 600; frame++) {
+				if (frame % (3 * turnSteps) == 0) {
+					final TurnData t = turn(n, turnSteps, new CmdEntry(0, n + 1, move(n, n)));
+					fastTurns.queue.add(t);
+					slowTurns.queue.add(t);
+					fastTurns.receivedSteps += turnSteps;
+					slowTurns.receivedSteps += turnSteps;
+					n++;
+				}
+				// A half-second render stall, followed later by the other player going into the background.
+				if (frame < 300 || frame >= 330) {
+					paceFrame(fast, fastGame, frame % 3 == 0);
+				}
+				if (frame >= 30) {
+					paceFrame(slow, slowGame, frame % 3 == 0);
+				}
+				if (frame == 60) {
+					// A newly arrived batch can add turnSteps steps just before this frame's normal step.
+					assertTrue(slowTurns.receivedSteps - slowGame.tick <= 2 + turnSteps - 1,
+							"recovers before the peer pauses, allowing the current batch");
+				}
+				if (frame == 360) {
+					assertTrue(fastTurns.receivedSteps - fastGame.tick <= 2 + turnSteps - 1,
+							"returning peer also recovers, allowing the current batch");
+				}
+			}
+			while (fast.getLatestCompletedTurn() >= fastGame.tick) {
+				fast.turnCompleted(++fastGame.tick);
+			}
+			while (slow.getLatestCompletedTurn() >= slowGame.tick) {
+				slow.turnCompleted(++slowGame.tick);
+			}
+			assertEquals(fastGame.tick, slowGame.tick);
+			assertEquals(n, slowTurns.appliedCommands.size());
+			assertEquals(fastTurns.appliedCommands, slowTurns.appliedCommands);
+			assertArrayEquals(fastGame.players.get(0).take(), slowGame.players.get(0).take());
+			assertEquals(fastTurns.processed, slowTurns.processed);
+			assertEquals(fastTurns.checksums, slowTurns.checksums);
+		}
+	}
+
+	private static void paceFrame(final LockstepTurnManager manager, final FakeGame game, final boolean normalStep) {
+		final int count = (normalStep ? 1 : 0) + manager.liveCatchUpSteps();
+		for (int i = 0; i < count && manager.getLatestCompletedTurn() >= game.tick; i++) {
+			manager.turnCompleted(++game.tick);
+		}
+	}
+
+	@Test
+	void livePacingDoesNotAcceleratePauseTurnsOrRejoinOrEndedGames() {
+		this.turns.received = 10000;
+		assertEquals(0, this.manager.liveCatchUpSteps(), "zero-step turns add no simulation backlog");
+		this.turns.receivedSteps = 20;
+		this.game.paused = true;
+		assertEquals(0, this.manager.liveCatchUpSteps());
+		this.game.paused = false;
+		this.turns.catching = true;
+		assertEquals(0, this.manager.liveCatchUpSteps());
+		this.turns.catching = false;
+		assertEquals(2, this.manager.liveCatchUpSteps());
+		this.game.ended = true;
+		assertEquals(0, this.manager.liveCatchUpSteps());
 	}
 
 	@Test
@@ -459,193 +578,5 @@ class LockstepTurnManagerTest {
 		}
 		this.manager.whilePaused();
 		assertEquals(64, this.manager.turnsApplied());
-	}
-
-	@Test
-	void theBacklogIsTheReleasedStepsNotYetPlayedWithoutPauseTurns() {
-		this.turns.queue.add(turn(0, 2));
-		this.turns.queue.add(turn(1, 0));
-		this.turns.queue.add(turn(2, 2));
-		assertEquals(4, this.manager.backlogSteps());
-		this.manager.getLatestCompletedTurn();
-		assertEquals(4, this.manager.backlogSteps(), "a turn taken but not played is still behind");
-		this.game.tick++;
-		this.manager.turnCompleted(this.game.tick);
-		assertEquals(3, this.manager.backlogSteps());
-		frame();
-		assertEquals(0, this.manager.backlogSteps());
-	}
-
-	@Test
-	void extraStepsStartAboveSixAndStopAtTwo() {
-		for (int n = 0; n < 3; n++) {
-			this.turns.queue.add(turn(n, 2));
-		}
-		assertEquals(0, this.manager.extraSteps(), "six steps behind is ordinary jitter");
-		this.turns.queue.add(turn(3, 2));
-		assertEquals(LockstepTurnManager.MAX_EXTRA_STEPS_PER_FRAME, this.manager.extraSteps());
-		assertTrue(this.manager.isBehind());
-		for (int i = 0; i < 4; i++) {
-			step();
-		}
-		assertEquals(4, this.manager.backlogSteps());
-		assertEquals(2, this.manager.extraSteps(), "still behind below the start");
-		step();
-		assertEquals(1, this.manager.extraSteps());
-		step();
-		assertEquals(0, this.manager.extraSteps());
-		assertFalse(this.manager.isBehind());
-	}
-
-	@Test
-	void aPausedGameMakesNoExtraSteps() {
-		for (int n = 0; n < 8; n++) {
-			this.turns.queue.add(turn(n, 2));
-		}
-		this.game.paused = true;
-		assertEquals(0, this.manager.extraSteps());
-		this.game.paused = false;
-		assertEquals(LockstepTurnManager.MAX_EXTRA_STEPS_PER_FRAME, this.manager.extraSteps());
-	}
-
-	@Test
-	void aRejoinerPlayingTheGameThroughHasNoBacklog() {
-		this.turns.catching = true;
-		for (int n = 0; n < 8; n++) {
-			this.turns.queue.add(turn(n, 2));
-		}
-		assertEquals(0, this.manager.backlogSteps());
-		assertEquals(0, this.manager.extraSteps());
-	}
-
-	/** One step, as the viewer makes it when the manager allows it; false when it does not. */
-	private boolean step() {
-		if (this.manager.getLatestCompletedTurn() < this.game.tick) {
-			return false;
-		}
-		this.game.tick++;
-		this.manager.turnCompleted(this.game.tick);
-		return true;
-	}
-
-	/**
-	 * A game drawn at 60 frames a second against a host that releases a two step turn every 100 ms: the frame time
-	 * gives a step every third frame, as the viewer's time accumulator does, then the extra steps follow.
-	 *
-	 * @return the backlog after each frame
-	 */
-	private int[] play(final int frames, final int startTurn, final boolean extra, final List<String> log) {
-		final int[] backlog = new int[frames];
-		int nextTurn = startTurn;
-		for (int f = 0; f < frames; f++) {
-			if ((f % 6) == 0) {
-				this.turns.queue.add(turn(nextTurn, 2, new CmdEntry(nextTurn & 1, nextTurn, move(nextTurn, f))));
-				nextTurn++;
-			}
-			if ((f % 3) == 0) {
-				step();
-				drain(log);
-			}
-			final int more = this.manager.extraSteps();
-			if (extra) {
-				for (int i = 0; (i < more) && step(); i++) {
-					drain(log);
-				}
-			}
-			backlog[f] = this.manager.backlogSteps();
-		}
-		return backlog;
-	}
-
-	/** Notes the commands applied before the step just made, with the step, in the order they were applied. */
-	private void drain(final List<String> log) {
-		for (int slot = 0; slot < 2; slot++) {
-			final CPlayerCommandCodec.Encoder encoder = this.game.players.get(slot);
-			if (encoder != null) {
-				final byte[] bytes = encoder.take();
-				if (bytes.length > 0) {
-					log.add(this.game.tick + ":" + slot + ":" + Arrays.toString(bytes));
-				}
-			}
-		}
-	}
-
-	@Test
-	void aGameThatFellBehindDrainsItsBacklogWithinAFewFrames() {
-		for (int n = 0; n < 10; n++) {
-			this.turns.queue.add(turn(n, 2));
-		}
-		assertEquals(20, this.manager.backlogSteps(), "a stand-still of a second left ten turns waiting");
-		final int[] backlog = play(240, 10, true, new ArrayList<String>());
-		int drainedAt = -1;
-		for (int f = 0; f < backlog.length; f++) {
-			if (backlog[f] <= LockstepTurnManager.CATCH_UP_UNTIL_STEPS) {
-				drainedAt = f;
-				break;
-			}
-		}
-		assertTrue(drainedAt >= 0 && drainedAt <= 12, "drained at frame " + drainedAt);
-		for (int f = 60; f < backlog.length; f++) {
-			assertTrue(backlog[f] <= LockstepTurnManager.CATCH_UP_ABOVE_STEPS,
-					"backlog " + backlog[f] + " at frame " + f);
-		}
-		assertFalse(this.manager.isBehind());
-	}
-
-	@Test
-	void withoutExtraStepsTheBacklogNeverDrains() {
-		for (int n = 0; n < 10; n++) {
-			this.turns.queue.add(turn(n, 2));
-		}
-		final int[] backlog = play(240, 10, false, new ArrayList<String>());
-		for (int f = 0; f < backlog.length; f++) {
-			assertTrue(backlog[f] >= 18, "backlog " + backlog[f] + " at frame " + f);
-		}
-	}
-
-	@Test
-	void extraStepsChangeNeitherTheCommandsNorTheChecksums() {
-		final List<String> paced = new ArrayList<String>();
-		for (int n = 0; n < 10; n++) {
-			this.turns.queue.add(turn(n, 2, new CmdEntry(n & 1, n, move(n, -n))));
-		}
-		play(300, 10, true, paced);
-		final int pacedTick = this.game.tick;
-		final Map<Integer, Integer> pacedSums = new HashMap<Integer, Integer>(this.turns.checksums);
-		final List<Integer> pacedAcks = new ArrayList<Integer>(this.turns.processed);
-
-		final FakeTurns otherTurns = new FakeTurns();
-		final FakeGame otherGame = new FakeGame();
-		final LockstepTurnManager other = new LockstepTurnManager(otherTurns, otherGame, INTERVAL);
-		final List<String> plain = new ArrayList<String>();
-		for (int n = 0; n < 10; n++) {
-			otherTurns.queue.add(turn(n, 2, new CmdEntry(n & 1, n, move(n, -n))));
-		}
-		// the same turns, every step at the frame pace only
-		int nextTurn = 10;
-		for (int f = 0; f < 300; f++) {
-			if ((f % 6) == 0) {
-				otherTurns.queue.add(turn(nextTurn, 2, new CmdEntry(nextTurn & 1, nextTurn, move(nextTurn, f))));
-				nextTurn++;
-			}
-		}
-		while (other.getLatestCompletedTurn() >= otherGame.tick && otherGame.tick < pacedTick) {
-			otherGame.tick++;
-			other.turnCompleted(otherGame.tick);
-			for (int slot = 0; slot < 2; slot++) {
-				final CPlayerCommandCodec.Encoder encoder = otherGame.players.get(slot);
-				if (encoder != null) {
-					final byte[] bytes = encoder.take();
-					if (bytes.length > 0) {
-						plain.add(otherGame.tick + ":" + slot + ":" + Arrays.toString(bytes));
-					}
-				}
-			}
-		}
-		assertEquals(pacedTick, otherGame.tick);
-		assertEquals(plain, paced);
-		assertEquals(otherTurns.checksums, pacedSums);
-		assertEquals(otherTurns.processed, pacedAcks);
-		assertTrue(paced.size() > 40);
 	}
 }

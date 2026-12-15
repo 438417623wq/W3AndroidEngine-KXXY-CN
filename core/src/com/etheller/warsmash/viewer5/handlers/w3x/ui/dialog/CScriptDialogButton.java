@@ -70,20 +70,18 @@ public class CScriptDialogButton extends AllocatedHandle {
 		this.buttonFrame.setOnClick(onPress);
 	}
 
-	/**
-	 * The button's click, applied on every machine of the game as the clicking player's command: the map's triggers run
-	 * on all of them, while what the click does to the screen and the game (closing the dialog, leaving through a quit
-	 * button) is for the machine of the player who clicked.
-	 */
-	public void click(final CScriptDialog dialog, final CPlayerJass clickingPlayer, final boolean clickedHere) {
+	public void click(final CScriptDialog dialog, final CPlayerJass player) {
+		click(dialog, player, true);
+	}
+
+	public void click(final CScriptDialog dialog, final CPlayerJass player, final boolean localPlayer) {
 		for (final Trigger trigger : EventLists.firing(this.eventTriggers)) {
 			final CommonTriggerExecutionScope scope = CommonTriggerExecutionScope
-					.triggerDialogScope(JassGameEventsWar3.EVENT_DIALOG_BUTTON_CLICK, trigger, dialog, this,
-							clickingPlayer);
+					.triggerDialogScope(JassGameEventsWar3.EVENT_DIALOG_BUTTON_CLICK, trigger, player, dialog, this);
 			dialog.getGlobalScope().queueTrigger(null, null, trigger, scope, scope);
 		}
-		dialog.onButtonClick(this, clickingPlayer, clickedHere);
-		if (clickedHere && (this.afterClick != null)) {
+		dialog.onButtonClick(this, player, localPlayer);
+		if (localPlayer && (this.afterClick != null)) {
 			this.afterClick.run();
 		}
 	}

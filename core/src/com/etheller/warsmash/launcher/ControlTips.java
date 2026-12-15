@@ -14,6 +14,10 @@ public final class ControlTips {
 		{ "options_tip_shift", "options_tip_shift_line" }, { "options_tip_two", "options_tip_two_line" },
 		{ "options_tip_pinch", "options_tip_pinch_line" }, { "options_tip_minimap", "options_tip_minimap_line" },
 		{ "options_tip_skip", "options_tip_skip_line" } };
+	private static final String[][] RTS = { { "options_tip_rts_pan", "options_tip_rts_pan_line" },
+		{ "options_tip_rts_hold", "options_tip_rts_hold_line" }, { "options_tip_tap", "options_tip_tap_line" },
+		{ "options_tip_rts_keys", "options_tip_rts_keys_line" }, { "options_tip_two", "options_tip_two_line" },
+		{ "options_tip_pinch", "options_tip_pinch_line" }, { "options_tip_minimap", "options_tip_minimap_line" } };
 
 	/** The hold times a selection box may be set to, in milliseconds: a slider steps through these only. */
 	public static int[] boxHoldSteps() {
@@ -42,6 +46,21 @@ public final class ControlTips {
 	 */
 	public static String tip(final ControlScheme scheme, final TouchLayout layout,
 			final Function<String, String> strings) {
+		// The fork's own schemes say what they do in their own words; the layouts only describe the touch scheme.
+		if (scheme.isRpgLike()) {
+			return strings.apply("options_rpg_note");
+		}
+		if (scheme == ControlScheme.AUTO_LR) {
+			return strings.apply("options_auto_lr_note");
+		}
+		if (scheme == ControlScheme.RTS) {
+			final StringBuilder rts = new StringBuilder(strings.apply("options_rts_note"));
+			for (final String[] line : RTS) {
+				final String gesture = line[0] != null ? line[0] : "options_style_hold";
+				rts.append('\n').append(strings.apply(gesture)).append(" – ").append(strings.apply(line[1]));
+			}
+			return rts.toString();
+		}
 		final boolean mouse = scheme == ControlScheme.MOUSE_KEYBOARD;
 		final StringBuilder tip = new StringBuilder(strings.apply(mouse ? "options_mouse_note" : "options_touch_note"));
 		final boolean tapOrders = !mouse && layout.tapOrders();

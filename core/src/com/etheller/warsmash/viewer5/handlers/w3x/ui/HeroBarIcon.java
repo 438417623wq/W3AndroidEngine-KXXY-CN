@@ -11,7 +11,8 @@ import com.etheller.warsmash.parsers.fdf.frames.SingleStringFrame;
 import com.etheller.warsmash.parsers.fdf.frames.SpriteFrame;
 import com.etheller.warsmash.parsers.fdf.frames.TextureFrame;
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
-import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ui.UnitDetailsModel;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.hero.CAbilityHero;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.command.MultiSelectionIconListener;
 
 /**
@@ -23,7 +24,7 @@ final class HeroBarIcon extends MultiSelectionIcon {
 	private SingleStringFrame pointsText;
 	private SpriteFrame pointsGlow;
 	private int shownPoints = -1;
-	private int tipHeroHandle;
+	private CUnit tipHero;
 	private int tipLevel;
 
 	HeroBarIcon(final String name, final UIFrame parent, final MultiSelectionIconListener clickListener,
@@ -70,14 +71,15 @@ final class HeroBarIcon extends MultiSelectionIcon {
 	}
 
 	/** The tool tip: the hero's name with its key, the level in gray below. */
-	void setHero(final int index, final UnitDetailsModel hero, final FrameTemplateEnvironment strings) {
-		final int level = hero.level;
-		if ((hero.unitHandle == this.tipHeroHandle) && (level == this.tipLevel)) {
+	void setHero(final int index, final CUnit hero, final FrameTemplateEnvironment strings) {
+		final CAbilityHero heroData = hero.getHeroData();
+		final int level = heroData.getHeroLevel();
+		if ((hero == this.tipHero) && (level == this.tipLevel)) {
 			return;
 		}
-		this.tipHeroHandle = hero.unitHandle;
+		this.tipHero = hero;
 		this.tipLevel = level;
-		String name = hero.name;
+		String name = heroData.getProperName();
 		if (index < MeleeUIControlGroups.HERO_HOTKEYS) {
 			name += " (|cfffed312F" + (index + 1) + "|r)";
 		}
@@ -91,25 +93,6 @@ final class HeroBarIcon extends MultiSelectionIcon {
 		super.setVisible(visible);
 		if (!visible && (this.pointsGlow != null) && this.pointsGlow.isVisible()) {
 			this.pointsGlow.setVisible(false);
-		}
-	}
-
-	/** Hero bar buttons rest at their full size, unlike the shrunk unfocused icons of a selection. */
-	@Override
-	protected float restRatio() {
-		return 1f;
-	}
-
-	/** The bars keep the width and height ratios of the bar layout, so a pressed button returns to it exactly. */
-	@Override
-	protected void innerSetDimensions(final float newWidth, final float newHeight) {
-		getIconFrame().setWidth(newWidth);
-		getIconFrame().setHeight(newHeight);
-		if (getHpBarFrame() != null) {
-			getHpBarFrame().setWidth(newWidth);
-			getHpBarFrame().setHeight(newHeight * HP_BAR_HEIGHT_RATIO);
-			getManaBarFrame().setWidth(newWidth);
-			getManaBarFrame().setHeight(newHeight * HP_BAR_HEIGHT_RATIO);
 		}
 	}
 

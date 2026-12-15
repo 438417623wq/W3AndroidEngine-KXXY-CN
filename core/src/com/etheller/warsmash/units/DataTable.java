@@ -204,7 +204,8 @@ public class DataTable implements ObjectData {
 			}
 		}
 		final String text = content.toString();
-		if (hasRowsStartingAfterTheKey(text)) {
+		if (hasRowsStartingAfterTheKey(text)
+				|| java.util.regex.Pattern.compile("(?m)^F;(?:[^\\r\\n]*;)?[XY][0-9]+(?:;|\\r?$)").matcher(text).find()) {
 			readSLKCells(text);
 			return;
 		}
@@ -233,6 +234,12 @@ public class DataTable implements ObjectData {
 			rowCount = Integer.parseInt(input.substring(yIndex, input.lastIndexOf(";")));
 			colCount = Integer.parseInt(input.substring(xIndex, yIndex - 2));
 			flipMode = true;
+		}
+		// Optimizers also emit key-only tables, where following rows omit X entirely.
+		// The legacy reader assumes a second header cell and mistakes the next row's Y for a column.
+		if (colCount == 1) {
+			readSLKCells(text);
+			return;
 		}
 		int rowStartCount = 0;
 		String[] dataNames = new String[colCount];
@@ -352,6 +359,10 @@ public class DataTable implements ObjectData {
 				final int end = kInput.lastIndexOf("\"");
 				if ((start - 1) != end) {
 					final String newKey = kInput.substring(start, end);
+					if (newKey.equals(dataNames[0])) {
+						currentUnit = null;
+						continue;
+					}
 					currentUnit = this.dataTable.get(new StringKey(newKey));
 					if (currentUnit == null) {
 						currentUnit = new Element(newKey, this);
@@ -359,7 +370,7 @@ public class DataTable implements ObjectData {
 					}
 				}
 			}
-			else if (kInput.contains("K")) {
+			else if ((currentUnit != null) && kInput.contains("K")) {
 				final int subXIndex = input.indexOf("X");
 				final int eIndex = kInput.indexOf("K");
 				int eIndexCutoff = eIndex;
@@ -379,14 +390,7 @@ public class DataTable implements ObjectData {
 				final int fieldId = (subXIndex == -1) || (subXIndex > fieldIdEndIndex) ? 1
 						: parseInt(input, subXIndex + 1, fieldIdEndIndex);
 				if (dataNames[fieldId - 1] != null) {
-					int valueStart = eIndex + 1;
-					int valueEnd = kInput.length();
-					if (((valueEnd - valueStart) > 1) && (kInput.charAt(valueStart) == '"')
-							&& (kInput.charAt(valueEnd - 1) == '"')) {
-						valueStart++;
-						valueEnd--;
-					}
-					final String fieldValue = kInput.substring(valueStart, valueEnd);
+					final String fieldValue = slkCellValue(kInput, eIndex);
 					final int indexOfComma = fieldValue.indexOf(",");
 					if (indexOfComma != -1) {
 						final String[] splitLine = fieldValue.split(",");
@@ -534,7 +538,7 @@ public class DataTable implements ObjectData {
 			if (!slkPosition(record, position)) {
 				continue;
 			}
-			final String value = record.substring(record.indexOf(";K") + 2);
+			final String value = slkCellValue(record, record.indexOf(";K") + 1);
 			if (position[1] == 1) {
 				columnNames.put(position[0], unquote(value));
 			}
@@ -549,7 +553,7 @@ public class DataTable implements ObjectData {
 		}
 		for (final Map<Integer, String> cells : rows.values()) {
 			final String key = cells.containsKey(1) ? unquote(cells.get(1)) : "";
-			if (key.isEmpty()) {
+			if (key.isEmpty() || key.equals(columnNames.get(1))) {
 				continue;
 			}
 			Element element = this.dataTable.get(new StringKey(key));
@@ -581,6 +585,28 @@ public class DataTable implements ObjectData {
 			return value.substring(1, value.length() - 1);
 		}
 		return value;
+	}
+
+	/**
+	 * The value of the cell record whose "K" is at kIndex: a quoted value ends at its closing quote, any other at the
+	 * next ";" that starts another field. A cell saved from Excel can carry a cached formula after its value
+	 * ("C;X8;K8;E(R[-20]C)"); read whole, the value is not a number, and a map's upgrade levels then read as none.
+	 */
+	private static String slkCellValue(final String record, final int kIndex) {
+		final int start = kIndex + 1;
+		final int length = record.length();
+		if (start >= length) {
+			return "";
+		}
+		if (record.charAt(start) == '"') {
+			final int end = record.indexOf('"', start + 1);
+			return end == -1 ? record.substring(start + 1) : record.substring(start + 1, end);
+		}
+		int end = start;
+		while ((end < length) && (record.charAt(end) != ';')) {
+			end++;
+		}
+		return record.substring(start, end);
 	}
 
 	static int slkColumn(final String record) {

@@ -67,6 +67,7 @@ final class ExitLogs {
 		worker.start();
 	}
 
+	@android.annotation.TargetApi(30)
 	private static void record(final Context context) throws Exception {
 		final ActivityManager manager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
 		if (manager == null) {
@@ -104,6 +105,7 @@ final class ExitLogs {
 		}
 	}
 
+	@android.annotation.TargetApi(30)
 	private static boolean abnormal(final ApplicationExitInfo exit) {
 		switch (exit.getReason()) {
 		case ApplicationExitInfo.REASON_LOW_MEMORY:
@@ -124,6 +126,7 @@ final class ExitLogs {
 		}
 	}
 
+	@android.annotation.TargetApi(30)
 	private static boolean ownLogWritten(final Context context, final ApplicationExitInfo exit) {
 		if (exit.getReason() != ApplicationExitInfo.REASON_CRASH) {
 			return false;
@@ -132,6 +135,7 @@ final class ExitLogs {
 		return (own != null) && (own.lastModified() >= (exit.getTimestamp() - OWN_LOG_MILLIS));
 	}
 
+	@android.annotation.TargetApi(30)
 	static String reasonName(final int reason) {
 		switch (reason) {
 		case ApplicationExitInfo.REASON_ANR:
@@ -171,10 +175,12 @@ final class ExitLogs {
 		return TIME.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()));
 	}
 
+	@android.annotation.TargetApi(30)
 	private static String describe(final ApplicationExitInfo exit) {
 		return reasonName(exit.getReason()) + " (status " + exit.getStatus() + ") at " + time(exit.getTimestamp());
 	}
 
+	@android.annotation.TargetApi(30)
 	private static void write(final Context context, final ApplicationExitInfo exit, final String summary)
 			throws Exception {
 		final StringBuilder text = new StringBuilder();
@@ -206,6 +212,7 @@ final class ExitLogs {
 	 * The session that ended gets the reason at its end, where its log stops; this session names it too. Only exits
 	 * since the last start are read, so the exit is the one of the session before this one.
 	 */
+	@android.annotation.TargetApi(30)
 	private static void logInSessions(final ApplicationExitInfo exit, final String summary) {
 		final String line = "PROCESS EXIT " + summary + " importance=" + importance(exit.getImportance()) + " pss="
 				+ exit.getPss() + "kB rss=" + exit.getRss() + "kB description=" + exit.getDescription();
@@ -239,6 +246,7 @@ final class ExitLogs {
 	}
 
 	/** The system's trace, for a native crash or an ANR; the system keeps none for other exits. */
+	@android.annotation.TargetApi(30)
 	private static String trace(final ApplicationExitInfo exit) {
 		if ((exit.getReason() != ApplicationExitInfo.REASON_CRASH_NATIVE)
 				&& (exit.getReason() != ApplicationExitInfo.REASON_ANR)) {

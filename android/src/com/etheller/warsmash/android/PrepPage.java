@@ -61,22 +61,22 @@ final class PrepPage extends LauncherViews {
 		this.prepDrawnWithArt = this.activity.art.has(SkinArt.FONT);
 		this.prepBarDrawnWithArt = barArtReady();
 		final LauncherBoard b = this.activity.board;
+		final float radius = px(b.tablet ? 18 : 12);
+		final int stroke = Math.max(2, px(b.tablet ? 3 : 2));
+
 		final FrameLayout prep = new FrameLayout(this.activity);
-		final Bitmap background = this.activity.art.pageBackground();
-		if (background != null) {
-			prep.setBackground(new LauncherKit.CoverDrawable(background, 0.5f, Color.argb(0x59, 0, 0, 0)));
-		}
-		else {
-			final GradientDrawable plain = new GradientDrawable();
-			plain.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-			plain.setColors(new int[] { Color.rgb(0x12, 0x1A, 0x3A), Color.rgb(0x07, 0x0A, 0x18),
-				Color.rgb(0x03, 0x04, 0x09) });
-			plain.setGradientRadius(px(b.width) * 0.75f);
-			plain.setGradientCenter(0.5f, 0.3f);
-			prep.setBackground(plain);
-		}
+		prep.setBackgroundColor(Color.rgb(0x0B, 0x08, 0x07));
+		final ImageView backdrop = new ImageView(this.activity);
+		backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+		backdrop.setImageResource(R.drawable.bg_launcher_entry);
+		prep.addView(backdrop, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+		final View dim = new View(this.activity);
+		dim.setBackgroundColor(Color.argb(0x78, 0x08, 0x06, 0x05));
+		prep.addView(dim, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+		// Original centered progress dialog geometry, styled in obsidian-gold glass
 		final float x = (b.width - b.panelW) / 2;
-		// The steps before this one are done: this is the same window the game's setup showed, one step further.
 		final float extra = b.tablet ? 90 : 80;
 		final float icon = b.tablet ? 110 : 76;
 		final float headerY = b.tablet ? 40 : 24;
@@ -88,15 +88,16 @@ final class PrepPage extends LauncherViews {
 				detailY + detailH + b.buttonH + (2 * b.panelFrame) + (b.tablet ? 16 : 8));
 		final float y = (b.height - panelH) / 2;
 		final FrameLayout panel = new FrameLayout(this.activity);
-		panel.setBackground(panelFrame(b.panelFrame, Color.argb(0xCC, 0, 0, 0)));
+		panel.setBackground(ModernUiKit.panelDrawable(radius, stroke));
 		place(prep, panel, x, y, b.panelW, panelH);
 
 		final ImageView mark = new ImageView(this.activity);
 		mark.setImageResource(R.mipmap.ic_launcher);
 		place(panel, mark, b.barInset, headerY, icon, icon);
 		final float titleX = b.barInset + icon + (b.tablet ? 28 : 18);
-		final TextView title = text(getString(R.string.setup_title), b.title, this.activity.art.gold());
+		final TextView title = boldText(getString(R.string.setup_title), b.title, ModernUiKit.TEXT_GOLD);
 		place(panel, title, titleX, headerY + ((icon - (b.title * 1.3f)) / 2), b.panelW - titleX - b.barInset, -1);
+
 		final float inner = b.panelW - (2 * b.barInset);
 		final LinearLayout rows = new LinearLayout(this.activity);
 		rows.setOrientation(LinearLayout.VERTICAL);
@@ -104,7 +105,7 @@ final class PrepPage extends LauncherViews {
 			step(getString(R.string.setup_step_check), 1), step(getString(R.string.setup_step_art), 0) };
 		for (int i = 0; i < steps.length; i++) {
 			final SetupBars.Row row = new SetupBars.Row(this.activity, this.activity.art, steps[i],
-					this.activity.art.text(), this.activity.art.text2(), this.activity.art.font(),
+					ModernUiKit.TEXT_PRIMARY, ModernUiKit.TEXT_MUTED, this.activity.art.font(),
 					SetupBars.smallSize(b.tablet) * this.activity.scale, px(SetupBars.barHeight(b.tablet)),
 					px(SetupBars.unit(b.tablet)));
 			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -113,7 +114,7 @@ final class PrepPage extends LauncherViews {
 			rows.addView(row, params);
 			this.prepRow = row;
 		}
-		this.prepDetail = text("", b.body * 0.85f, this.activity.art.text2());
+		this.prepDetail = text("", b.body * 0.85f, ModernUiKit.TEXT_MUTED);
 		final LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
 				ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		detailParams.topMargin = px(rowGap * 1.5f);
@@ -122,14 +123,19 @@ final class PrepPage extends LauncherViews {
 
 		final FrameLayout buttons = new FrameLayout(this.activity);
 		final float buttonW = (inner - (b.tablet ? 32 : 24)) / 2;
+		final int padH = px(b.tablet ? 20 : 14);
 		this.prepInner = inner;
 		this.prepButtonW = buttonW;
-		this.prepOther = button(getString(R.string.launcher_other_source), b.buttonH, b.buttonText,
+		this.prepOther = ModernUiKit.menuButton(this.activity, getString(R.string.launcher_other_source),
+				b.buttonText * this.activity.scale, this.activity.art.font(), radius, stroke, false, padH,
 				view -> this.activity.openGameData());
 		place(buttons, this.prepOther, 0, 0, buttonW, b.buttonH);
-		this.prepRetry = button(getString(R.string.data_folder_retry), b.buttonH, b.buttonText, view -> startPrep());
+		this.prepRetry = ModernUiKit.menuButton(this.activity, getString(R.string.data_folder_retry),
+				b.buttonText * this.activity.scale, this.activity.art.fontBold(), radius, stroke, true, padH,
+				view -> startPrep());
 		place(buttons, this.prepRetry, inner - buttonW, 0, buttonW, b.buttonH);
-		this.prepImport = button(getString(R.string.data_folder_import_file), b.buttonH, b.buttonText,
+		this.prepImport = ModernUiKit.menuButton(this.activity, getString(R.string.data_folder_import_file),
+				b.buttonText * this.activity.scale, this.activity.art.fontBold(), radius, stroke, true, padH,
 				view -> this.activity.openGameData(true));
 		place(buttons, this.prepImport, inner - buttonW, 0, buttonW, b.buttonH);
 		this.prepImport.setVisibility(View.GONE);

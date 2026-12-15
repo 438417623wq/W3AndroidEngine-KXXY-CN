@@ -36,6 +36,10 @@ public class CItem extends CWidget {
 	private boolean dropOnDeath;
 	private boolean droppable;
 	private boolean pawnable;
+	private boolean pawnInProgress;
+
+	public boolean isPawnInProgress() { return this.pawnInProgress; }
+	public void setPawnInProgress(final boolean value) { this.pawnInProgress = value; }
 	private int userData;
 	private War3ID dropId;
 	// Set only by SetItemPlayer; -1 is neutral passive, the owner of every map item.

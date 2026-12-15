@@ -98,7 +98,10 @@ public class CAbilityPermanentImmolation extends CAbilityPassiveSpellBase {
 			if (!enumUnit.isPaused()) {
 				enumUnit.damage(game, source, DAMAGE_FLAGS, CAttackType.SPELLS, CDamageType.FIRE,
 						CWeaponSoundTypeJass.WHOKNOWS.name(), this.damagePerInterval);
-				game.createPersistentSpellEffectOnUnit(enumUnit, this.buffId, CEffectType.SPECIAL, 0).remove();
+				game.createTemporarySpellEffectOnUnit(enumUnit, getAlias(), CEffectType.SPECIAL);
+				if (!getAlias().equals(this.buffId)) {
+					game.createTemporarySpellEffectOnUnit(enumUnit, this.buffId, CEffectType.SPECIAL);
+				}
 			}
 			return false;
 		});
@@ -107,7 +110,12 @@ public class CAbilityPermanentImmolation extends CAbilityPassiveSpellBase {
 	private void markTarget(final CSimulation game, final CUnit target) {
 		final CAbility previous = target.getAbility(GetAbilityByRawcodeVisitor.getInstance().reset(this.buffId));
 		if (previous instanceof CBuffTargetMark) {
-			target.remove(game, (CBuffTargetMark) previous);
+			final CBuffTargetMark mark = (CBuffTargetMark) previous;
+			if (mark.getDurationMax() == getDuration()) {
+				mark.refreshDuration(game);
+				return;
+			}
+			target.remove(game, mark);
 		}
 		target.add(game, new CBuffTargetMark(game.getHandleIdAllocator().createId(), this.buffId, getDuration()));
 	}

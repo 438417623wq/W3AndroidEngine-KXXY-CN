@@ -13,6 +13,7 @@ public final class IconTexture {
 	private final String path;
 	private Texture texture;
 	private boolean loaded;
+	private int loadedRevision;
 
 	public IconTexture(final GameUI gameUI, final String path) {
 		this.gameUI = gameUI;
@@ -24,17 +25,22 @@ public final class IconTexture {
 	}
 
 	public Texture get() {
-		if (!this.loaded) {
-			this.texture = this.path.isEmpty() ? null : this.gameUI.loadTexture(this.path);
+		if (this.path.isEmpty()) {
+			return null;
+		}
+		final int revision = this.gameUI.iconTextureRevision();
+		if (!this.loaded || (revision != this.loadedRevision)) {
+			this.texture = this.path.isEmpty() ? null : this.gameUI.loadIconTexture(this.path);
 			if ((this.texture == null) && !this.path.isEmpty()) {
 				// Reforged campaign maps point units at versioned icons (BTNPriestV0.blp) that only the HD
 				// package has; the classic package keeps the same picture under the plain name.
 				final String unversioned = unversioned(this.path);
 				if (unversioned != null) {
-					this.texture = this.gameUI.loadTexture(unversioned);
+					this.texture = this.gameUI.loadIconTexture(unversioned);
 				}
 			}
 			this.loaded = true;
+			this.loadedRevision = revision;
 		}
 		return this.texture;
 	}

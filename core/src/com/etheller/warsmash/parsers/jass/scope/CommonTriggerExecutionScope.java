@@ -1462,4 +1462,20 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope implement
 	public static interface PlayerEventScopeBuilder {
 		CommonTriggerExecutionScope create(JassGameEventsWar3 triggerEventId, Trigger trigger, CPlayerJass player);
 	}
+
+	public static CommonTriggerExecutionScope frameMouseScope(final JassGameEventsWar3 type, final Trigger trigger,
+			final CPlayerJass player, final Object frame) {
+		final CommonTriggerExecutionScope scope = playerMouseScope(type, trigger, player, 0, 0, 1);
+		scope.frame = frame;
+		return scope;
+	}
+
+	public static CommonTriggerExecutionScope triggerDialogScope(final JassGameEventsWar3 triggerEventId,
+			final Trigger trigger, final CPlayerJass player, final CScriptDialog clickedDialog,
+			final CScriptDialogButton clickedButton) {
+		final CommonTriggerExecutionScope scope = triggerPlayerScope(triggerEventId, trigger, player);
+		scope.clickedDialog = clickedDialog;
+		scope.clickedButton = clickedButton;
+		return scope;
+	}
 }

@@ -29,4 +29,9 @@ public final class ArgbImage {
 	public int getRGB(final int x, final int y) {
 		return this.pixels[(y * this.width) + x];
 	}
+
+	/** @return the width * height ARGB values, rows from the top */
+	public int[] getPixels() {
+		return this.pixels;
+	}
 }

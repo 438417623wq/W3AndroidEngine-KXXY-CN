@@ -13,7 +13,6 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.TimeUtils;
-import com.badlogic.gdx.utils.viewport.ExtendViewport;
 import com.etheller.warsmash.input.touch.TouchHudGeometry;
 import com.etheller.warsmash.input.touch.TouchHudLayout;
 import com.etheller.warsmash.input.touch.TouchHudLayout.Element;
@@ -31,14 +30,14 @@ import com.etheller.warsmash.parsers.fdf.frames.TextureFrame;
 import com.etheller.warsmash.parsers.fdf.frames.UIFrame;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderWidget;
-import com.etheller.warsmash.viewer5.handlers.w3x.simthread.UiFrameState;
-import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
-import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ui.UnitDetailsModel;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.IconUI;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitClassification;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.unit.CUnitTypeJass;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.command.MultiSelectionIconListener;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 
 /**
  * The shortcuts to the player's own units: control groups, the hero bar and the idle
@@ -53,7 +52,7 @@ final class MeleeUIControlGroups {
 	// Measured on 1.29: the skill point badge shows 0.32 of the button wide (its art has a clear margin), in the
 	// button's bottom right corner.
 	private static final float HERO_POINTS_OVERLAY_RATIO = 0.44f;
-	private static final float HERO_POINTS_FONT_RATIO = 0.36f;
+	private static final float HERO_POINTS_FONT_RATIO = 0.25f;
 	// Measured on 1.29: a hurt hero's button turns red three times, for half a second each second, and its minimap
 	// mark flashes red five times, every 0.635 s; a hit while it flashes does not start it again.
 	private static final long HERO_ALERT_MILLIS = 2900;
@@ -64,12 +63,9 @@ final class MeleeUIControlGroups {
 	private static final long HERO_ALERT_MINIMAP_SHOWN = 300;
 	// The red button keeps its red channel and a quarter of the others.
 	private static final float HERO_ALERT_TINT = 0.25f;
-	private final Map<Integer, Long> heroAlertStarts = new HashMap<>();
+	private final Map<CUnit, Long> heroAlertStarts = new HashMap<>();
 	private final HeroBarIcon[] heroBarIcons = new HeroBarIcon[HERO_BAR_SIZE];
-	/** The unit of each hero bar slot, 0 for a slot kept but empty. */
-	private final int[] heroBarHandles = new int[HERO_BAR_SIZE];
-	private int heroBarCount;
-	private int[] shownIdleWorkers = new int[0];
+	private final List<CUnit> heroBarUnits = new ArrayList<>();
 	// Calibration: the original's default count is not measured; three is the usual hero limit of a player.
 	private int reservedLocalHeroButtons = 3;
 	private int lastHeroBarPressed = -1;
@@ -81,12 +77,6 @@ final class MeleeUIControlGroups {
 	private int lastControlGroupPressed = -1;
 	private ControlGroupBar controlGroupBar;
 	private float heroBarScale = 1;
-	/** How far the hero buttons stand lower than the layout has them, to keep under the Hero Arena bar. */
-	private float heroBarArenaDrop;
-	private int heroBarFirstShown = -1;
-	private final float[] arenaScreen = new float[5];
-	private final float[] arenaUsual = new float[4];
-	private final float[] arenaColumn = new float[4];
 	private float idleWorkerScale = 1;
 	private long lastControlGroupPressMillis;
 
@@ -102,12 +92,7 @@ final class MeleeUIControlGroups {
 		this.reservedLocalHeroButtons = Math.max(0, reserved);
 	}
 
-	int reservedLocalHeroButtons() {
-		return this.reservedLocalHeroButtons;
-	}
-
 	public void assignControlGroup(final int group, final boolean add) {
-		SimThreadGuard.assertSim();
 		while (this.ui.controlGroups.size() < CONTROL_GROUP_COUNT) {
 			this.ui.controlGroups.add(new ArrayList<>());
 		}
@@ -298,7 +283,6 @@ final class MeleeUIControlGroups {
 		final boolean resizeBar = barScale != this.heroBarScale;
 		this.heroBarScale = barScale;
 		final float step = TouchHudGeometry.HERO_BUTTON_STEP * barScale;
-		this.heroBarArenaDrop = arenaDrop(bar[1] + bar[3], step);
 		for (int i = 0; i < HERO_BAR_SIZE; i++) {
 			final HeroBarIcon icon = this.heroBarIcons[i];
 			if (icon == null) {
@@ -310,18 +294,12 @@ final class MeleeUIControlGroups {
 			icon.clearFramePointAssignments();
 			icon.addSetPoint(new SetPoint(FramePoint.TOPLEFT, this.ui.consoleUI, FramePoint.TOPLEFT,
 					GameUI.convertX(this.ui.uiViewport, bar[0]),
-					-GameUI.convertY(this.ui.uiViewport,
-							(screen[2] - (bar[1] + bar[3])) + (i * step) + this.heroBarArenaDrop)));
+					-GameUI.convertY(this.ui.uiViewport, (screen[2] - (bar[1] + bar[3])) + (i * step))));
 		}
 		if (this.ui.idleWorkerIcon != null) {
 			final float[] idle = new float[4];
 			TouchHudGeometry.usual(Element.IDLE, screen[0], screen[1], screen[2], usual);
 			layout.place(Element.IDLE, usual, screen[0], screen[1], screen[3], screen[4], idle);
-			final float[] frame = new float[2];
-			if (this.ui.arenaMinimapFrame(frame) && (idle[0] < frame[0]) && (idle[1] < frame[1])) {
-				// The Hero Arena console's minimap stands in the corner the button usually does.
-				idle[1] = frame[1] + TouchHudGeometry.GROUP_GAP;
-			}
 			final float idleScale = layout.scale(Element.IDLE);
 			if (idleScale != this.idleWorkerScale) {
 				this.idleWorkerScale = idleScale;
@@ -379,10 +357,7 @@ final class MeleeUIControlGroups {
 		}
 	}
 
-	/**
-	 * An enemy hurt the unit: a hero of the bar starts its alert. Said where the simulation is, which is where the unit
-	 * is read; the bar's own state is only changed by the interface.
-	 */
+	/** An enemy hurt the unit: a hero of the bar starts its alert. */
 	void unitAttacked(final CUnit unit, final CUnit attacker) {
 		if (!unit.isHero() || unit.isIllusion() || (attacker == null) || (attacker.getPlayerIndex() == unit.getPlayerIndex())) {
 			return;
@@ -394,46 +369,32 @@ final class MeleeUIControlGroups {
 						&& !owner.hasAlliance(localPlayerIndex, CAllianceType.SHARED_CONTROL))) {
 			return;
 		}
-		final int handleId = unit.getHandleId();
-		this.ui.afterSimulation(() -> {
-			final long now = TimeUtils.millis();
-			final Long start = this.heroAlertStarts.get(handleId);
-			if ((start == null) || ((now - start) >= HERO_ALERT_MILLIS)) {
-				this.heroAlertStarts.put(handleId, now);
-			}
-		});
+		final long now = TimeUtils.millis();
+		final Long start = this.heroAlertStarts.get(unit);
+		if ((start == null) || ((now - start) >= HERO_ALERT_MILLIS)) {
+			this.heroAlertStarts.put(unit, now);
+		}
 	}
 
-	private long heroAlertTime(final int hero, final long now) {
+	private long heroAlertTime(final CUnit hero, final long now) {
 		final Long start = this.heroAlertStarts.get(hero);
 		if (start == null) {
 			return -1;
 		}
 		final long elapsed = now - start;
-		if ((elapsed >= HERO_ALERT_MILLIS) || isHeroDead(hero)) {
+		if ((elapsed >= HERO_ALERT_MILLIS) || hero.isDead()) {
 			this.heroAlertStarts.remove(hero);
 			return -1;
 		}
 		return elapsed;
 	}
 
-	/** Whether the hero is dead in the frame; a hero the frame does not list counts as not dead. */
-	private boolean isHeroDead(final int hero) {
-		final UiFrameState state = this.ui.commands.frameState(false);
-		for (int i = 0; i < state.heroCount; i++) {
-			if (state.heroes[i] == hero) {
-				return state.heroDetails[i].dead;
-			}
-		}
-		return false;
-	}
-
 	boolean isHeroAlertMinimapShown(final CUnit hero) {
-		final long elapsed = heroAlertTime(hero.getHandleId(), TimeUtils.millis());
+		final long elapsed = heroAlertTime(hero, TimeUtils.millis());
 		return (elapsed >= 0) && ((elapsed % HERO_ALERT_MINIMAP_PERIOD) < HERO_ALERT_MINIMAP_SHOWN);
 	}
 
-	private boolean isHeroAlertButtonShown(final int hero, final long now) {
+	private boolean isHeroAlertButtonShown(final CUnit hero, final long now) {
 		final long elapsed = heroAlertTime(hero, now);
 		if (elapsed < 0) {
 			return false;
@@ -443,110 +404,95 @@ final class MeleeUIControlGroups {
 	}
 
 	void updateHeroBar() {
-		final UiFrameState state = this.ui.commands.frameState(false);
-		this.heroBarCount = Math.min(state.heroCount, HERO_BAR_SIZE);
+		this.heroBarUnits.clear();
+		for (final CUnit hero : this.ui.localPlayer.getHeroes()) {
+			if (this.heroBarUnits.size() >= HERO_BAR_SIZE) {
+				break;
+			}
+			if (hero.isHideHeroBar()) {
+				continue;
+			}
+			this.heroBarUnits.add(hero);
+		}
+		// Heroes of players sharing their units come after the slots kept for the local player's own heroes.
+		final int localPlayerIndex = this.ui.localPlayer.getId();
+		boolean alliedPadding = true;
+		for (int playerIndex = 0; playerIndex < this.ui.war3MapViewer.getGameData().getMaxPlayers(); playerIndex++) {
+			final CPlayer player = this.ui.war3MapViewer.simulation.getPlayer(playerIndex);
+			if ((playerIndex == localPlayerIndex) || !player.hasAlliance(localPlayerIndex, CAllianceType.SHARED_CONTROL)) {
+				continue;
+			}
+			for (final CUnit hero : player.getHeroes()) {
+				if (hero.isHideHeroBar()) {
+					continue;
+				}
+				if (alliedPadding) {
+					alliedPadding = false;
+					while (this.heroBarUnits.size() < Math.min(this.reservedLocalHeroButtons, HERO_BAR_SIZE)) {
+						this.heroBarUnits.add(null);
+					}
+				}
+				if (this.heroBarUnits.size() < HERO_BAR_SIZE) {
+					this.heroBarUnits.add(hero);
+				}
+			}
+		}
 		final long now = TimeUtils.millis();
-		// Under the Hero Arena scheme the hero the team bar shows for the player has its button there; the player's
-		// other heroes keep theirs, so a second hero or the copies of one can be picked as well.
-		final int onArenaBar = this.ui.arenaBarActive() ? this.ui.arenaBarOwnHero() : 0;
+		// Under the Hero Arena scheme the player's own heroes on the team bar are the hero buttons.
+		final boolean replacedByBar = this.ui.arenaBarActive();
 		final boolean barShown = this.ui.heroBar.isVisible();
-		int firstShown = -1;
 		for (int i = 0; i < HERO_BAR_SIZE; i++) {
 			final HeroBarIcon icon = this.heroBarIcons[i];
-			final boolean used = (i < this.heroBarCount) && (state.heroes[i] != 0) && (state.heroes[i] != onArenaBar);
-			this.heroBarHandles[i] = used ? state.heroes[i] : 0;
-			if (used && (firstShown < 0)) {
-				firstShown = i;
-			}
+			final boolean used = !replacedByBar && (i < this.heroBarUnits.size()) && (this.heroBarUnits.get(i) != null);
 			if (icon.isVisible() != used) {
 				icon.setVisible(used);
 			}
 			if (used) {
-				final UnitDetailsModel hero = state.heroDetails[i];
-				icon.setTexture(hero.iconPath == null ? null
-						: hero.dead ? this.ui.commands.iconDisabled(hero.iconPath) : this.ui.commands.icon(hero.iconPath));
-				if (isHeroAlertButtonShown(hero.unitHandle, now)) {
+				final CUnit hero = this.heroBarUnits.get(i);
+				final IconUI unitUI = this.ui.war3MapViewer.getAbilityDataUI().getUnitUI(hero.getTypeId());
+				icon.setTexture(unitUI == null ? null : hero.isDead() ? unitUI.getIconDisabled() : unitUI.getIcon());
+				if (isHeroAlertButtonShown(hero, now)) {
 					icon.setIconColor(1f, HERO_ALERT_TINT, HERO_ALERT_TINT, 1f);
 				}
 				else {
 					icon.setIconColor(1f, 1f, 1f, 1f);
 				}
 				// Measured on 1.29: a dead hero's button shows no skill points.
-				icon.setSkillPoints(hero.dead ? 0 : hero.skillPoints, barShown);
+				icon.setSkillPoints(hero.isDead() ? 0 : hero.getHeroData().getSkillPoints(), barShown);
 				icon.setHero(i, hero, this.ui.rootFrame.getTemplates());
-				icon.setLifeRatioRemaining(hero.dead ? 0 : hero.hp / hero.maxHp);
+				icon.setLifeRatioRemaining(hero.isDead() ? 0 : hero.getLife() / hero.getMaximumLife());
 				// Measured on 1.29: a dead hero's button has no bars.
-				icon.setLifeBarVisible(!hero.dead);
-				final boolean useManaBar = (hero.maxMana > 0) && !hero.dead;
+				icon.setLifeBarVisible(!hero.isDead());
+				final boolean useManaBar = (hero.getMaximumMana() > 0) && !hero.isDead();
 				icon.setManaBarVisible(useManaBar);
 				if (useManaBar) {
-					icon.setManaRatioRemaining(hero.dead ? 0 : hero.mana / hero.maxMana);
+					icon.setManaRatioRemaining(hero.isDead() ? 0 : hero.getMana() / hero.getMaximumMana());
 				}
 			}
 			else {
 				icon.setSkillPoints(0, barShown);
 			}
 		}
-		final int arenaFirstShown = onArenaBar == 0 ? -1 : firstShown;
-		if ((arenaFirstShown >= 0) || (this.heroBarArenaDrop != 0) || (arenaFirstShown != this.heroBarFirstShown)) {
-			keepHeroBarUnderArena(arenaFirstShown);
-		}
-	}
-
-	/** Moves the hero buttons again when the Hero Arena bar, or which of them is the first shown, changed. */
-	private void keepHeroBarUnderArena(final int firstShown) {
-		final float before = this.heroBarArenaDrop;
-		this.heroBarFirstShown = firstShown;
-		final float[] screen = this.arenaScreen;
-		HudScreen.bounds(this.ui.uiViewport, this.ui.war3MapViewer.isPackageInterface(), screen);
-		final TouchHudLayout layout = TouchHudLayout.effective();
-		final float[] bar = this.arenaColumn;
-		TouchHudGeometry.usual(Element.HEROES, screen[0], screen[1], screen[2], this.arenaUsual);
-		layout.place(Element.HEROES, this.arenaUsual, screen[0], screen[1], screen[3], screen[4], bar);
-		final float drop = arenaDrop(bar[1] + bar[3], TouchHudGeometry.HERO_BUTTON_STEP * layout.scale(Element.HEROES));
-		if (Math.abs(drop - before) > 0.0005f) {
-			anchorHeroBar();
-			positionHeroBar();
-		}
-	}
-
-	private float arenaDrop(final float columnTop, final float step) {
-		if (this.heroBarFirstShown < 0) {
-			return 0;
-		}
-		final float limit = (float) this.ui.arenaTopLimit();
-		if (Float.isNaN(limit)) {
-			return 0;
-		}
-		final float design = TouchHudGeometry.DESIGN_HEIGHT / ((ExtendViewport) this.ui.uiViewport).getMinWorldHeight();
-		return ArenaHeroPick.drop(columnTop, step, this.heroBarFirstShown, limit * design, TouchHudGeometry.GROUP_GAP);
 	}
 
 	/**
 	 * Idle workers: the local player's workers standing without an order, not inside a mine or burrow.
 	 */
 	void updateIdleWorkers() {
-		final UiFrameState state = this.ui.commands.frameState(false);
-		final int count = state.idleWorkerCount;
-		boolean same = count == this.shownIdleWorkers.length;
-		for (int i = 0; same && (i < count); i++) {
-			same = state.idleWorkers[i] == this.shownIdleWorkers[i];
-		}
-		if (!same) {
-			this.shownIdleWorkers = Arrays.copyOf(state.idleWorkers, count);
-			this.ui.idleWorkers.clear();
-			for (final int handle : this.shownIdleWorkers) {
-				final RenderUnit worker = this.ui.commands.renderUnitOf(handle);
-				if (worker != null) {
-					this.ui.idleWorkers.add(worker.getSimulationUnit());
-				}
+		this.ui.idleWorkers.clear();
+		final int localPlayerIndex = this.ui.war3MapViewer.getLocalPlayerIndex();
+		for (final CUnit unit : this.ui.war3MapViewer.simulation.getUnits()) {
+			if ((unit.getPlayerIndex() == localPlayerIndex) && !unit.isDead() && !unit.isHidden()
+					&& !unit.isBuilding() && unit.getClassifications().contains(CUnitClassification.PEON)
+					&& ((unit.getCurrentBehavior() == null) || (unit.getCurrentBehavior() == unit.getStopBehavior()))) {
+				this.ui.idleWorkers.add(unit);
 			}
 		}
-		final boolean show = count > 0;
+		final boolean show = !this.ui.idleWorkers.isEmpty();
 		if (this.ui.idleWorkerIcon.isVisible() != show) {
 			this.ui.idleWorkerIcon.setVisible(show);
 		}
-		this.ui.idleWorkerIcon.setCount(count);
+		this.ui.idleWorkerIcon.setCount(this.ui.idleWorkers.size());
 	}
 
 	/**
@@ -578,7 +524,7 @@ final class MeleeUIControlGroups {
 		final List<RenderWidget> selection = Arrays.asList(renderUnit);
 		this.ui.input.selectWidgets(selection);
 		this.ui.war3MapViewer.doSelectUnit(selection);
-		this.ui.cameraManager.jumpTo(renderUnit.getX(), renderUnit.getY());
+		this.ui.cameraManager.jumpTo(worker.getX(), worker.getY());
 	}
 
 	/** The hero's key works as its button: false when the bar has no living hero there. */
@@ -588,23 +534,20 @@ final class MeleeUIControlGroups {
 
 	/** A hero button selects its hero, a second press soon after also centers the camera on it. */
 	private boolean heroBarClicked(final int index) {
-		if ((index >= this.heroBarCount) || (this.heroBarHandles[index] == 0)) {
+		if (index >= this.heroBarUnits.size()) {
 			return false;
 		}
-		final UnitDetailsModel hero = this.ui.commands.frameState(false).heroDetails[index];
-		return heroButtonPressed(index, this.heroBarHandles[index], hero.dead);
+		return heroButtonPressed(this.heroBarUnits.get(index));
 	}
 
 	/**
 	 * What a hero button does for its hero: a spell that waits for a target goes onto the hero, else the hero is
-	 * selected and a second press soon after centers the camera on it; a dead hero does nothing. The hero is given by
-	 * its handle and whether the frame on screen shows it dead, as the bar's buttons are; pressKey tells a second press
-	 * on the same button.
+	 * selected and a second press soon after centers the camera on it; a dead hero does nothing.
 	 */
-	boolean heroButtonPressed(final int pressKey, final int handle, final boolean dead) {
-		final int index = pressKey;
-		final RenderUnit renderUnit = this.ui.commands.renderUnitOf(handle);
-		if ((renderUnit == null) || dead) {
+	boolean heroButtonPressed(final CUnit hero) {
+		final int index = hero == null ? -1 : hero.getHandleId();
+		final RenderUnit renderUnit = hero == null ? null : this.ui.war3MapViewer.getRenderPeer(hero);
+		if ((renderUnit == null) || hero.isDead()) {
 			return false;
 		}
 		if (this.ui.activeCommand != null) {
@@ -622,9 +565,9 @@ final class MeleeUIControlGroups {
 		final List<RenderWidget> selection = Arrays.asList(renderUnit);
 		this.ui.input.selectWidgets(selection);
 		this.ui.war3MapViewer.doSelectUnit(selection);
-		this.ui.arenaHeroButtonPressed(handle);
+		this.ui.arenaHeroButtonPressed(hero);
 		if (doublePress) {
-			this.ui.cameraManager.jumpTo(renderUnit.getX(), renderUnit.getY());
+			this.ui.cameraManager.jumpTo(hero.getX(), hero.getY());
 		}
 		return true;
 	}
@@ -660,18 +603,17 @@ final class MeleeUIControlGroups {
 		float x = 0;
 		float y = 0;
 		for (final RenderUnit unit : members) {
-			x += unit.getX();
-			y += unit.getY();
+			x += unit.getSimulationUnit().getX();
+			y += unit.getSimulationUnit().getY();
 		}
 		this.ui.cameraManager.jumpTo(x / members.size(), y / members.size());
 	}
 
 	/** The dead stay in a group until it is next selected, so the bar and the plus button count only the living. */
-	int livingCount(final List<RenderUnit> members) {
-		final UnitFrameView view = this.ui.unitView;
+	static int livingCount(final List<RenderUnit> members) {
 		int count = 0;
 		for (final RenderUnit member : members) {
-			if (!view.unit(member) || !view.isDead()) {
+			if (!member.getSimulationUnit().isDead()) {
 				count++;
 			}
 		}
@@ -708,13 +650,6 @@ final class MeleeUIControlGroups {
 				b.getUnitType().getGoldCost() + b.getUnitType().getLumberCost());
 	}
 
-	/** The icon of the unit a control group is shown by, null for an empty group. */
-	Texture controlGroupIcon(final int group) {
-		final UiFrameState state = this.ui.commands.frameState(false);
-		return (group < 0) || (group >= UiFrameState.CONTROL_GROUPS) ? null
-				: this.ui.commands.icon(state.controlGroupLeaderIcon[group]);
-	}
-
 	public List<RenderUnit> getControlGroup(final int group) {
 		if (group >= this.ui.controlGroups.size()) {
 			return Collections.emptyList();
@@ -723,6 +658,10 @@ final class MeleeUIControlGroups {
 	}
 
 	ControlGroupBar getControlGroupBar() {
+		// The mobile controls of a hero game have no control groups to give.
+		if (this.ui.isMobileLayout()) {
+			return null;
+		}
 		if ((this.controlGroupBar == null) && (TouchInputRouter.installedRouter() != null)) {
 			final String buttonTexture = this.ui.rootFrame.trySkinField("UpperMenuButtonTexture");
 			this.controlGroupBar = new ControlGroupBar(this.ui.uiViewport, this.ui.war3MapViewer::isPackageInterface,
@@ -785,37 +724,27 @@ final class MeleeUIControlGroups {
 	 * were built. It selects nothing.
 	 */
 	boolean jumpToNextTownHall() {
-		// a key press: the units are read between two steps, as the frame does not carry the town hall class
-		final int[] handle = new int[1];
-		final float[] position = new float[2];
-		this.ui.war3MapViewer.whileSimulationHeld(() -> {
-			CUnit first = null;
-			CUnit next = null;
-			for (final CUnit unit : this.ui.war3MapViewer.simulation.getUnits()) {
-				if ((unit.getPlayerIndex() != this.ui.war3MapViewer.getLocalPlayerIndex()) || unit.isDead()
-						|| unit.isHidden() || unit.isConstructing() || !unit.isUnitType(CUnitTypeJass.TOWNHALL)) {
-					continue;
-				}
-				if ((first == null) || (unit.getHandleId() < first.getHandleId())) {
-					first = unit;
-				}
-				if ((unit.getHandleId() > this.lastTownHallHandleId)
-						&& ((next == null) || (unit.getHandleId() < next.getHandleId()))) {
-					next = unit;
-				}
+		CUnit first = null;
+		CUnit next = null;
+		for (final CUnit unit : this.ui.war3MapViewer.simulation.getUnits()) {
+			if ((unit.getPlayerIndex() != this.ui.war3MapViewer.getLocalPlayerIndex()) || unit.isDead()
+					|| unit.isHidden() || unit.isConstructing() || !unit.isUnitType(CUnitTypeJass.TOWNHALL)) {
+				continue;
 			}
-			final CUnit townHall = next != null ? next : first;
-			if (townHall != null) {
-				handle[0] = townHall.getHandleId();
-				position[0] = townHall.getX();
-				position[1] = townHall.getY();
+			if ((first == null) || (unit.getHandleId() < first.getHandleId())) {
+				first = unit;
 			}
-		});
-		if (handle[0] == 0) {
+			if ((unit.getHandleId() > this.lastTownHallHandleId)
+					&& ((next == null) || (unit.getHandleId() < next.getHandleId()))) {
+				next = unit;
+			}
+		}
+		final CUnit townHall = next != null ? next : first;
+		if (townHall == null) {
 			return false;
 		}
-		this.lastTownHallHandleId = handle[0];
-		this.ui.cameraManager.jumpTo(position[0], position[1]);
+		this.lastTownHallHandleId = townHall.getHandleId();
+		this.ui.cameraManager.jumpTo(townHall.getX(), townHall.getY());
 		return true;
 	}
 

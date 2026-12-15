@@ -21,6 +21,8 @@ class LanAddressFilterTest {
 		assertTrue(LanAddressFilter.isOverlay("tun0"));
 		assertTrue(LanAddressFilter.isOverlay("TUN1"));
 		assertTrue(LanAddressFilter.isOverlay("wg0"));
+		assertTrue(LanAddressFilter.isOverlay("ipsec0"));
+		assertFalse(LanAddressFilter.isMobileData("ipsec0"));
 		assertTrue(LanAddressFilter.isOverlay("tailscale0"));
 		assertFalse(LanAddressFilter.isOverlay("wlan0"));
 		assertFalse(LanAddressFilter.isOverlay("eth0"));
@@ -28,7 +30,7 @@ class LanAddressFilterTest {
 		assertFalse(LanAddressFilter.isMobileData("wlan0"));
 		assertFalse(LanAddressFilter.isMobileData("eth0"));
 		assertFalse(LanAddressFilter.isMobileData("ap0"));
-		for (final String name : new String[] { "rmnet_data1", "ccmni0", "pdp0", "dummy0", "v4-rmnet", "ipsec0" }) {
+		for (final String name : new String[] { "rmnet_data1", "ccmni0", "pdp0", "dummy0", "v4-rmnet" }) {
 			assertTrue(LanAddressFilter.isMobileData(name), name);
 		}
 	}

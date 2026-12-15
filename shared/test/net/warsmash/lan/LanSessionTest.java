@@ -364,7 +364,6 @@ class LanSessionTest {
 		final Node a = this.env.joinAndWait("A");
 		final Node b = this.env.joinAndWait("B");
 		a.client.hostSlot(3, LanProtocol.ACTION_COMPUTER, 0);
-		// a change of the lobby clears every ready mark, so the mark is set after the host has made the computer
 		waitFor("computer", () -> a.rec.lobby.slots.get(3).kind == LanProtocol.SLOT_COMPUTER);
 		b.client.setReady(true);
 		waitFor("b ready", () -> a.rec.lobby.slots.get(1).ready);

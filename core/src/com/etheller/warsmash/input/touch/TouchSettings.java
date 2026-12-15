@@ -42,6 +42,13 @@ public final class TouchSettings {
 	public final float magnetTapPx;
 	public final float hudScale;
 	public final TouchHudLayout hudLayout;
+	/**
+	 * How orders are given, and what the pen's side button means. These two stay beside the upstream layout settings:
+	 * the touch layout says how a finger works on the world, these say how a touch becomes an order and are kept for
+	 * the RTS and RPG schemes.
+	 */
+	public TouchStyle touchStyle = TouchStyle.DOUBLE_TAP;
+	public PenButton penButton = PenButton.SHIFT;
 
 	public TouchSettings(final float tapSlopPx, final float penSlopPx, final long tapMaxMs, final long longPressMs,
 			final long twoFingerWindowMs, final long twoFingerTapMs, final float pinchStartRatio,
@@ -128,7 +135,7 @@ public final class TouchSettings {
 		if (touch == null) {
 			return defaults;
 		}
-		return new TouchSettings(dp(touch, "TapSlopDp", defaults.tapSlopPx, density),
+		final TouchSettings settings = new TouchSettings(dp(touch, "TapSlopDp", defaults.tapSlopPx, density),
 				dp(touch, "PenSlopDp", defaults.penSlopPx, density), ms(touch, "TapMaxMs", defaults.tapMaxMs),
 				ms(touch, "LongPressMs", defaults.longPressMs),
 				ms(touch, "TwoFingerWindowMs", defaults.twoFingerWindowMs),
@@ -151,6 +158,16 @@ public final class TouchSettings {
 				ratio(touch, "EdgeScrollSpeed", defaults.edgeScrollSpeed),
 				dp(touch, "MagnetTapDp", defaults.magnetTapPx, density),
 				ratio(touch, "HudScale", defaults.hudScale), TouchHudLayout.parse(touch.getField("HudLayout")));
+		// The older builds wrote the touch style as TouchScheme: a configuration made by one of them still reads the
+		// same way it did, so that an update does not silently change how a touch gives an order.
+		settings.touchStyle = TouchStyle.parse(styleField(touch), TouchStyle.DOUBLE_TAP);
+		settings.penButton = PenButton.parse(touch.getField("PenButton"), PenButton.SHIFT);
+		return settings;
+	}
+
+	private static String styleField(final Element touch) {
+		final String style = touch.getField("TouchStyle");
+		return style.isEmpty() ? touch.getField("TouchScheme") : style;
 	}
 
 	/** The older switch TouchControls=Off stays a way to ask for the mouse scheme. */

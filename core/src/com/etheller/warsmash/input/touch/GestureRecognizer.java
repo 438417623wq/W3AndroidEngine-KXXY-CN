@@ -20,10 +20,12 @@ public final class GestureRecognizer {
 	private final TouchSettings settings;
 	private final GestureListener listener;
 	private final Map<Integer, float[]> pointers = new LinkedHashMap<>();
+	private long longPressMs;
 
 	private State state = State.IDLE;
 	private int primaryId;
 	private boolean pen;
+	private volatile PenButton penButton;
 	private boolean rightClick;
 	private volatile TouchLayout touchLayout;
 	private volatile long boxHoldMs;
@@ -55,8 +57,18 @@ public final class GestureRecognizer {
 	public GestureRecognizer(final TouchSettings settings, final GestureListener listener) {
 		this.settings = settings;
 		this.listener = listener;
+		this.penButton = settings.penButton;
+		this.longPressMs = settings.longPressMs;
 		this.touchLayout = settings.touchLayout;
 		this.boxHoldMs = settings.boxHoldMs;
+	}
+
+	/**
+	 * Changes how long a press must hold still before it counts as a long press. The RTS scheme sets this from its own
+	 * slider, so the selection box can be made more or less eager without rebuilding the recognizer.
+	 */
+	public void setLongPressMs(final long longPressMs) {
+		this.longPressMs = Math.max(1, longPressMs);
 	}
 
 	public void setTouchLayout(final TouchLayout touchLayout) {
@@ -67,9 +79,20 @@ public final class GestureRecognizer {
 		this.boxHoldMs = boxHoldMs;
 	}
 
-	/** The pen's side button makes the tap a right click, the smart order. */
+	/** What the pen's side button means, kept from the settings so the pen path can ask. */
+	public void setPenButton(final PenButton penButton) {
+		this.penButton = penButton;
+	}
+
+	/** The pen's side button makes the drag the camera, as the pen button that was chosen for it says. */
+	private boolean penDragButton(final PointerEvent event) {
+		return this.pen && (this.penButton == PenButton.DRAG) && ((event.buttons & PointerEvent.PEN_BUTTON_MASK) != 0);
+	}
+
+	/** The pen's side button makes the tap a right click, when that is what it was set to. */
 	private boolean penRightButton(final PointerEvent event) {
-		return this.pen && ((event.buttons & PointerEvent.PEN_BUTTON_MASK) != 0);
+		return this.pen && (this.penButton == PenButton.RIGHT_CLICK)
+				&& ((event.buttons & PointerEvent.PEN_BUTTON_MASK) != 0);
 	}
 
 	public void onEvent(final PointerEvent event) {
@@ -102,7 +125,7 @@ public final class GestureRecognizer {
 			this.boxArmed = true;
 			this.listener.boxReady();
 		}
-		if ((this.state == State.PENDING) && ((nowMillis - this.downTime) >= this.settings.longPressMs)) {
+		if ((this.state == State.PENDING) && ((nowMillis - this.downTime) >= this.longPressMs)) {
 			this.state = State.LONG;
 			final float[] position = this.pointers.get(this.primaryId);
 			this.listener.longPress(position[0], position[1]);
@@ -122,7 +145,8 @@ public final class GestureRecognizer {
 			this.downTime = event.timeMillis;
 			this.boxArmed = false;
 			this.onePan = false;
-			this.cameraOrBox = this.touchLayout.oneFingerCamera() && this.listener.panOnDrag(event.x, event.y);
+			this.cameraOrBox = (this.touchLayout.oneFingerCamera() && this.listener.panOnDrag(event.x, event.y))
+					|| penDragButton(event);
 			this.state = State.PENDING;
 			this.listener.pressed(event.x, event.y, event.timeMillis);
 			this.listener.pointerAt(event.x, event.y);
@@ -188,6 +212,9 @@ public final class GestureRecognizer {
 					* this.listener.dragSlopFactor(this.downX, this.downY);
 			if (penRightButton(event)) {
 				this.rightClick = true;
+			}
+			if (penDragButton(event)) {
+				this.cameraOrBox = true;
 			}
 			if ((Math.hypot(event.x - this.downX, event.y - this.downY) > slop) && this.cameraOrBox
 					&& !boxByTime(event.timeMillis)) {

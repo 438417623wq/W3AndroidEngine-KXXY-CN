@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>RPG HUD 美化方案预览</title>
+<style>
+:root{
+  --bg:#0b0e13; --ink:#e9edf3; --dim:#8b95a5; --line:#1e2530; --card:#11161e;
+  --accent:#d8b25c;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",system-ui,sans-serif}
+.wrap{max-width:1320px;margin:0 auto;padding:28px 24px 80px}
+h1{font-size:24px;margin:0 0 6px;letter-spacing:.5px}
+h2{font-size:17px;margin:44px 0 14px;padding-left:10px;border-left:3px solid var(--accent)}
+.sub{color:var(--dim);font-size:13px;line-height:1.7;margin:0 0 22px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.tab{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--ink);
+  padding:9px 16px;border-radius:999px;font-size:13px;cursor:pointer;font-family:inherit}
+.tab:hover{border-color:#39424f}
+.tab.on{background:var(--accent);color:#17120a;border-color:var(--accent);font-weight:600}
+.chk{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--dim);
+  border:1px solid var(--line);background:var(--card);padding:8px 13px;border-radius:999px;cursor:pointer;user-select:none}
+.chk input{accent-color:var(--accent);margin:0}
+.spacer{flex:1}
+
+.stage-view{position:relative;width:100%;aspect-ratio:2400/1080;overflow:hidden;
+  border-radius:14px;border:1px solid var(--line);background:#000}
+.stage{position:absolute;left:0;top:0;width:2400px;height:1080px;transform-origin:0 0;
+  overflow:hidden;font-family:"Microsoft YaHei","PingFang SC",sans-serif}
+
+/* ---------- 假地图背景：用来检验面板通透度 ---------- */
+.terrain{position:absolute;inset:0;
+  background:
+    radial-gradient(900px 600px at 22% 30%, #3c5a34 0%, transparent 70%),
+    radial-gradient(700px 500px at 72% 62%, #6b5a34 0%, transparent 72%),
+    radial-gradient(600px 420px at 55% 12%, #2c4a44 0%, transparent 70%),
+    linear-gradient(135deg,#243322 0%,#3a4428 45%,#4a3f28 100%);}
+.terrain::after{content:"";position:absolute;inset:0;opacity:.35;
+  background-image:radial-gradient(rgba(255,255,255,.07) 1px,transparent 1px);
+  background-size:26px 26px}
+.river{position:absolute;left:520px;top:-80px;width:260px;height:1300px;
+  background:linear-gradient(90deg,transparent,#3f6f86 20%,#4d8aa3 50%,#3f6f86 80%,transparent);
+  transform:rotate(24deg);opacity:.55;filter:blur(6px)}
+.tree{position:absolute;border-radius:50%;background:radial-gradient(circle at 35% 30%,#4f7a3c,#243a1d);
+  box-shadow:0 0 0 3px rgba(0,0,0,.25)}
+.hero-blip{position:absolute;left:1120px;top:520px;width:76px;height:76px;border-radius:50%;
+  background:radial-gradient(circle at 40% 35%,#ffe9a8,#c8912e);border:4px solid #2a1c08;
+  box-shadow:0 0 26px rgba(255,200,90,.55)}
+.mob{position:absolute;border-radius:50%;background:#b04a3a;border:3px solid #2a0f0b}
+
+/* ---------- 主题变量 ---------- */
+.th-cur{
+  --pn-bg:rgba(20,28,38,.88); --pn-bd:#d9b55c; --pn-bd-a:.85; --pn-radius:14px;
+  --pn-shadow:none; --pn-hi:none; --pn-inset:none;
+  --pill-radius:14px;
+  --orb-bg:rgba(20,32,48,.90); --orb-ring:#d9b55c; --orb-glow:none; --orb-sheen:none;
+  --atk-bg:#4d1a1a; --atk-ring:#facc57; --atk-glow:none;
+  --txt:#f5e7bf; --txt-shadow:0 1px 2px rgba(0,0,0,.9);
+  --slot-bg:rgba(10,14,20,.92); --slot-bd:#a68c52;
+  --stroke:0;
+}
+.th-glass{
+  --pn-bg:linear-gradient(180deg,rgba(34,46,64,.84),rgba(12,18,27,.88));
+  --pn-bd:#d6b262; --pn-bd-a:.55; --pn-radius:20px;
+  --pn-shadow:0 10px 26px rgba(0,0,0,.55);
+  --pn-hi:inset 0 1px 0 rgba(255,255,255,.14);
+  --pn-inset:inset 0 -14px 22px rgba(0,0,0,.28);
+  --pill-radius:999px;
+  --orb-bg:radial-gradient(circle at 34% 26%,#5c7896 0%,#243345 46%,#0f1720 100%);
+  --orb-ring:#d6b262; --orb-glow:0 0 0 1px rgba(0,0,0,.55),0 6px 16px rgba(0,0,0,.55);
+  --orb-sheen:radial-gradient(circle at 34% 24%,rgba(255,255,255,.34),rgba(255,255,255,0) 46%);
+  --atk-bg:radial-gradient(circle at 34% 26%,#ff9a76 0%,#d5301f 46%,#6a120c 100%);
+  --atk-ring:#ffd76e; --atk-glow:0 0 0 1px rgba(0,0,0,.6),0 0 30px rgba(255,90,60,.55),0 8px 20px rgba(0,0,0,.6);
+  --txt:#f7e9c0; --txt-shadow:0 1px 3px rgba(0,0,0,.95),0 0 10px rgba(0,0,0,.6);
+  --slot-bg:linear-gradient(180deg,rgba(6,9,13,.95),rgba(18,24,33,.95));
+  --slot-bd:rgba(166,140,82,.7); --stroke:0;
+}
+.th-line{
+  --pn-bg:rgba(0,0,0,.16); --pn-bd:#ffffff; --pn-bd-a:.30; --pn-radius:12px;
+  --pn-shadow:none; --pn-hi:none; --pn-inset:none;
+  --pill-radius:999px;
+  --orb-bg:rgba(0,0,0,.28); --orb-ring:#ffffff; --orb-glow:none; --orb-sheen:none;
+  --atk-bg:rgba(208,58,44,.62); --atk-ring:#ffffff; --atk-glow:0 0 0 1px rgba(0,0,0,.4);
+  --txt:#ffffff; --txt-shadow:0 1px 2px rgba(0,0,0,.95);
+  --slot-bg:rgba(0,0,0,.22); --slot-bd:rgba(255,255,255,.28); --stroke:1;
+}
+.th-rune{
+  --pn-bg:linear-gradient(180deg,#2c2217,#14100a);
+  --pn-bd:#b8934a; --pn-bd-a:1; --pn-radius:5px;
+  --pn-shadow:0 6px 16px rgba(0,0,0,.6);
+  --pn-hi:inset 0 1px 0 rgba(255,225,150,.22);
+  --pn-inset:inset 0 0 0 3px rgba(8,6,4,.75);
+  --pill-radius:6px;
+  --orb-bg:radial-gradient(circle at 36% 30%,#4a3c28 0%,#1d1710 62%,#0d0a07 100%);
+  --orb-ring:#c9a257; --orb-glow:0 0 0 1px #0a0806,0 0 0 4px rgba(184,147,74,.35),0 6px 14px rgba(0,0,0,.6);
+  --orb-sheen:none;
+  --atk-bg:radial-gradient(circle at 34% 26%,#d8503a 0%,#8d1f15 55%,#3d0b07 100%);
+  --atk-ring:#e0bb6a; --atk-glow:0 0 0 1px #0a0806,0 0 0 5px rgba(224,187,106,.35),0 6px 16px rgba(0,0,0,.6);
+  --txt:#efe2c2; --txt-shadow:0 1px 2px #000;
+  --slot-bg:linear-gradient(180deg,#0b0806,#1b150e);
+  --slot-bd:#8a6f3b; --stroke:0;
+}
+
+/* ---------- 通用元件 ---------- */
+.pn{position:absolute;background:var(--pn-bg);border:3px solid var(--pn-bd);
+  border-color:color-mix(in srgb,var(--pn-bd) calc(var(--pn-bd-a)*100%),transparent);
+  border-radius:var(--pn-radius);box-shadow:var(--pn-shadow),var(--pn-hi),var(--pn-inset);
+  display:flex;align-items:center;justify-content:center;
+  color:var(--txt);text-shadow:var(--txt-shadow);white-space:nowrap}
+.pn.bd-cyan{--pn-bd:#4fd1c5}
+.pn.bd-gray{--pn-bd:#9aa3ae}
+.pn.bd-red{--pn-bd:#e0625a}
+.pn.bd-dim{--pn-bd:#6b7480}
+.pill{border-radius:var(--pill-radius)}
+.th-line .pn{backdrop-filter:blur(2px)}
+.th-line .pn.bd-cyan{--pn-bd:#7fe3da}
+.th-line .pn.bd-gray{--pn-bd:#ffffff}
+.th-line .pn.bd-red{--pn-bd:#ff8a80}
+
+.orb{position:absolute;border-radius:50%;background:var(--orb-bg);
+  border:4px solid var(--orb-ring);box-shadow:var(--orb-glow);
+  display:flex;align-items:center;justify-content:center;color:var(--txt);
+  text-shadow:var(--txt-shadow)}
+.orb::before{content:"";position:absolute;inset:0;border-radius:50%;background:var(--orb-sheen);pointer-events:none}
+.orb.cy{border-color:#4fd1c5}
+.orb.gray{border-color:#9aa3ae}
+.orb.red{border-color:#e0625a}
+.orb.atk{background:var(--atk-bg);border-color:var(--atk-ring);box-shadow:var(--atk-glow);
+  border-width:5px;flex-direction:column;gap:2px}
+.th-rune .orb::after{content:"";position:absolute;inset:9px;border-radius:50%;
+  border:2px solid rgba(201,162,87,.55);pointer-events:none}
+.th-rune .orb.atk::after{border-color:rgba(255,220,150,.6)}
+.orb>*{position:relative;z-index:2}
+.mini{position:absolute;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  color:var(--txt);text-shadow:var(--txt-shadow)}
+.mini.learn{background:#f5bd24;border:3px solid #2a1c04;color:#231700;text-shadow:none;font-weight:700}
+.mini.auto{background:#133320;border:3px solid #59e6d9}
+.mini.auto.on{background:#0e6b4a;border-color:#7ff5e8}
+
+.cd{position:absolute;inset:0;border-radius:50%;
+  background:conic-gradient(rgba(0,0,0,.68) 0 62%,transparent 62% 100%)}
+.th-glass .cd{background:conic-gradient(rgba(4,8,12,.74) 0 62%,transparent 62% 100%);
+  box-shadow:inset 0 0 0 3px rgba(255,214,120,.55)}
+.th-line .cd{background:conic-gradient(rgba(0,0,0,.55) 0 62%,transparent 62% 100%)}
+.upg{position:absolute;inset:-11px;border-radius:50%;border:4px solid #ffd24a;
+  box-shadow:0 0 22px rgba(255,200,70,.85);animation:breathe 1.6s ease-in-out infinite}
+@keyframes breathe{0%,100%{opacity:.55;transform:scale(.98)}50%{opacity:1;transform:scale(1.04)}}
+
+.slot{position:absolute;border-radius:calc(var(--pn-radius)*.55);background:var(--slot-bg);
+  border:3px solid var(--slot-bd);box-shadow:var(--pn-hi)}
+.th-glass .slot{box-shadow:inset 0 3px 6px rgba(0,0,0,.7),inset 0 -2px 0 rgba(255,255,255,.06)}
+.th-rune .slot{box-shadow:inset 0 3px 5px rgba(0,0,0,.8)}
+
+.ball{position:absolute;border-radius:50%;background:rgba(14,19,26,.92);
+  border:3px solid #5b8fd6;display:flex;align-items:center;justify-content:center;
+  color:#cfe3ff;font-size:22px;font-weight:700}
+
+.joy{position:absolute;border-radius:50%;border:3px solid rgba(224,191,102,.62)}
+.joy-dz{position:absolute;border-radius:50%;border:2px solid rgba(64,230,209,.5)}
+.joy-knob{position:absolute;border-radius:50%;
+  background:radial-gradient(circle at 36% 30%,#f2d48a,#c79a3d)}
+
+.anno{position:absolute;z-index:50;display:flex;align-items:center;gap:8px;pointer-events:none}
+.anno i{width:34px;height:34px;border-radius:50%;background:#ff3d6e;color:#fff;font-style:normal;
+  font-size:19px;font-weight:700;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 0 0 3px rgba(0,0,0,.5),0 4px 12px rgba(0,0,0,.5);flex:none}
+.anno b{background:rgba(12,15,20,.93);color:#fff;font-size:19px;font-weight:500;padding:6px 12px;
+  border-radius:8px;white-space:nowrap;border:1px solid rgba(255,255,255,.14)}
+
+/* ---------- 说明区 ---------- */
+.notes{margin-top:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.note{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;
+  font-size:12.5px;line-height:1.65;color:#c3cad6}
+.note b{color:var(--ink);display:block;margin-bottom:3px;font-size:13px}
+.note span{color:var(--dim)}
+
+.gal{display:grid;grid-template-columns:repeat(auto-fit,minmax(400px,1fr));gap:14px}
+.gc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.gc h3{margin:0 0 4px;font-size:14px}
+.gc p{margin:0 0 12px;font-size:12px;color:var(--dim);line-height:1.6}
+.row{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding:12px;border-radius:10px;
+  background:linear-gradient(135deg,#2b3a26,#4a3f28);margin-bottom:10px}
+.row:last-child{margin-bottom:0}
+.row .tag{font-size:11px;color:#aab3c0;width:74px;flex:none}
+.demo{position:relative;width:84px;height:84px;flex:none}
+.demo .orb,.demo .mini,.demo .slot{position:absolute}
+.ico{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.ico .cell{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;color:var(--dim)}
+.ico .box{width:64px;height:64px;border-radius:50%;background:rgba(18,26,36,.92);
+  border:3px solid #d9b55c;display:flex;align-items:center;justify-content:center;color:#f5e7bf}
+.ico .box.atk{background:#4d1a1a;border-color:#facc57}
+.ico .box.new{background:radial-gradient(circle at 34% 26%,#5c7896,#243345 46%,#0f1720);
+  border-color:#d6b262;box-shadow:0 6px 16px rgba(0,0,0,.5)}
+.ico .box.new.atk{background:radial-gradient(circle at 34% 26%,#ff9a76,#d5301f 46%,#6a120c);
+  border-color:#ffd76e;box-shadow:0 0 24px rgba(255,90,60,.5)}
+.sw{display:flex;gap:14px;flex-wrap:wrap}
+.sw div{display:flex;flex-direction:column;gap:6px;align-items:center;font-size:11px;color:var(--dim)}
+.sw i{width:66px;height:66px;border-radius:12px;display:block;border:2px solid rgba(255,255,255,.1)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>RPG HUD 美化方案预览</h1>
+  <p class="sub">
+    坐标全部按 <code>MeleeUIRpg.ensureLayout()</code> 的真实公式在 2400×1080 下计算，与游戏内实际位置一致。
+    切主题看整屏效果，往下是组件级方案（技能四态、按下反馈、图标重画）。改的只是绘制，不动输入逻辑。
+  </p>
+
+  <div class="bar">
+    <button class="tab on" data-th="th-cur">现状（已改版）</button>
+    <button class="tab" data-th="th-glass">方案 A · 黑金玻璃</button>
+    <button class="tab" data-th="th-line">方案 B · 极简线框</button>
+    <button class="tab" data-th="th-rune">方案 C · 符文铜框</button>
+    <span class="spacer"></span>
+    <label class="chk"><input type="checkbox" id="cAnno" checked>改动标注</label>
+    <label class="chk"><input type="checkbox" id="cDrawer">掉落抽屉</label>
+    <label class="chk"><input type="checkbox" id="cCd" checked>冷却 / 可升级演示</label>
+  </div>
+
+  <div class="stage-view"><div class="stage th-cur" id="stage"></div></div>
+  <div class="notes" id="notes"></div>
+
+  <h2>组件级方案</h2>
+  <div class="gal">
+    <div class="gc">
+      <h3>技能球四态</h3>
+      <p>现在四种状态只靠边框偏色区分，冷却扇形没有边界，可升级只有金色小圆点。方案：冷却扇形加亮边，可升级加金色呼吸环。</p>
+      <div class="row"><span class="tag">现状</span>
+        <div class="demo" id="dSkillOld"></div>
+      </div>
+      <div class="row"><span class="tag">方案</span>
+        <div class="demo" id="dSkillNew"></div>
+      </div>
+    </div>
+
+    <div class="gc">
+      <h3>按下反馈</h3>
+      <p>除拖拽取消钮外，所有 HUD 按钮按下没有任何反馈，玩家无法确认是否点中。方案：按下时提亮 + 轻微内缩，并让攻击球和技能球有涟漪。</p>
+      <div class="row"><span class="tag">现状</span>
+        <div class="demo" id="dPressOld"></div>
+      </div>
+      <div class="row"><span class="tag">方案</span>
+        <div class="demo" id="dPressNew"></div>
+      </div>
+    </div>
+
+    <div class="gc">
+      <h3>图标重画</h3>
+      <p>攻击球的「剑」是三块矩形拼的，看着像十字架；小兵、城楼、菜单也都是 <code>drawRect</code> 拼块。方案：全部改路径绘制。</p>
+      <div class="ico" id="dIcons"></div>
+    </div>
+
+    <div class="gc">
+      <h3>物品格与字号</h3>
+      <p>物品格是纯平色块，没有格子感；HP/MP 数字用 0.0135s，1080p 下只有 14.6px，挤在头像下两行。</p>
+      <div class="row"><span class="tag">现状</span>
+        <div class="demo" id="dSlotOld"></div>
+        <div style="color:#f5e7bf;font-size:15px;line-height:1.5;text-shadow:0 1px 2px #000">
+          <span style="color:#5fe07a">1250 / 1250</span><br><span style="color:#6ab4ff">820 / 820</span>
+        </div>
+      </div>
+      <div class="row"><span class="tag">方案</span>
+        <div class="demo" id="dSlotNew"></div>
+        <div style="color:#f7e9c0;font-size:19px;line-height:1.45;text-shadow:0 1px 3px #000,0 0 10px rgba(0,0,0,.6)">
+          <span style="color:#6fea8c">1250 / 1250</span><br><span style="color:#7cc0ff">820 / 820</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const W=2400,H=1080,s=1080;
+const box=(x,y,w,h)=>({left:x,top:H-y-h,width:w,height:h});
+const circ=(cx,cy,r)=>({left:cx-r,top:H-cy-r,width:r*2,height:r*2});
+const rad=d=>d*Math.PI/180;
+function el(stage,cls,pos,html){const d=document.createElement('div');d.className=cls;
+  Object.assign(d.style,{left:pos.left+'px',top:pos.top+'px',width:pos.width+'px',height:pos.height+'px'});
+  if(html!=null)d.innerHTML=html;stage.appendChild(d);return d;}
+
+const IC={
+ sword:'<svg width="58%" height="58%" viewBox="0 0 48 48"><path d="M24 2 30 11 28 30H20L18 11Z" fill="currentColor"/><rect x="13" y="30" width="22" height="5" rx="2.5" fill="currentColor"/><rect x="21" y="35" width="6" height="11" rx="3" fill="currentColor"/></svg>',
+ shield:'<svg width="58%" height="58%" viewBox="0 0 48 48"><path d="M24 3 41 9v15c0 10-8 17-17 21C15 41 7 34 7 24V9Z" fill="currentColor"/></svg>',
+ minion:'<svg width="58%" height="58%" viewBox="0 0 48 48"><path d="M9 31C9 18 15 9 24 9s15 9 15 22v4H9Z" fill="currentColor"/><rect x="14" y="26" width="20" height="5" rx="2.5" fill="rgba(0,0,0,.55)"/></svg>',
+ gate:'<svg width="58%" height="58%" viewBox="0 0 48 48"><path d="M7 42V19h4v-7h5v7h4v-7h4v7h4v-7h5v7h4v-7h4v7h4v23Z" fill="currentColor"/><path d="M19 42V31a5 5 0 0 1 10 0v11Z" fill="rgba(0,0,0,.6)"/></svg>',
+ menu:'<svg width="58%" height="58%" viewBox="0 0 48 48"><rect x="8" y="11" width="32" height="5" rx="2.5" fill="currentColor"/><rect x="8" y="21.5" width="32" height="5" rx="2.5" fill="currentColor"/><rect x="8" y="32" width="32" height="5" rx="2.5" fill="currentColor"/></svg>',
+ pickup:'<svg width="58%" height="58%" viewBox="0 0 48 48"><path d="M11 16h26l-3 25H14Z" fill="currentColor"/><path d="M17 16v-3a7 7 0 0 1 14 0v3" fill="none" stroke="currentColor" stroke-width="4"/></svg>',
+ fire:'<svg width="58%" height="58%" viewBox="0 0 48 48"><path d="M25 3c2 9 12 13 12 24a13 13 0 0 1-26 0c0-5 3-8 5-12 1 4 3 6 5 6 1-6-1-12 4-18Z" fill="currentColor"/></svg>',
+ bolt:'<svg width="58%" height="58%" viewBox="0 0 48 48"><path d="M28 2 10 27h10l-3 19 20-27H26Z" fill="currentColor"/></svg>',
+ boot:'<svg width="58%" height="58%" viewBox="0 0 48 48"><path d="M16 6h11v20l13 6v9H16Z" fill="currentColor"/></svg>'
+};
+
+function build(){
+  const st=document.getElementById('stage');st.innerHTML='';
+  const showAnno=document.getElementById('cAnno').checked;
+  const showDrawer=document.getElementById('cDrawer').checked;
+  const showCd=document.getElementById('cCd').checked;
+
+  /* 背景 */
+  const t=el(st,'terrain',{left:0,top:0,width:W,height:H});
+  el(t,'river',{left:520,top:-80,width:260,height:1300});
+  [[180,300,120],[260,240,90],[620,820,130],[980,300,110],[1400,180,90],[1560,620,140],[420,700,100],[1900,900,110],[1120,180,80]]
+    .forEach(([x,y,d])=>el(st,'tree',{left:x,top:y,width:d,height:d}));
+  el(st,'hero-blip',{left:1120,top:520,width:76,height:76});
+  [[820,470,40],[1330,660,44],[1480,360,38]].forEach(([x,y,d])=>el(st,'mob',{left:x,top:y,width:d,height:d}));
+
+  /* ① 小地图 */
+  const mmW=Math.min(W*0.155,s*0.32),mmH=s*0.315,mmX=W*0.014,mmY=H-H*0.022-mmH;
+  const mm=el(st,'pn',box(mmX,mmY,mmW,mmH));
+  mm.style.padding='0';mm.style.overflow='hidden';
+  mm.innerHTML=`<div style="position:absolute;inset:0;background:
+    radial-gradient(120px 90px at 30% 35%,#3f6a37,transparent 70%),
+    radial-gradient(100px 80px at 70% 65%,#7a6538,transparent 70%),
+    linear-gradient(135deg,#1c2a1a,#3a3020)"></div>
+    <div style="position:absolute;left:46%;top:0;width:16px;height:100%;background:#3f6f86;opacity:.7"></div>
+    <div style="position:absolute;left:40%;top:42%;width:22px;height:22px;border-radius:50%;background:#ffe9a8;border:3px solid #2a1c08"></div>
+    <div style="position:absolute;left:22%;top:60%;width:14px;height:14px;border-radius:50%;background:#b04a3a"></div>
+    <div style="position:absolute;left:68%;top:28%;width:14px;height:14px;border-radius:50%;background:#b04a3a"></div>`;
+  el(st,'pn pill bd-cyan',box(mmX+mmW-s*0.068,mmY+s*0.008,s*0.060,s*0.036),'信号');
+
+  /* ②③ 头像 / 仓库 / 传物 / 跟随 */
+  const portW=s*0.102,portH=s*0.114,portX=W*0.014;
+  const portY=H-H*0.022-s*0.315-s*0.016-portH;
+  const hp=el(st,'pn',box(portX,portY,portW,portH));
+  hp.style.padding='0';hp.style.overflow='hidden';
+  hp.innerHTML='<div style="position:absolute;inset:0;background:radial-gradient(circle at 50% 38%,#6b8fa8,#1d2a36 70%)"></div><div style="position:absolute;left:26%;top:26%;width:48%;height:48%;border-radius:50%;background:#e6c9a0;border:3px solid #2a1c10"></div><div style="position:absolute;left:14%;bottom:0;width:72%;height:36%;border-radius:26px 26px 0 0;background:#3d5a7a"></div>';
+  const wp=el(st,'pn bd-dim',box(portX+portW+s*0.010,portY,portW,portH));
+  wp.style.padding='0';wp.style.overflow='hidden';
+  wp.innerHTML='<div style="position:absolute;inset:0;background:radial-gradient(circle at 50% 40%,#6a5a3a,#231c12 72%)"></div><div style="position:absolute;left:22%;top:34%;width:56%;height:40%;background:#8a6a3a;border:3px solid #2a1c10;border-radius:6px"></div>';
+  const sideX=portX+portW*2+s*0.020,sideW=s*0.098,sideH=(portH-s*0.010)*0.5;
+  el(st,'pn pill bd-cyan',box(sideX,portY+sideH+s*0.010,sideW,sideH),'传物');
+  el(st,'pn pill',box(sideX,portY,sideW,sideH),'跟随:开');
+
+  /* ⑩ 顶栏 A：任务 / 盟友 / 聊天 / 视距 */
+  const pillH=s*0.068,taX=W*0.178,taY=H-H*0.022-pillH,pGap=s*0.009;
+  const q=el(st,'pn pill',box(taX,taY,s*0.088,pillH),'任务');
+  q.style.boxShadow='0 0 22px rgba(255,190,80,.7),var(--pn-shadow),var(--pn-hi),var(--pn-inset)';
+  const alX=taX+s*0.088+pGap,chX=alX+s*0.082+pGap,zmX=chX+s*0.082+pGap;
+  el(st,'pn pill bd-gray',box(alX,taY,s*0.082,pillH),'盟友');
+  el(st,'pn pill bd-gray',box(chX,taY,s*0.082,pillH),'聊天');
+  el(st,'pn pill bd-cyan',box(zmX,taY,s*0.108,pillH),'视距1.0');
+
+  /* ⑧ 顶栏 C：藏面板 / 菜单 */
+  const tmH=s*0.068,menuW=s*0.118,mbW=s*0.098,tmRight=W-W*0.014,tmY=H-H*0.022-tmH;
+  el(st,'pn pill',box(tmRight-menuW,tmY,menuW,tmH),'菜单');
+  el(st,'pn pill bd-cyan',box(tmRight-menuW-s*0.009-mbW,tmY,mbW,tmH),'藏面板');
+
+  /* ⑩ 顶栏 B：金 / 木 / 人 */
+  const rGap=s*0.008,goldW=s*0.132,lumberW=s*0.106,foodW=s*0.112;
+  const resX=(W-W*0.014)-(menuW+s*0.009+mbW)-s*0.016-(goldW+lumberW+foodW+rGap*2);
+  const resY=H-H*0.022-s*0.068;
+  const g=el(st,'pn pill bd-gray',box(resX,resY,goldW,s*0.068),'<span style="color:#ffd35e">金:1250</span>');
+  const l=el(st,'pn pill bd-gray',box(resX+goldW+rGap,resY,lumberW,s*0.068),'<span style="color:#74e08a">木:340</span>');
+  el(st,'pn pill bd-gray',box(resX+goldW+lumberW+rGap*2,resY,foodW,s*0.068),'<span style="color:#8fc8ff">人:5/10</span>');
+
+  /* ⑨ 物品栏 */
+  const slotSize=s*0.068,slotGap=s*0.008,invPad=s*0.010,invHeaderH=s*0.044;
+  const invW=slotSize*2+slotGap+invPad*2;
+  const invH=invHeaderH+slotSize*3+slotGap*2+invPad*1.6;
+  const invX=W-W*0.014-invW,invTop=H-H*0.022-s*0.070,invY=invTop-invH;
+  el(st,'pn',box(invX,invY,invW,invH));
+  const hd=el(st,'pn',box(invX,invTop-invHeaderH,invW,invHeaderH),'背包 ▾');
+  hd.style.background='rgba(60,42,18,.62)';hd.style.border='none';
+  for(let i=0;i<6;i++){
+    const row=Math.floor(i/2),col=i%2;
+    const sx=invX+invPad+col*(slotSize+slotGap);
+    const sy=(invTop-invHeaderH-invPad*0.6)-((row+1)*slotSize)-(row*slotGap);
+    const sl=el(st,'slot',box(sx,sy,slotSize,slotSize));
+    if(i===0)sl.innerHTML='<div style="position:absolute;inset:14%;border-radius:8px;background:linear-gradient(135deg,#c94a3a,#7a1f16);box-shadow:inset 0 0 0 2px rgba(0,0,0,.4)"></div>';
+    if(i===1)sl.innerHTML='<div style="position:absolute;inset:18%;border-radius:50%;background:linear-gradient(135deg,#5a8fd6,#27436f)"></div>';
+    if(i===3)sl.innerHTML='<div style="position:absolute;inset:16%;border-radius:6px;background:linear-gradient(135deg,#d6b262,#7a5a1c)"></div>';
+    if(i===4){sl.innerHTML='<div style="position:absolute;right:4px;top:4px;background:#d6b262;color:#231700;font-size:15px;font-weight:700;border-radius:6px;padding:0 5px">3</div>';
+      sl.style.boxShadow+=' ,0 0 0 3px rgba(214,178,98,.55)';}
+  }
+  const bagH=s*0.052;
+  el(st,'pn pill bd-cyan',box(invX,invY-s*0.010-bagH,invW,bagH),'切包');
+
+  /* ⑦ 战斗簇 */
+  const atkR=s*0.098,atkCx=W-s*0.195,atkCy=s*0.182;
+  const ANG=[186,154,122,88],RING=s*0.302;
+  const skillR=i=>s*(i===3?0.065:0.058);
+  const sk=[];
+  for(let i=0;i<4;i++){
+    sk.push({cx:atkCx+Math.cos(rad(ANG[i]))*RING,cy:atkCy+Math.sin(rad(ANG[i]))*RING,r:skillR(i)});
+  }
+  const outerR=s*0.44;
+  const outer=(deg,r)=>({cx:atkCx+Math.cos(rad(deg))*outerR,cy:atkCy+Math.sin(rad(deg))*outerR,r});
+
+  const stop=outer(154,s*0.042),hold=outer(122,s*0.042),page=outer(100,s*0.045),pick=outer(186,s*0.054);
+  const microR=s*0.042;
+  const minion={cx:atkCx-s*0.132,cy:atkCy-s*0.095,r:microR};
+  const gate={cx:atkCx+s*0.115,cy:atkCy+s*0.138,r:microR};
+
+  // 技能球
+  const skillIcons=['fire','bolt','boot','shield'];
+  sk.forEach((c,i)=>{
+    const o=el(st,'orb',circ(c.cx,c.cy,c.r),IC[skillIcons[i]]);
+    o.style.color=i===1?'#9fd2ff':'#ffe7b0';
+    if(showCd&&i===1){
+      const cd=document.createElement('div');cd.className='cd';o.appendChild(cd);
+      const n=document.createElement('div');
+      n.style.cssText='position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:700;color:#fff';
+      n.textContent='4';o.appendChild(n);
+    }
+    if(i===2){const cd=document.createElement('div');cd.className='cd';
+      cd.style.background='conic-gradient(rgba(0,0,0,.6) 0 20%,transparent 20% 100%)';o.appendChild(cd);}
+    if(showCd&&i===0){const u=document.createElement('div');u.className='upg';o.appendChild(u);}
+    // 学习 / 自动施法
+    const lc=el(st,'mini learn',circ(c.cx+c.r*0.72,c.cy+c.r*0.72,c.r*0.40),'+');
+    lc.style.fontSize=(c.r*0.52)+'px';
+    const ac=el(st,'mini auto'+(i===0?' on':''),circ(c.cx+c.r*0.72,c.cy-c.r*0.72,c.r*0.40),'自');
+    ac.style.fontSize=(c.r*0.36)+'px';
+  });
+
+  // 外圈
+  el(st,'orb gray',circ(stop.cx,stop.cy,stop.r),'<span style="font-size:26px">停</span>');
+  el(st,'orb cy',circ(hold.cx,hold.cy,hold.r),'<span style="font-size:26px">守</span>');
+  el(st,'orb cy',circ(page.cx,page.cy,page.r),'<span style="font-size:22px">1/2页</span>');
+  el(st,'orb gray',circ(minion.cx,minion.cy,minion.r),IC.minion);
+  el(st,'orb',circ(gate.cx,gate.cy,gate.r),IC.gate);
+
+  // 拾取
+  const po=el(st,'orb cy',circ(pick.cx,pick.cy,pick.r));
+  po.innerHTML=IC.pickup+'<div style="position:absolute;right:-4px;top:-6px;background:#d6b262;color:#231700;font-size:19px;font-weight:700;border-radius:999px;padding:1px 8px">3</div>';
+  const pickY=Math.max(s*0.012,pick.cy-pick.r-s*0.044);
+  el(st,'pn pill bd-cyan',box(pick.cx-s*0.052,pickY,s*0.104,s*0.036),'掉落 ▾');
+
+  // 攻击球
+  const atk=el(st,'orb atk',circ(atkCx,atkCy,atkR));
+  atk.innerHTML=IC.sword+'<span style="font-size:26px;font-weight:700;letter-spacing:2px">攻击</span>';
+
+  // 拖拽取消钮（仅拖拽时出现，这里用虚线示意）
+  const cc={cx:atkCx-s*0.44,cy:atkCy+s*0.42,r:s*0.056};
+  const co=el(st,'orb red',circ(cc.cx,cc.cy,cc.r),'<span style="font-size:24px">取消</span>');
+  co.style.opacity='.42';
+
+  /* 掉落抽屉 */
+  const dW=s*0.34,dH=s*0.36;
+  const dX=Math.max(s*0.04,pick.cx-pick.r-s*0.016-dW);
+  const dY=Math.min(Math.max(pick.cy-dH*0.45,s*0.12),H-dH-s*0.12);
+  if(showDrawer){
+    el(st,'pn bd-cyan',box(dX,dY,dW,dH));
+    el(st,'pn pill bd-cyan',box(dX+dW-s*0.122,dY+dH-s*0.048,s*0.112,s*0.038),'仓库捡');
+    const rowH=(dH-s*0.066)/4;
+    for(let i=0;i<4;i++){
+      const r=el(st,'pn bd-gray',box(dX+s*0.012,dY+dH-s*0.060-(i+1)*rowH,dW-s*0.024,rowH-s*0.006),
+        i===0?'<span style="color:#ffd35e">★ 符文长剑</span>':i===1?'治疗药水 ×2':i===2?'魔法卷轴':'金币袋');
+      r.style.justifyContent='flex-start';r.style.paddingLeft='18px';r.style.fontSize='24px';
+    }
+  }
+
+  /* NPC 交互钮 */
+  el(st,'pn pill bd-cyan',box(W*0.605,H*0.545,s*0.21,s*0.064),'与「铁匠铺」交互');
+
+  /* ④ 摇杆 */
+  const joyR=s*0.050*2.63,joyCx=Math.max(joyR+s*0.038,W*0.112),joyCy=Math.max(joyR+s*0.045,H*0.225);
+  el(st,'joy',circ(joyCx,joyCy,joyR));
+  el(st,'joy-dz',circ(joyCx,joyCy,Math.max(4,joyR*0.18)));
+  el(st,'joy-knob',circ(joyCx+joyR*0.42,joyCy+joyR*0.42,joyR*0.35));
+
+  /* ⑤ 属性栏 */
+  const sX=W*0.375-Math.min(W*0.30,s*0.66)*0.5;
+  const sW=Math.max(s*0.20,Math.min(Math.min(W*0.30,s*0.66),(pick.cx-pick.r)-s*0.014-sX));
+  const sH=s*0.185,sY=s*0.018;
+  const sb=el(st,'pn',box(sX,sY,sW,sH));
+  sb.style.padding='0';sb.style.alignItems='stretch';sb.style.justifyContent='flex-start';
+  sb.innerHTML=`
+   <div style="width:128px;flex:none;padding:10px;display:flex;flex-direction:column;gap:6px">
+     <div style="flex:1;border-radius:8px;border:3px solid #b8944e;background:radial-gradient(circle at 50% 38%,#6b8fa8,#1d2a36 70%);position:relative;overflow:hidden">
+       <div style="position:absolute;left:26%;top:24%;width:48%;height:48%;border-radius:50%;background:#e6c9a0;border:3px solid #2a1c10"></div>
+     </div>
+     <div style="font-size:16px;color:#6fea8c;text-align:center;text-shadow:0 1px 2px #000">1250 / 1250</div>
+     <div style="font-size:16px;color:#7cc0ff;text-align:center;text-shadow:0 1px 2px #000">820 / 820</div>
+   </div>
+   <div style="flex:1;padding:12px 16px;display:flex;flex-direction:column;gap:9px">
+     <div style="display:flex;align-items:center;gap:12px">
+       <span style="font-size:28px;font-weight:700">阿尔萨斯</span>
+       <span style="font-size:19px;background:#b8944e;color:#231700;border-radius:999px;padding:1px 12px;font-weight:700;text-shadow:none">Lv 12</span>
+     </div>
+     <div style="height:16px;border-radius:999px;background:rgba(4,6,10,.95);overflow:hidden;border:2px solid rgba(0,0,0,.5)">
+       <div style="width:64%;height:100%;background:linear-gradient(90deg,#7b3fd9,#c58bff)"></div>
+     </div>
+     <div style="display:flex;gap:20px;font-size:20px">
+       <span>⚔ <b style="color:#ffd35e">86</b></span>
+       <span>🛡 <b style="color:#9fd2ff">14</b></span>
+       <span style="color:#ff8b7a">力 <b>34</b></span>
+       <span style="color:#8fe07a">敏 <b>21</b></span>
+       <span style="color:#8fc8ff">智 <b>28</b></span>
+     </div>
+   </div>`;
+
+  /* 自定义命令钮 */
+  el(st,'pn pill bd-gray',box(W*0.90-s*0.0475,H*0.885-s*0.034,s*0.095,s*0.068),'回城');
+  el(st,'pn pill bd-gray',box(W*0.455-s*0.0475,H*0.90-s*0.034,s*0.095,s*0.068),'ESC');
+
+  /* 悬浮球：RPG 下默认在左侧安全带 */
+  const ballR=71.5,bx=0.06*W,by=0.595*H;
+  el(st,'ball',circ(bx,by,ballR),'RPG');
+
+  /* 标注 */
+  if(showAnno)ANNOS[curTh.replace('th-','')]?.forEach(a=>{
+    const d=document.createElement('div');d.className='anno';
+    d.style.left=a.x+'px';d.style.top=a.y+'px';
+    d.innerHTML=`<i>${a.n}</i><b>${a.t}</b>`;st.appendChild(d);
+  });
+}
+
+const ANNOS={
+ cur:[
+  {n:1,x:1500,y:150,t:'顶栏已收成左右两块，中间 866px 留空'},
+  {n:2,x:1380,y:380,t:'外圈：停/守/翻页/拾取，与内圈技能同角度'},
+  {n:3,x:60,y:560,t:'悬浮球移到左侧安全带，不再压技能 4'},
+  {n:4,x:2080,y:600,t:'切包钮与技能 4 之间留出 18px'},
+ ],
+ glass:[
+  {n:1,x:1420,y:150,t:'面板改垂直渐变 + 顶部 1px 高光，浮起感来自阴影'},
+  {n:2,x:1560,y:860,t:'攻击球改径向渐变 + 外发光，全屏唯一暖色焦点'},
+  {n:3,x:1420,y:330,t:'技能球加球面高光，冷却扇形加亮边'},
+  {n:4,x:1080,y:230,t:'可升级技能加金色呼吸环'},
+  {n:5,x:520,y:900,t:'属性栏内容重排，HP/MP 字号 14.6 → 17.8px'},
+ ],
+ line:[
+  {n:1,x:1420,y:150,t:'面板只留发丝线 + 极淡底，地图透出最多'},
+  {n:2,x:1560,y:860,t:'只有攻击球保留实心，其余全线框'},
+  {n:3,x:1420,y:330,t:'技能状态靠环色区分，不用色块堆叠'},
+  {n:4,x:520,y:900,t:'信息面板最轻，战斗中视线不被挡'},
+ ],
+ rune:[
+  {n:1,x:1420,y:150,t:'双线铜框 + 内嵌暗边，最接近 War3 原版质感'},
+  {n:2,x:1560,y:860,t:'技能球改符文双环，四角可加铆钉'},
+  {n:3,x:1420,y:330,t:'金色只出现在边框和强调，文字回归米白'},
+  {n:4,x:520,y:900,t:'面板改直角 + 切角，圆角只留给球形控件'},
+ ]
+};
+
+const NOTES={
+ cur:[['现状','已经落地的版本：布局重排、圆角原语、边框色收敛到金/青/灰三档、文字加 1px 投影。','这是对照组。']],
+  glass:[['A · 黑金玻璃','面板从纯色块改垂直渐变，顶部加 1px 高光、底部加内暗边，再配投影。浮起感不再靠边框粗细。','观感提升最明显，和 MOBA 手游的现代感一致。'],
+   ['攻击球成为焦点','径向渐变 + 外发光，全屏只有这一处暖色，拇指落点一眼可见。','技能球改球面高光，冷却扇形加亮边。'],
+   ['代价','半透明渐变在 libGDX 里要用 2~3 次 drawRect 叠出来，或加一个渐变贴图。','每帧多十几次绘制，1080p 手机上无感。']],
+ line:[['B · 极简线框','所有面板只留 1px 发丝线 + 16% 黑底，地图透出最多。','只有攻击球保留实心色，其余控件全靠线框。'],
+   ['好处','战斗中视线几乎不被遮挡，HDR 屏上高光也不会糊。','边框色语义化最容易做，因为几乎没有色块。'],
+   ['风险','叠在亮色地面上时细线辨识度下降，需要靠文字投影兜底。','如果你常玩的是技能特效很多的图，这个方案最耐看。']],
+ rune:[['C · 符文铜框','双线铜框 + 内嵌暗边，面板改直角切角，圆角只留给球形控件。','最接近 War3 原版的金属质感。'],
+   ['技能球改符文环','球体加一圈内环，攻击球加外环，视觉上更「装备」。','面板四角可以补铆钉，进一步强化金属感。'],
+   ['代价','圆角和切角混用会让界面显得更「硬」，和圆润的摇杆、球钮形成对比。','这是风格选择，不是缺陷。']]
+};
+
+function renderNotes(th){
+  const n=document.getElementById('notes');n.innerHTML='';
+  (NOTES[th]||[]).forEach(([t,d,extra])=>{
+    const d2=document.createElement('div');d2.className='note';
+    d2.innerHTML=`<b>${t}</b>${d}<br><span>${extra}</span>`;n.appendChild(d2);
+  });
+}
+
+/* ---------- 组件级演示 ---------- */
+function demos(){
+  const o=(host,cls,pos,html)=>{const st={appendChild:()=>{}};const d=document.createElement('div');d.className=cls;
+    Object.assign(d.style,{left:pos.left+'px',top:pos.top+'px',width:pos.width+'px',height:pos.height+'px'});
+    if(html!=null)d.innerHTML=html;host.appendChild(d);return d;};
+
+  // 技能四态
+  const states=[['可用',''],['蓝不足','gray'],['冷却中','cd'],['可升级','upg']];
+  const mk=(host,modern)=>states.forEach(([name,kind],i)=>{
+    const left=i*96;
+    const d=document.createElement('div');
+    d.style.cssText=`position:absolute;left:${left}px;top:6px;width:80px;height:80px`;
+    const orb=document.createElement('div');
+    orb.className='orb th-glass'+(kind==='gray'?' gray':'');
+    orb.style.cssText='position:absolute;inset:0;border-color:'+(kind==='gray'?'#8b95a5':'#d6b262');
+    orb.style.background='radial-gradient(circle at 34% 26%,#5c7896 0%,#243345 46%,#0f1720 100%)';
+    orb.innerHTML=IC.fire;orb.style.color='#ffe7b0';
+    if(kind==='cd'){orb.innerHTML+='<div class="cd" style="background:conic-gradient(rgba(4,8,12,.74) 0 62%,transparent 62% 100%);box-shadow:inset 0 0 0 3px rgba(255,214,120,.6)"></div><div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;color:#fff">4</div>';}
+    if(kind==='upg'&&modern){orb.innerHTML+='<div class="upg"></div>';}
+    if(kind==='upg'&&!modern){orb.innerHTML+='<div class="mini learn" style="position:absolute;right:-8px;bottom:-8px;width:30px;height:30px;font-size:15px">+</div>';}
+    d.appendChild(orb);
+    const cap=document.createElement('div');
+    cap.style.cssText='position:absolute;left:-8px;right:-8px;top:84px;text-align:center;font-size:11px;color:#aab3c0';
+    cap.textContent=name;d.appendChild(cap);
+    host.appendChild(d);
+  });
+  mk(document.getElementById('dSkillOld'),false);
+  mk(document.getElementById('dSkillNew'),true);
+
+  // 按下反馈
+  const press=(host,modern)=>{
+    const wrap=document.createElement('div');wrap.style.cssText='position:relative;width:330px;height:88px';
+    const b=document.createElement('div');b.className='pn pill th-glass';
+    b.style.cssText='position:absolute;left:0;top:14px;width:150px;height:60px';
+    b.innerHTML='<span style="font-size:17px">任务</span>';
+    if(modern){b.style.background='linear-gradient(180deg,rgba(80,66,36,.92),rgba(38,30,14,.92))';
+      b.style.borderColor='#ffd76e';b.style.transform='scale(.955)';
+      b.style.boxShadow='0 0 0 5px rgba(255,214,110,.32),0 4px 12px rgba(0,0,0,.5)';}
+    wrap.appendChild(b);
+    const orb=document.createElement('div');orb.className='orb atk th-glass';
+    orb.style.cssText='position:absolute;left:180px;top:4px;width:80px;height:80px';
+    orb.innerHTML=IC.sword;
+    if(modern){orb.style.transform='scale(.94)';
+      orb.style.boxShadow='0 0 0 6px rgba(255,214,110,.30),0 0 34px rgba(255,90,60,.7)';}
+    wrap.appendChild(orb);
+    const cap=document.createElement('div');
+    cap.style.cssText='position:absolute;left:0;right:0;top:90px;text-align:center;font-size:11px;color:#aab3c0';
+    cap.textContent=modern?'按下：提亮 + 内缩 5% + 外圈光晕':'按下：无任何反馈';wrap.appendChild(cap);
+    host.appendChild(wrap);
+  };
+  press(document.getElementById('dPressOld'),false);
+  press(document.getElementById('dPressNew'),true);
+
+  // 图标
+  const icons=[['攻击','sword',true],['小兵','minion',false],['城楼','gate',false],['菜单','menu',false],['拾取','pickup',false]];
+  const host=document.getElementById('dIcons');
+  icons.forEach(([name,key,atk])=>{
+    const cell=document.createElement('div');cell.className='cell';
+    cell.innerHTML=`<div class="box${atk?' atk':''}" style="color:#c9b48a">${
+      key==='sword'?'<svg width="58%" height="58%" viewBox="0 0 48 48"><rect x="21" y="4" width="6" height="26" fill="currentColor"/><rect x="12" y="26" width="24" height="6" fill="currentColor"/><rect x="21" y="32" width="6" height="12" fill="currentColor"/></svg>'
+      :key==='minion'?'<svg width="58%" height="58%" viewBox="0 0 48 48"><rect x="10" y="12" width="28" height="24" fill="currentColor"/><rect x="16" y="20" width="16" height="5" fill="rgba(0,0,0,.6)"/></svg>'
+      :key==='gate'?'<svg width="58%" height="58%" viewBox="0 0 48 48"><rect x="8" y="18" width="32" height="24" fill="currentColor"/><rect x="10" y="10" width="8" height="8" fill="currentColor"/><rect x="30" y="10" width="8" height="8" fill="currentColor"/><rect x="19" y="28" width="10" height="14" fill="rgba(0,0,0,.6)"/></svg>'
+      :key==='menu'?'<svg width="58%" height="58%" viewBox="0 0 48 48"><rect x="9" y="11" width="30" height="5" fill="currentColor"/><rect x="9" y="21" width="30" height="5" fill="currentColor"/><rect x="9" y="31" width="30" height="5" fill="currentColor"/></svg>'
+      :'<svg width="58%" height="58%" viewBox="0 0 48 48"><rect x="11" y="17" width="26" height="24" fill="currentColor"/><rect x="17" y="9" width="14" height="8" fill="currentColor"/></svg>'
+    }</div><span>现状 · ${name}</span>`;
+    host.appendChild(cell);
+    const cell2=document.createElement('div');cell2.className='cell';
+    cell2.innerHTML=`<div class="box new${atk?' atk':''}" style="color:#ffe9b8">${IC[key]}</div><span>方案 · ${name}</span>`;
+    host.appendChild(cell2);
+  });
+
+  // 物品格
+  const slot=(host,modern)=>{
+    const d=document.createElement('div');
+    d.style.cssText='position:absolute;left:6px;top:6px;width:72px;height:72px;border-radius:8px';
+    if(modern){
+      d.style.background='linear-gradient(180deg,rgba(6,9,13,.95),rgba(18,24,33,.95))';
+      d.style.border='3px solid rgba(166,140,82,.7)';
+      d.style.boxShadow='inset 0 3px 6px rgba(0,0,0,.7),inset 0 -2px 0 rgba(255,255,255,.06)';
+    }else{
+      d.style.background='rgba(10,14,20,.92)';d.style.border='3px solid #a68c52';
+    }
+    d.innerHTML='<div style="position:absolute;inset:14%;border-radius:8px;background:linear-gradient(135deg,#c94a3a,#7a1f16);box-shadow:inset 0 0 0 2px rgba(0,0,0,.4)"></div>';
+    host.appendChild(d);
+  };
+  slot(document.getElementById('dSlotOld'),false);
+  slot(document.getElementById('dSlotNew'),true);
+}
+
+/* ---------- 驱动 ---------- */
+let curTh='th-cur';
+function fit(){
+  const v=document.querySelector('.stage-view');
+  document.getElementById('stage').style.transform='scale('+(v.clientWidth/W)+')';
+}
+document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');curTh=b.dataset.th;
+  document.getElementById('stage').className='stage '+curTh;
+  renderNotes(curTh.replace('th-',''));build();
+}));
+['cAnno','cDrawer','cCd'].forEach(id=>document.getElementById(id).addEventListener('change',build));
+window.addEventListener('resize',fit);
+renderNotes('cur');build();demos();fit();
+</script>
+</body>
+</html>

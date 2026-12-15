@@ -54,6 +54,8 @@ public final class GameCameraManager extends CameraManager {
 	private float farZ = -1;
 	private float farZRate = Float.POSITIVE_INFINITY;
 	private float projectionHeightScale = 1;
+	/** How far the eye sits from the map's own distance, smoothed so a slider or a pinch does not jump the view. */
+	private float viewZoom = 1f;
 	private boolean started;
 	private float targetZOffset = 0.0f;
 	private RenderUnit targetControllerUnit;
@@ -157,6 +159,23 @@ public final class GameCameraManager extends CameraManager {
 		// moves smoothly between steps.
 		this.renderState.save(this);
 		advance(Math.min(WarsmashConstants.SIMULATION_STEP_TIME, this.renderLead));
+		placeCamera(this.noisyEye, this.noisyTarget);
+		this.renderState.restore(this);
+	}
+
+	/**
+	 * Re-syncs a unit-followed camera right before rendering using this frame's updated RenderUnit coordinates so
+	 * fast-moving units never jitter against the camera or projected health bars by one frame.
+	 */
+	public void syncTargetControllerToFrame() {
+		if ((this.targetControllerUnit == null) || (this.cinematicCamera != null)) {
+			return;
+		}
+		this.renderState.save(this);
+		this.target.x = this.targetControllerUnit.getX() + this.targetControllerXOffset;
+		this.target.y = this.targetControllerUnit.getY() + this.targetControllerYOffset;
+		clampTargetToBounds();
+		updateView();
 		placeCamera(this.noisyEye, this.noisyTarget);
 		this.renderState.restore(this);
 	}
@@ -303,6 +322,15 @@ public final class GameCameraManager extends CameraManager {
 	}
 
 	private void moveFields(final CameraSetup cameraPreset, final CameraRates cameraRate, final float deltaTime) {
+		final float zoomTarget = com.etheller.warsmash.input.touch.RtsOverlayState.get().viewZoom();
+		if (Math.abs(zoomTarget - this.viewZoom) > 0.0005f) {
+			// A fixed share per second rather than a rate in units: a big pull and a small one settle in the same time,
+			// which is what makes the pinch feel attached to the fingers.
+			this.viewZoom += (zoomTarget - this.viewZoom) * Math.min(1f, deltaTime * 14f);
+		}
+		else {
+			this.viewZoom = zoomTarget;
+		}
 		this.horizontalAngle = applyAtRateAngle(this.horizontalAngle, horizontalAngleOf(cameraPreset),
 				(float) Math.toRadians(cameraRate.rotation), deltaTime);
 		this.distance = applyAtRate(this.distance, distanceOf(cameraPreset), cameraRate.distance, deltaTime);
@@ -386,9 +414,13 @@ public final class GameCameraManager extends CameraManager {
 		final double cosVertical = StrictMath.cos(this.verticalAngle);
 		final double sinHorizontal = StrictMath.sin(this.horizontalAngle);
 		final double cosHorizontal = StrictMath.cos(this.horizontalAngle);
-		this.position.set(this.target.x + (float) (this.distance * sinVertical * sinHorizontal),
-				this.target.y - (float) (this.distance * sinVertical * cosHorizontal),
-				this.target.z + (float) (this.distance * cosVertical));
+		// The view zoom pulls the eye back along its own line of sight, so the target stays put and the player sees
+		// more of the map instead of stepping through the presets the map happens to define. The distance itself is
+		// left alone, because scripts read it as the camera field.
+		final float eyeDistance = this.distance * this.viewZoom;
+		this.position.set(this.target.x + (float) (eyeDistance * sinVertical * sinHorizontal),
+				this.target.y - (float) (eyeDistance * sinVertical * cosHorizontal),
+				this.target.z + (float) (eyeDistance * cosVertical));
 		this.noisyEye.set(this.position);
 		this.noisyTarget.set(this.target);
 		this.sourceNoise.apply(this.noisyEye);
@@ -544,9 +576,12 @@ public final class GameCameraManager extends CameraManager {
 			return;
 		}
 		final CameraSetup setup = getCurrentSetup();
+		// Pulling the eye back would put the far edge of the map past the preset's far plane, so the plane follows.
+		final float farPlane = (this.farZ < 0 ? Math.max(MIN_FAR_Z, setup.getFarZ()) : this.farZ)
+				* Math.max(1f, this.viewZoom);
 		this.camera.perspective(this.projectionHeightScale == 1 ? this.fov
 				: 2 * (float) StrictMath.atan(StrictMath.tan(this.fov / 2) * this.projectionHeightScale), this.camera.getAspect(), Math.max(MIN_NEAR_Z, setup.getNearZ()),
-				this.farZ < 0 ? Math.max(MIN_FAR_Z, setup.getFarZ()) : this.farZ);
+				farPlane);
 		if ((this.roll == 0) && (this.localPitch == 0) && (this.localYaw == 0) && (this.localRoll == 0)) {
 			this.camera.moveToAndFace(eye, lookAt, this.worldUp);
 			return;
@@ -1117,6 +1152,15 @@ public final class GameCameraManager extends CameraManager {
 	}
 
 	/**
+	 * Moves where the camera looks relative to the unit it follows, smoothly from frame to frame (the mobile
+	 * controls lean it toward an aimed skill); the following itself is unchanged.
+	 */
+	public void setTargetControllerOffset(final float xoffset, final float yoffset) {
+		this.targetControllerXOffset = xoffset;
+		this.targetControllerYOffset = yoffset;
+	}
+
+	/**
 	 * SetCameraOrientController: the picture is taken from the unit (null ends it). The game camera, which the camera
 	 * natives report, does not follow.
 	 */
@@ -1506,7 +1550,7 @@ public final class GameCameraManager extends CameraManager {
 		setTarget(destination.x, destination.y);
 	}
 
-	private Vector2 clampToBounds(final Vector2 point) {
+	public Vector2 clampToBounds(final Vector2 point) {
 		if (this.cameraBounds != null) {
 			point.x = Math.max(this.cameraBounds.x, Math.min(point.x, this.cameraBounds.x + this.cameraBounds.width));
 			point.y = Math.max(this.cameraBounds.y, Math.min(point.y, this.cameraBounds.y + this.cameraBounds.height));

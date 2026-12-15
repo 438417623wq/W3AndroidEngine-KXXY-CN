@@ -20,9 +20,11 @@ import java.util.Map;
 import com.etheller.warsmash.datasources.GameLanguage;
 import com.etheller.warsmash.datasources.GraphicsSettings;
 import com.etheller.warsmash.input.touch.ControlScheme;
+import com.etheller.warsmash.input.touch.PenButton;
 import com.etheller.warsmash.input.touch.TouchHudLayout;
 import com.etheller.warsmash.input.touch.TouchLayout;
 import com.etheller.warsmash.input.touch.TouchSettings;
+import com.etheller.warsmash.input.touch.TouchStyle;
 
 /**
  * The engine's own settings as the launcher's Options page changes them, kept where the engine reads them: the Options
@@ -34,7 +36,7 @@ public class EngineSettings {
 	private static final String TOUCH = "Touch";
 	/** The sections the launcher writes, which a new configuration for other game data keeps. */
 	private static final String[] OWN_SECTIONS = { TOUCH, GraphicsSettings.SECTION, CustomContent.SECTION,
-			GameLanguage.SECTION };
+			CustomMods.SECTION, GameLanguage.SECTION };
 
 	private final File options;
 	private final File ini;
@@ -124,7 +126,11 @@ public class EngineSettings {
 		if (named.isEmpty() && "Off".equalsIgnoreCase(touch("TouchControls", ""))) {
 			return ControlScheme.MOUSE_KEYBOARD;
 		}
-		return ControlScheme.parse(named, platformScheme);
+		final ControlScheme scheme = ControlScheme.parse(named, platformScheme);
+		if (ControlScheme.isLegacyMoba(named)) {
+			setControlScheme(scheme);
+		}
+		return scheme;
 	}
 
 	public void setControlScheme(final ControlScheme scheme) {
@@ -153,6 +159,27 @@ public class EngineSettings {
 
 	public void setTouchLayout(final TouchLayout layout) {
 		setTouch("TouchLayout", layout.iniValue);
+	}
+
+	/** How a touch becomes an order ([Touch] TouchStyle); the four-scheme fork keeps this beside the layout. */
+	public TouchStyle touchStyle() {
+		// TouchScheme is the name the older builds wrote it under, and DoubleTap is what they meant when neither key
+		// was there: an update keeps the way a touch gives an order unless the player changes it.
+		final String style = touch("TouchStyle", "");
+		return TouchStyle.parse(style.isEmpty() ? touch("TouchScheme", "") : style, TouchStyle.DOUBLE_TAP);
+	}
+
+	public void setTouchStyle(final TouchStyle style) {
+		setTouch("TouchStyle", style.iniValue);
+	}
+
+	/** What the pen's side button does ([Touch] PenButton). */
+	public PenButton penButton() {
+		return PenButton.parse(touch("PenButton", ""), PenButton.SHIFT);
+	}
+
+	public void setPenButton(final PenButton penButton) {
+		setTouch("PenButton", penButton.iniValue);
 	}
 
 	/** Whether the Hero Arena scheme shows the multiboards ([Touch] ArenaMultiboard); off when the file leaves it out. */
@@ -243,6 +270,43 @@ public class EngineSettings {
 	/** Names the content folder in warsmash.ini; null leaves none. */
 	public void setCustomFolder(final File folder) {
 		setIniValue(CustomContent.SECTION, CustomContent.KEY_FOLDER, folder == null ? "" : folder.getAbsolutePath());
+	}
+
+	/** Whether external MPQ/MIX mod packs are enabled in warsmash.ini [Mods]. */
+	public boolean modsEnabled() {
+		final String raw = iniValue(CustomMods.SECTION, CustomMods.KEY_ENABLED, "0").trim();
+		return "1".equals(raw) || "true".equalsIgnoreCase(raw);
+	}
+
+	public void setModsEnabled(final boolean enabled) {
+		setIniValue(CustomMods.SECTION, CustomMods.KEY_ENABLED, enabled ? "1" : "0");
+	}
+
+	/** Load order of external mod pack filenames. */
+	public List<String> modsOrder() {
+		return CustomMods.parseNameList(iniValue(CustomMods.SECTION, CustomMods.KEY_ORDER, ""));
+	}
+
+	public void setModsOrder(final List<String> names) {
+		setIniValue(CustomMods.SECTION, CustomMods.KEY_ORDER, CustomMods.joinNameList(names));
+	}
+
+	/** Enabled external mod pack filenames. */
+	public List<String> modsActive() {
+		return CustomMods.parseNameList(iniValue(CustomMods.SECTION, CustomMods.KEY_ACTIVE, ""));
+	}
+
+	public void setModsActive(final List<String> names) {
+		setIniValue(CustomMods.SECTION, CustomMods.KEY_ACTIVE, CustomMods.joinNameList(names));
+	}
+
+	/** External mod pack filenames configured to override map-imported resources (priority > 16). */
+	public List<String> modsOverrideMap() {
+		return CustomMods.parseNameList(iniValue(CustomMods.SECTION, CustomMods.KEY_OVERRIDE, ""));
+	}
+
+	public void setModsOverrideMap(final List<String> names) {
+		setIniValue(CustomMods.SECTION, CustomMods.KEY_OVERRIDE, CustomMods.joinNameList(names));
 	}
 
 	private String iniValue(final String name, final String key, final String fallback) {

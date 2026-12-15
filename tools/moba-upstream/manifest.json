@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 1,
+  "repository": "Veigar890/Warsmash-Mobile-MOBA",
+  "commit": "2252a8f13994403a5e47ff85a65d86df52a2a002",
+  "engineReviewCommit": "2252a8f13994403a5e47ff85a65d86df52a2a002",
+  "adapter": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MobaControlAdapter.java",
+  "hostDependencies": [
+    "GameUI.generateOwnedFont and FontGeneratorHolder.generateOwnedFont: MOBA owns and disposes its font; never replace this with the shared generateFont cache",
+    "GameUI.destroyFrame and FrameNatives unregister frame subtrees, release owned portrait scenes, preserve shared fonts and non-recycled event IDs"
+  ],
+  "files": [
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIMoba.java",
+      "baseline": "tools/moba-upstream/baseline/MeleeUIMoba.java",
+      "gitBlob": "17421c533e26d6667ba3cef208af1b29f8897830",
+      "sha256": "7024b23bc0d1000e28eb8601e3a3907e88296a412fbc72e7325c246d7686af10"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIMobile.java",
+      "baseline": "tools/moba-upstream/baseline/MeleeUIMobile.java",
+      "gitBlob": "8aed672946b9c302b77bee3c7facd7d5f2721946",
+      "sha256": "3a92c2c836d8740349a75b1ff9334ea89c9916ed3befa37cb0d6d469b8014849"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MeleeUIMobileShop.java",
+      "baseline": "tools/moba-upstream/baseline/MeleeUIMobileShop.java",
+      "gitBlob": "0b2e50661d9fd4572f09762faf592b88a92a200e",
+      "sha256": "306ebe4f15e9c6b86e2e2244df335dfef7efe33b11cd6f7b6273de08bd0b5f66"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MobileAimShape.java",
+      "baseline": "tools/moba-upstream/baseline/MobileAimShape.java",
+      "gitBlob": "f88ecac0269b8abfb2644384fdd8680b28298fce",
+      "sha256": "bb6d7e39b6d94e9356b0fa61adcfa94a59e6863c8e9680a4782c8c1b04817c79"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MobileButtonFeel.java",
+      "baseline": "tools/moba-upstream/baseline/MobileButtonFeel.java",
+      "gitBlob": "9e8bcf891636c4255372dcb51b4efb1ffce8522b",
+      "sha256": "c58b2d02d73f414afba8d992d27a6ad8f92c11ce0389bc7f6d693d1eb044b7aa"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MobileHealthBars.java",
+      "baseline": "tools/moba-upstream/baseline/MobileHealthBars.java",
+      "gitBlob": "4fd03c2d59e936535de6b9bee3993f99423dff39",
+      "sha256": "2bc10b83b46b5e1efb5eef936357cc4a3620fbea108156c18f98a8775b0b14ca"
+    }
+  ],
+  "engineChanges": [
+    {
+      "path": "android/src/com/etheller/warsmash/android/PooledSounds.java",
+      "upstreamGitBlob": "6158846252c481d41a7c485796539575991edeac",
+      "policy": "upstream pooling with host serial lifecycle queue and manual-pause preservation in PooledPlayback"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/util/PerfStats.java",
+      "upstreamGitBlob": "7dfaf4a10bfffdf292433c3193f5d14668ed084a",
+      "policy": "upstream instrumentation with bounded asynchronous rolling file log via BoundedPerfLog"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/simulation/CWorldCollision.java",
+      "upstreamGitBlob": "f1057ce4edac163230016dd30b122e183e3d43cf",
+      "policy": "upstream cache with host fixes: old-save tracker reconstruction, movement registration, amphibious deduplication, bounded memory and edge fallback; clear both unit slots of touched cells on invalidation"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/simulation/CUnitVisibility.java",
+      "upstreamGitBlob": "e800e0dbc58f0f76aa116bbbb57bf2f3ba2764db",
+      "policy": "imported upstream change"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/simulation/players/vision/CPlayerFogOfWar.java",
+      "upstreamGitBlob": "966c53d97a0c279ab93fc809d9a32a193a9728cf",
+      "policy": "imported upstream change"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/simulation/timers/CTimer.java",
+      "upstreamGitBlob": "bab33a55fe01d9e0fde7f794c73b6870b0b3d4ca",
+      "policy": "upstream queue membership with old-save default for cancellation compatibility"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/simulation/timers/CTimerJass.java",
+      "upstreamGitBlob": "2279ce977590d73fe8fea60859bc8ffe55892f10",
+      "policy": "imported upstream change"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/simulation/timers/CTimerJassStruct.java",
+      "upstreamGitBlob": "e0a7227cbf6c03d374cd1adaeb985db441f4c8d8",
+      "policy": "imported upstream change"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/simulation/behaviors/CBehaviorMove.java",
+      "upstreamGitBlob": "2cae4297fa88821fa18f353b8fd62850d622f3be",
+      "policy": "imported upstream change"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/simulation/abilitybuilder/behavior/action/structural/ABActionPeriodicExecute.java",
+      "upstreamGitBlob": "a18b803728a756e964313a1452ca9f5ad2a089d1",
+      "policy": "imported upstream change"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/simulation/abilities/skills/util/CBuffTimed.java",
+      "upstreamGitBlob": "80817821d49df18ea25d092bdb8136b7488fe694",
+      "policy": "imported upstream change"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/simulation/abilities/skills/neutral/creeps/CAbilityPermanentImmolation.java",
+      "upstreamGitBlob": "28b2569cd56e30a73a12b58f30096e1a26a34a70",
+      "policy": "upstream mark reuse only for matching duration; replace mark when duration changes"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/simulation/abilities/skills/nightelf/demonhunter/CBuffImmolationCaster.java",
+      "upstreamGitBlob": "21e20809620bccb6ff1b661a0adf89bcf1079bb9",
+      "policy": "imported upstream change"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/rendersim/RenderProjectile.java",
+      "upstreamGitBlob": "2b1bbbee37d1451c7de61bc0410872647ff2755f",
+      "policy": "imported upstream change"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/mdx/LightInstance.java",
+      "upstreamGitBlob": "4635329bb35d0b50a06b9147d1916eececd3500f",
+      "policy": "imported upstream change"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/War3MapViewer.java",
+      "upstreamGitBlob": "4e0fa049cd543883233512dd6c1f262376df5dc2",
+      "policy": "imported upstream change"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/MapViewerUpdate.java",
+      "upstreamGitBlob": "71a8c44c74db3867c4d72d8a864b67ca0586775a",
+      "policy": "imported upstream change"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/simulation/CSimulation.java",
+      "upstreamGitBlob": "04b91aaed0b0c39dfae5a31e80a5b8aeba96515f",
+      "policy": "selected hunks; retain host behavior"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/rendersim/RenderUnit.java",
+      "upstreamGitBlob": "a4e2cc956e24e0bd4e2dfabe1bc1fea2e304de3c",
+      "policy": "selected hunks; retain host behavior"
+    },
+    {
+      "path": "core/src/com/etheller/warsmash/viewer5/handlers/w3x/camera/GameCameraManager.java",
+      "upstreamGitBlob": "79243d5cf0905aac3a0e71fd0f54c59b63cbac20",
+      "policy": "selected hunks; retain host behavior"
+    }
+  ],
+  "excludedEngineChanges": [
+    "CPathfindingProcessor: retain current iteration budget and cache capacity",
+    "FrameLimiter: retain current sleep policy",
+    "MdxShaders/W3xShaders/TerrainShaders: retain current fog quality",
+    "RenderMathUtils.intersectRayGrid: no production call site in the compared upstream change"
+  ]
+}

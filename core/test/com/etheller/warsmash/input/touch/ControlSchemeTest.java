@@ -20,8 +20,19 @@ class ControlSchemeTest {
 	}
 
 	@Test
+	void sixSchemesKeepTheirPickerOrderAndRoundTrip() {
+		assertArrayEquals(new ControlScheme[] { ControlScheme.MOUSE_KEYBOARD, ControlScheme.TOUCH,
+				ControlScheme.RTS, ControlScheme.RPG, ControlScheme.AUTO_LR, ControlScheme.CUSTOM }, ControlScheme.values());
+		for (final ControlScheme scheme : ControlScheme.values()) {
+			assertSame(scheme, ControlScheme.parse(scheme.iniValue, null));
+			assertEquals(scheme.isRpgLike(), scheme.usesMobileControls());
+		}
+	}
+
+	@Test
 	void parsesNamesAndKeepsTheFallback() {
 		assertEquals(ControlScheme.TOUCH, ControlScheme.parse("touch", ControlScheme.MOUSE_KEYBOARD));
+		assertEquals(ControlScheme.RPG, ControlScheme.parse(" Moba ", ControlScheme.TOUCH));
 		assertEquals(ControlScheme.MOUSE_KEYBOARD, ControlScheme.parse(" Mouse ", ControlScheme.TOUCH));
 		assertEquals(ControlScheme.TOUCH, ControlScheme.parse("", ControlScheme.TOUCH));
 		assertEquals(ControlScheme.MOUSE_KEYBOARD, ControlScheme.parse("bogus", ControlScheme.MOUSE_KEYBOARD));
@@ -70,6 +81,16 @@ class ControlSchemeTest {
 		Files.write(ini.toPath(), "[Touch]\nTouchControls=Off\nTapSlopDp=10\n".getBytes(StandardCharsets.UTF_8));
 		final EngineSettings engine = new EngineSettings(folder, "p", ini);
 		assertEquals(ControlScheme.MOUSE_KEYBOARD, engine.controlScheme(ControlScheme.TOUCH));
+		assertEquals(TouchStyle.DOUBLE_TAP, engine.touchStyle());
+		assertEquals(PenButton.SHIFT, engine.penButton());
+		engine.setTouch("ControlScheme", "MoBa");
+		engine.setTouchStyle(TouchStyle.TAP_HOLD);
+		engine.setPenButton(PenButton.DRAG);
+		final EngineSettings migrated = new EngineSettings(folder, "p", ini);
+		assertEquals(ControlScheme.RPG, migrated.controlScheme(ControlScheme.MOUSE_KEYBOARD));
+		assertEquals("Rpg", new EngineSettings(folder, "p", ini).touch("ControlScheme", ""));
+		assertEquals(TouchStyle.TAP_HOLD, migrated.touchStyle());
+		assertEquals(PenButton.DRAG, migrated.penButton());
 		assertEquals(TouchLayout.CLASSIC, engine.touchLayout());
 		engine.setControlScheme(ControlScheme.TOUCH);
 		engine.setTouchLayout(TouchLayout.DOUBLE_TAP);

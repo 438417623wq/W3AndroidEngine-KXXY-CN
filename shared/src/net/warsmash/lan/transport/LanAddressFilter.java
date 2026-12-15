@@ -6,9 +6,9 @@ import java.util.Locale;
 
 /** Which interfaces and addresses may carry LAN play on a phone: Wi-Fi, Ethernet and VPN overlays, not mobile data. */
 public final class LanAddressFilter {
-	private static final String[] MOBILE_DATA = { "rmnet", "ccmni", "pdp", "dummy", "v4-", "ipsec" };
+	private static final String[] MOBILE_DATA = { "rmnet", "ccmni", "pdp", "dummy", "v4-" };
 	/** Virtual private network interfaces; the overlays of Tailscale-like services run on them. */
-	private static final String[] OVERLAY = { "tun", "wg", "tailscale" };
+	private static final String[] OVERLAY = { "tun", "wg", "tailscale", "ipsec" };
 
 	private LanAddressFilter() {
 	}

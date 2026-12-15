@@ -338,7 +338,7 @@ public final class DataFolderCheck {
 	 * install or the language its config.txt sets; empty when the folder does not say.
 	 */
 	public static synchronized String locale(final Kind kind, final File folder) {
-		final String key = "locale:" + folder.getAbsolutePath();
+		final String key = "locale:" + kind + ":" + folder.getAbsolutePath();
 		String locale = DESCRIPTIONS.get(key);
 		if (locale == null) {
 			locale = "";

@@ -150,6 +150,8 @@ public final class MovieActivity extends Activity implements SurfaceHolder.Callb
 	}
 
 	@Override
+	// API 33+ uses BackCallbacks; older systems use this override.
+	@android.annotation.SuppressLint("GestureBackNavigation")
 	public void onBackPressed() {
 		skip();
 	}

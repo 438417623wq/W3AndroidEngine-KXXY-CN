@@ -318,10 +318,13 @@ public final class LanHost {
 	private File takenMapFile;
 	private boolean retired;
 	private int filled;
+	/** Captured at creation, or restored from START during takeover; never follows later config edits. */
+	private int turnIntervalMs;
 
 	public LanHost(final LanLoop loop, final Config config) {
 		this.loop = loop;
 		this.config = config;
+		this.turnIntervalMs = config.turnIntervalMs;
 		this.gameId = config.random.nextLong();
 		this.maps = new MapServer(loop, new MapServer.Listener() {
 			@Override
@@ -807,6 +810,11 @@ public final class LanHost {
 		}
 		else {
 			this.setup = t.setup;
+			// START is authoritative, not the replacement host's local preference or template.
+			this.turnIntervalMs = t.setup.turnIntervalMs();
+			this.config.turnSteps = t.setup.turnSteps;
+			this.config.syncLimit = t.setup.syncLimit;
+			this.config.turnIntervalMs = this.turnIntervalMs;
 			this.archive = t.archive;
 			this.checksumLog.putAll(t.checksums);
 			this.config.options = t.setup.options.copy();
@@ -1050,7 +1058,7 @@ public final class LanHost {
 		}
 		broadcast(new LanMessages.HostChanged(this.ownerId, this.archive.size()));
 		if (this.state == LanProtocol.STATE_IN_GAME) {
-			this.nextTurnDue = LanLoop.nowMs() + this.config.turnIntervalMs;
+			this.nextTurnDue = LanLoop.nowMs() + this.turnIntervalMs;
 			scheduleTurn();
 		}
 		else if (this.state == LanProtocol.STATE_LOADING) {
@@ -1322,8 +1330,7 @@ public final class LanHost {
 			reject(c, new LanMessages.Reject(LanProtocol.REJECT_BAD_HELLO, "Unknown rejoin key"));
 			return;
 		}
-		resumeInGame(c, h, found, address, hello.listenPort, hello.controlScheme, hello.rejoin.haveTurns,
-				hello.rejoin.doneTurn);
+		resumeInGame(c, h, found, address, hello.listenPort, hello.controlScheme, hello.rejoin.haveTurns);
 	}
 
 	/**
@@ -1352,7 +1359,7 @@ public final class LanHost {
 			reject(c, new LanMessages.Reject(LanProtocol.REJECT_BAD_HELLO, "Unknown participant"));
 			return;
 		}
-		resumeInGame(c, h, p, address, m.listenPort, p.controlScheme, m.lastTurn + 1, m.doneTurn);
+		resumeInGame(c, h, p, address, m.listenPort, p.controlScheme, m.lastTurn + 1);
 	}
 
 	/** Gives the participant this connection, closing the one it had. */
@@ -1407,7 +1414,7 @@ public final class LanHost {
 	}
 
 	private void resumeInGame(final LanConnection c, final Handler h, final Participant p, final String address,
-			final int listenPort, final int controlScheme, final int requestedHave, final int done) {
+			final int listenPort, final int controlScheme, final int requestedHave) {
 		final boolean loading = this.state == LanProtocol.STATE_LOADING;
 		// Turns beyond this host's own that a participant holds are the old host's, unless they were handed over
 		// while this host was gathering them: a player that never came meanwhile starts over.
@@ -1450,10 +1457,8 @@ public final class LanHost {
 			p.rejoinStarted = true;
 		}
 		p.rejoinChecks.clear();
-		// Only the turns its game has played count: turns it merely holds would let this host run up to the whole
-		// sync window ahead of it, and its commands would come that much later for the rest of the game. What it has
-		// played beyond this host's turns it already acknowledged to the host it came from.
-		p.ackTurn = Math.min(Math.max(have, haveTurns) - 1, done);
+		// Holding a turn does not mean its simulation ran. The client resends its executed progress after REJOIN.
+		p.ackTurn = -1;
 		sendCatchUp(p, have);
 		if (haveTurns > size && this.state == LanProtocol.STATE_IN_GAME) {
 			askFill(p);
@@ -2170,7 +2175,7 @@ public final class LanHost {
 			}
 		}
 		broadcast(new LanMessages.Go());
-		this.nextTurnDue = LanLoop.nowMs() + this.config.turnIntervalMs;
+		this.nextTurnDue = LanLoop.nowMs() + this.turnIntervalMs;
 		scheduleTurn();
 	}
 
@@ -2225,7 +2230,9 @@ public final class LanHost {
 			final int n = ((LanMessages.TurnDone) m).turn;
 			if (n >= this.nextTurn) {
 				if (n <= p.holdsThrough) {
-					// turns a taking-over host is still being handed
+					// Actual executed progress for turns a taking-over host is still being handed.
+					// Keep the report: the client may have no newer turn to acknowledge after the fill.
+					p.ackTurn = Math.max(p.ackTurn, n);
 					return;
 				}
 				throw new LanProtocolException("ack for a turn that was never sent");
@@ -2360,10 +2367,10 @@ public final class LanHost {
 			}
 			this.stalledSince = 0;
 			// A game that stands still needs turns only for the commands that end the stop.
-			this.nextTurnDue += this.simPausedBy.isEmpty() ? this.config.turnIntervalMs
-					: Math.max(this.config.turnIntervalMs, PAUSED_TURN_MS);
-			if (now - this.nextTurnDue > 2L * this.config.turnIntervalMs) {
-				this.nextTurnDue = now + this.config.turnIntervalMs;
+			this.nextTurnDue += this.simPausedBy.isEmpty() ? this.turnIntervalMs
+					: Math.max(this.turnIntervalMs, PAUSED_TURN_MS);
+			if (now - this.nextTurnDue > 2L * this.turnIntervalMs) {
+				this.nextTurnDue = now + this.turnIntervalMs;
 			}
 		}
 		else {
@@ -2375,7 +2382,7 @@ public final class LanHost {
 				this.lagActive = true;
 				broadcast(new LanMessages.Lag(lagEntries(now)));
 			}
-			this.nextTurnDue = now + Math.min(this.config.turnIntervalMs, 20);
+			this.nextTurnDue = now + Math.min(this.turnIntervalMs, 20);
 		}
 		if (this.state == LanProtocol.STATE_IN_GAME) {
 			scheduleTurn();

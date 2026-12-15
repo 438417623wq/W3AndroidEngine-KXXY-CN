@@ -42,6 +42,30 @@ public final class HeldTouchTarget implements TouchTarget {
 	}
 
 	@Override
+	public boolean isOverMinimap(final int screenX, final int screenY) {
+		return this.game.isOverMinimap(screenX, screenY);
+	}
+
+	@Override
+	public int autoSelectionCapabilities() {
+		final int[] caps = new int[1];
+		this.hold.accept(() -> caps[0] = this.game.autoSelectionCapabilities());
+		return caps[0];
+	}
+
+	@Override
+	public AutoMouseResolver.TargetKind autoTargetKindAt(final int screenX, final int screenY) {
+		final AutoMouseResolver.TargetKind[] kind = new AutoMouseResolver.TargetKind[1];
+		this.hold.accept(() -> kind[0] = this.game.autoTargetKindAt(screenX, screenY));
+		return kind[0];
+	}
+
+	@Override
+	public void attackMoveAt(final int screenX, final int screenY) {
+		this.hold.accept(() -> this.game.attackMoveAt(screenX, screenY));
+	}
+
+	@Override
 	public void selectControlGroupSlot(final int slot) {
 		this.hold.accept(() -> this.game.selectControlGroupSlot(slot));
 	}
@@ -127,6 +151,19 @@ public final class HeldTouchTarget implements TouchTarget {
 	}
 
 	@Override
+	public void controlSchemeChanged(final ControlScheme scheme) {
+		this.game.controlSchemeChanged(scheme);
+	}
+
+	@Override
+	public boolean mobileControlPointer(final int pointerId, final int action, final float x, final float y) {
+		// The on-screen controls give orders and read the selection, as touchStick does, so they run inside the hold.
+		final boolean[] taken = new boolean[1];
+		this.hold.accept(() -> taken[0] = this.game.mobileControlPointer(pointerId, action, x, y));
+		return taken[0];
+	}
+
+	@Override
 	public void endTouchHover() {
 		this.game.endTouchHover();
 	}
@@ -148,9 +185,7 @@ public final class HeldTouchTarget implements TouchTarget {
 
 	@Override
 	public void touchStick(final float right, final float up, final boolean held) {
-		// The stick is asked on every frame while it is held; it works from the frame's copy and holds the
-		// simulation itself for the rare things that read units.
-		this.game.touchStick(right, up, held);
+		this.hold.accept(() -> this.game.touchStick(right, up, held));
 	}
 
 	@Override
@@ -179,13 +214,6 @@ public final class HeldTouchTarget implements TouchTarget {
 	}
 
 	@Override
-	public boolean touchClearSelection() {
-		final boolean[] cleared = new boolean[1];
-		this.hold.accept(() -> cleared[0] = this.game.touchClearSelection());
-		return cleared[0];
-	}
-
-	@Override
 	public boolean touchSelectArenaHero() {
 		final boolean[] selected = new boolean[1];
 		this.hold.accept(() -> selected[0] = this.game.touchSelectArenaHero());
@@ -195,21 +223,5 @@ public final class HeldTouchTarget implements TouchTarget {
 	@Override
 	public void touchArenaTap(final int slot) {
 		this.hold.accept(() -> this.game.touchArenaTap(slot));
-	}
-
-	@Override
-	public boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
-			final float screenY, final long timeMillis) {
-		final boolean[] taken = new boolean[1];
-		this.hold.accept(() -> taken[0] = this.game.touchArenaHud(action, pointerId, screenX, screenY, timeMillis));
-		return taken[0];
-	}
-
-	@Override
-	public boolean touchItemPickup(final PointerEvent.Action action, final int pointerId, final float screenX,
-			final float screenY) {
-		final boolean[] taken = new boolean[1];
-		this.hold.accept(() -> taken[0] = this.game.touchItemPickup(action, pointerId, screenX, screenY));
-		return taken[0];
 	}
 }

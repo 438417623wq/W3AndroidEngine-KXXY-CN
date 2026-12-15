@@ -5,6 +5,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorRpgIdle;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.ExternStringMsgAbilityActivationReceiver;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.ExternStringMsgTargetCheckReceiver;
 
@@ -48,14 +49,21 @@ public class COrderNoTarget implements COrder {
 	}
 
 	@Override
+	public boolean isValid(final CSimulation game, final CUnit caster) {
+		return this.orderId != OrderIds.rpgstand || CBehaviorRpgIdle.mayStand(caster);
+	}
+
+	@Override
 	public CBehavior begin(final CSimulation game, final CUnit caster) {
+		if (!isValid(game, caster)) return this.orderId == OrderIds.rpgstand
+				? caster.getCurrentBehavior() : caster.pollNextOrderBehavior(game);
 		if (this.abilityHandleId == 0) {
 			return caster.getStopBehavior();
 		}
 		final CAbility ability = game.getAbility(this.abilityHandleId);
 		if (ability == null) {
 			if (!caster.order(game, this.orderId, null)) {
-				game.getCommandErrorListener().showInterfaceError(caster.getPlayerIndex(), "NOTEXTERN: No such ability");
+				showError(game, caster, "NOTEXTERN: No such ability");
 			}
 			return caster.pollNextOrderBehavior(game);
 		}
@@ -66,17 +74,26 @@ public class COrderNoTarget implements COrder {
 			ability.checkCanTargetNoTarget(game, caster, this.playerIndex, this.orderId, this.autoOrder, targetReceiver.reset());
 			if (targetReceiver.getExternStringKey() == null) { 
 				caster.fireOrderEvents(game, this);
-				return ability.beginNoTarget(game, caster, this.playerIndex, this.orderId, this.autoOrder);
+				// A map's order event can teleport or remove the buyer before the transaction starts.
+				if (!isValid(game, caster)) return this.orderId == OrderIds.rpgstand
+						? caster.getCurrentBehavior() : caster.pollNextOrderBehavior(game);
+				return beginAbility(game, caster, ability);
 			} else {
-				game.getCommandErrorListener().showInterfaceError(caster.getPlayerIndex(),
-						targetReceiver.getExternStringKey());
+				showError(game, caster, targetReceiver.getExternStringKey());
 				return caster.pollNextOrderBehavior(game);
 			}
 		} else {
-			game.getCommandErrorListener().showInterfaceError(caster.getPlayerIndex(),
-					activation.getExternStringKey());
+			showError(game, caster, activation.getExternStringKey());
 			return caster.pollNextOrderBehavior(game);
 		}
+	}
+
+	protected CBehavior beginAbility(final CSimulation game, final CUnit caster, final CAbility ability) {
+		return ability.beginNoTarget(game, caster, this.playerIndex, this.orderId, this.autoOrder);
+	}
+
+	protected void showError(final CSimulation game, final CUnit caster, final String error) {
+		game.getCommandErrorListener().showInterfaceError(caster.getPlayerIndex(), error);
 	}
 
 	@Override

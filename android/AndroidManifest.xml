@@ -5,6 +5,7 @@
 
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- LAN play: local addresses and whether a network exists -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -74,6 +75,19 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps a local network game connected while the app is in the background" />
+        </service>
+        <!-- The online hall's tunnel: a VPN interface that only carries the hall's subnet -->
+        <service
+            android:name=".tunnel.HallVpnService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the online hall's virtual network connected while the app is in the background" />
         </service>
         <service
             android:name=".GameImportService"

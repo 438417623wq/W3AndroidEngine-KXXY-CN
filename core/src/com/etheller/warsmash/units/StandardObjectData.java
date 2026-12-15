@@ -569,6 +569,11 @@ public class StandardObjectData {
 			this.tables.add(data);
 			if (canMake) {
 				for (final String id : data.keySet()) {
+					// A sorted SLK can contain column labels among its records. Only object
+					// rawcodes belong in the shared index used by both simulation and UI.
+					if ((id.length() != 4) && (id.length() != 3)) {
+						continue;
+					}
 					if (!this.units.containsKey(new StringKey(id))) {
 						this.units.put(new StringKey(id), new WarcraftObject(data.get(id).getId(), this));
 					}

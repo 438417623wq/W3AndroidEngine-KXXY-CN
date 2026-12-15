@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hall_connection_settings">Connection settings</string>
+    <string name="hall_low_latency">Low latency mode</string>
+    <string name="hall_mode_standard">Standard</string>
+    <string name="hall_mode_fast">Low latency</string>
+    <string name="hall_mode_help">Prefer UDP peer links, with relay fallback. New games you host use 50 ms turns when measured quality is suitable. Simulation speed stays the same.</string>
+    <string name="hall_mode_locked">Leave the hall before changing its connection mode. Active games keep their current connection and timing.</string>
+    <string name="hall_mode_host_rule">The game host chooses the turn timing for everyone. A poor measured connection keeps new games on standard timing.</string>
+    <string name="hall_measure_nodes">Test nodes</string>
+    <string name="hall_node_test_help">TCP connection time only; this is not player RTT. UDP nodes need a live EasyTier connection to measure. Tap a tested node to select it for the next hall.</string>
+    <string name="hall_testing">Testing…</string>
+    <string name="hall_node_untested">Not measured</string>
+    <string name="hall_node_udp_test">UDP: measure after joining</string>
+    <string name="hall_node_unreachable">Connection test failed</string>
+    <string name="hall_node_connect_result">TCP %1$d ms · spread %2$d ms · failures %3$d%%</string>
+    <string name="hall_node_recommended">Recommended on this network</string>
+    <string name="hall_node_selected">Node selected for the next hall.</string>
+    <string name="hall_measured_rtt">RTT %1$d ms</string>
+    <string name="hall_estimated_rtt">Estimate %1$d ms</string>
+    <string name="hall_quality_detail">P95 %1$d ms · jitter %2$d ms · timeouts %3$d%%</string>
+    <string name="hall_quality_waiting">Waiting for peer measurements</string>
+    <string name="hall_quality_timeout">No recent reply · timeouts %1$d%%</string>
+    <string name="hall_quality_poor">Connection unstable: standard timing is recommended for the next game.</string>
+    <string name="hall_host_rtt">Game host RTT: %1$d ms</string>
+    <string name="hall_game_fast">Game timing: low latency (50 ms)</string>
+    <string name="hall_game_standard">Game timing: standard (100 ms)</string>
+    <string name="hall_peer_route">%1$s · %2$s</string>
+    <string name="hall_route_unknown">Route unknown</string>
+    <string name="hall_latency_probe_note">Peer RTT crosses the virtual network. Timeouts are unanswered probes; estimates come from EasyTier.</string>
+</resources>

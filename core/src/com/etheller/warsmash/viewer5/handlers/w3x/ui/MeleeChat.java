@@ -213,8 +213,7 @@ public final class MeleeChat {
 
 	/**
 	 * Opens the line; a recipient of null takes the player's default from the Chat dialog. Measured on 1.29: with no
-	 * other human in the game the line is just "Message:" and everything is sent to all, allies or not; a single player
-	 * game has no other human whatever its other user slots are.
+	 * other human in the game the line is just "Message:" and everything is sent to all, allies or not.
 	 */
 	void openEntry(final Recipient override) {
 		final boolean alone = this.watcherName == null && !hasOtherHumans();
@@ -330,6 +329,29 @@ public final class MeleeChat {
 				+ coloredName(sender) + ": " + message;
 		this.history.add(line);
 		this.host.showChatMessage(line);
+	}
+
+	/**
+	 * Sends a custom RPG text command (such as {@code hg} or {@code qb}) directly through the normal chat/cheat
+	 * pipeline without opening the entry box or soft keyboard.
+	 */
+	void sendQuickText(final String rawMessage) {
+		if ((rawMessage == null) || rawMessage.trim().isEmpty()) {
+			return;
+		}
+		final String message = rawMessage.trim();
+		if (sendCheat(message)) {
+			return;
+		}
+		final boolean alone = (this.watcherName == null) && !hasOtherHumans();
+		final Recipient recipient = alone ? Recipient.ALL : this.preference;
+		final String line = this.rootFrame.getTemplates().getDecoratedString(recipient.tagKey) + " "
+				+ speakerName() + ": " + message;
+		this.history.add(line);
+		this.host.showChatMessage(line);
+		this.host.sendChatMessage(recipient.ordinal(),
+				(recipient == Recipient.PLAYER) && (this.privatePlayer != null) ? this.privatePlayer.getId() : -1,
+				message);
 	}
 
 	private void send() {
@@ -496,9 +518,6 @@ public final class MeleeChat {
 	}
 
 	private boolean hasOtherHumans() {
-		if (this.host.isCheatGame()) {
-			return false;
-		}
 		for (int i = 0; i < this.simulation.getGameData().getMaxPlayers(); i++) {
 			final CPlayer other = this.simulation.getPlayer(i);
 			if ((other != this.localPlayer) && (other.getSlotState() == CPlayerSlotState.PLAYING)

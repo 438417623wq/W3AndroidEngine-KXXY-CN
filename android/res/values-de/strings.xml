@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Warsmash</string>
+    <string name="app_name">War3开心版</string>
     <string name="lan_channel_name">LAN-Spiel</string>
     <string name="lan_notification_title">LAN-Spiel läuft</string>
     <string name="lan_notification_text">Zum Zurückkehren tippen</string>
@@ -322,11 +322,21 @@ Android installiert die Release-Version nicht über diese Kopie, weil sie mit ei
     <string name="options_control_scheme">Steuerung</string>
     <string name="options_scheme_mouse">Maus und Tastatur</string>
     <string name="options_scheme_touch">Touch</string>
+    <string name="options_scheme_rts">RTS-Touch</string>
+    <string name="options_touch_style">Rechtsklick</string>
+    <string name="options_touch_style_pen">Stift-Rechtsklick</string>
     <string name="options_tip_right_click">Rechtsklick</string>
     <string name="options_mouse_sensitivity">Mausempfindlichkeit</string>
     <string name="options_mouse_sensitivity_tip">Zeigergeschwindigkeit; 3 folgt der Maus unverändert.</string>
     <string name="options_mouse_note">Finger klicken wie eine Maus; die Einstellungen unten gelten für den Stift.</string>
     <string name="options_touch_note">Finger nutzen auf der Karte die Touch-Steuerung.</string>
+    <string name="options_rts_note">Finger schwenken die Kamera wie in einem Echtzeit-Strategiespiel; der Ball im Spiel wechselt das Schema und stimmt das Gefuehl ab.</string>
+    <string name="options_tip_rts_pan">Wischen</string>
+    <string name="options_tip_rts_pan_line">Kamera in Richtung des Fingers schwenken</string>
+    <string name="options_tip_rts_hold">Halten, dann ziehen</string>
+    <string name="options_tip_rts_hold_line">Auswahlrahmen aufziehen</string>
+    <string name="options_tip_rts_keys">Bildschirmtasten</string>
+    <string name="options_tip_rts_keys_line">Jede Taste, jeder Modifikator oder Maustaste, frei platziert</string>
     <string name="options_tip_left_click">Linksklick</string>
     <string name="options_tip_tap">Tippen</string>
     <string name="options_tip_tap_line">Einheit auswählen, Taste drücken</string>
@@ -743,6 +753,15 @@ Android installiert die Release-Version nicht über diese Kopie, weil sie mit ei
     <string name="update_error_not_apk">Die heruntergeladene Datei ist keine brauchbare APK.</string>
     <string name="map_folder_reign">Reign of Chaos</string>
     <string name="map_folder_frozen">Frozen Throne</string>
+    <string name="options_rpg_haptics">RPG: button vibration</string>
+    <string name="options_rpg_invert">RPG: invert camera drag</string>
+    <string name="options_scheme_rpg">RPG</string>
+    <string name="options_rpg_note">RPG: mobiles RPG-Layout mit 2.63-Joystick (0.02 Totzone, 3s Nachlauf, Zauberschutz), Helden-/Lagerwechsel, Statusleiste, Textbefehlen (hg/qb), 2×3-Inventar mit Schnellzauber, Taschenwechsel, Aufheben-Taste und Multiboard-Ausweichen.</string>
+    <string name="options_rpg_quick_cast">RPG: Schnellzauber für Fähigkeiten &amp; Gegenstände</string>
+    <string name="options_rpg_compact_stats">RPG: Kompakte Statusleiste unten</string>
+    <string name="options_scheme_auto_lr">Auto L/R</string>
+    <string name="options_scheme_custom">LOL</string>
+    <string name="options_auto_lr_note">Auto L/R: Ein Tippen wählt automatisch Links- oder Rechtsklick je nach Kontext (reiner Rechtsklick-Bewegungsbefehl auf Boden, Angriff/Sammeln/Sammelpunkt/Aufheben auf Zielen, Linksklick auf eigene Einheiten, Läden und UI). Ziehen schwenkt die Kamera; kurz halten und ziehen für Auswahlrahmen, oder halten und loslassen für erzwungenen Linksklick. Minikarte halten für Rechtsklick-Befehl.</string>
     <string name="profile_tab_summary">Übersicht</string>
     <string name="profile_tab_mastery">Kampagnenmeisterschaft</string>
     <string name="profile_tab_matches">Partien</string>

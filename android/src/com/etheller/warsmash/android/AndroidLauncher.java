@@ -40,6 +40,7 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -64,6 +65,7 @@ import com.etheller.warsmash.datasources.GraphicsSettings;
 import com.etheller.warsmash.input.touch.CapturedMouse;
 import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.input.touch.OnscreenKeyboard;
+import com.etheller.warsmash.input.touch.RtsOverlayState;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.input.touch.TouchSettings;
 import com.etheller.warsmash.lan.LanHeadless;
@@ -76,7 +78,6 @@ import com.etheller.warsmash.launcher.GameResult;
 import com.etheller.warsmash.launcher.LaunchRequest;
 import com.etheller.warsmash.launcher.LauncherKeys;
 import com.etheller.warsmash.launcher.SkinChoice;
-import com.etheller.warsmash.launcher.MapListCache;
 import com.etheller.warsmash.launcher.RenderScaleStore;
 import com.etheller.warsmash.launcher.TouchHudLayoutStore;
 import com.etheller.warsmash.movie.Movies;
@@ -139,6 +140,11 @@ public class AndroidLauncher extends AndroidApplication {
 	static final String EXTRA_JASS_PROFILE = "jassprofile";
 	private AndroidPointerSource pointerSource;
 	private AndroidMouseCapture mouseCapture;
+	/** The floating layer over the game: scheme switch, feel sliders and the custom RTS keys. */
+	private RtsOverlay rtsOverlay;
+	/** The hall's own small entry over the game, when this phone is in one. */
+	private com.etheller.warsmash.android.hall.HallOverlay hallOverlay;
+	private boolean hallTouchActive;
 	/** Started by the launcher: the game begins at once and the launcher comes back when it ends. */
 	private boolean fromLauncher;
 	private volatile boolean resultWritten;
@@ -216,6 +222,7 @@ public class AndroidLauncher extends AndroidApplication {
 	@Override
 	protected void onCreate(final Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
+		AndroidIconDecoder.install();
 		if (GlesSupport.redirect(this)) {
 			return;
 		}
@@ -283,7 +290,7 @@ public class AndroidLauncher extends AndroidApplication {
 			finish();
 			return;
 		}
-		MapListCache.setShared(GameCatalog.mapListFile(this));
+		GameCatalog.shareMaps(this);
 		RenderScaleStore.Holder.install(new RenderScaleStore() {
 			@Override
 			public int percent() {
@@ -342,10 +349,10 @@ public class AndroidLauncher extends AndroidApplication {
 		else {
 			System.clearProperty(GraphicsSettings.MEMORY_TIER_PROPERTY);
 		}
-		// Same for the simulation scheduling (off / serial / on): a test run names it, every other game takes the default,
-		// the simulation thread, unless the system property says otherwise.
+		// Same for the simulation scheduling (off / serial / on): a test run names it, every other game takes the
+		// serialized mode by default. RPG/LOL UI code still reads simulation collections on the render thread.
 		final String simThread = this.fromLauncher || !testBuild ? null : getIntent().getStringExtra(EXTRA_SIM_THREAD);
-		SimThreadMode.set(SimThreadMode.parse(simThread != null ? simThread : System.getProperty(SimThreadMode.PROPERTY, "on")));
+		SimThreadMode.set(SimThreadMode.parse(simThread != null ? simThread : System.getProperty(SimThreadMode.PROPERTY, "serial")));
 		// The profilers read their switches when first used, so a test run turns them on here: the reports go to the
 		// app's files folder (pathprof.g<N>.txt, jassprofile.txt).
 		if (!this.fromLauncher && testBuild) {
@@ -416,9 +423,21 @@ public class AndroidLauncher extends AndroidApplication {
 		else {
 			System.clearProperty("warsmash.profile");
 		}
+		// An automated run may name the answer to the script dialogs a map shows, as the desktop -Dwarsmash.dialogAuto
+		// does: first, last, an index, or part of a button's text. The process outlives the run, so a later game must
+		// not inherit it.
+		final String dialogAuto = this.fromLauncher ? null : getIntent().getStringExtra("dialogauto");
+		if ((fileToLoad != null) && (dialogAuto != null) && !dialogAuto.isEmpty()) {
+			System.setProperty("warsmash.dialogAuto", dialogAuto);
+		}
+		else {
+			System.clearProperty("warsmash.dialogAuto");
+		}
 		final WarsmashGdxMultiScreenGame game = new WarsmashGdxMultiScreenGame();
 		initialize(GlContextWatch.watch(game, () -> contextLost(game, warsmashIni, fileToLoad)), config);
 		keepSystemBarsHidden();
+		installRtsOverlay(router);
+		installHallOverlay();
 		this.initialized = true;
 		if (getIntent().getStringExtra(LaunchContract.EXTRA_REPLAY_FILE) != null) {
 			// A replay is watched without touching the screen, which must not go dark under it.
@@ -672,6 +691,14 @@ public class AndroidLauncher extends AndroidApplication {
 			if (done != null) {
 				done.run();
 			}
+			return;
+		}
+		if ((requestCode == RtsOverlay.REQUEST_IMPORT_FILE) || (requestCode == RtsOverlay.REQUEST_PICK_IMAGE)) {
+			// The overlay asked for a file or a picture; it takes the answer itself, so the game ignores it.
+			if (this.rtsOverlay != null) {
+				// The whole answer, not just one uri: the gallery can return several pictures at once.
+				this.rtsOverlay.onActivityResultFromHost(requestCode, (resultCode == RESULT_OK) ? data : null);
+			}
 		}
 	}
 
@@ -694,6 +721,10 @@ public class AndroidLauncher extends AndroidApplication {
 	@Override
 	protected void onPause() {
 		MemoryState.noteAsync(this, "game paused");
+		// A key held when the app leaves must not stay down for the game behind it.
+		if (this.rtsOverlay != null) {
+			this.rtsOverlay.releaseAll();
+		}
 		// The backend pauses only the music and sounds it made itself.
 		PreparedMusic.pauseAll();
 		PooledSounds.pauseAll();
@@ -824,6 +855,8 @@ public class AndroidLauncher extends AndroidApplication {
 
 	/** Back before Android 13, which the game screen catches itself; while a map loads it is ignored too. */
 	@Override
+	// API 33+ uses BackCallbacks; older systems use this override.
+	@android.annotation.SuppressLint("GestureBackNavigation")
 	public void onBackPressed() {
 		final WarsmashGdxMultiScreenGame current = this.game;
 		if ((current == null) || current.isLoadingMap()) {
@@ -873,6 +906,11 @@ public class AndroidLauncher extends AndroidApplication {
 		this.game = null;
 		this.pointerSource = null;
 		this.mouseCapture = null;
+		this.rtsOverlay = null;
+		if (this.hallOverlay != null) {
+			this.hallOverlay.dispose();
+			this.hallOverlay = null;
+		}
 	}
 
 	/**
@@ -915,11 +953,63 @@ public class AndroidLauncher extends AndroidApplication {
 	}
 
 	/**
+	 * Puts the floating layer over the game surface. It is a plain view of this activity, so it needs no overlay
+	 * permission, goes away with the game and cannot take touches that belong to another app.
+	 */
+	private void installRtsOverlay(final TouchInputRouter router) {
+		final RtsOverlaySettings overlaySettings = new RtsOverlaySettings(this);
+		overlaySettings.loadInto(RtsOverlayState.get());
+		// Every game starts on the left button, so a right click is never sent by surprise.
+		RtsOverlayState.get().setRightButton(false);
+		final ControlScheme scheme = overlaySettings.scheme(router.scheme());
+		router.setScheme(scheme);
+		final RtsOverlay overlay = new RtsOverlay(this, router, overlaySettings, new RtsOverlay.Listener() {
+			@Override
+			public void onSchemeChanged(final ControlScheme chosen) {
+				router.setScheme(chosen);
+				new EngineSettings(AndroidLauncher.this).setControlScheme(chosen);
+				LanSessions.onControlSchemeChanged(chosen);
+			}
+
+			@Override
+			public void onStateChanged() {
+				// The interface reads RtsOverlayState as it draws, so hiding a native bar needs no further push.
+			}
+		});
+		this.rtsOverlay = overlay;
+		addContentView(overlay, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+				FrameLayout.LayoutParams.MATCH_PARENT));
+		overlay.applyScheme(scheme);
+	}
+
+	/**
+	 * The hall's floating dot, when this phone is in a hall: it carries the connection's colour over the game, can be
+	 * dragged anywhere and tapped for the members and their latency. The hall itself lives in its foreground service,
+	 * so the dot is only a view.
+	 */
+	private void installHallOverlay() {
+		final com.etheller.warsmash.android.hall.HallManager manager = com.etheller.warsmash.android.hall.HallManager
+				.get(this);
+		if (!manager.state().active()) {
+			return;
+		}
+		// Playing keeps the hall: the next game starts from the same virtual network.
+		manager.keepAlive();
+		final com.etheller.warsmash.android.hall.HallOverlay overlay = new com.etheller.warsmash.android.hall.HallOverlay(
+				this);
+		this.hallOverlay = overlay;
+		addContentView(overlay, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+				FrameLayout.LayoutParams.MATCH_PARENT));
+		if (!manager.state().active()) {
+			overlay.setVisibility(View.GONE);
+		}
+	}
+
+	/**
 	 * The keyboard covers the full screen game surface rather than resizing or panning it, so the engine is told how
 	 * much of the screen's bottom it hides.
 	 */
-	private void trackOnscreenKeyboard() {
-		final View decor = getWindow().getDecorView();
+	private void trackOnscreenKeyboard() {		final View decor = getWindow().getDecorView();
 		// One listener serves both: a second setOnApplyWindowInsetsListener replaces the first, and the bars that a
 		// keyboard brings in would never be hidden again.
 		decor.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -1039,6 +1129,36 @@ public class AndroidLauncher extends AndroidApplication {
 
 	@Override
 	public boolean dispatchTouchEvent(final MotionEvent event) {
+		// Decide ownership at DOWN and keep it until UP/CANCEL. A fast drag can leave the dot's old bounds
+		// before its next layout; routing that MOVE to the game would strand the dot and lose its release.
+		if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+			this.hallTouchActive = this.hallOverlay != null
+					&& this.hallOverlay.hitTest(event.getX(), event.getY());
+		}
+		if (this.hallTouchActive) {
+			if (this.hallOverlay != null) {
+				this.hallOverlay.dispatchTouchEvent(event);
+			}
+			if (event.getActionMasked() == MotionEvent.ACTION_UP
+					|| event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+				this.hallTouchActive = false;
+			}
+			return true;
+		}
+		if ((this.rtsOverlay != null) && this.rtsOverlay.handleEvent(event, this::dispatchToGame)) {
+			return true;
+		}
+		if ((this.pointerSource != null) && this.pointerSource.onTouchEvent(event)) {
+			return true;
+		}
+		return super.dispatchTouchEvent(event);
+	}
+
+	/**
+	 * The part of a touch that belongs to the game rather than to the floating layer: the touch router takes it when
+	 * fingers drive the game, and the normal view hierarchy takes it otherwise, as it did before the layer existed.
+	 */
+	private boolean dispatchToGame(final MotionEvent event) {
 		if ((this.pointerSource != null) && this.pointerSource.onTouchEvent(event)) {
 			return true;
 		}

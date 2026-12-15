@@ -225,4 +225,5 @@ public class CBehaviorNoTargetSpellBase implements CBehavior {
 	public CBehaviorCategory getBehaviorCategory() {
 		return CBehaviorCategory.SPELL;
 	}
+
 }
