@@ -481,6 +481,16 @@ public final class BufferingRenderController implements SimulationRenderControll
 		emit();
 	}
 
+	/**
+	 * A loaded game: binds a text tag a save restored to this controller under a fresh id, the one the render side
+	 * maps the tag it draws to. Render thread, before the simulation runs again.
+	 */
+	public int restoreTextTag(final ProxyTextTag tag) {
+		final int id = this.nextProxyId++;
+		tag.rebind(this, id);
+		return id;
+	}
+
 	@Override
 	public void spawnEffectOnUnit(final CUnit unit, final String effectPath) {
 		final RenderEvent event = begin(RenderCallCodes.EFFECT_ON_UNIT);

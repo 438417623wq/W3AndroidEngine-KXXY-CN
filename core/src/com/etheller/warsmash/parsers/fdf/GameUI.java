@@ -2242,6 +2242,10 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 		if ((path == null) || path.trim().isEmpty()) {
 			return null;
 		}
+		if (!com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.IconTexture.onGlThread()) {
+			// Uploading a texture needs the GL context; a caller off the render thread gets null and tries again later.
+			return null;
+		}
 		final int revision = iconTextureRevision();
 		if (this.iconSourceRevision != revision) {
 			this.iconTextures.clear();

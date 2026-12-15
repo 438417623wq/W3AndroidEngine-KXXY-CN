@@ -20,6 +20,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simthread.LocalUiLink;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.OrderInbox;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.OrderMessage;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.PresentationClockImpl;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ProxyTextTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.RenderCallCodes;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.RenderEvent;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.RenderEventPlayer;
@@ -706,6 +707,20 @@ final class MapViewerSimThread {
 	 */
 	void savedGameLoaded() {
 		this.peers.itemPeersRebuilt();
+	}
+
+	/**
+	 * Render thread, a loaded game: each restored text tag gets a fresh id in this controller and the tag the real
+	 * controller draws for it, so the simulation's later changes to the tag reach the screen again.
+	 */
+	void restoreSavedTextTags(final List<TextTag> tags) {
+		for (final TextTag tag : tags) {
+			if (tag instanceof ProxyTextTag) {
+				final ProxyTextTag proxy = (ProxyTextTag) tag;
+				final int proxyId = this.buffering.restoreTextTag(proxy);
+				this.player.restoreTextTag(proxyId, proxy);
+			}
+		}
 	}
 
 	/** Render thread: as {@link #unitOf(int)} for a frame row, null when the row is of another unit with the handle. */

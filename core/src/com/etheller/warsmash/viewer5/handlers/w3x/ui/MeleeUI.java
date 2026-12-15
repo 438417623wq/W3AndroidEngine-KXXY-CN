@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 
 import com.etheller.warsmash.launcher.ButtonFlash;
@@ -134,7 +135,10 @@ import com.etheller.warsmash.viewer5.handlers.w3x.ui.dialog.CScriptDialog;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.dialog.CScriptDialogButton;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.replay.ReplayPanel;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.dialog.CTimerDialog;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.LocalUiLink;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.OncePerStep;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.RenderEvent;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 
 public class MeleeUI implements CUnitStateListener, CommandButtonListener, CommandCardCommandListener,
 		QueueIconListener, CommandErrorListener, CPlayerStateListener, WarsmashUI, WarsmashToggleableUI,
@@ -588,6 +592,9 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	boolean chatOpenEntryAfterDialog;
 
 	final UnitFrameView unitView;
+	private final Thread renderThread = Thread.currentThread();
+	/** Simulation thread: what it asked the interface to do, run on the render thread between frames. */
+	private final ConcurrentLinkedQueue<Runnable> simulationCalls = new ConcurrentLinkedQueue<>();
 	// Kinds of change of the selected unit, each sent at most once per step (see unitStateChanged).
 	static final int UNIT_LIFE = 0;
 	static final int UNIT_MANA = 1;
@@ -945,24 +952,61 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	 */
 	/**
 	 * What the simulation tells the interface (a unit removed, a script selecting) happens in the next frame when the
-	 * simulation runs on its own thread; here the simulation runs in the frame and it is at once.
+	 * simulation runs on its own thread: that thread never touches what the interface draws from.
 	 */
 	boolean isSimulationThreadCall() {
-		return false;
+		return this.unitView.isFrameMode() && (Thread.currentThread() != this.renderThread);
 	}
 
 	void afterSimulation(final Runnable action) {
-		action.run();
+		if (isSimulationThreadCall()) {
+			if (SimThreadGuard.collecting()) {
+				final StackTraceElement[] trace = new Throwable().getStackTrace();
+				SimThreadGuard.count("afterSimulation",
+						trace[1].getClassName().substring(trace[1].getClassName().lastIndexOf('.') + 1) + "."
+								+ trace[1].getMethodName() + ":" + trace[1].getLineNumber());
+			}
+			this.simulationCalls.add(action);
+		}
+		else {
+			action.run();
+		}
 	}
 
 	/**
-	 * A change the simulation tells of a unit the interface shows. With the simulation on its own thread the panels
-	 * show it from the frame being presented, once per step and kind; here at once.
+	 * A change the simulation tells of a unit the interface shows. The panels show the frame being presented, and
+	 * laying out their text is the render thread's alone (libGDX shares the layout state of all text): with the
+	 * simulation on its own thread the change is done when the frame of its step is played, once per step and kind,
+	 * as it reads that frame; otherwise at once.
 	 *
 	 * @param sent the caller's own record of what it sent, of UNIT_STATE_KINDS kinds
 	 */
 	void unitStateChanged(final OncePerStep sent, final int kind, final Runnable action) {
-		action.run();
+		if (!isSimulationThreadCall()) {
+			action.run();
+			return;
+		}
+		final LocalUiLink link = this.war3MapViewer.localUiLink();
+		if (link == null) {
+			afterSimulation(action);
+			return;
+		}
+		if (sent.first(kind, this.war3MapViewer.simulation.getGameTurnTick())) {
+			link.send(RenderEvent.FRAME_COMMAND, action);
+		}
+	}
+
+	@Override
+	public boolean hasSimulationCalls() {
+		return !this.simulationCalls.isEmpty();
+	}
+
+	@Override
+	public void runSimulationCalls() {
+		Runnable call;
+		while ((call = this.simulationCalls.poll()) != null) {
+			call.run();
+		}
 	}
 
 	void runSimulationDriven(final Runnable action) {

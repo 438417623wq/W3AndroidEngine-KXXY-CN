@@ -157,6 +157,15 @@ public final class SimThreadGuard {
 		}
 	}
 
+	/**
+	 * Whether the caller is the render (GL) thread. Before a screen registers its thread, or in headless tests, there
+	 * is none and this is true.
+	 */
+	public static boolean onGlThread() {
+		final Thread expected = glThread;
+		return (expected == null) || (Thread.currentThread() == expected);
+	}
+
 	private static void check(final Thread expected, final String role) {
 		if ((expected != null) && (expected != Thread.currentThread())) {
 			if (COLLECTING) {

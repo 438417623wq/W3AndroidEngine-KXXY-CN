@@ -5,6 +5,7 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.etheller.interpreter.ast.util.CHandle;
 import com.etheller.warsmash.parsers.fdf.frames.ColorCodedText;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedTransient;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.TextTagConfigType;
 
 public class TextTag implements CHandle {
@@ -30,7 +31,9 @@ public class TextTag implements CHandle {
 	private int receivingPlayer = NO_RECEIVING_PLAYER;
 	private TextTagConfigType configType;
 	private boolean rpgOnly;
-	private final ColorCodedText layout = new ColorCodedText();
+	/** Layout cache of the frame being drawn; worked out again whenever the frame needs it. */
+	@SavedTransient
+	private ColorCodedText layout = new ColorCodedText();
 
 	public TextTag(final Vector3 position, final Vector2 velocity, final String text, final Color color,
 			final float lifetimeDuration, final float fadeStart, final float fontHeight, final int handleId) {
@@ -229,6 +232,37 @@ public class TextTag implements CHandle {
 
 	/** The text laid out for drawing, kept by the renderer between frames. */
 	public ColorCodedText getLayout() {
-		return this.layout;
+		ColorCodedText result = this.layout;
+		if (result == null) {
+			result = new ColorCodedText();
+			this.layout = result;
+		}
+		return result;
+	}
+
+	/**
+	 * Copies the state a save restores into another tag (the render-side tag a loaded game draws). The layout cache
+	 * is not copied: the target works it out on its own next frame.
+	 */
+	public void copyStateTo(final TextTag target) {
+		target.position.set(this.position);
+		target.velocity.set(this.velocity);
+		target.text = this.text;
+		target.color.set(this.color);
+		target.lifetimeDuration = this.lifetimeDuration;
+		target.fadeStart = this.fadeStart;
+		target.fontHeight = this.fontHeight;
+		target.handleId = this.handleId;
+		target.screenCoordTravelOffset.set(this.screenCoordTravelOffset);
+		target.lifetime = this.lifetime;
+		target.gameAge = this.gameAge;
+		target.suspended = this.suspended;
+		target.visible = this.visible;
+		target.permanent = this.permanent;
+		target.centered = this.centered;
+		target.centeredOnPoint = this.centeredOnPoint;
+		target.receivingPlayer = this.receivingPlayer;
+		target.configType = this.configType;
+		target.rpgOnly = this.rpgOnly;
 	}
 }

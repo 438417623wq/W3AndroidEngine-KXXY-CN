@@ -1182,6 +1182,24 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 		}
 	}
 
+	/**
+	 * Render thread, a loaded game: puts back the floating text the save held. In frame mode the simulation's tags
+	 * are stand-ins that send events, so each gets the tag the real controller draws again.
+	 */
+	public void restoreSavedTextTags(final List<TextTag> tags) {
+		this.textTags.clear();
+		if (this.simThread != null) {
+			this.simThread.restoreSavedTextTags(tags);
+		}
+		else {
+			for (final TextTag tag : tags) {
+				if (!(tag instanceof com.etheller.warsmash.viewer5.handlers.w3x.simthread.ProxyTextTag)) {
+					this.textTags.add(tag);
+				}
+			}
+		}
+	}
+
 	/** Set by the sound natives: gives the sounds a saved game held the voices that continue them. */
 	public void setSoundVoiceRestorer(final java.util.function.Consumer<List<SimSound>> restorer) {
 		this.soundVoiceRestorer = restorer;

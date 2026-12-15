@@ -2,6 +2,8 @@ package com.etheller.warsmash.viewer5.handlers.w3x.save;
 
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderWeatherEffect;
 import com.badlogic.gdx.audio.Sound;
+import com.badlogic.gdx.graphics.Color;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.BufferingRenderController;
 import com.etheller.warsmash.units.GameObject;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderLightningEffect;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.PendingEffect;
@@ -357,6 +359,14 @@ final class SavedGameRules implements SavedObjectGraph.Rules {
 	}
 
 	static boolean isDroppedClass(final Class<?> type) {
+		if (type == BufferingRenderController.class) {
+			// The simulation thread's event buffer: runtime caches and render queues, never game state.
+			return true;
+		}
+		if (type == Color.class) {
+			// A colour is a value (four floats), not a graphics resource; tags saved with their colour come back whole.
+			return false;
+		}
 		if (CTimerDialog.class.isAssignableFrom(type)) {
 			return false;
 		}

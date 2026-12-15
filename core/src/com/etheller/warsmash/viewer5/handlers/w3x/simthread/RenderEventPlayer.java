@@ -116,6 +116,16 @@ public final class RenderEventPlayer {
 		this.animations = animations;
 	}
 
+	/**
+	 * Loaded game, render thread: makes the tag the real controller draws for a text tag a save restored and maps it
+	 * to the proxy under the id the proxy sends its later changes with.
+	 */
+	public void restoreTextTag(final int proxyId, final TextTag saved) {
+		final TextTag live = this.target.createTextTag();
+		saved.copyStateTo(live);
+		this.proxied.put(proxyId, live);
+	}
+
 	/** Applies the events of the frame it has not applied yet. */
 	public void playFrame(final SimFrame frame) {
 		final int count = frame.eventCount();

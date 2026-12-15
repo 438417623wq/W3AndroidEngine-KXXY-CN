@@ -1164,14 +1164,15 @@ public final class SavedObjectGraph {
 
 	private static boolean isMapTypeByName(final Class<?> type) {
 		return (type == HashMap.class) || (type == LinkedHashMap.class) || (type == TreeMap.class) || (type == LinkedTreeMap.class)
-				|| (type == IdentityHashMap.class)
+				|| (type == IdentityHashMap.class) || (type == ConcurrentHashMap.class)
 				|| type.getName().startsWith("java.util.Collections$") && Map.class.isAssignableFrom(type);
 	}
 
 	/** The map class rebuilt on loading; an identity map stays one, its keys need not compare equal. */
 	private static String mapName(final Class<?> type) {
 		return (type == LinkedHashMap.class) || (type == TreeMap.class) || (type == LinkedTreeMap.class)
-				|| (type == IdentityHashMap.class) ? type.getName() : HashMap.class.getName();
+				|| (type == IdentityHashMap.class) || (type == ConcurrentHashMap.class) ? type.getName()
+						: HashMap.class.getName();
 	}
 
 	/**

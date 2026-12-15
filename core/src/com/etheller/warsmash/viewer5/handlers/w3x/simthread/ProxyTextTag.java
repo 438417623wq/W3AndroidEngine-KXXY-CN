@@ -4,6 +4,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.etheller.warsmash.viewer5.handlers.w3x.TextTag;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedTransient;
 
 /**
  * The simulation's text tag while the drawn one is made on the render thread. It is a {@link TextTag} itself, so the
@@ -27,8 +28,10 @@ public final class ProxyTextTag extends TextTag {
 	public static final int FIELD_SUSPENDED = 13;
 	public static final int FIELD_HANDLE_ID = 14;
 
-	private final BufferingRenderController controller;
-	private final int proxyId;
+	/** The controller the events go through; not saved, bound again after a load. */
+	@SavedTransient
+	private transient BufferingRenderController controller;
+	private int proxyId;
 	/** False while the constructor runs, so setting up the proxy records nothing. */
 	private boolean live;
 
@@ -38,6 +41,13 @@ public final class ProxyTextTag extends TextTag {
 		this.controller = controller;
 		this.proxyId = proxyId;
 		super.setPermanent(permanent);
+		this.live = true;
+	}
+
+	/** A loaded game: the tag gets a new id in the render side's map and sends its later changes there again. */
+	public void rebind(final BufferingRenderController controller, final int proxyId) {
+		this.controller = controller;
+		this.proxyId = proxyId;
 		this.live = true;
 	}
 
