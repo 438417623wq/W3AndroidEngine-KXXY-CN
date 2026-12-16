@@ -567,7 +567,8 @@ final class MeleeUIMenus {
 
 	/**
 	 * The player panel of the frame being presented, when it is the player the bar shows; null without a frame (the
-	 * bar then asks the player). Zero in everything is a panel never written.
+	 * bar then asks the player). A panel the writer has not filled yet is not the bar's (a player may have nothing
+	 * of everything, which is a real answer once written).
 	 */
 	private PlayerPanelState panel() {
 		final SimFrame frame = this.ui.unitView.presentedFrame();
@@ -575,8 +576,7 @@ final class MeleeUIMenus {
 			return null;
 		}
 		final PlayerPanelState panel = frame.ui.panel;
-		if ((panel.playerIndex != this.ui.war3MapViewer.getViewingPlayerIndex())
-				|| ((panel.gold == 0) && (panel.lumber == 0) && (panel.foodCap == 0) && (panel.foodUsed == 0))) {
+		if (!panel.written || (panel.playerIndex != this.ui.war3MapViewer.getViewingPlayerIndex())) {
 			return null;
 		}
 		return panel;
@@ -620,6 +620,8 @@ final class MeleeUIMenus {
 	}
 
 	void refreshResourceBar() {
+		// Switching vision can temporarily leave us without a matching frame, even with identical balances.
+		this.shownGold = this.shownLumber = this.shownFoodUsed = this.shownFoodCap = Integer.MIN_VALUE;
 		goldChanged();
 		lumberChanged();
 		foodChanged();

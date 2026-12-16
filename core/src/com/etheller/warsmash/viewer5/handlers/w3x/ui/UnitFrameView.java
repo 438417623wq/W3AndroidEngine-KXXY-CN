@@ -233,7 +233,7 @@ final class UnitFrameView {
 		}
 		final CUnit unit = this.liveUnit.getSimulationUnit();
 		return (unit.getPlayerIndex() == this.viewer.getLocalPlayerIndex())
-				|| localPlayer().hasAlliance(unit.getPlayerIndex(), CAllianceType.SHARED_CONTROL);
+				|| sharesControlWithLocal(unit.getPlayerIndex());
 	}
 
 	/** The unit, or the player it is drawn as, shares control with the local player (the green selection cursor). */
@@ -242,8 +242,7 @@ final class UnitFrameView {
 			return (this.units.flags[this.row] & UnitFrameState.TEAM_CONTROL_SHARED) != 0;
 		}
 		final CUnit unit = this.liveUnit.getSimulationUnit();
-		return localPlayer().hasAlliance(unit.getFakePlayerIndex(), CAllianceType.SHARED_CONTROL)
-				|| localPlayer().hasAlliance(unit.getPlayerIndex(), CAllianceType.SHARED_CONTROL);
+		return sharesControlWithLocal(unit.getFakePlayerIndex()) || sharesControlWithLocal(unit.getPlayerIndex());
 	}
 
 	/** The local player is allied (passive) with the player the unit is drawn as. */
@@ -253,6 +252,11 @@ final class UnitFrameView {
 		}
 		return localPlayer().hasAlliance(this.liveUnit.getSimulationUnit().getFakePlayerIndex(),
 				CAllianceType.PASSIVE);
+	}
+
+	private boolean sharesControlWithLocal(final int ownerIndex) {
+		return this.viewer.simulation.getPlayer(ownerIndex).hasAlliance(this.viewer.getLocalPlayerIndex(),
+				CAllianceType.SHARED_CONTROL);
 	}
 
 	private CPlayer localPlayer() {

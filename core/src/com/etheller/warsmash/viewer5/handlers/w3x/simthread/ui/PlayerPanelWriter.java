@@ -68,6 +68,7 @@ public final class PlayerPanelWriter {
 		}
 		writeTeam(game, player.getId(), out);
 		writeTimers(game, out);
+		out.written = true;
 	}
 
 	/** The countdown of each timer window, so that the interface reads no timer of the simulation. */

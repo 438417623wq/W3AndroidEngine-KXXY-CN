@@ -116,6 +116,11 @@ public final class RenderEventPlayer {
 		this.animations = animations;
 	}
 
+	public TextTag snapshotTextTag(final ProxyTextTag proxy) {
+		final Object drawn = this.proxied.get(proxy.getProxyId());
+		return proxy.snapshot(drawn instanceof TextTag ? (TextTag) drawn : null);
+	}
+
 	/**
 	 * Loaded game, render thread: makes the tag the real controller draws for a text tag a save restored and maps it
 	 * to the proxy under the id the proxy sends its later changes with.

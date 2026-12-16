@@ -41,7 +41,9 @@ import com.etheller.warsmash.parsers.jass.ai.AIController;
 import com.etheller.warsmash.parsers.lua.LuaEnvironment;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.War3ID;
+import com.etheller.warsmash.viewer5.handlers.w3x.TextTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ProxyTextTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CDestructable;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CDestructableType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CItemType;
@@ -78,6 +80,7 @@ final class SavedGameRules implements SavedObjectGraph.Rules {
 	private static final Map<Class<?>, Boolean> REPLACEABLE_CLASSES = new ConcurrentHashMap<>();
 
 	private final Map<SpellEffectModel, SavedEffectModel> effectModels = new IdentityHashMap<>();
+	private final Map<ProxyTextTag, TextTag> savedTags = new IdentityHashMap<>();
 	private final War3MapViewer viewer;
 	private final CSimulation simulation;
 	private final List<GlobalScope> scopes;
@@ -383,7 +386,16 @@ final class SavedGameRules implements SavedObjectGraph.Rules {
 	}
 
 	@Override
+	public Class<?> allocationType(final Class<?> stored) {
+		return ProxyTextTag.loadType(stored, this.viewer.hasSimulationThread());
+	}
+
+	@Override
 	public Object replace(final Object object) {
+		if (object instanceof ProxyTextTag) {
+			// Globals, hashtables and the simulation's active list must share a single saved handle.
+			return this.savedTags.computeIfAbsent((ProxyTextTag) object, this.viewer::snapshotTextTag);
+		}
 		if (!isReplaceable(object.getClass())) {
 			return object;
 		}

@@ -214,7 +214,7 @@ final class MeleeUITooltips {
 			final boolean neutralPassive = simulationUnitPlayerIndex == (this.ui.war3MapViewer.getGameData().getMaxPlayers() - 1);
 			String returnValue = "";
 			if ((simulationUnitPlayerIndex != this.ui.localPlayer.getId())
-					&& (!this.ui.localPlayer.hasAlliance(simulationUnitPlayerIndex, CAllianceType.SHARED_CONTROL))
+					&& (!game.getPlayer(simulationUnitPlayerIndex).hasAlliance(this.ui.localPlayer.getId(), CAllianceType.SHARED_CONTROL))
 					&& (simulationUnitPlayerIndex < (this.ui.war3MapViewer.getGameData().getMaxPlayers() - 4))) {
 				final CPlayer unitPlayer = game.getPlayer(simulationUnitPlayerIndex);
 				final String name = unitPlayer.getName();

@@ -2106,8 +2106,8 @@ final class MeleeUIInput {
 
 	private boolean isControlledByLocalPlayer(final CUnit unit) {
 		return (unit.getPlayerIndex() == this.ui.war3MapViewer.getLocalPlayerIndex())
-				|| this.ui.war3MapViewer.simulation.getPlayer(this.ui.war3MapViewer.getLocalPlayerIndex())
-						.hasAlliance(unit.getPlayerIndex(), CAllianceType.SHARED_CONTROL);
+				|| this.ui.war3MapViewer.simulation.getPlayer(unit.getPlayerIndex())
+						.hasAlliance(this.ui.war3MapViewer.getLocalPlayerIndex(), CAllianceType.SHARED_CONTROL);
 	}
 
 	public boolean hasOrderableSelection() {

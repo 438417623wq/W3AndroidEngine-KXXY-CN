@@ -106,6 +106,11 @@ public final class SavedObjectGraph {
 
 		Object resolveExternal(String name);
 
+		/** Choose the runtime subtype before references to this object are resolved. */
+		default Class<?> allocationType(final Class<?> stored) {
+			return stored;
+		}
+
 		void reportDropped(Class<?> holder, String field, Object object);
 
 		/**
@@ -1387,7 +1392,8 @@ public final class SavedObjectGraph {
 						this.retiredObjects.set(id);
 						return null;
 					}
-					return ObjectAllocator.allocate(this.classes[classId].type());
+					final Class<?> stored = this.classes[classId].type();
+					return ObjectAllocator.allocate(this.rules.allocationType(stored).asSubclass(stored));
 				}
 				default:
 					throw new IOException("Unknown object kind " + kind);

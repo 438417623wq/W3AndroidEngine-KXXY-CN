@@ -709,6 +709,10 @@ final class MapViewerSimThread {
 		this.peers.itemPeersRebuilt();
 	}
 
+	TextTag snapshotTextTag(final ProxyTextTag tag) {
+		return this.player.snapshotTextTag(tag);
+	}
+
 	/**
 	 * Render thread, a loaded game: each restored text tag gets a fresh id in this controller and the tag the real
 	 * controller draws for it, so the simulation's later changes to the tag reach the screen again.

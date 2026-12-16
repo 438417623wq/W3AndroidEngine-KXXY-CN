@@ -240,6 +240,12 @@ public class TextTag implements CHandle {
 		return result;
 	}
 
+	/** Only the drawn tag accumulates these values. Keep the simulation's independent expiration clock. */
+	public void copyPresentationFrom(final TextTag drawn) {
+		this.screenCoordTravelOffset.set(drawn.screenCoordTravelOffset);
+		this.lifetime = drawn.lifetime;
+	}
+
 	/**
 	 * Copies the state a save restores into another tag (the render-side tag a loaded game draws). The layout cache
 	 * is not copied: the target works it out on its own next frame.
@@ -253,8 +259,7 @@ public class TextTag implements CHandle {
 		target.fadeStart = this.fadeStart;
 		target.fontHeight = this.fontHeight;
 		target.handleId = this.handleId;
-		target.screenCoordTravelOffset.set(this.screenCoordTravelOffset);
-		target.lifetime = this.lifetime;
+		target.copyPresentationFrom(this);
 		target.gameAge = this.gameAge;
 		target.suspended = this.suspended;
 		target.visible = this.visible;

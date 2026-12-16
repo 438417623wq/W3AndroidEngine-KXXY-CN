@@ -156,7 +156,7 @@ public final class LockstepTurnManager implements GameTurnManager {
 	 * two extra steps per rendered frame. The viewer additionally enforces a time budget and normal turn gating.
 	 */
 	@Override
-	public int liveCatchUpSteps() {
+	public int extraSteps() {
 		if (this.leaving || this.game.ended() || this.game.simPaused() || this.turns.catchingUp()) {
 			this.liveCatchingUp = false;
 			return 0;

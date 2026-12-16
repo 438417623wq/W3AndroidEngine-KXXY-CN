@@ -44,6 +44,26 @@ public final class ProxyTextTag extends TextTag {
 		this.live = true;
 	}
 
+	public static Class<?> loadType(final Class<?> stored, final boolean frames) {
+		return frames && stored == TextTag.class ? ProxyTextTag.class : stored;
+	}
+
+	/** An old save can contain a proxy even in a game that draws the script tag directly. */
+	public void detach() {
+		this.live = false;
+		this.controller = null;
+	}
+
+	/** Store a plain tag so that the next game can use either scheduling mode. */
+	public TextTag snapshot(final TextTag drawn) {
+		final TextTag saved = new TextTag(new Vector3(), new Vector2(), "", Color.WHITE, 0, 0, 0, -1);
+		copyStateTo(saved);
+		if (drawn != null) {
+			saved.copyPresentationFrom(drawn);
+		}
+		return saved;
+	}
+
 	/** A loaded game: the tag gets a new id in the render side's map and sends its later changes there again. */
 	public void rebind(final BufferingRenderController controller, final int proxyId) {
 		this.controller = controller;

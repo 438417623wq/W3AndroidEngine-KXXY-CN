@@ -38,6 +38,7 @@ import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.handlers.w3x.CampaignMaps;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ProxyTextTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderEffect;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderLightningEffect;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderSpellEffect;
@@ -837,7 +838,6 @@ public final class SavedGame {
 		private List<Object> frameRegistrations = Collections.emptyList();
 		private List<CSound> sounds = Collections.emptyList();
 		private List<SimSound> restoredSounds = Collections.emptyList();
-		private List<com.etheller.warsmash.viewer5.handlers.w3x.TextTag> restoredTextTags = Collections.emptyList();
 
 		public Loading(final War3MapViewer viewer, final FileHandle file, final AiScriptStarter aiStarter) {
 			this.viewer = viewer;
@@ -992,8 +992,10 @@ public final class SavedGame {
 				restoreHandleIds(this.reader, this.viewer.simulation, this.header.formatVersion);
 				this.sounds = this.reader.objectsOf(CSound.class);
 				this.restoredSounds = this.reader.objectsOf(SimSound.class);
-				this.restoredTextTags = new ArrayList<>(
-						this.reader.objectsOf(com.etheller.warsmash.viewer5.handlers.w3x.TextTag.class));
+				// Old proxies carry the previous run's live bit. Only active tags get rebound below.
+				for (final ProxyTextTag proxy : this.reader.objectsOf(ProxyTextTag.class)) {
+					proxy.detach();
+				}
 				this.luaContinuations = this.reader.objectsOf(LuaContinuation.class);
 				this.frameRegistrations = new ArrayList<Object>(this.reader.objectsOf(FrameNatives.Registration.class));
 				if (this.mapping != null) {
@@ -1055,8 +1057,7 @@ public final class SavedGame {
 			for (final CTrackable trackable : simulation.getTrackables()) {
 				this.viewer.showTrackable(trackable);
 			}
-			this.viewer.restoreSavedTextTags(this.restoredTextTags);
-			this.restoredTextTags = Collections.emptyList();
+			this.viewer.restoreSavedTextTags(simulation.getScriptTextTags());
 			simulation.getTerrainDeformations().restore(simulation);
 			simulation.getTerrainTypeChanges().restore(simulation);
 			this.viewer.setGamePaused(War3MapViewer.PauseSource.SCRIPT, this.root.scriptPaused);

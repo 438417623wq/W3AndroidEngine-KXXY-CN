@@ -208,8 +208,8 @@ class LockstepTurnManagerTest {
 		this.turns.receivedSteps = 20;
 		this.turns.received = 9;
 		int frames = 0;
-		while (this.manager.liveCatchUpSteps() > 0 && frames++ < 20) {
-			final int steps = this.manager.liveCatchUpSteps();
+		while (this.manager.extraSteps() > 0 && frames++ < 20) {
+			final int steps = this.manager.extraSteps();
 			for (int i = 0; i < steps; i++) {
 				assertTrue(this.manager.getLatestCompletedTurn() >= this.game.tick);
 				this.manager.turnCompleted(++this.game.tick);
@@ -230,16 +230,16 @@ class LockstepTurnManagerTest {
 	@Test
 	void livePacingHasHysteresisAndNeverAuthorizesUnreceivedSteps() {
 		this.turns.receivedSteps = 5;
-		assertEquals(0, this.manager.liveCatchUpSteps());
+		assertEquals(0, this.manager.extraSteps());
 		this.turns.receivedSteps = 6;
-		assertEquals(2, this.manager.liveCatchUpSteps());
+		assertEquals(2, this.manager.extraSteps());
 		assertEquals(0, frame(), "pacing request alone cannot advance simulation");
 		this.game.tick = 3;
-		assertEquals(1, this.manager.liveCatchUpSteps());
+		assertEquals(1, this.manager.extraSteps());
 		this.game.tick = 4;
-		assertEquals(0, this.manager.liveCatchUpSteps());
+		assertEquals(0, this.manager.extraSteps());
 		this.turns.receivedSteps = 9;
-		assertEquals(0, this.manager.liveCatchUpSteps(), "small normal buffers must not oscillate into catch up");
+		assertEquals(0, this.manager.extraSteps(), "small normal buffers must not oscillate into catch up");
 	}
 
 	@Test
@@ -294,7 +294,7 @@ class LockstepTurnManagerTest {
 	}
 
 	private static void paceFrame(final LockstepTurnManager manager, final FakeGame game, final boolean normalStep) {
-		final int count = (normalStep ? 1 : 0) + manager.liveCatchUpSteps();
+		final int count = (normalStep ? 1 : 0) + manager.extraSteps();
 		for (int i = 0; i < count && manager.getLatestCompletedTurn() >= game.tick; i++) {
 			manager.turnCompleted(++game.tick);
 		}
@@ -303,17 +303,17 @@ class LockstepTurnManagerTest {
 	@Test
 	void livePacingDoesNotAcceleratePauseTurnsOrRejoinOrEndedGames() {
 		this.turns.received = 10000;
-		assertEquals(0, this.manager.liveCatchUpSteps(), "zero-step turns add no simulation backlog");
+		assertEquals(0, this.manager.extraSteps(), "zero-step turns add no simulation backlog");
 		this.turns.receivedSteps = 20;
 		this.game.paused = true;
-		assertEquals(0, this.manager.liveCatchUpSteps());
+		assertEquals(0, this.manager.extraSteps());
 		this.game.paused = false;
 		this.turns.catching = true;
-		assertEquals(0, this.manager.liveCatchUpSteps());
+		assertEquals(0, this.manager.extraSteps());
 		this.turns.catching = false;
-		assertEquals(2, this.manager.liveCatchUpSteps());
+		assertEquals(2, this.manager.extraSteps());
 		this.game.ended = true;
-		assertEquals(0, this.manager.liveCatchUpSteps());
+		assertEquals(0, this.manager.extraSteps());
 	}
 
 	@Test

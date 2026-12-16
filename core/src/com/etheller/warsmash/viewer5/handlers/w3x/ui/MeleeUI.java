@@ -526,6 +526,34 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 			}
 		}
 	};
+	/** Interface commands finish on the render thread before the simulation resumes. */
+	private CPlayerCommandHost onRenderThread(final CPlayerCommandHost host) {
+		final War3MapViewer viewer = this.war3MapViewer;
+		return new CPlayerCommandHost() {
+			@Override
+			public void chatMessage(final int playerIndex, final int recipient, final int recipientPlayerIndex,
+					final String message) {
+				viewer.onRenderThread(() -> host.chatMessage(playerIndex, recipient, recipientPlayerIndex, message));
+			}
+
+			@Override
+			public void clickDialogButton(final int playerIndex, final int dialogHandleId,
+					final int buttonHandleId) {
+				viewer.onRenderThread(() -> host.clickDialogButton(playerIndex, dialogHandleId, buttonHandleId));
+			}
+
+			@Override
+			public void setGamePaused(final int playerIndex, final boolean paused) {
+				viewer.onRenderThread(() -> host.setGamePaused(playerIndex, paused));
+			}
+
+			@Override
+			public void minimapSignal(final int playerIndex, final float x, final float y) {
+				viewer.onRenderThread(() -> host.minimapSignal(playerIndex, x, y));
+			}
+		};
+	}
+
 	/** Pauses each player of a LAN game has used. */
 	private final Map<Integer, Integer> pausesUsed = new HashMap<>();
 	private LanOverlay lanOverlay;
@@ -639,7 +667,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 
 		this.cameraManager.setupCamera(war3MapViewer.worldScene);
 		this.localPlayer = this.war3MapViewer.simulation.getPlayer(war3MapViewer.getLocalPlayerIndex());
-		this.war3MapViewer.simulation.setPlayerCommandHost(this.commandHost);
+		this.war3MapViewer.simulation.setPlayerCommandHost(onRenderThread(this.commandHost));
 		final float[] startLocation = this.localPlayer.getStartLocation();
 		this.cameraManager.target.x = startLocation[0];
 		this.cameraManager.target.y = startLocation[1];
@@ -1053,6 +1081,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	@Override
 	public void update(final float deltaTime) {
 		showScoreScreenAfterLeave();
+		this.menus.pollResourceBar();
 		if (this.rpg != null) {
 			this.rpg.update(deltaTime);
 		}
@@ -1071,7 +1100,8 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		this.menus.updateAlliesButton();
 		if (this.replayPanel != null) {
 			this.replayPanel.update(deltaTime);
-			if (this.war3MapViewer.getViewingPlayerIndex() != this.war3MapViewer.getLocalPlayerIndex()) {
+			if (!this.unitView.isFrameMode()
+					&& this.war3MapViewer.getViewingPlayerIndex() != this.war3MapViewer.getLocalPlayerIndex()) {
 				// The resource bar's events are the local player's; another player's resources are looked up.
 				this.menus.refreshResourceBar();
 			}
@@ -2131,7 +2161,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	@Override
 	public void heroTokensChanged() {
 		// A hero token makes the heroes an altar trains free, which its buttons show.
-		this.infoPanel.reloadSelectedUnitUI(this.selectedUnit);
+		reloadSelectedUnitPanel();
 	}
 
 	@Override
@@ -2171,6 +2201,11 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 
 	@Override
 	public void inventoryChanged() {
+		reloadSelectedUnitPanel();
+	}
+
+	@Override
+	public void itemChargesChanged() {
 		reloadSelectedUnitPanel();
 	}
 

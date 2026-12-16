@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -24,16 +25,29 @@ import com.badlogic.gdx.math.Vector3;
 import com.etheller.warsmash.viewer5.handlers.w3x.TextTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.BufferingRenderController;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ProxyTextTag;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.RenderEvent;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.RenderEventPlayer;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.RenderEventSink;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimFrame;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.NoRenderController;
 
 /** A save can hold the concurrent maps and text tags a map's simulation reaches. */
 class SavedConcurrentMapTest {
 	static final class Holder {
 		ConcurrentHashMap<String, Object> map;
 		TextTag tag;
+		TextTag alias;
 		ProxyTextTag proxy;
 	}
 
 	private static final class Rules implements SavedObjectGraph.Rules {
+		boolean frames;
+
+		@Override
+		public Class<?> allocationType(final Class<?> stored) {
+			return ProxyTextTag.loadType(stored, this.frames);
+		}
+
 		@Override
 		public String externalName(final Object object) {
 			return null;
@@ -65,6 +79,10 @@ class SavedConcurrentMapTest {
 	}
 
 	private static Holder roundTrip(final Holder holder) throws IOException {
+		return roundTrip(holder, false);
+	}
+
+	private static Holder roundTrip(final Holder holder, final boolean frames) throws IOException {
 		final ByteArrayOutputStream bodyBytes = new ByteArrayOutputStream();
 		final SavedObjectGraph.Writer writer;
 		try (DataOutputStream out = new DataOutputStream(bodyBytes)) {
@@ -74,7 +92,9 @@ class SavedConcurrentMapTest {
 		final byte[] table = writer.finishTable();
 		SavedObjectGraph.checkClassesMatch(table);
 		try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(bodyBytes.toByteArray()))) {
-			return (Holder) new SavedObjectGraph.Reader(new Rules(), table, in).readRoot();
+			final Rules rules = new Rules();
+			rules.frames = frames;
+			return (Holder) new SavedObjectGraph.Reader(rules, table, in).readRoot();
 		}
 	}
 
@@ -122,6 +142,61 @@ class SavedConcurrentMapTest {
 	}
 
 	@Test
+	void movingTagKeepsItsPresentationAndIdentityAcrossModes() throws IOException {
+		final SimFrame frame = new SimFrame();
+		final BufferingRenderController controller = new BufferingRenderController(new RenderEventSink() {
+			@Override
+			public RenderEvent begin(final int code) {
+				final RenderEvent event = new RenderEvent();
+				event.code = code;
+				return event;
+			}
+
+			@Override
+			public void emit(final RenderEvent event) {
+				frame.addEvent(event);
+			}
+		}, null);
+		final TextTag drawn = new TextTag(new Vector3(), new Vector2(), "", Color.WHITE, 0, 0, 0, -1);
+		final RenderEventPlayer player = new RenderEventPlayer(new NoRenderController(null) {
+			@Override
+			public TextTag createTextTag() {
+				return drawn;
+			}
+			@Override
+			public void destroyTextTag(final TextTag tag) {
+				assertSame(drawn, tag);
+				tag.setVisible(false);
+			}
+		}, null, null, null);
+		final Holder off = new Holder();
+		off.tag = new TextTag(new Vector3(), new Vector2(2, 3), "start", Color.WHITE, 10, 2, 0.2f, 7);
+		off.alias = off.tag;
+		final Holder framed = roundTrip(off, true);
+		assertSame(framed.tag, framed.alias);
+		final ProxyTextTag proxy = (ProxyTextTag) framed.tag;
+		player.restoreTextTag(controller.restoreTextTag(proxy), proxy);
+		framed.alias.setText("changed");
+		player.playFrame(frame);
+		assertEquals("changed", drawn.getText());
+		proxy.advanceGameAge(4.75f);
+		drawn.update(5f);
+		final Holder snapshot = new Holder();
+		snapshot.tag = player.snapshotTextTag(proxy);
+		final TextTag loaded = roundTrip(snapshot).tag;
+		assertEquals(TextTag.class, loaded.getClass());
+		assertEquals(5f, loaded.getRemainingLife());
+		assertEquals(new Vector2(10, 15), loaded.getScreenCoordTravelOffset());
+		assertEquals(drawn.getDrawAlpha(), loaded.getDrawAlpha());
+		assertFalse(loaded.advanceGameAge(5.1f));
+		assertTrue(loaded.advanceGameAge(0.2f));
+		loaded.setText("direct");
+		controller.destroyTextTag(proxy);
+		player.playFrame(frame);
+		assertFalse(drawn.isVisible());
+	}
+
+	@Test
 	void proxyTextTagIsSavedWithoutItsControllerAndGetsANewOneOnLoad() throws Exception {
 		final Constructor<ProxyTextTag> constructor = ProxyTextTag.class.getDeclaredConstructor(
 				BufferingRenderController.class, int.class, float.class, float.class, boolean.class);
@@ -139,6 +214,10 @@ class SavedConcurrentMapTest {
 		final Field controller = ProxyTextTag.class.getDeclaredField("controller");
 		controller.setAccessible(true);
 		assertNull(controller.get(loaded.proxy));
+		loaded.proxy.detach();
+		loaded.proxy.setText("direct");
+		assertEquals("direct", loaded.proxy.getText());
+		loaded.proxy.setText("saved tag");
 		loaded.proxy.rebind(null, 12);
 		assertEquals(12, loaded.proxy.getProxyId());
 		final TextTag target = new TextTag(new Vector3(), new Vector2(), "", Color.WHITE, 1, 0, 0.1f, -1);

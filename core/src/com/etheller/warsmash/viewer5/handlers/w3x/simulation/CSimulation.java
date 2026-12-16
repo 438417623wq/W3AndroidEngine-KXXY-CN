@@ -2257,6 +2257,10 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		return textTag;
 	}
 
+	public List<TextTag> getScriptTextTags() {
+		return java.util.Collections.unmodifiableList(this.scriptTextTags);
+	}
+
 	public TextTag createTextTag() {
 		final TextTag textTag = this.simulationRenderController.createTextTag();
 		textTag.setHandleId(this.handleIdAllocator.createTextTagId());
