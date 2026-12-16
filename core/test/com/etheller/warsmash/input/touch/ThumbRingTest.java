@@ -125,4 +125,17 @@ class ThumbRingTest {
 		assertFalse(ring.isHeld());
 		assertEquals(-1, ring.pointerId());
 	}
+
+	@Test
+	void theDeadZoneSettingMovesWhereTheThumbStartsToPush() {
+		final ThumbRing ring = ring();
+		ring.setDeadZone(0.3f);
+		ring.down(0, 200, 500, 0);
+		ring.move(200 + 20, 500);
+		assertEquals(0f, ring.right(), 0f);
+		ring.setDeadZone(0f);
+		assertTrue(ring.right() > 0f);
+		ring.move(200 + 100, 500);
+		assertEquals(1f, ring.right(), 0.001f);
+	}
 }

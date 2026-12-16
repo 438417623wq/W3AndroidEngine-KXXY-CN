@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.function.Supplier;
 
 import com.badlogic.gdx.utils.TimeUtils;
+import com.etheller.warsmash.input.touch.ArenaSettings;
 import com.etheller.warsmash.util.PerfStats;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.UiFrameState;
@@ -34,6 +35,8 @@ final class ArenaHudWriter implements ArenaHudModel.Source {
 	private volatile ArenaMinions minions;
 	private volatile int localPlayer = -1;
 	private volatile int lockTarget;
+	private volatile int lockSerial;
+	private volatile ArenaSettings settings = ArenaSettings.DEFAULTS;
 	private volatile Supplier<CUnit> heroSource;
 	private volatile List<CTimerDialog> timerDialogs;
 	private final HeroArenaRoster roster = new HeroArenaRoster();
@@ -57,14 +60,20 @@ final class ArenaHudWriter implements ArenaHudModel.Source {
 	}
 
 	/** Render thread: the hero the minions follow and the target the hero has locked, as the frame is written. */
-	void setHero(final Supplier<CUnit> heroSource, final int lockTarget) {
+	void setHero(final Supplier<CUnit> heroSource, final int lockTarget, final int lockSerial) {
 		this.heroSource = heroSource;
 		this.lockTarget = lockTarget;
+		this.lockSerial = lockSerial;
 	}
 
 	/** The timer windows of the game, whose countdowns tell how long a dead hero stays dead. */
 	void setTimerDialogs(final List<CTimerDialog> timerDialogs) {
 		this.timerDialogs = timerDialogs;
+	}
+
+	/** Render thread: the player's Hero Arena settings, which the minions' thinks read. */
+	void setSettings(final ArenaSettings settings) {
+		this.settings = settings;
 	}
 
 	void setMinions(final ArenaMinions minions) {
@@ -129,7 +138,8 @@ final class ArenaHudWriter implements ArenaHudModel.Source {
 		model.schemeHero = hero == null ? 0 : hero.getHandleId();
 		writeStick(game, state, model, hero);
 		if (minions != null) {
-			minions.think(game, heroSource, this.lockTarget, state.selected, state.selectedCount);
+			minions.setSettings(this.settings);
+			minions.think(game, heroSource, this.lockTarget, this.lockSerial, state.selected, state.selectedCount);
 		}
 	}
 

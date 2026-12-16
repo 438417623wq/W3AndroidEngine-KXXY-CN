@@ -110,17 +110,7 @@ public final class FrameNatives implements FrameEventSink {
 
 	private final RenderCommands commands;
 	private final LocalUiLink link;
-	// The numbers are given where the script makes a frame known and looked up where an event of the interface or a
-	// command reaches the simulation, so both threads use them.
-	private final List<UIFrame> frames = new ArrayList<>();
-	private final Map<UIFrame, Integer> frameIds = new IdentityHashMap<>();
-	private final Set<UIFrame> scriptFrames = java.util.Collections.synchronizedSet(new LinkedHashSet<>());
-	private final Map<Integer, List<Registration>> registrations = new java.util.concurrent.ConcurrentHashMap<>();
-	private final Map<UIFrame, UIFrame> tooltips = new IdentityHashMap<>();
-	private final Map<UIFrame, Integer> textSizeLimits = new IdentityHashMap<>();
-	/** Minimum, maximum and step a script gave a slider or a status bar; the frames count in whole steps. */
-	private final Map<UIFrame, float[]> ranges = new IdentityHashMap<>();
-	private final Set<UIFrame> layoutDirty = new LinkedHashSet<>();
+	private final FrameKeep keep = new FrameKeep();
 	/** What scripts read of the frames' structure, answered here while the simulation runs on its own thread. */
 	private final FrameReadCache reads = new FrameReadCache();
 	private final boolean readsCached = !Boolean.getBoolean("warsmash.frames.cache.off");
@@ -134,7 +124,6 @@ public final class FrameNatives implements FrameEventSink {
 	private UIFrame lastClicked;
 	private long lastClickMillis;
 	private UIFrame worldFrame;
-	private final List<UIFrame> hiddenByScript = new ArrayList<>();
 
 	/**
 	 * A BlzTriggerRegisterFrameEvent registration. It is part of a save through its trigger; the frames and this
@@ -171,13 +160,13 @@ public final class FrameNatives implements FrameEventSink {
 		for (final Object object : restored) {
 			final Registration registration = (Registration) object;
 			registration.owner = this;
-			this.registrations.computeIfAbsent(registration.frameId, key -> new java.util.concurrent.CopyOnWriteArrayList<>())
+			this.keep.registrations.computeIfAbsent(registration.frameId, key -> new java.util.concurrent.CopyOnWriteArrayList<>())
 					.add(registration);
 		}
 	}
 
 	private void forget(final Registration registration) {
-		final List<Registration> list = this.registrations.get(registration.frameId);
+		final List<Registration> list = this.keep.registrations.get(registration.frameId);
 		if (list != null) {
 			list.remove(registration);
 		}
@@ -421,22 +410,37 @@ public final class FrameNatives implements FrameEventSink {
 		return new HandleJassValue(globalScope.getHandleType("framehandle"), frame);
 	}
 
-	private int idOf(final UIFrame frame) {
-		synchronized (this.frames) {
-			Integer id = this.frameIds.get(frame);
-			if (id == null) {
-				this.frames.add(frame);
-				id = this.frames.size();
-				this.frameIds.put(frame, id);
-			}
-			return id;
+	/** The frame goes with every frame under it: nothing of them stays kept, and the models they showed are let go. */
+	private void destroyFrame(final UIFrame frame) {
+		final Set<UIFrame> gone = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+		FrameKeep.collect(frame, gone);
+		for (final UIFrame held : gameUI().takeHeldUnder(frame)) {
+			FrameKeep.collect(held, gone);
 		}
+		frame.setVisible(false);
+		final UIFrame parent = frame.getParent();
+		if (parent instanceof AbstractUIFrame) {
+			((AbstractUIFrame) parent).remove(frame);
+		}
+		else {
+			gameUI().remove(frame);
+		}
+		for (final UIFrame destroyed : gone) {
+			gameUI().releaseSprite(destroyed);
+			this.reads.forget(destroyed);
+			if (destroyed == this.lastClicked) {
+				this.lastClicked = null;
+			}
+		}
+		this.keep.forget(gone);
+	}
+
+	private int idOf(final UIFrame frame) {
+		return this.keep.idOf(frame);
 	}
 
 	private Integer knownId(final UIFrame frame) {
-		synchronized (this.frames) {
-			return this.frameIds.get(frame);
-		}
+		return this.keep.knownId(frame);
 	}
 
 	private float frameX(final float x) {
@@ -456,16 +460,16 @@ public final class FrameNatives implements FrameEventSink {
 	/** A frame the script made or changed is laid out again before the next draw. */
 	private void markDirty(final UIFrame frame) {
 		if (frame != null) {
-			this.layoutDirty.add(frame);
+			this.keep.layoutDirty.add(frame);
 		}
 	}
 
 	private void flushLayout() {
-		if (this.layoutDirty.isEmpty()) {
+		if (this.keep.layoutDirty.isEmpty()) {
 			return;
 		}
-		final List<UIFrame> dirty = new ArrayList<>(this.layoutDirty);
-		this.layoutDirty.clear();
+		final List<UIFrame> dirty = new ArrayList<>(this.keep.layoutDirty);
+		this.keep.layoutDirty.clear();
 		// Twice, as a frame set relative to another one that is laid out after it.
 		for (int pass = 0; pass < (dirty.size() > 1 ? 2 : 1); pass++) {
 			for (final UIFrame frame : dirty) {
@@ -477,7 +481,7 @@ public final class FrameNatives implements FrameEventSink {
 	/** A frame the script made, or one inside such a frame; the others are the game's own. */
 	private boolean isScriptOwned(final UIFrame frame) {
 		for (UIFrame owner = frame; owner != null; owner = owner.getParent()) {
-			if (this.scriptFrames.contains(owner)) {
+			if (this.keep.scriptFrames.contains(owner)) {
 				return true;
 			}
 		}
@@ -505,7 +509,7 @@ public final class FrameNatives implements FrameEventSink {
 			if (frame instanceof StringFrame) {
 				((StringFrame) frame).setWrapToAnchors(true);
 			}
-			this.scriptFrames.add(frame);
+			this.keep.scriptFrames.add(frame);
 			showChosenItems(frame);
 			raiseModels(frame);
 			if (this.viewer.scriptUiState.isOriginFramesHidden()) {
@@ -641,20 +645,7 @@ public final class FrameNatives implements FrameEventSink {
 		addCommand("BlzDestroyFrame", (arguments, globalScope, triggerScope) -> {
 			final UIFrame frame = object(arguments, 0);
 			if ((frame != null) && (frame != gameUI())) {
-				frame.setVisible(false);
-				gameUI().releaseSprites(frame);
-				final UIFrame parent = frame.getParent();
-				if (parent instanceof AbstractUIFrame) {
-					((AbstractUIFrame) parent).remove(frame);
-				}
-				else {
-					gameUI().remove(frame);
-				}
-				this.scriptFrames.remove(frame);
-				final Integer id = knownId(frame);
-				if (id != null) {
-					this.registrations.remove(id);
-				}
+				destroyFrame(frame);
 			}
 			return null;
 		});
@@ -692,17 +683,17 @@ public final class FrameNatives implements FrameEventSink {
 					}
 				}
 				for (final UIFrame child : new ArrayList<>(gameUI().getChildFrames())) {
-					if (!this.scriptFrames.contains(child) && child.isVisible() && (child != this.worldFrame)) {
-						this.hiddenByScript.add(child);
+					if (!this.keep.scriptFrames.contains(child) && child.isVisible() && (child != this.worldFrame)) {
+						this.keep.hiddenByScript.add(child);
 						child.setVisible(false);
 					}
 				}
 			}
 			else {
-				for (final UIFrame child : this.hiddenByScript) {
+				for (final UIFrame child : this.keep.hiddenByScript) {
 					child.setVisible(true);
 				}
-				this.hiddenByScript.clear();
+				this.keep.hiddenByScript.clear();
 			}
 			return null;
 		});
@@ -941,13 +932,13 @@ public final class FrameNatives implements FrameEventSink {
 		addQuiet("BlzFrameSetTextSizeLimit", (arguments, globalScope, triggerScope) -> {
 			final UIFrame frame = object(arguments, 0);
 			if (frame != null) {
-				this.textSizeLimits.put(frame, Math.max(0, integer(arguments, 1)));
+				this.keep.textSizeLimits.put(frame, Math.max(0, integer(arguments, 1)));
 			}
 			return null;
 		});
 		addCall("BlzFrameGetTextSizeLimit", (arguments, globalScope, triggerScope) -> {
 			final UIFrame frame = object(arguments, 0);
-			final Integer limit = frame == null ? null : this.textSizeLimits.get(frame);
+			final Integer limit = frame == null ? null : this.keep.textSizeLimits.get(frame);
 			return IntegerJassValue.of(limit == null ? 0 : limit);
 		});
 		addQuiet("BlzFrameSetTextColor", (arguments, globalScope, triggerScope) -> {
@@ -1076,7 +1067,7 @@ public final class FrameNatives implements FrameEventSink {
 		addCommand("BlzFrameSetValue", (arguments, globalScope, triggerScope) -> {
 			final UIFrame frame = object(arguments, 0);
 			final float value = real(arguments, 1);
-			final float[] range = this.ranges.get(frame);
+			final float[] range = this.keep.ranges.get(frame);
 			if (frame instanceof SimpleStatusBarFrame) {
 				final float ratio = range == null ? value : (value - range[0]) / (range[1] - range[0]);
 				((SimpleStatusBarFrame) frame).setValue(Math.max(0, Math.min(1, ratio)));
@@ -1110,7 +1101,7 @@ public final class FrameNatives implements FrameEventSink {
 			final UIFrame frame = object(arguments, 0);
 			final UIFrame tooltip = object(arguments, 1);
 			if (frame != null) {
-				this.tooltips.put(frame, tooltip);
+				this.keep.tooltips.put(frame, tooltip);
 				// Shown while the pointer is over the frame, not before.
 				if (tooltip != null) {
 					tooltip.setVisible(false);
@@ -1134,7 +1125,7 @@ public final class FrameNatives implements FrameEventSink {
 
 	/** What BlzFrameGetValue tells: the slider's value or the status bar's fill in the script's units. */
 	private float valueOf(final UIFrame frame) {
-		final float[] range = this.ranges.get(frame);
+		final float[] range = this.keep.ranges.get(frame);
 		if (frame instanceof PopupMenuFrame) {
 			return ((PopupMenuFrame) frame).getSelectedIndex();
 		}
@@ -1158,7 +1149,7 @@ public final class FrameNatives implements FrameEventSink {
 		if (frame instanceof ScrollBarFrame) {
 			final ScrollBarFrame slider = (ScrollBarFrame) frame;
 			final float value = valueOf(frame);
-			this.ranges.put(frame, range);
+			this.keep.ranges.put(frame, range);
 			final float kept = Math.max(range[0], Math.min(range[1], value));
 			slider.setMinValue(0);
 			slider.setMaxValue(stepsOf(range));
@@ -1167,7 +1158,7 @@ public final class FrameNatives implements FrameEventSink {
 			markDirty(frame);
 		}
 		else {
-			this.ranges.put(frame, range);
+			this.keep.ranges.put(frame, range);
 		}
 	}
 
@@ -1182,7 +1173,7 @@ public final class FrameNatives implements FrameEventSink {
 			}
 			final int frameId = idOf(frame);
 			final Registration registration = new Registration(this, globalScope, trigger, frameId, eventType);
-			this.registrations.computeIfAbsent(frameId, key -> new java.util.concurrent.CopyOnWriteArrayList<>())
+			this.keep.registrations.computeIfAbsent(frameId, key -> new java.util.concurrent.CopyOnWriteArrayList<>())
 					.add(registration);
 			this.commands.send(() -> hook(frame, frameId));
 			return new HandleJassValue(eventHandleType, registration);
@@ -1240,7 +1231,7 @@ public final class FrameNatives implements FrameEventSink {
 			final float max = real(arguments, 2);
 			if (((frame instanceof ScrollBarFrame) || (frame instanceof SimpleStatusBarFrame)
 					|| (frame instanceof StatusBarSpriteFrame)) && (max > min)) {
-				final float[] old = this.ranges.get(frame);
+				final float[] old = this.keep.ranges.get(frame);
 				rangeChanged(frame, new float[] { min, max, old == null ? 0 : old[2] });
 			}
 			return null;
@@ -1250,7 +1241,7 @@ public final class FrameNatives implements FrameEventSink {
 			final float step = real(arguments, 1);
 			if ((frame instanceof ScrollBarFrame) || (frame instanceof SimpleStatusBarFrame)
 					|| (frame instanceof StatusBarSpriteFrame)) {
-				final float[] old = this.ranges.get(frame);
+				final float[] old = this.keep.ranges.get(frame);
 				rangeChanged(frame, new float[] { old == null ? 0 : old[0], old == null ? 100 : old[1],
 						Math.max(0, step) });
 			}
@@ -1341,7 +1332,7 @@ public final class FrameNatives implements FrameEventSink {
 		}
 		else if (frame instanceof ScrollBarFrame) {
 			((ScrollBarFrame) frame).setChangeListener((gameUI, viewport, newValue) -> {
-				final float[] range = this.ranges.get(frame);
+				final float[] range = this.keep.ranges.get(frame);
 				send(frameId, EVENT_SLIDER_VALUE_CHANGED, range == null ? newValue : fromStep(range, newValue), "");
 			});
 		}
@@ -1350,14 +1341,14 @@ public final class FrameNatives implements FrameEventSink {
 	/** The frame's events go out only when a trigger listens for the frame, as the registration made it known. */
 	private void deliver(final UIFrame frame, final int eventType, final float value) {
 		final Integer frameId = knownId(frame);
-		if ((frameId != null) && this.registrations.containsKey(frameId)) {
+		if ((frameId != null) && this.keep.registrations.containsKey(frameId)) {
 			send(frameId, eventType, value, "");
 		}
 	}
 
 	@Override
 	public void mouseEnter(final UIFrame frame) {
-		final UIFrame tooltip = this.tooltips.get(frame);
+		final UIFrame tooltip = this.keep.tooltips.get(frame);
 		if (tooltip != null) {
 			tooltip.setVisible(true);
 		}
@@ -1366,7 +1357,7 @@ public final class FrameNatives implements FrameEventSink {
 
 	@Override
 	public void mouseLeave(final UIFrame frame) {
-		final UIFrame tooltip = this.tooltips.get(frame);
+		final UIFrame tooltip = this.keep.tooltips.get(frame);
 		if (tooltip != null) {
 			tooltip.setVisible(false);
 		}
@@ -1410,13 +1401,10 @@ public final class FrameNatives implements FrameEventSink {
 	/** The command of a frame event came: the triggers registered for that frame and event run. */
 	private void onFrameEvent(final CPlayer player, final int frameId, final int eventType, final float value,
 			final String text) {
-		final List<Registration> list = this.registrations.get(frameId);
-		final UIFrame frame;
-		synchronized (this.frames) {
-			if ((list == null) || (frameId < 1) || (frameId > this.frames.size())) {
-				return;
-			}
-			frame = this.frames.get(frameId - 1);
+		final List<Registration> list = this.keep.registrations.get(frameId);
+		final UIFrame frame = list == null ? null : this.keep.frameOf(frameId);
+		if (frame == null) {
+			return;
 		}
 		for (final Registration registration : EventLists.firing(list)) {
 			if (registration.eventType == eventType) {

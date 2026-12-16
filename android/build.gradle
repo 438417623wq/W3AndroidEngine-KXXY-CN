@@ -31,8 +31,8 @@ android {
         applicationId = "com.etheller.warsmash.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5467
-        versionName = "0.5.467"
+        versionCode = 6000
+        versionName = "0.6.0"
         // The ABIs of the libGDX natives below; the project's own small library is built for the same ones.
         ndk {
             abiFilters "armeabi-v7a", "arm64-v8a", "x86_64"

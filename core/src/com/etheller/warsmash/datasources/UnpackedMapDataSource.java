@@ -17,6 +17,11 @@ public class UnpackedMapDataSource extends SubdirDataSource {
 		this.folder = folderOf(mapPath);
 	}
 
+	/** The files belong to the data that keeps them, which stays open for what else it holds. */
+	@Override
+	public void close() {
+	}
+
 	private static String folderOf(final String mapPath) {
 		return mapPath.endsWith("\\") || mapPath.endsWith("/") ? mapPath : mapPath + "\\";
 	}

@@ -2380,14 +2380,23 @@ public final class GameUI extends AbstractUIFrame implements UIFrame {
 
 	/** A destroyed frame and what it holds no longer keep a model in the interface scene. */
 	public void releaseSprites(final UIFrame frame) {
-		if (frame instanceof SpriteFrame) {
-			this.spriteFrames.remove(frame);
-			((SpriteFrame) frame).setModel(null);
-		}
+		releaseSprite(frame);
 		if (frame instanceof AbstractUIFrame) {
 			for (final UIFrame child : new ArrayList<>(((AbstractUIFrame) frame).getChildFrames())) {
 				releaseSprites(child);
 			}
+		}
+	}
+
+	/** Lets go of the model or the scene one frame shows; what is under it is not touched. */
+	public void releaseSprite(final UIFrame frame) {
+		if (frame instanceof SpriteFrame) {
+			this.spriteFrames.remove(frame);
+			((SpriteFrame) frame).setModel(null);
+		}
+		else if (frame instanceof SpriteFrame2) {
+			this.portraitFrames.remove(frame);
+			((SpriteFrame2) frame).dispose();
 		}
 	}
 

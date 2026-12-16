@@ -15,12 +15,18 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CAbstract
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorCategory;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.CommandStringErrorKeys;
 
 public class CBehaviorAcolyteHarvest extends CAbstractRangedBehavior {
+	/** An Acolyte that reaches the mine stands this long before it takes its ring slot and starts working. */
+	public static final float ENTRY_DELAY = 0.2f;
+	private static final int NOT_ARRIVED = -1;
+
 	private final CAbilityAcolyteHarvest abilityAcolyteHarvest;
 	private boolean harvesting = false;
 	private float harvestStandX, harvestStandY;
+	private int entryTick = NOT_ARRIVED;
 
 	private int nextNotifyTick = 0;
 
@@ -31,6 +37,7 @@ public class CBehaviorAcolyteHarvest extends CAbstractRangedBehavior {
 
 	public CBehavior reset(CSimulation game, final CWidget target) {
 		this.nextNotifyTick = 0;
+		this.entryTick = NOT_ARRIVED;
 		return innerReset(game, target, false);
 	}
 
@@ -44,7 +51,14 @@ public class CBehaviorAcolyteHarvest extends CAbstractRangedBehavior {
 			}
 			return this.unit.pollNextOrderBehavior(simulation);
 		}
-		if (!this.harvesting) {
+		if (!this.harvesting && (this.entryTick == NOT_ARRIVED)) {
+			this.entryTick = simulation.getGameTurnTick() + CTimer.wholeSteps(ENTRY_DELAY);
+		}
+		if (!this.harvesting && (simulation.getGameTurnTick() < this.entryTick)) {
+			this.unit.getUnitAnimationListener().playAnimation(false, PrimaryTag.STAND, SequenceUtils.EMPTY, 1.0f,
+					true);
+		}
+		else if (!this.harvesting) {
 			final HarvestStartResult result = onStartHarvesting(simulation);
 			if (result == HarvestStartResult.DENIED) {
 				simulation.getCommandErrorListener().showInterfaceError(this.unit.getPlayerIndex(), CommandStringErrorKeys.THAT_GOLD_MINE_CANT_SUPPORT_ANY_MORE_ACOLYTES);
@@ -136,6 +150,7 @@ public class CBehaviorAcolyteHarvest extends CAbstractRangedBehavior {
 
 	@Override
 	protected void resetBeforeMoving(final CSimulation simulation) {
+		this.entryTick = NOT_ARRIVED;
 		if (this.harvesting) {
 			onStopHarvesting(simulation);
 			this.harvesting = false;

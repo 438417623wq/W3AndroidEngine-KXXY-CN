@@ -29,6 +29,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.AnimationTokens.PrimaryTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.SequenceUtils;
 import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid;
 import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid.MovementType;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.data.CUnitData;
 import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid.PathingFlags;
 import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedComponent;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitStateListener.CUnitStateNotifier;
@@ -253,6 +254,10 @@ public class CUnit extends CWidget implements GoneFromGame {
 	/** A unit raised by Animate Dead, for its whole life. */
 	public static final StateModBuff ANIMATED_INVULNERABLE = new StateModBuff(StateModBuffType.INVULNERABLE, 1);
 	private boolean magicImmune = false;
+	private boolean alarmIgnored = false;
+	/** The movement type number a script set, or null while the unit goes by its type's. */
+	private Integer scriptMovementType = null;
+	private MovementType scriptMovementOverride = null;
 	private boolean limitedMagicImmune = false;
 	/** The order a structure reads as its current one while the events of that order run; 0 outside them. */
 	private int eventOrderId;
@@ -362,7 +367,7 @@ public class CUnit extends CWidget implements GoneFromGame {
 		this.placement.turnRate = unitType.getTurnRate();
 		this.placement.propWindow = unitType.getPropWindow();
 		this.unitType = unitType;
-		this.defenseState.defenseType = unitType.getDefenseType();
+		setDefenseType(unitType.getDefenseType());
 		this.classifications.addAll(unitType.getClassifications());
 		this.targetedAs.addAll(unitType.getTargetedAs());
 		this.acquisitionRange = unitType.getDefaultAcquisitionRange();
@@ -983,7 +988,11 @@ public class CUnit extends CWidget implements GoneFromGame {
 		return CUnitAcquisition.isPriorityAttackTarget(unit, priorityTargets);
 	}
 
+	/** Infinite for a corpse that never decays: its decay animation then holds its first frame. */
 	public float getEndingDecayTime(final CSimulation game) {
+		if (this.death.lastingCorpse) {
+			return Float.POSITIVE_INFINITY;
+		}
 		if (isBuilding()) {
 			return game.getGameplayConstants().getStructureDecayTime();
 		}
@@ -1229,6 +1238,10 @@ public class CUnit extends CWidget implements GoneFromGame {
 
 	public void placeOnGround(final CSimulation game, final float fromX, final float fromY) {
 		CUnitPlacement.placeOnGround(this, game, fromX, fromY);
+	}
+
+	public void landOnClosestGround(final CSimulation game, final float collisionSize) {
+		CUnitPlacement.landOnClosestGround(this, game, collisionSize);
 	}
 
 	public float[] findFreePoint(final float x, final float y, final CSimulation game) {
@@ -1559,6 +1572,12 @@ public class CUnit extends CWidget implements GoneFromGame {
 		CUnitAggro.alertCreeps(this, simulation, target);
 	}
 
+	/** The idle creeps near a shop come for the unit that bought there. */
+	public static void alertCreepsToPurchase(final CSimulation simulation, final CUnit shop, final float range,
+			final CUnit target, final CUnit buyer) {
+		CUnitAggro.alertCreepsToPurchase(simulation, shop.getX(), shop.getY(), range, target, buyer);
+	}
+
 	boolean answerAlert(final CSimulation simulation, final CUnit target) {
 		return CUnitAggro.answerAlert(this, simulation, target);
 	}
@@ -1761,7 +1780,66 @@ public class CUnit extends CWidget implements GoneFromGame {
 			this.movement.nextMovementOverride = MovementType.FOOT_NO_COLLISION;
 		}
 		else {
-			this.movement.nextMovementOverride = null;
+			this.movement.nextMovementOverride = this.scriptMovementOverride;
+		}
+	}
+
+	/** The movement type number scripts read: foot 1, fly 2, horse 4, hover 8, float 16, amphibious 32. */
+	public int getScriptMovementType() {
+		if (this.scriptMovementType != null) {
+			return this.scriptMovementType;
+		}
+		return movementTypeNumber(getUnitType().getMovementType());
+	}
+
+	/** Any number can be set and read back; the six movement types also change how the unit moves. */
+	public void setScriptMovementType(final int movementTypeNumber) {
+		this.scriptMovementType = movementTypeNumber;
+		final MovementType movementType = movementTypeOfNumber(movementTypeNumber);
+		if (movementType == null) {
+			return;
+		}
+		this.scriptMovementOverride = (movementType == getUnitType().getMovementType()) ? null : movementType;
+		if (this.movement.nextMovementOverride != MovementType.FOOT_NO_COLLISION) {
+			this.movement.nextMovementOverride = this.scriptMovementOverride;
+		}
+	}
+
+	private static int movementTypeNumber(final MovementType movementType) {
+		switch (movementType) {
+		case FLY:
+			return 2;
+		case HORSE:
+			return 4;
+		case HOVER:
+			return 8;
+		case FLOAT:
+			return 16;
+		case AMPHIBIOUS:
+			return 32;
+		case DISABLED:
+			return 0;
+		default:
+			return 1;
+		}
+	}
+
+	private static MovementType movementTypeOfNumber(final int movementTypeNumber) {
+		switch (movementTypeNumber) {
+		case 1:
+			return MovementType.FOOT;
+		case 2:
+			return MovementType.FLY;
+		case 4:
+			return MovementType.HORSE;
+		case 8:
+			return MovementType.HOVER;
+		case 16:
+			return MovementType.FLOAT;
+		case 32:
+			return MovementType.AMPHIBIOUS;
+		default:
+			return null;
 		}
 	}
 
@@ -1831,6 +1909,10 @@ public class CUnit extends CWidget implements GoneFromGame {
 
 	public void becomeCorpse(final CSimulation game) {
 		CUnitDeath.becomeCorpse(this, game);
+	}
+
+	public void becomeCorpse(final CSimulation game, final boolean flesh, final boolean lasting) {
+		CUnitDeath.becomeCorpse(this, game, flesh, lasting);
 	}
 
 	public void holdCorpse(final CSimulation game) {
@@ -3115,6 +3197,27 @@ public class CUnit extends CWidget implements GoneFromGame {
 
 	public void setDefenseType(final CDefenseType defenseType) {
 		this.defenseState.defenseType = defenseType;
+		this.defenseState.defenseTypeIndex = defenseType.ordinal();
+	}
+
+	/**
+	 * The armor type as the damage table index it is looked up by; upgrades can push it past the last type, where the
+	 * game reads on into the table (see {@link CGameplayConstants#getDamageRatioAgainst(CAttackType, int)}).
+	 */
+	public int getDefenseTypeIndex() {
+		final int index = this.defenseState.defenseTypeIndex;
+		// A unit type change sets the type alone (its upgrades are taken off before and put back after).
+		return (defenseTypeOfIndex(index) == this.defenseState.defenseType) ? index
+				: this.defenseState.defenseType.ordinal();
+	}
+
+	public void setDefenseTypeIndex(final int defenseTypeIndex) {
+		this.defenseState.defenseTypeIndex = defenseTypeIndex;
+		this.defenseState.defenseType = defenseTypeOfIndex(defenseTypeIndex);
+	}
+
+	private static CDefenseType defenseTypeOfIndex(final int defenseTypeIndex) {
+		return CDefenseType.VALUES[Math.max(0, Math.min(CDefenseType.VALUES.length - 1, defenseTypeIndex))];
 	}
 
 	public float getCurrentSightRadius(final CSimulation game) {
@@ -3505,6 +3608,19 @@ public class CUnit extends CWidget implements GoneFromGame {
 	}
 
 	/** Whether the minimap leaves the unit out: a buff (Locust) or the Hide Minimap Display field. */
+	/** Whether this building raises an attack alert: it carries the alarm ability and a script has not silenced it. */
+	public boolean isAlarmActive() {
+		return isBuilding() && !this.alarmIgnored && (getAbilityByRawcode(CUnitData.ALARM_ABILITY_ID) != null);
+	}
+
+	public boolean isAlarmIgnored() {
+		return this.alarmIgnored;
+	}
+
+	public void setAlarmIgnored(final boolean alarmIgnored) {
+		this.alarmIgnored = alarmIgnored;
+	}
+
 	public boolean isHideMinimapIcon() {
 		return this.visibility.hideMinimapIcon || isHideOnMinimap();
 	}

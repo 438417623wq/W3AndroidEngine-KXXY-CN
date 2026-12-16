@@ -37,6 +37,7 @@ import com.etheller.warsmash.parsers.lua.LuaEnvironment;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.handlers.w3x.CampaignMaps;
+import com.etheller.warsmash.viewer5.handlers.w3x.TextTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderEffect;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderLightningEffect;
@@ -1047,6 +1048,11 @@ public final class SavedGame {
 			}
 			for (final CImage image : simulation.getScriptImages()) {
 				this.viewer.updateImage(image);
+			}
+			for (final TextTag textTag : simulation.getScriptTextTags()) {
+				if (textTag instanceof SavedTextTag) {
+					((SavedTextTag) textTag).show(simulation);
+				}
 			}
 			for (final CTrackable trackable : simulation.getTrackables()) {
 				this.viewer.showTrackable(trackable);

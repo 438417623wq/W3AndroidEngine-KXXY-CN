@@ -21,7 +21,6 @@ public final class TouchInputRouter {
 	private static volatile TouchInputRouter installed;
 	private static volatile Interceptor interceptor;
 	private int shiftPointerId = -1;
-	private static final long ARENA_TAP_MILLIS = 350;
 	private int arenaBarPointerId = -1;
 	/** The finger the console of the Hero Arena scheme took, -1 for none. */
 	private int arenaHudPointerId = -1;
@@ -45,6 +44,7 @@ public final class TouchInputRouter {
 	private volatile float magnetTapPx;
 	private volatile float hudScale;
 	private volatile TouchLayout touchLayout;
+	private volatile ArenaSettings arena;
 
 	/**
 	 * @param clock the time base of the events, for example Android uptime
@@ -60,6 +60,9 @@ public final class TouchInputRouter {
 		this.magnetTapPx = settings.magnetTapPx;
 		this.hudScale = settings.hudScale;
 		this.touchLayout = settings.touchLayout;
+		this.arena = settings.arena;
+		this.ring.setDeadZone(settings.arena.stickDeadZone());
+		this.ring.setTapMaxMs(settings.arena.stickTapMs());
 		TouchHudLayout.install(settings.hudLayout);
 		this.palmFilter = new PalmFilter(settings.palmTouchMajorPx, settings.penFingerPolicy, settings.palmRejection);
 		this.clock = clock;
@@ -177,8 +180,9 @@ public final class TouchInputRouter {
 	}
 
 	/** A finger on the bar's hero that lifts soon, on the same hero, is a tap; a long rest only showed the tip. */
-	static boolean isArenaTap(final boolean lifted, final int downSlot, final int upSlot, final long heldMillis) {
-		return lifted && (downSlot >= 0) && (downSlot == upSlot) && (heldMillis < ARENA_TAP_MILLIS);
+	static boolean isArenaTap(final boolean lifted, final int downSlot, final int upSlot, final long heldMillis,
+			final long tapMillis) {
+		return lifted && (downSlot >= 0) && (downSlot == upSlot) && (heldMillis < tapMillis);
 	}
 
 	/** Lets go of a finger that the ring or the bar of the Hero Arena scheme holds. */
@@ -232,6 +236,23 @@ public final class TouchInputRouter {
 		return router == null ? 1 : router.hudScale;
 	}
 
+	/** The Hero Arena settings; the game screens read them where they act, so a change is live. */
+	public ArenaSettings arenaSettings() {
+		return this.arena;
+	}
+
+	public void setArenaSettings(final ArenaSettings settings) {
+		this.arena = settings;
+		this.ring.setDeadZone(settings.stickDeadZone());
+		this.ring.setTapMaxMs(settings.stickTapMs());
+	}
+
+	/** The installed router's Hero Arena settings, the scheme's own behaviour when there is none. */
+	public static ArenaSettings installedArenaSettings() {
+		final TouchInputRouter router = installed;
+		return router == null ? ArenaSettings.DEFAULTS : router.arena;
+	}
+
 	public void setBoxHoldMs(final long boxHoldMs) {
 		this.recognizer.setBoxHoldMs(boxHoldMs);
 		this.doubleTap.setBoxHoldMs(boxHoldMs);
@@ -240,6 +261,17 @@ public final class TouchInputRouter {
 	/** A mouse or touchpad moved: the cursor is the system's again, not where the pen or finger last was. */
 	public static void mouseUsed() {
 		VirtualCursor.useSystemCursor();
+		VirtualCursor.setFingerInput(false);
+	}
+
+	/**
+	 * A mouse button held on the on-screen Shift holds it like a finger would; a finger already holding it keeps it.
+	 */
+	public static void mouseShift(final boolean held) {
+		final TouchInputRouter router = installed;
+		if ((router != null) && (router.shiftPointerId == -1)) {
+			VirtualModifiers.setShiftHeld(held);
+		}
 	}
 
 	private static TouchTarget currentTarget() {
@@ -360,7 +392,7 @@ public final class TouchInputRouter {
 					target.touchArenaHold(-1);
 					if (isArenaTap(event.action == PointerEvent.Action.UP, this.arenaBarSlot,
 							target.touchArenaSlotAt(Math.round(event.x), Math.round(event.y)),
-							event.timeMillis - this.arenaBarDownMillis)) {
+							event.timeMillis - this.arenaBarDownMillis, this.arena.buttonTapMs())) {
 						target.touchArenaTap(this.arenaBarSlot);
 					}
 				}

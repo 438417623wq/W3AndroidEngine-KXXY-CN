@@ -1,7 +1,10 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.projectile;
 
+import java.util.List;
+
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTargetVisitor;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.CUnitAttack;
@@ -13,6 +16,7 @@ public class CAttackProjectileMissile extends CAttackProjectile {
 	protected final CUnitAttackMissile unitAttack;
 	protected final int bounceIndex;
 	private CUnitAttackSettings settings;
+	private List<CWidget> chainTargets;
 
 	public CAttackProjectileMissile(final float x, final float y, final float speed, final AbilityTarget target,
 			final CUnit source, final float damage, final CUnitAttackMissile unitAttack, final int bounceIndex,
@@ -31,9 +35,14 @@ public class CAttackProjectileMissile extends CAttackProjectile {
 		CUnit tarU = getTarget().visit(AbilityTargetVisitor.UNIT);
 		if (tarU == null || tarU.checkForAttackProjReaction(game, getSource(), this)) {
 			this.unitAttack.doDamage(game, getSource(), getTarget(), this.damage, getX(), getY(), this.bounceIndex,
-					this.attackListener, this.settings);
+					this.attackListener, this.settings, this.chainTargets);
 		}
-		
+
+	}
+
+	/** The targets a bouncing attack has hit before this missile's own target. */
+	public void setChainTargets(final List<CWidget> chainTargets) {
+		this.chainTargets = chainTargets;
 	}
 
 	public CUnitAttack getUnitAttack() {

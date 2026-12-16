@@ -272,12 +272,17 @@ public abstract class AbstractCAbilityBuild extends AbstractCAbility implements 
 	}
 
 	// Measured: the original game cuts the point towards zero to the 64 grid; a footprint with an odd number of
-	// 64 steps sits 32 further away from zero.
+	// 64 steps sits 32 further away from zero, and one with an odd number of cells a further half cell, so that the
+	// footprint covers whole cells.
 	public static float roundToBuildGrid(final float value, final int pathingCells) {
-		final float cut = (int) (value / 64f) * 64f;
+		float offset = 0f;
 		if (((pathingCells / 2) % 2) == 1) {
-			return value < 0 ? cut - 32f : cut + 32f;
+			offset += 32f;
 		}
-		return cut;
+		if ((pathingCells % 2) == 1) {
+			offset += 16f;
+		}
+		final float cut = (int) (value / 64f) * 64f;
+		return value < 0 ? cut - offset : cut + offset;
 	}
 }

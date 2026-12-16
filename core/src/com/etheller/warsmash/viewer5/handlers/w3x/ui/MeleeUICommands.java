@@ -144,12 +144,12 @@ final class MeleeUICommands {
 
 	private UiFrameSource frames;
 	private final PanelIcons icons = new PanelIcons();
-	private int[] pushedSelection = new int[0];
+	private long[] pushedSelection = new long[0];
 	private int pushedActive;
 	private int pushedSubMenu;
 	private int pushedExitMenu;
 	private boolean pushedTargeting;
-	private int pushedHovered;
+	private long pushedHovered;
 	private int pushedReserved = -1;
 	private long pushedGroupsHash;
 
@@ -190,10 +190,10 @@ final class MeleeUICommands {
 		final List<RenderUnit> selection = this.ui.selectedUnits;
 		final int count = Math.min(selection.size(), UiFrameState.MAX_SELECTED);
 		boolean sameSelection = count == this.pushedSelection.length;
-		final int[] handles = new int[count];
+		final long[] units = new long[count];
 		for (int i = 0; i < count; i++) {
-			handles[i] = selection.get(i).getSimulationUnit().getHandleId();
-			if (sameSelection && (handles[i] != this.pushedSelection[i])) {
+			units[i] = key(selection.get(i).getSimulationUnit());
+			if (sameSelection && (units[i] != this.pushedSelection[i])) {
 				sameSelection = false;
 			}
 		}
@@ -203,11 +203,11 @@ final class MeleeUICommands {
 		final int exitMenu = stack.size() > 1 ? stack.get(stack.size() - 2) : 0;
 		final boolean targeting = (this.ui.activeCommand != null) && (this.ui.draggingItem == null);
 		final RenderWidget hovered = this.ui.mouseOverUnit;
-		final int hoveredHandle = hovered == null ? 0 : hovered.getSimulationWidget().getHandleId();
+		final long hoveredKey = hovered == null ? 0 : key(hovered.getSimulationWidget());
 		if (!sameSelection || (active != this.pushedActive)) {
-			this.pushedSelection = handles;
+			this.pushedSelection = units;
 			this.pushedActive = active;
-			writer.setSelection(handles, handles.length, active);
+			writer.setSelection(units, units.length, active);
 			changed = true;
 		}
 		if ((subMenu != this.pushedSubMenu) || (exitMenu != this.pushedExitMenu)) {
@@ -221,9 +221,9 @@ final class MeleeUICommands {
 			writer.setTargeting(targeting);
 			changed = true;
 		}
-		if (hoveredHandle != this.pushedHovered) {
-			this.pushedHovered = hoveredHandle;
-			writer.setHoveredUnit(hoveredHandle);
+		if (hoveredKey != this.pushedHovered) {
+			this.pushedHovered = hoveredKey;
+			writer.setHoveredUnit(hoveredKey);
 			changed = true;
 		}
 		final int reserved = this.ui.groups.reservedLocalHeroButtons();
@@ -235,19 +235,19 @@ final class MeleeUICommands {
 		long groupsHash = 1;
 		for (int group = 0; group < this.ui.controlGroups.size(); group++) {
 			for (final RenderUnit member : this.ui.controlGroups.get(group)) {
-				groupsHash = (groupsHash * 31) + member.getSimulationUnit().getHandleId() + (group << 20);
+				groupsHash = (groupsHash * 31) + key(member.getSimulationUnit()) + (group << 20);
 			}
 			groupsHash = (groupsHash * 31) + group;
 		}
 		if (groupsHash != this.pushedGroupsHash) {
 			this.pushedGroupsHash = groupsHash;
-			final int[][] members = new int[UiFrameState.CONTROL_GROUPS][];
+			final long[][] members = new long[UiFrameState.CONTROL_GROUPS][];
 			for (int group = 0; group < members.length; group++) {
 				final List<RenderUnit> list = group < this.ui.controlGroups.size() ? this.ui.controlGroups.get(group)
 						: Collections.<RenderUnit>emptyList();
-				members[group] = new int[list.size()];
+				members[group] = new long[list.size()];
 				for (int i = 0; i < members[group].length; i++) {
-					members[group][i] = list.get(i).getSimulationUnit().getHandleId();
+					members[group][i] = key(list.get(i).getSimulationUnit());
 				}
 			}
 			writer.setControlGroups(members);
@@ -261,6 +261,11 @@ final class MeleeUICommands {
 			source.refresh(viewer.simulation, force);
 		}
 		return source.current();
+	}
+
+	/** A widget as the writer is told of it: a handle is given again to a later widget, the serial tells them apart. */
+	private static long key(final CWidget widget) {
+		return UiFrameWriter.unitKey(widget.getHandleId(), widget.getCreationSerial());
 	}
 
 	/** The render peer of a unit by handle, null when it has none. */
@@ -1128,7 +1133,9 @@ final class MeleeUICommands {
 			}
 			flag.setParent(null);
 			flag.setLocation(x, y, MeleeUICommands.this.ui.war3MapViewer.terrain.getGroundHeight(x, y)
-					+ (kind == FlagsModel.KIND_DESTRUCTABLE ? 192 : 0));
+					+ (kind == FlagsModel.KIND_DESTRUCTABLE
+							? MeleeUICommands.this.ui.war3MapViewer.simulation.getGameplayConstants().getRallyZOffset()
+							: 0));
 		}
 
 		/** On the unit's rally sprite when its model has one; false when the unit has no render peer. */

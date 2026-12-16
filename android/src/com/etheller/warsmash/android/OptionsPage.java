@@ -11,9 +11,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
 import java.util.function.IntConsumer;
-import java.util.function.Predicate;
 
 import android.content.Intent;
 import android.graphics.Color;
@@ -33,6 +31,8 @@ import android.widget.TextView;
 import com.etheller.warsmash.datasources.GameLanguage;
 import com.etheller.warsmash.datasources.GraphicsSet;
 import com.etheller.warsmash.datasources.GraphicsSettings;
+import com.etheller.warsmash.input.touch.ArenaSetting;
+import com.etheller.warsmash.input.touch.ArenaSettings;
 import com.etheller.warsmash.input.touch.CapturedMouse;
 import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
@@ -41,6 +41,7 @@ import com.etheller.warsmash.input.touch.TouchHudLayout.Element;
 import com.etheller.warsmash.input.touch.TouchHudGeometry;
 import com.etheller.warsmash.input.touch.TouchSettings;
 import com.etheller.warsmash.input.touch.TouchLayout;
+import com.etheller.warsmash.launcher.ArenaOptions;
 import com.etheller.warsmash.launcher.ControlTips;
 import com.etheller.warsmash.launcher.DataFolderCheck;
 import com.etheller.warsmash.launcher.DataManifest;
@@ -51,22 +52,23 @@ import com.etheller.warsmash.launcher.LauncherOptions;
 import com.etheller.warsmash.launcher.ProblemReport;
 import com.etheller.warsmash.launcher.SkinArt;
 
-/** The launcher's own Options: its tabs of settings, most of them the engine's. */
+/** The launcher's own Options: its tabs of settings, most of them the engine's, in rows of grouped cells. */
 final class OptionsPage extends LauncherViews {
-	static final int TAB_GRAPHICS = 0;
-	private static final int TAB_SOUND = 1;
-	private static final int TAB_GAMEPLAY = 2;
-	private static final int TAB_TOUCH = 3;
-	static final int TAB_GAME_DATA = 4;
-	private static final int TAB_ABOUT = 5;
-	private static final int TAB_DEBUGGING = 6;
+	static final int TAB_GENERAL = 0;
+	private static final int TAB_GAMEPLAY = 1;
+	private static final int TAB_GRAPHICS = 2;
+	private static final int TAB_SOUNDS = 3;
+	private static final int TAB_CONTROLS = 4;
+	private static final int TAB_ACCESSIBILITY = 5;
+	static final int TAB_DEV = 6;
 
-
-	int optionsTab = TAB_GRAPHICS;
-	/** The campaigns the Debugging tab lists, handed over by the read that asked for the page to be shown again. */
+	int optionsTab = TAB_GENERAL;
+	/** The campaigns the Dev tab lists, handed over by the read that asked for the page to be shown again. */
 	private List<GameCatalog.UnlockEntry> unlockEntries;
 	private boolean makingReport;
 	final HotkeyEditorPage hotkeys;
+	/** The list of the page shown, so that laying the same tab out again keeps its place. */
+	private ScrollView scroll;
 
 	private final AtomicBoolean readabilityWalking = new AtomicBoolean();
 	private volatile TextView readabilityRow;
@@ -79,18 +81,23 @@ final class OptionsPage extends LauncherViews {
 	}
 
 	void showOptions(final int tab) {
+		final int kept = (this.scroll != null) && (tab == this.optionsTab)
+				&& (this.activity.shown == LauncherActivity.PAGE_OPTIONS) ? this.scroll.getScrollY() : 0;
 		this.optionsTab = tab;
 		final LauncherBoard b = this.activity.board;
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_OPTIONS);
 		// Without a Back button the page reaches the bottom of the screen.
 		final float fullH = b.contentH + b.fullExtra();
 		final FrameLayout content = content(view, b.fullExtra());
-		final float top = addTabs(content, new int[] { R.string.options_graphics, R.string.options_sound,
-			R.string.options_gameplay, R.string.options_controls, R.string.options_game_data, R.string.options_about,
-			R.string.options_debugging },
-				tab, this::showOptions);
+		final LauncherOptions.Tab[] tabs = LauncherOptions.Tab.values();
+		final int[] labels = new int[tabs.length];
+		for (int i = 0; i < tabs.length; i++) {
+			labels[i] = stringId(tabs[i].label);
+		}
+		final float top = addTabs(content, labels, tab, this::showOptions);
 		final FrameLayout panel = framed(content, 0, top, b.contentW, fullH - top);
 		final ScrollView scroll = new ScrollView(this.activity);
+		this.scroll = scroll;
 		scroll.setVerticalScrollBarEnabled(true);
 		scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
 		final LinearLayout rows = new LinearLayout(this.activity);
@@ -101,26 +108,26 @@ final class OptionsPage extends LauncherViews {
 				fullH - top - (2 * b.pageFrame));
 		final EngineSettings engine = new EngineSettings(this.activity);
 		switch (tab) {
-		case TAB_SOUND:
-			soundRows(rows, engine);
-			break;
 		case TAB_GAMEPLAY:
 			gameplayRows(rows, engine);
 			break;
-		case TAB_TOUCH:
-			touchRows(rows, engine);
+		case TAB_GRAPHICS:
+			graphicsRows(rows, engine);
 			break;
-		case TAB_GAME_DATA:
-			gameDataRows(rows);
+		case TAB_SOUNDS:
+			soundRows(rows, engine);
 			break;
-		case TAB_ABOUT:
-			aboutRows(rows);
+		case TAB_CONTROLS:
+			controlRows(rows, engine);
 			break;
-		case TAB_DEBUGGING:
-			debuggingRows(rows);
+		case TAB_ACCESSIBILITY:
+			accessibilityRows(rows, engine);
+			break;
+		case TAB_DEV:
+			devRows(rows, engine);
 			break;
 		default:
-			graphicsRows(rows, engine);
+			generalRows(rows, engine);
 			break;
 		}
 		if (b.tablet) {
@@ -137,127 +144,81 @@ final class OptionsPage extends LauncherViews {
 			}
 		}
 		this.activity.setPage(view, LauncherActivity.PAGE_OPTIONS);
+		if (kept > 0) {
+			scroll.post(() -> scroll.scrollTo(0, kept));
+		}
 	}
 
-	private void graphicsRows(final LinearLayout rows, final EngineSettings engine) {
-		final boolean reforgedHere = SkinCache.hasReforged(this.activity);
-		radioRow(rows, R.string.options_interface,
-				new String[] { getString(R.string.launcher_classic),
-					getString(reforgedHere ? R.string.launcher_reforged : R.string.options_reforged_locked) },
-				new boolean[] { true, reforgedHere }, this.activity.cache.reforged() ? 1 : 0,
-				choice -> chooseSkin(choice == 1), getString(R.string.options_reforged_locked_note));
-		final GraphicsSet[] sets = GraphicsSet.values();
-		final String[] setNames = new String[sets.length];
-		final boolean[] setsHere = new boolean[sets.length];
-		for (int i = 0; i < sets.length; i++) {
-			setsHere[i] = SkinCache.hasGraphics(this.activity, sets[i]);
-			setNames[i] = getString(stringId(LauncherOptions.GRAPHICS_SETS[i][setsHere[i] ? 0 : 1]));
-		}
-		// The game falls back to Classic when the data lacks the chosen package, and so does the row.
-		final int setChoice = GraphicsSet.fromIniName(engine.graphics(GraphicsSettings.KEY_SET, "")).ordinal();
-		radioRow(rows, R.string.options_ingame_graphics, setNames, setsHere, setsHere[setChoice] ? setChoice : 0,
-				choice -> {
-					engine.setGraphics(GraphicsSettings.KEY_SET, sets[choice].getIniName());
-					if (engine.number("unitShadowMode", -1) < 0) {
-						// The shadows row shows what the graphics set decides until the player chooses a mode.
-						showOptions(TAB_GRAPHICS);
-					}
-				}, getString(R.string.options_graphics_locked_note), appliesTip(LauncherOptions.Applies.NEXT_GAME));
-		final String[] sizeNames = new String[LauncherOptions.TEXTURE_SIZES.length];
-		for (int i = 0; i < sizeNames.length; i++) {
-			sizeNames[i] = getString(stringId(LauncherOptions.TEXTURE_SIZES[i]));
-		}
-		int textureSize;
-		try {
-			textureSize = Integer.parseInt(engine.graphics(GraphicsSettings.KEY_TEXTURE_SIZE, ""));
-		}
-		catch (final NumberFormatException e) {
-			textureSize = AndroidLauncher.defaultTextureSize(this.activity);
-		}
-		// Sizes the device's memory cannot hold are greyed out; one already stored is lowered while playing, and says so.
-		final int cap = GraphicsSettings.textureCap(AndroidLauncher.totalMemoryMb(this.activity), GraphicsSettings
-				.compressionWanted(engine.graphics(GraphicsSettings.KEY_TEXTURE_COMPRESSION, ""), true));
-		final boolean[] sizesHere = new boolean[sizeNames.length];
-		for (int i = 0; i < sizesHere.length; i++) {
-			sizesHere[i] = GraphicsSettings.limitToCap(GraphicsSettings.TEXTURE_SIZES[i], cap) == GraphicsSettings.TEXTURE_SIZES[i];
-		}
-		// What the game will use is the one shown as chosen, so a stored size above the cap does not leave the row unmarked.
-		radioRow(rows, R.string.options_texture_size, sizeNames, cap > 0 ? sizesHere : null,
-				LauncherOptions.textureSizeChoice(GraphicsSettings.limitToCap(textureSize, cap)),
-				choice -> engine.setGraphics(GraphicsSettings.KEY_TEXTURE_SIZE,
-						Integer.toString(GraphicsSettings.TEXTURE_SIZES[choice])),
-				getString(R.string.options_texture_capped, cap),
-				(cap > 0) && (GraphicsSettings.limitToCap(textureSize, cap) != textureSize)
-						? getString(R.string.options_texture_limited,
-								textureSize == 0 ? getString(R.string.options_texture_full)
-										: Integer.toString(textureSize),
-								cap) + "\n" + appliesTip(LauncherOptions.Applies.NEXT_GAME)
-						: appliesTip(LauncherOptions.Applies.NEXT_GAME));
-		final String[] scaleNames = new String[LauncherOptions.RENDER_SCALES.length];
-		for (int i = 0; i < scaleNames.length; i++) {
-			scaleNames[i] = getString(stringId(LauncherOptions.RENDER_SCALES[i]));
-		}
-		int scalePercent;
-		try {
-			scalePercent = Integer
-					.parseInt(engine.graphics(GraphicsSettings.KEY_RENDER_SCALE, "100").replace("%", "").trim());
-		}
-		catch (final NumberFormatException e) {
-			scalePercent = 100;
-		}
-		radioRow(rows, R.string.options_render_scale, scaleNames, null,
-				GraphicsSettings.renderScaleChoice(scalePercent),
-				choice -> engine.setGraphics(GraphicsSettings.KEY_RENDER_SCALE,
-						Integer.toString(GraphicsSettings.RENDER_SCALES[choice])),
-				null, appliesTip(LauncherOptions.Applies.LIVE));
-		// Android always syncs to the screen, so the way to spare the device is to draw fewer frames.
-		final String[] capNames = new String[LauncherOptions.FRAME_CAP_NAMES.length];
-		for (int i = 0; i < capNames.length; i++) {
-			capNames[i] = getString(stringId(LauncherOptions.FRAME_CAP_NAMES[i]));
-		}
-		radioRow(rows, R.string.options_frame_cap, capNames, null,
-				LauncherOptions.frameCapChoice(engine.number(LauncherOptions.KEY_FRAME_CAP, 0)),
-				choice -> engine.setNumber(LauncherOptions.KEY_FRAME_CAP, LauncherOptions.FRAME_CAPS[choice]), null,
-				appliesTip(LauncherOptions.Applies.LIVE));
-		checkRow(rows, R.string.options_animated, this.activity.preferences.getBoolean(KEY_ANIMATED, true),
-				on -> this.activity.preferences.edit().putBoolean(KEY_ANIMATED, on).apply());
-		engineRows(rows, engine, LauncherOptions.GRAPHICS);
+	/** A group row of the panel: its title on the line that sets it off, and its tip on the mark after it (null for none). */
+	OptionRow group(final LinearLayout rows, final String label, final String tip) {
+		final LauncherBoard b = this.activity.board;
+		return new OptionRow(this, rows, label, tip, b.contentW - (2 * b.pageFrame), b.rowH);
 	}
 
-	/** Rows of engine settings as the shared table lists them. */
-	private void engineRows(final LinearLayout rows, final EngineSettings engine,
-			final List<LauncherOptions.Row> table) {
-		for (final LauncherOptions.Row row : table) {
-			final int label = stringId(row.label);
-			final String tip = appliesTip(row.applies());
-			switch (row.kind) {
-			case CHECK:
-				askedCheckRow(rows, getString(label), row.value(engine) != 0, on -> {
-					row.set(engine, on ? 1 : 0);
-					return true;
-				}, tip);
-				break;
-			case RADIO: {
-				final String[] choices = new String[row.choices.size()];
-				for (int i = 0; i < choices.length; i++) {
-					choices[i] = getString(stringId(row.choices.get(i)));
+	private OptionRow group(final LinearLayout rows, final int label, final String tip) {
+		return group(rows, getString(label), tip);
+	}
+
+	private OptionRow group(final LinearLayout rows, final int label) {
+		return group(rows, getString(label), null);
+	}
+
+	/** A cell of a setting of the shared table: a check, a radio group or a slider from Low to High. */
+	private void engineCell(final OptionRow row, final LauncherOptions.Row setting, final EngineSettings engine,
+			final int tab) {
+		if (!setting.shown(engine)) {
+			return;
+		}
+		switch (setting.kind) {
+		case CHECK:
+			row.check(getString(stringId(setting.label)), setting.value(engine) != 0, on -> {
+				setting.set(engine, on ? 1 : 0);
+				if (setting.governs()) {
+					showOptions(tab);
 				}
-				radioRow(rows, label, choices, null, row.value(engine), choice -> row.set(engine, choice), null, tip);
-				break;
-			}
-			default:
-				sliderRow(rows, label, row.value(engine), getString(stringId(row.choices.get(0))),
-						getString(stringId(row.choices.get(1))), (value, done) -> {
-							if (done) {
-								row.set(engine, value);
-							}
-						}, null, tip);
-				break;
-			}
+				return true;
+			});
+			break;
+		case RADIO:
+			engineChoice(row, setting, engine, tab, true);
+			break;
+		default:
+			row.slider(getString(stringId(setting.label)), setting.value(engine),
+					getString(stringId(setting.choices.get(0))), getString(stringId(setting.choices.get(1))), null,
+					(value, done) -> {
+						if (done) {
+							setting.set(engine, value);
+						}
+					}, true);
+			break;
 		}
 	}
 
-	/** The tip of a row's mark that says when its setting takes effect, null for a row that has no mark. */
+	/** A setting of several values as a dropdown, with its name before it unless the group's title already says it. */
+	private void engineChoice(final OptionRow row, final LauncherOptions.Row setting, final EngineSettings engine,
+			final int tab, final boolean named) {
+		if (!setting.shown(engine)) {
+			return;
+		}
+		final String[] choices = new String[setting.choices.size()];
+		for (int i = 0; i < choices.length; i++) {
+			choices[i] = getString(stringId(setting.choices.get(i)));
+		}
+		final IntConsumer changed = choice -> {
+			setting.set(engine, choice);
+			if (setting.governs()) {
+				showOptions(tab);
+			}
+		};
+		if (named) {
+			row.line(getString(stringId(setting.label)), choices, setting.value(engine), changed);
+		}
+		else {
+			row.choice(null, choices, setting.value(engine), changed);
+		}
+	}
+
+	/** The tip of a cell that says when its setting takes effect, null for a cell that has no tip. */
 	private String appliesTip(final LauncherOptions.Applies applies) {
 		return applies.tip == null ? null : getString(stringId(applies.tip));
 	}
@@ -266,308 +227,91 @@ final class OptionsPage extends LauncherViews {
 		return this.activity.getResources().getIdentifier(name, "string", this.activity.getPackageName());
 	}
 
-	/** The engine's sound settings; their defaults are the engine's (music at 40, as Warcraft III has it). */
-	private void soundRows(final LinearLayout rows, final EngineSettings engine) {
-		engineRows(rows, engine, LauncherOptions.SOUND);
-		checkRow(rows, R.string.options_menu_music, this.activity.preferences.getBoolean(KEY_MUSIC, true), on -> {
-			this.activity.preferences.edit().putBoolean(KEY_MUSIC, on).apply();
-			this.activity.updateMusic();
-		});
-	}
+	// ---------------------------------------------------------------- General
 
-	private void gameplayRows(final LinearLayout rows, final EngineSettings engine) {
-		engineRows(rows, engine, LauncherOptions.GAMEPLAY);
-		infoRow(rows, R.string.options_profile, this.activity.profiles.current(), false);
-		final View profileRow = rows.getChildAt(rows.getChildCount() - 1);
-		onTap(profileRow, false, v -> this.activity.profilePage.showProfile());
-		profileRow.setContentDescription(getString(R.string.options_profile));
-	}
-
-	/** The [Touch] keys of warsmash.ini with the engine's defaults and a sensible range around them. */
-	private void touchRows(final LinearLayout rows, final EngineSettings engine) {
-		final boolean mouseScheme = engine.controlScheme(ControlScheme.TOUCH) == ControlScheme.MOUSE_KEYBOARD;
-		final String[] schemeTips = new String[ControlScheme.values().length];
-		for (final ControlScheme scheme : ControlScheme.values()) {
-			schemeTips[scheme.ordinal()] = ControlTips.tip(scheme, engine.touchLayout(), this::stringNamed);
-		}
-		radioRow(rows, R.string.options_control_scheme,
-				new String[] { getString(R.string.options_scheme_mouse), getString(R.string.options_scheme_touch) },
-				null, engine.controlScheme(ControlScheme.TOUCH).ordinal(),
-				choice -> {
-					engine.setControlScheme(ControlScheme.values()[choice]);
-					final TouchInputRouter router = TouchInputRouter.installedRouter();
-					if (router != null) {
-						router.setScheme(ControlScheme.values()[choice]);
-					}
-					com.etheller.warsmash.lan.LanSessions.onControlSchemeChanged(ControlScheme.values()[choice]);
-					// The hotkey editor below the rows belongs to the keyboard and mouse scheme only.
-					showOptions(TAB_TOUCH);
-				}, null, null, schemeTips);
-		holdTip(rows, R.string.options_control_scheme, getString(R.string.options_control_scheme_tip));
-		if (mouseScheme) {
-			final String[] steps = new String[CapturedMouse.SENSITIVITY_STEPS];
-			for (int i = 0; i < steps.length; i++) {
-				steps[i] = Integer.toString(i + 1);
-			}
-			radioRow(rows, R.string.options_mouse_sensitivity, steps, null,
-					CapturedMouse.parseSensitivityStep(engine.touch("MouseSensitivity", "")) - 1, choice -> {
-						engine.setTouch("MouseSensitivity", Integer.toString(choice + 1));
-						CapturedMouse.setSensitivityStep(choice + 1);
+	private void generalRows(final LinearLayout rows, final EngineSettings engine) {
+		final boolean reforgedHere = SkinCache.hasReforged(this.activity);
+		group(rows, R.string.options_interface)
+				.radio(new String[] { getString(R.string.launcher_classic),
+					getString(reforgedHere ? R.string.launcher_reforged : R.string.options_reforged_locked) },
+						new boolean[] { true, reforgedHere }, this.activity.cache.reforged() ? 1 : 0,
+						choice -> chooseSkin(choice == 1), getString(R.string.options_reforged_locked_note), null)
+				.check(getString(R.string.options_animated), this.activity.preferences.getBoolean(KEY_ANIMATED, true),
+						on -> {
+							this.activity.preferences.edit().putBoolean(KEY_ANIMATED, on).apply();
+							return true;
+						})
+				.done();
+		languageRow(rows, engine);
+		profileStorageRow(rows);
+		final OptionRow updates = group(rows, R.string.options_group_updates).check(
+				getString(R.string.options_check_updates), this.activity.preferences.getBoolean(KEY_UPDATE_CHECK, true),
+				on -> {
+					this.activity.preferences.edit().putBoolean(KEY_UPDATE_CHECK, on).apply();
+					return true;
+				});
+		final String skipped = this.activity.preferences.getString(KEY_UPDATE_SKIPPED, "");
+		if (!skipped.isEmpty()) {
+			updates.caption(getString(R.string.options_cell_skipped, skipped)).button(
+					getString(R.string.options_skipped_update_clear), this.activity.board.tablet ? 320 : 220, true, v -> {
+						this.activity.preferences.edit().remove(KEY_UPDATE_SKIPPED).apply();
+						showOptions(TAB_GENERAL);
 					});
-			holdTip(rows, R.string.options_mouse_sensitivity, getString(R.string.options_mouse_sensitivity_tip));
 		}
-		// Fingers are a mouse under the mouse and keyboard scheme and the pen too, so no layout applies there.
-		if (!mouseScheme) {
-			final TouchLayout[] layouts = TouchLayout.selectable(engine.experimentalControls());
-			radioRow(rows, R.string.options_touch_layout,
-					layoutTexts(layouts, ""),
-					null, TouchLayout.indexOf(layouts, engine.touchLayout()), choice -> {
-						final TouchLayout layout = layouts[choice];
-						engine.setTouchLayout(layout);
-						for (final ControlScheme scheme : ControlScheme.values()) {
-							schemeTips[scheme.ordinal()] = ControlTips.tip(scheme, layout, this::stringNamed);
-						}
-						final TouchInputRouter router = TouchInputRouter.installedRouter();
-						if (router != null) {
-							router.setTouchLayout(layout);
-						}
-						// The box hold time below belongs to the layouts whose finger drags the camera.
-						showOptions(TAB_TOUCH);
-					}, null, null, layoutTexts(layouts, "_tip"));
-			holdTip(rows, R.string.options_touch_layout, getString(R.string.options_touch_layout_tip));
-			if (engine.touchLayout().oneFingerCamera()) {
-				final int[] steps = ControlTips.boxHoldSteps();
-				final int boxIndex = ControlTips.boxHoldIndex(engine.boxHoldMs());
-				final TextView boxShown = text(getString(R.string.options_ms, steps[boxIndex]),
-						this.activity.board.small, this.activity.art.text());
-				sliderRow(rows, R.string.options_box_hold,
-						Math.round((boxIndex * 100f) / (steps.length - 1)), null, null, (value, done) -> {
-							final int next = Math.round((value * (steps.length - 1)) / 100f);
-							boxShown.setText(getString(R.string.options_ms, steps[next]));
-							if (done) {
-								engine.setTouch("BoxHoldMs", Integer.toString(steps[next]));
-								final TouchInputRouter router = TouchInputRouter.installedRouter();
-								if (router != null) {
-									router.setBoxHoldMs(steps[next]);
-								}
-							}
-						}, boxShown);
-				holdTip(rows, R.string.options_box_hold, getString(R.string.options_box_hold_tip));
-			}
-		}
-		touchRow(rows, R.string.options_tap_slop, engine, "TapSlopDp", 10, 4, 24, R.string.options_dp);
-		holdTip(rows, R.string.options_tap_slop, getString(R.string.options_tap_slop_tip));
-		touchRow(rows, R.string.options_long_press, engine, "LongPressMs", 300, 200, 800, R.string.options_ms);
-		holdTip(rows, R.string.options_long_press, getString(R.string.options_long_press_tip));
-		checkRow(rows, R.string.options_palm_on, !"Off".equalsIgnoreCase(engine.touch("PalmRejection", "")),
-				on -> engine.setTouch("PalmRejection", on ? "Auto" : "Off"));
-		holdTip(rows, R.string.options_palm_on, getString(R.string.options_palm_on_tip));
-		touchRow(rows, R.string.options_palm, engine, "PalmTouchMajorDp", 96, 20, 400, R.string.options_dp);
-		holdTip(rows, R.string.options_palm, getString(R.string.options_palm_tip));
-		touchRow(rows, R.string.options_tap_reach, engine, "GhostTapRadiusDp", 48, 16, 96, R.string.options_dp);
-		holdTip(rows, R.string.options_tap_reach, getString(R.string.options_tap_reach_tip));
-		if (!mouseScheme) {
-			touchRow(rows, R.string.options_magnet_tap, engine, "MagnetTapDp", 20, 0, 48, R.string.options_dp);
-			holdTip(rows, R.string.options_magnet_tap, getString(R.string.options_magnet_tap_tip));
-		}
-		hudScaleRow(rows, engine);
-		holdTip(rows, R.string.options_hud_scale, getString(R.string.options_hud_scale_tip));
-		if (!mouseScheme && TOUCH_BUTTONS_EDITOR_OFFERED) {
-			touchButtonsRow(rows, engine);
-			holdTip(rows, R.string.options_touch_buttons, getString(R.string.options_touch_buttons_tip));
-		}
-		checkRow(rows, R.string.options_pen_fingers, "Allow".equalsIgnoreCase(engine.touch("PenFingerPolicy", "")),
-				on -> engine.setTouch("PenFingerPolicy", on ? "Allow" : "Ignore"));
-		holdTip(rows, R.string.options_pen_fingers, getString(R.string.options_pen_fingers_tip));
-		if (mouseScheme) {
-			this.hotkeys.addTo(rows);
-		}
+		updates.done();
 	}
 
-	/** The names (or tips) of every touch scheme, in the order of {@link TouchLayout#selectable}, so a new scheme appears here by itself. */
-	private String[] layoutTexts(final TouchLayout[] all, final String suffix) {
-		final String[] texts = new String[all.length];
-		for (int i = 0; i < all.length; i++) {
-			texts[i] = stringNamed("options_layout_" + all[i].textKey + suffix);
-		}
-		return texts;
-	}
-
-	/** The editor of all the touch buttons is kept but not shown yet; the game's Options offers the Hero Arena stick's. */
-	private static final boolean TOUCH_BUTTONS_EDITOR_OFFERED = false;
-
-	/** One button that opens the editor of the touch buttons: where they sit, how large they are and which side. */
-	private void touchButtonsRow(final LinearLayout rows, final EngineSettings engine) {
+	/**
+	 * The launcher's own language, and the game's: the game is played in a language its data holds, so it is a choice
+	 * only when the data holds several.
+	 */
+	private void languageRow(final LinearLayout rows, final EngineSettings engine) {
 		final LauncherBoard b = this.activity.board;
-		final FrameLayout row = labelledRow(rows, R.string.options_touch_buttons);
-		final float buttonH = b.tablet ? 96 : 72;
-		place(row, button(getString(R.string.options_touch_buttons_edit), buttonH, b.tablet ? 34 : 24,
-				v -> showTouchButtonsEditor(engine)), controlX(0), (b.rowH - buttonH) / 2, b.tablet ? 420 : 280, buttonH);
-	}
-
-	/** The editor in a dialog: the picture of the screen with Mirror, Reset and Done under it; every change is kept at once. */
-	private void showTouchButtonsEditor(final EngineSettings engine) {
-		final LauncherBoard b = this.activity.board;
-		final float w = b.width - (b.tablet ? 160 : 60);
-		final float h = b.height - (b.tablet ? 120 : 40);
-		final FrameLayout box = this.activity.dialogs.dialogBox(w, h);
-		if (box == null) {
-			return;
-		}
-		final float edge = b.tablet ? 56 : 36;
-		final float buttonH = b.tablet ? 104 : 76;
-		final float gap = b.tablet ? 28 : 18;
-		final float aspect = (float) b.width / b.height;
-		final float[] screen = new float[5];
-		TouchHudGeometry.visible(aspect, engine.hudScalePercent() / 100f, screen);
-		final TouchHudEditor editor = new TouchHudEditor(engine.touchHudLayout(), screen[0], screen[1], screen[2], screen[3],
-				screen[4]);
-		editor.restrictTo(Element.GROUPS, Element.SHIFT, Element.IDLE, Element.HEROES);
-		final TouchLayoutView view = new TouchLayoutView(this.activity, editor, screen, this.activity.art.gold(),
-				this.activity.art.text(), layout -> engine.setTouchHudLayout(layout));
-		place(box, view, edge, edge, w - (2 * edge), h - (2 * edge) - buttonH - gap);
-		final float buttonW = Math.min(b.tablet ? 460 : 320, (w - (2 * edge) - (2 * gap)) / 3);
-		final float rowW = (3 * buttonW) + (2 * gap);
-		final float y = h - edge - buttonH;
-		final float x = (w - rowW) / 2;
-		place(box, button(getString(R.string.options_touch_mirror), buttonH, b.tablet ? 36 : 26, v -> view.mirror()), x, y,
-				buttonW, buttonH);
-		place(box, button(getString(R.string.options_touch_reset), buttonH, b.tablet ? 36 : 26, v -> view.reset()),
-				x + buttonW + gap, y, buttonW, buttonH);
-		place(box, button(getString(R.string.options_touch_done), buttonH, b.tablet ? 36 : 26,
-				v -> this.activity.dialogs.closeDialog()), x + (2 * (buttonW + gap)), y, buttonW, buttonH);
-	}
-
-	/** The game interface's size from 100 to 150 % in steps of 5; it takes effect with the next game. */
-	private void hudScaleRow(final LinearLayout rows, final EngineSettings engine) {
-		final int minPercent = TouchSettings.MIN_HUD_PERCENT;
-		final int maxPercent = Math.round(TouchSettings.MAX_HUD_SCALE * 100);
-		final int current = engine.hudScalePercent();
-		final TextView shown = text(getString(R.string.options_percent, current), this.activity.board.small,
-				this.activity.art.text());
-		final int steps = (maxPercent - minPercent) / TouchSettings.HUD_STEP_PERCENT;
-		sliderRow(rows, R.string.options_hud_scale, Math.round(((current - minPercent) * 100f) / (maxPercent - minPercent)),
-				null, null, (value, done) -> {
-					final int percent = minPercent + (Math.round((steps * value) / 100f) * TouchSettings.HUD_STEP_PERCENT);
-					shown.setText(getString(R.string.options_percent, percent));
-					if (done) {
-						engine.setHudScalePercent(percent);
-						final TouchInputRouter router = TouchInputRouter.installedRouter();
-						if (router != null) {
-							router.setHudScale(percent / 100f);
-						}
-					}
-				}, shown);
-	}
-
-	private void touchRow(final LinearLayout rows, final int label, final EngineSettings engine, final String key,
-			final int fallback, final int min, final int max, final int unit) {
-		int current;
-		try {
-			current = Math.round(Float.parseFloat(engine.touch(key, Integer.toString(fallback))));
-		}
-		catch (final NumberFormatException e) {
-			current = fallback;
-		}
-		current = Math.max(min, Math.min(max, current));
-		final TextView shown = text(getString(unit, current), this.activity.board.small, this.activity.art.text());
-		sliderRow(rows, label, Math.round(((current - min) * 100f) / (max - min)), null, null, (value, done) -> {
-			final int next = min + Math.round(((max - min) * value) / 100f);
-			shown.setText(getString(unit, next));
-			if (done) {
-				engine.setTouch(key, Integer.toString(next));
-			}
-		}, shown);
-	}
-
-	private void gameDataRows(final LinearLayout rows) {
-		// A package made from an old game's MPQ files has no Reforged extraction and no menu recordings to report.
-		final DataManifest manifest = this.activity.homePage.installedGame() ? null
-				: DataManifest.read(new File(this.activity.homePage.dataFolder()));
-		final boolean mpq = (manifest != null) && "mpq".equals(manifest.source);
-		infoRow(rows, R.string.options_source,
-				mpq ? getString(R.string.options_source_mpq, manifest.gameVersion)
-						: getString(this.activity.homePage.installedGame() ? R.string.options_source_casc
-								: R.string.options_source_folder),
-				false);
-		infoRow(rows, R.string.options_folder, this.activity.homePage.dataFolder(), true);
-		final String version = this.activity.homePage.dataVersion();
-		infoRow(rows, R.string.options_version, version.isEmpty() ? getString(R.string.options_version_unknown)
-				: version.trim().replace("(", "").replace(")", ""), false);
+		final OptionRow row = group(rows, R.string.options_group_language,
+				getString(R.string.options_launcher_language_tip) + "\n" + getString(R.string.options_language_note));
+		row.caption(getString(R.string.options_cell_launcher)).dropdown(LauncherLanguage.names(),
+				LauncherLanguage.index(LauncherLanguage.current()), true, b.tablet ? 420 : 300,
+				choice -> chooseLauncherLanguage(LauncherLanguage.codes()[choice]));
 		final DataFolderCheck.Kind kind = this.activity.homePage.installedGame() ? DataFolderCheck.Kind.CASC
 				: DataFolderCheck.Kind.FOLDER;
 		final File folder = new File(this.activity.homePage.dataFolder());
 		final String locale = DataFolderCheck.locale(kind, folder);
 		final List<String> languages = DataFolderCheck.locales(kind, folder);
+		row.caption(getString(R.string.options_cell_game));
 		if (languages.size() > 1) {
 			final String[] names = new String[languages.size()];
 			for (int i = 0; i < names.length; i++) {
 				names[i] = GameLanguage.displayName(languages.get(i));
 			}
-			final EngineSettings engine = new EngineSettings(this.activity);
 			final String chosen = engine.language().isEmpty() ? locale : engine.language();
-			radioRow(rows, R.string.options_language, names, null, Math.max(0, languages.indexOf(chosen)),
-					choice -> chooseLanguage(engine, languages.get(choice)), null,
-					getString(R.string.options_language_note));
+			row.dropdown(names, Math.max(0, languages.indexOf(chosen)), true, b.tablet ? 420 : 300,
+					choice -> chooseLanguage(engine, languages.get(choice)));
 		}
 		else {
-			infoRow(rows, R.string.options_locale, locale.isEmpty() ? getString(R.string.options_not_stated) : locale,
-					false, getString(R.string.options_locale_note));
+			row.info(locale.isEmpty() ? getString(R.string.options_not_stated) : locale, false);
 		}
-		if (!this.activity.homePage.installedGame()) {
-			final String files = DataFolderCheck.describe(kind, folder);
-			final TextView shown = infoRow(rows, R.string.options_files, files, false);
-			final DataFolderCheck.Readability known = DataFolderCheck.lastReadability(folder);
-			if (known != null) {
-				shown.setText(filesText(files, known));
-			}
-			else {
-				walkReadability(shown, folder, files);
-			}
-			if (!mpq) {
-				final String packer = DataFolderCheck.packerTool(folder);
-				infoRow(rows, R.string.options_packer,
-						packer.isEmpty() ? getString(R.string.options_not_stated) : packer, false);
-			}
-		}
-		infoRow(rows, R.string.options_reforged_ui,
-				getString(SkinCache.hasReforged(this.activity) ? R.string.options_found : R.string.options_missing),
-				false);
-		final boolean hd = SkinCache.hasGraphics(this.activity, GraphicsSet.REFORGED);
-		final boolean de = SkinCache.hasGraphics(this.activity, GraphicsSet.DE);
-		infoRow(rows, R.string.options_hd_graphics,
-				getString(hd ? R.string.options_found : R.string.options_missing_classic), false);
-		infoRow(rows, R.string.options_de_graphics,
-				getString(de ? R.string.options_found : R.string.options_missing_classic), false);
-		final int recordings = this.activity.art.recordings();
-		if (!mpq) {
-			infoRow(rows, R.string.options_backgrounds, recordings == 0
-					? getString(R.string.options_backgrounds_missing)
-					: getString(R.string.options_backgrounds_count, recordings, SkinArt.SCENES.length), false);
-		}
-		final LauncherBoard b = this.activity.board;
-		final FrameLayout row = row(rows);
-		final float buttonW = b.tablet ? 480 : 300;
-		final float buttonH = b.tablet ? 112 : 80;
-		place(row, button(getString(R.string.options_change), buttonH, b.tablet ? 36 : 26,
-				v -> this.activity.openGameData()),
-				b.labelX, (b.rowH - buttonH) / 2, buttonW, buttonH);
-		place(row, button(getString(R.string.options_recheck), buttonH, b.tablet ? 36 : 26, v -> recheck()),
-				b.labelX + buttonW + (b.tablet ? 32 : 24), (b.rowH - buttonH) / 2, buttonW, buttonH);
-		customContentRows(rows, buttonW, buttonH);
-		profileStorageRows(rows);
+		row.done();
+	}
+
+	/** The pages are made again in the chosen language, starting with this one. */
+	private void chooseLauncherLanguage(final String code) {
+		this.activity.preferences.edit().putString(LauncherLanguage.KEY, code).apply();
+		LauncherLanguage.use(code);
+		showOptions(TAB_GENERAL);
 	}
 
 	/**
 	 * Whether the profiles are kept in the shared storage (where an uninstall leaves them), and where they are now.
 	 * The choice takes effect when the app starts next.
 	 */
-	private void profileStorageRows(final LinearLayout rows) {
+	private void profileStorageRow(final LinearLayout rows) {
 		final boolean wanted = ProfileStorageAndroid.wanted(this.activity);
-		checkRow(rows, R.string.options_profiles_shared, wanted, on -> {
-			ProfileStorageAndroid.setWanted(this.activity, on);
-			showOptions(TAB_GAME_DATA);
-		});
+		final OptionRow row = group(rows, R.string.options_group_profiles).check(
+				getString(R.string.options_cell_keep_profiles), wanted, on -> {
+					ProfileStorageAndroid.setWanted(this.activity, on);
+					showOptions(TAB_GENERAL);
+					return true;
+				});
 		final String state = ProfileStorageAndroid.state();
 		final File shared = ProfileStorageAndroid.active();
 		final boolean blocked = "noaccess".equals(state) || "unwritable".equals(state) || "failed".equals(state);
@@ -587,47 +331,602 @@ final class OptionsPage extends LauncherViews {
 		else {
 			where = getString(R.string.options_profiles_private);
 		}
-		final TextView shown = infoRow(rows, R.string.options_profiles_where,
-				(wanted == (shared != null)) || blocked ? where
-						: getString(R.string.options_profiles_restart, where),
-				shared != null);
+		final TextView shown = row.info((wanted == (shared != null)) || blocked ? where
+				: getString(R.string.options_profiles_restart, where), shared != null);
+		row.done();
 		if ("noaccess".equals(state) && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)) {
-			final View row = rows.getChildAt(rows.getChildCount() - 1);
-			onTap(row, false, v -> this.activity.startActivity(
+			onTap(shown, false, v -> this.activity.startActivity(
 					new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
 							Uri.parse("package:" + this.activity.getPackageName()))));
-			row.setContentDescription(shown.getText());
+			shown.setContentDescription(shown.getText());
 		}
+	}
+
+	// ---------------------------------------------------------------- Gameplay
+
+	private void gameplayRows(final LinearLayout rows, final EngineSettings engine) {
+		final LauncherOptions.Row drag = LauncherOptions.DRAG_SCROLL;
+		final OptionRow list = group(rows, null, null);
+		list.slider(getString(R.string.options_cell_drag_speed), drag.value(engine), getString(R.string.options_slow),
+				getString(R.string.options_fast), null, (value, done) -> {
+					if (done) {
+						drag.set(engine, value);
+					}
+				}, true);
+		for (final LauncherOptions.Row row : new LauncherOptions.Row[] { LauncherOptions.FORMATION,
+			LauncherOptions.TOOLTIPS, LauncherOptions.HERO_BARS, LauncherOptions.HEALTH_BARS }) {
+			engineCell(list, row, engine, TAB_GAMEPLAY);
+			list.alone();
+		}
+		list.done();
+	}
+
+	// ---------------------------------------------------------------- Graphics
+
+	private void graphicsRows(final LinearLayout rows, final EngineSettings engine) {
+		final LauncherBoard b = this.activity.board;
+		final GraphicsSet[] sets = GraphicsSet.values();
+		final String[] setNames = new String[sets.length];
+		final boolean[] setsHere = new boolean[sets.length];
+		for (int i = 0; i < sets.length; i++) {
+			setsHere[i] = SkinCache.hasGraphics(this.activity, sets[i]);
+			setNames[i] = getString(stringId(LauncherOptions.GRAPHICS_SETS[i][setsHere[i] ? 0 : 1]));
+		}
+		// The game falls back to Classic when the data lacks the chosen package, and so does the row.
+		final int setChoice = GraphicsSet.fromIniName(engine.graphics(GraphicsSettings.KEY_SET, "")).ordinal();
+		final GraphicsSet shownSet = sets[setsHere[setChoice] ? setChoice : 0];
+		group(rows, R.string.options_ingame_graphics, appliesTip(LauncherOptions.Applies.NEXT_GAME))
+				.radio(setNames, setsHere, setsHere[setChoice] ? setChoice : 0, choice -> {
+					engine.setGraphics(GraphicsSettings.KEY_SET, sets[choice].getIniName());
+					// The shadows row shows what the graphics set decides until the player chooses a mode, and the
+					// HDR box is only open to the sets that have it.
+					if ((engine.number("unitShadowMode", -1) < 0)
+							|| ((sets[choice] == GraphicsSet.CLASSIC) != (shownSet == GraphicsSet.CLASSIC))) {
+						showOptions(TAB_GRAPHICS);
+					}
+				}, getString(R.string.options_graphics_locked_note), null)
+				.done();
+
+		final String[] scaleNames = new String[LauncherOptions.RENDER_SCALES.length];
+		for (int i = 0; i < scaleNames.length; i++) {
+			scaleNames[i] = getString(stringId(LauncherOptions.RENDER_SCALES[i]));
+		}
+		int scalePercent;
+		try {
+			scalePercent = Integer
+					.parseInt(engine.graphics(GraphicsSettings.KEY_RENDER_SCALE, "100").replace("%", "").trim());
+		}
+		catch (final NumberFormatException e) {
+			scalePercent = 100;
+		}
+		// Sharpening is offered only below the full size, so it follows the scale as it changes.
+		final boolean sharpenOpen = scalePercent < 100;
+		final boolean hdrOpen = shownSet != GraphicsSet.CLASSIC;
+		final String live = appliesTip(LauncherOptions.Applies.LIVE);
+		final OptionRow display = group(rows, R.string.options_group_display,
+				getString(R.string.options_render_scale) + ", " + getString(R.string.options_brightness) + ", "
+						+ getString(R.string.options_frame_cap) + ", " + getString(R.string.options_perf_indicator) + ": "
+						+ live + "\n" + getString(R.string.options_hdr) + ": "
+						+ (hdrOpen ? appliesTip(LauncherOptions.Applies.NEXT_GAME) : getString(R.string.options_hdr_locked))
+						+ (sharpenOpen ? "\n" + getString(R.string.options_sharpening_tip) : ""));
+		display.stops(getString(R.string.options_render_scale), scaleNames,
+				GraphicsSettings.renderScaleChoice(scalePercent), choice -> {
+					engine.setGraphics(GraphicsSettings.KEY_RENDER_SCALE,
+							Integer.toString(GraphicsSettings.RENDER_SCALES[choice]));
+					if ((GraphicsSettings.RENDER_SCALES[choice] < 100) != sharpenOpen) {
+						showOptions(TAB_GRAPHICS);
+					}
+				}, true);
+		display.check(getString(R.string.options_hdr),
+				hdrOpen && GraphicsSettings.hdr(engine.graphics(GraphicsSettings.KEY_HDR, "")), on -> {
+					engine.setGraphics(GraphicsSettings.KEY_HDR, on ? "1" : "0");
+					return true;
+				}, hdrOpen);
+		// Its number, not Low and High, stands after the track, so that the tracks of the group start and end alike.
+		final LauncherOptions.Row brightness = LauncherOptions.GAMMA;
+		final TextView brightnessShown = text(Integer.toString(brightness.value(engine)), b.small, this.activity.art.text());
+		display.slider(getString(R.string.options_brightness), brightness.value(engine), null, null, brightnessShown,
+				(value, done) -> {
+					brightnessShown.setText(Integer.toString(value));
+					if (done) {
+						brightness.set(engine, value);
+					}
+				}, true);
+		if (sharpenOpen) {
+			final String[] sharpenNames = new String[LauncherOptions.SHARPENING_NAMES.length];
+			for (int i = 0; i < sharpenNames.length; i++) {
+				sharpenNames[i] = getString(stringId(LauncherOptions.SHARPENING_NAMES[i]));
+			}
+			display.stops(getString(R.string.options_sharpening), sharpenNames,
+					GraphicsSettings.sharpening(engine.graphics(GraphicsSettings.KEY_SHARPENING, ""), true),
+					choice -> engine.setGraphics(GraphicsSettings.KEY_SHARPENING,
+							GraphicsSettings.SHARPENING_LEVELS[choice]),
+					true);
+		}
+		// Android always syncs to the screen, so the way to spare the device is to draw fewer frames.
+		final String[] capNames = new String[LauncherOptions.FRAME_CAP_NAMES.length];
+		for (int i = 0; i < capNames.length; i++) {
+			capNames[i] = getString(stringId(LauncherOptions.FRAME_CAP_NAMES[i]));
+		}
+		display.stops(getString(R.string.options_frame_cap), capNames,
+				LauncherOptions.frameCapChoice(engine.number(LauncherOptions.KEY_FRAME_CAP, 0)),
+				choice -> engine.setNumber(LauncherOptions.KEY_FRAME_CAP, LauncherOptions.FRAME_CAPS[choice]), true);
+		final LauncherOptions.Row perf = LauncherOptions.PERF_INDICATOR;
+		final String[] perfNames = new String[perf.choices.size()];
+		for (int i = 0; i < perfNames.length; i++) {
+			perfNames[i] = getString(stringId(perf.choices.get(i)));
+		}
+		display.caption(getString(R.string.options_perf_indicator)).radio(perfNames, perf.value(engine),
+				choice -> perf.set(engine, choice));
+		display.done();
+
+		// Sizes the device's memory cannot hold are left out; one already stored is lowered while playing.
+		int textureSize;
+		try {
+			textureSize = Integer.parseInt(engine.graphics(GraphicsSettings.KEY_TEXTURE_SIZE, ""));
+		}
+		catch (final NumberFormatException e) {
+			textureSize = AndroidLauncher.defaultTextureSize(this.activity);
+		}
+		final int cap = GraphicsSettings.textureCap(AndroidLauncher.totalMemoryMb(this.activity), GraphicsSettings
+				.compressionWanted(engine.graphics(GraphicsSettings.KEY_TEXTURE_COMPRESSION, ""), true));
+		final List<Integer> sizeChoices = new java.util.ArrayList<>();
+		final List<String> sizeNames = new java.util.ArrayList<>();
+		for (int i = 0; i < GraphicsSettings.TEXTURE_SIZES.length; i++) {
+			if ((cap <= 0) || (GraphicsSettings.limitToCap(GraphicsSettings.TEXTURE_SIZES[i],
+					cap) == GraphicsSettings.TEXTURE_SIZES[i])) {
+				sizeChoices.add(i);
+				sizeNames.add(getString(stringId(LauncherOptions.TEXTURE_SIZES[i])));
+			}
+		}
+		// What the game will use is the one shown as chosen.
+		final int sizeIndex = LauncherOptions.textureSizeChoice(GraphicsSettings.limitToCap(textureSize, cap));
+		final String textureTip = (cap > 0) && (GraphicsSettings.limitToCap(textureSize, cap) != textureSize)
+				? getString(R.string.options_texture_limited,
+						textureSize == 0 ? getString(R.string.options_texture_full) : Integer.toString(textureSize), cap)
+				: (cap > 0 ? getString(R.string.options_texture_capped, cap) : null);
+		final String next = appliesTip(LauncherOptions.Applies.NEXT_GAME);
+		final OptionRow detail = group(rows, R.string.options_group_detail,
+				(textureTip == null ? "" : textureTip + "\n") + getString(R.string.options_cell_textures) + ", "
+						+ getString(R.string.options_shadow_quality) + ": " + next + "\n"
+						+ getString(R.string.options_shadow_quality_tip));
+		detail.line(getString(R.string.options_cell_textures), sizeNames.toArray(new String[0]),
+				Math.max(0, sizeChoices.indexOf(sizeIndex)),
+				choice -> engine.setGraphics(GraphicsSettings.KEY_TEXTURE_SIZE,
+						Integer.toString(GraphicsSettings.TEXTURE_SIZES[sizeChoices.get(choice)])));
+		engineCell(detail, LauncherOptions.PARTICLES, engine, TAB_GRAPHICS);
+		engineCell(detail, LauncherOptions.SHADOW_QUALITY, engine, TAB_GRAPHICS);
+		detail.done();
+	}
+
+	// ---------------------------------------------------------------- Sounds
+
+	/** The engine's sound settings; their defaults are the engine's (music at 40, as Warcraft III has it). */
+	private void soundRows(final LinearLayout rows, final EngineSettings engine) {
+		final OptionRow list = group(rows, null, null);
+		volumeCell(list, LauncherOptions.SOUND_EFFECTS, LauncherOptions.SOUND_VOLUME, engine);
+		volumeCell(list, LauncherOptions.MUSIC, LauncherOptions.MUSIC_VOLUME, engine);
+		for (final LauncherOptions.Row row : new LauncherOptions.Row[] { LauncherOptions.AMBIENT_SOUNDS,
+			LauncherOptions.MOVEMENT_SOUNDS, LauncherOptions.UNIT_SOUNDS }) {
+			engineCell(list, row, engine, TAB_SOUNDS);
+			list.alone();
+		}
+		list.check(getString(R.string.options_menu_music), this.activity.preferences.getBoolean(KEY_MUSIC, true), on -> {
+			this.activity.preferences.edit().putBoolean(KEY_MUSIC, on).apply();
+			this.activity.updateMusic();
+			return true;
+		});
+		list.done();
+	}
+
+	/** A sound's box and its volume after it, greyed while the sound is off. */
+	private void volumeCell(final OptionRow row, final LauncherOptions.Row sound, final LauncherOptions.Row level,
+			final EngineSettings engine) {
+		final boolean on = sound.value(engine) != 0;
+		row.check(getString(stringId(sound.label)), on, next -> {
+			sound.set(engine, next ? 1 : 0);
+			showOptions(TAB_SOUNDS);
+			return true;
+		}).glued();
+		final TextView shown = text(Integer.toString(level.value(engine)), this.activity.board.small,
+				this.activity.art.text());
+		row.slider(null, level.value(engine), null, null, shown, (value, done) -> {
+			shown.setText(Integer.toString(value));
+			if (done) {
+				level.set(engine, value);
+			}
+		}, on);
+	}
+
+	// ---------------------------------------------------------------- Controls
+
+	/** The control scheme, then what belongs to it: the mouse and its hotkeys, or the touch layout and its settings. */
+	private void controlRows(final LinearLayout rows, final EngineSettings engine) {
+		final LauncherBoard b = this.activity.board;
+		final boolean mouseScheme = engine.controlScheme(ControlScheme.TOUCH) == ControlScheme.MOUSE_KEYBOARD;
+		final String[] schemeTips = new String[ControlScheme.values().length];
+		for (final ControlScheme scheme : ControlScheme.values()) {
+			schemeTips[scheme.ordinal()] = ControlTips.tip(scheme, engine.touchLayout(), this::stringNamed);
+		}
+		// The chosen scheme's tip follows the group's, and each choice has its own on a long press.
+		final String schemeTip = schemeTips[engine.controlScheme(ControlScheme.TOUCH).ordinal()];
+		group(rows, R.string.options_control_scheme, getString(R.string.options_control_scheme_tip)
+				+ (schemeTip == null ? "" : "\n" + schemeTip))
+				.radio(new String[] { getString(R.string.options_scheme_mouse), getString(R.string.options_scheme_touch) },
+						null, engine.controlScheme(ControlScheme.TOUCH).ordinal(), choice -> {
+							engine.setControlScheme(ControlScheme.values()[choice]);
+							final TouchInputRouter router = TouchInputRouter.installedRouter();
+							if (router != null) {
+								router.setScheme(ControlScheme.values()[choice]);
+							}
+							com.etheller.warsmash.lan.LanSessions.onControlSchemeChanged(ControlScheme.values()[choice]);
+							showOptions(TAB_CONTROLS);
+						}, null, schemeTips)
+				.done();
+		if (mouseScheme) {
+			final String[] steps = new String[CapturedMouse.SENSITIVITY_STEPS];
+			for (int i = 0; i < steps.length; i++) {
+				steps[i] = Integer.toString(i + 1);
+			}
+			final OptionRow mouse = group(rows, R.string.options_group_mouse,
+					getString(R.string.options_mouse_sensitivity_tip));
+			mouse.choice(getString(R.string.options_cell_sensitivity), steps,
+					CapturedMouse.parseSensitivityStep(engine.touch("MouseSensitivity", "")) - 1, choice -> {
+						engine.setTouch("MouseSensitivity", Integer.toString(choice + 1));
+						CapturedMouse.setSensitivityStep(choice + 1);
+					});
+			engineCell(mouse, LauncherOptions.KEY_SCROLL, engine, TAB_CONTROLS);
+			engineCell(mouse, LauncherOptions.EDGE_SCROLL, engine, TAB_CONTROLS);
+			mouse.done();
+		}
+		else {
+			// Fingers are a mouse under the mouse and keyboard scheme and the pen too, so no layout applies there.
+			final TouchLayout[] layouts = TouchLayout.selectable(engine.experimentalControls());
+			final String layoutTip = layoutTexts(layouts, "_tip")[TouchLayout.indexOf(layouts, engine.touchLayout())];
+			group(rows, R.string.options_touch_layout, getString(R.string.options_touch_layout_tip)
+					+ (layoutTip == null ? "" : "\n" + layoutTip))
+					.radio(layoutTexts(layouts, ""), null, TouchLayout.indexOf(layouts, engine.touchLayout()), choice -> {
+						final TouchLayout layout = layouts[choice];
+						engine.setTouchLayout(layout);
+						final TouchInputRouter router = TouchInputRouter.installedRouter();
+						if (router != null) {
+							router.setTouchLayout(layout);
+						}
+						// The Hero Arena settings and the box hold time belong to some layouts only.
+						showOptions(TAB_CONTROLS);
+					}, null, layoutTexts(layouts, "_tip"))
+					.done();
+			if (engine.experimentalControls() && (engine.touchLayout() == TouchLayout.HERO_ARENA)) {
+				arenaBlock(rows, engine);
+			}
+		}
+		final OptionRow area = group(rows, R.string.options_group_tap_area, getString(R.string.options_group_tap_area_tip));
+		touchCell(area, R.string.options_cell_tolerance, engine, "TapSlopDp", 10, 4, 24, R.string.options_dp);
+		touchCell(area, R.string.options_cell_building_reach, engine, "GhostTapRadiusDp", 48, 16, 96,
+				R.string.options_dp);
+		if (!mouseScheme) {
+			area.steps(getString(R.string.options_cell_magnet), engine.magnetTapDp(), 0, TouchSettings.MAX_MAGNET_TAP_DP,
+					1, R.string.options_dp, engine::setMagnetTapDp, true);
+		}
+		area.done();
+		final boolean palm = !"Off".equalsIgnoreCase(engine.touch("PalmRejection", ""));
+		final OptionRow pen = group(rows, R.string.options_group_pen, getString(R.string.options_group_pen_tip));
+		pen.check(getString(R.string.options_cell_palm), palm, on -> {
+			engine.setTouch("PalmRejection", on ? "Auto" : "Off");
+			showOptions(TAB_CONTROLS);
+			return true;
+		});
+		if (palm) {
+			touchCell(pen, R.string.options_cell_palm_size, engine, "PalmTouchMajorDp", 96, 20, 400, R.string.options_dp);
+		}
+		pen.check(getString(R.string.options_cell_pen_fingers),
+				"Allow".equalsIgnoreCase(engine.touch("PenFingerPolicy", "")), on -> {
+					engine.setTouch("PenFingerPolicy", on ? "Allow" : "Ignore");
+					return true;
+				});
+		pen.done();
+		if (mouseScheme) {
+			this.hotkeys.addTo(rows);
+		}
+	}
+
+	/** The names (or tips) of every touch scheme, in the order of {@link TouchLayout#selectable}, so a new scheme appears here by itself. */
+	private String[] layoutTexts(final TouchLayout[] all, final String suffix) {
+		final String[] texts = new String[all.length];
+		for (int i = 0; i < all.length; i++) {
+			texts[i] = stringNamed("options_layout_" + all[i].textKey + suffix);
+		}
+		return texts;
+	}
+
+	/**
+	 * The Hero Arena settings inline under the touch layout: indented, on a darker fill with a gold rule, one sub-row
+	 * per group of the shared table. A change is kept and put in force in a running game at once.
+	 */
+	private void arenaBlock(final LinearLayout rows, final EngineSettings engine) {
+		final LauncherBoard b = this.activity.board;
+		final float indent = b.tablet ? 24 : 12;
+		final float right = b.tablet ? 24 : 12;
+		final float width = b.contentW - (2 * b.pageFrame) - indent - right;
+		final float rule = b.tablet ? 4 : 3;
+		final FrameLayout block = new FrameLayout(this.activity);
+		block.setBackgroundColor(Color.argb(0x59, 0, 0, 0));
+		final View gold = new View(this.activity);
+		gold.setBackgroundColor(this.activity.art.reforged() ? Color.rgb(0x6D, 0x55, 0x22) : Color.rgb(0x8F, 0x74, 0x20));
+		block.addView(gold, new FrameLayout.LayoutParams(px(rule), ViewGroup.LayoutParams.MATCH_PARENT));
+		final LinearLayout inner = new LinearLayout(this.activity);
+		inner.setOrientation(LinearLayout.VERTICAL);
+		final FrameLayout.LayoutParams innerParams = new FrameLayout.LayoutParams(px(width - rule),
+				ViewGroup.LayoutParams.WRAP_CONTENT);
+		innerParams.leftMargin = px(rule);
+		block.addView(inner, innerParams);
+		final TextView title = text(getString(R.string.options_arena_title), b.body, this.activity.art.gold());
+		title.setGravity(Gravity.CENTER);
+		title.setSingleLine(true);
+		inner.addView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+				px(OptionRow.lineHeight(b))));
+		final ArenaSettings settings = engine.arenaSettings();
+		final float subH = b.tablet ? 140 : 96;
+		for (final ArenaOptions group : ArenaOptions.values()) {
+			final OptionRow row = new OptionRow(this, inner, getString(stringId(group.label)),
+					getString(stringId(group.tip())), width - rule, subH);
+			for (int i = 0; i < group.size(); i++) {
+				final ArenaSetting setting = group.cell(i);
+				if (!ArenaOptions.shown(setting, settings)) {
+					continue;
+				}
+				final String name = getString(stringId(setting.label()));
+				if (setting.check) {
+					row.check(name, settings.on(setting), on -> {
+						setArena(engine, setting, on ? 1 : 0);
+						if (ArenaOptions.governs(setting)) {
+							showOptions(TAB_CONTROLS);
+						}
+						return true;
+					});
+				}
+				else {
+					row.steps(name, settings.value(setting), setting.min, setting.max, setting.step,
+							stringId(ArenaOptions.unit(setting)),
+							value -> setArena(engine, setting, value), true);
+				}
+			}
+			if (group == ArenaOptions.SCREEN) {
+				row.button(getString(R.string.options_arena_stick_edit), b.tablet ? 400 : 280, true,
+						v -> showTouchButtonsEditor(engine, Element.STICK, Element.ABILITIES));
+			}
+			row.done();
+		}
+		int height = 0;
+		for (int i = 0; i < inner.getChildCount(); i++) {
+			height += inner.getChildAt(i).getLayoutParams().height;
+		}
+		final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(px(width), height + px(b.tablet ? 18 : 12));
+		params.leftMargin = px(indent);
+		block.setPadding(0, 0, 0, px(b.tablet ? 18 : 12));
+		rows.addView(block, params);
+	}
+
+	private static void setArena(final EngineSettings engine, final ArenaSetting setting, final int value) {
+		engine.setArena(setting, value);
+		final TouchInputRouter router = TouchInputRouter.installedRouter();
+		if (router != null) {
+			router.setArenaSettings(engine.arenaSettings());
+		}
+	}
+
+	/** A slider of a [Touch] value with the engine's default and a sensible range around it. */
+	private void touchCell(final OptionRow row, final int caption, final EngineSettings engine, final String key,
+			final int fallback, final int min, final int max, final int unit) {
+		int current;
+		try {
+			current = Math.round(Float.parseFloat(engine.touch(key, Integer.toString(fallback))));
+		}
+		catch (final NumberFormatException e) {
+			current = fallback;
+		}
+		row.steps(getString(caption), current, min, max, 1, unit,
+				value -> engine.setTouch(key, Integer.toString(value)), true);
+	}
+
+	// ---------------------------------------------------------------- Accessibility
+
+	private void accessibilityRows(final LinearLayout rows, final EngineSettings engine) {
+		final LauncherBoard b = this.activity.board;
+		group(rows, R.string.options_group_interface_size,
+				getString(R.string.options_hud_scale_tip) + "\n" + appliesTip(LauncherOptions.Applies.NEXT_GAME))
+				.steps(getString(R.string.options_cell_game_hud), engine.hudScalePercent(), TouchSettings.MIN_HUD_PERCENT,
+						Math.round(TouchSettings.MAX_HUD_SCALE * 100), TouchSettings.HUD_STEP_PERCENT,
+						R.string.options_percent, percent -> {
+							engine.setHudScalePercent(percent);
+							final TouchInputRouter router = TouchInputRouter.installedRouter();
+							if (router != null) {
+								router.setHudScale(percent / 100f);
+							}
+						}, true)
+				.done();
+		final OptionRow timing = group(rows, R.string.options_group_timing, getString(R.string.options_group_timing_tip));
+		touchCell(timing, R.string.options_cell_long_press, engine, "LongPressMs", 300, 200, 800, R.string.options_ms);
+		final boolean touchScheme = engine.controlScheme(ControlScheme.TOUCH) == ControlScheme.TOUCH;
+		if (touchScheme && engine.touchLayout().oneFingerCamera()) {
+			final int[] steps = ControlTips.boxHoldSteps();
+			final int boxIndex = ControlTips.boxHoldIndex(engine.boxHoldMs());
+			final TextView boxShown = text(getString(R.string.options_ms, steps[boxIndex]), b.small,
+					this.activity.art.text());
+			timing.slider(getString(R.string.options_box_hold), Math.round((boxIndex * 100f) / (steps.length - 1)), null,
+					null, boxShown, (value, done) -> {
+						final int next = Math.round((value * (steps.length - 1)) / 100f);
+						boxShown.setText(getString(R.string.options_ms, steps[next]));
+						if (done) {
+							engine.setTouch("BoxHoldMs", Integer.toString(steps[next]));
+							final TouchInputRouter router = TouchInputRouter.installedRouter();
+							if (router != null) {
+								router.setBoxHoldMs(steps[next]);
+							}
+						}
+					}, true);
+		}
+		timing.done();
+		final OptionRow cinematics = group(rows, R.string.options_group_cinematics);
+		engineCell(cinematics, LauncherOptions.SUBTITLES, engine, TAB_ACCESSIBILITY);
+		engineCell(cinematics, LauncherOptions.CINE_PORTRAITS, engine, TAB_ACCESSIBILITY);
+		cinematics.done();
+	}
+
+	// ---------------------------------------------------------------- Dev
+
+	/**
+	 * Keep session logs, then Report a Bug, which needs the logs: one zip for a GitHub issue, copied where the player
+	 * finds it. Turning the logs on asks first; turning them off deletes them. Then the experiments, the game data and
+	 * what the launcher is.
+	 */
+	private void devRows(final LinearLayout rows, final EngineSettings engine) {
+		final LauncherBoard b = this.activity.board;
+		final boolean logsOn = AndroidSessionLog.enabled(this.activity);
+		final OptionRow debugging = group(rows, R.string.options_debugging,
+				getString(R.string.options_session_logs_tip) + "\n"
+						+ getString(R.string.options_report_tip, CrashLogs.reportLocation(this.activity)));
+		debugging.check(getString(R.string.options_session_logs), logsOn, on -> {
+			if (!on) {
+				AndroidSessionLog.setEnabled(this.activity, false);
+				showOptions(TAB_DEV);
+				return false;
+			}
+			this.activity.dialogs.showQuestion(getString(R.string.session_logs_title),
+					getString(R.string.session_logs_line),
+					new CharSequence[] { glueLabel("CANCEL", getString(R.string.crash_logs_cancel)),
+						getString(R.string.crash_logs_turn_on) },
+					new Runnable[] { () -> showOptions(TAB_DEV), () -> {
+						AndroidSessionLog.setEnabled(this.activity, true);
+						showOptions(TAB_DEV);
+					} }, null, 12, true);
+			return false;
+		});
+		final TextView reportName = debugging.info(getString(R.string.options_report), false,
+				logsOn ? this.activity.art.text() : LauncherKit.DISABLED);
+		reportName.setContentDescription(getString(R.string.options_report));
+		debugging.button(getString(this.makingReport ? R.string.options_report_making : R.string.options_report_make),
+				b.tablet ? 260 : 180, logsOn && !this.makingReport, v -> makeReport());
+		final TextView marks = text("", b.body, this.activity.art.text());
+		marks.setGravity(Gravity.CENTER_VERTICAL);
+		debugging.add(marks, b.tablet ? 120 : 80, OptionRow.lineHeight(b));
+		showMarkedMoments(marks);
+		debugging.done();
+
+		group(rows, R.string.options_group_experimental, getString(R.string.options_experimental_controls_tip))
+				.check(getString(R.string.options_experimental_controls), engine.experimentalControls(), on -> {
+					engine.setExperimentalControls(on);
+					final TouchInputRouter router = TouchInputRouter.installedRouter();
+					if (router != null) {
+						router.setTouchLayout(engine.touchLayout());
+					}
+					return true;
+				}).done();
+
+		group(rows, R.string.options_delete_imported)
+				.button(getString(R.string.options_delete_imported_button), b.tablet ? 260 : 180, true,
+						v -> this.activity.customContent.askDeleteImported())
+				.done();
+
+		unlockRow(rows);
+		gameDataRow(rows);
+		customContentRow(rows);
+		aboutRow(rows);
+	}
+
+	private void gameDataRow(final LinearLayout rows) {
+		final LauncherBoard b = this.activity.board;
+		// A package made from an old game's MPQ files has no Reforged extraction and no menu recordings to report.
+		final DataManifest manifest = this.activity.homePage.installedGame() ? null
+				: DataManifest.read(new File(this.activity.homePage.dataFolder()));
+		final boolean mpq = (manifest != null) && "mpq".equals(manifest.source);
+		final List<String[]> facts = new java.util.ArrayList<>();
+		facts.add(new String[] { getString(R.string.options_source),
+			mpq ? getString(R.string.options_source_mpq, manifest.gameVersion)
+					: getString(this.activity.homePage.installedGame() ? R.string.options_source_casc
+							: R.string.options_source_folder) });
+		facts.add(new String[] { getString(R.string.options_folder), this.activity.homePage.dataFolder() });
+		final String version = this.activity.homePage.dataVersion();
+		facts.add(new String[] { getString(R.string.options_version), version.isEmpty()
+				? getString(R.string.options_version_unknown)
+				: version.trim().replace("(", "").replace(")", "") });
+		final DataFolderCheck.Kind kind = this.activity.homePage.installedGame() ? DataFolderCheck.Kind.CASC
+				: DataFolderCheck.Kind.FOLDER;
+		final File folder = new File(this.activity.homePage.dataFolder());
+		int filesAt = -1;
+		String files = null;
+		if (!this.activity.homePage.installedGame()) {
+			files = DataFolderCheck.describe(kind, folder);
+			filesAt = facts.size();
+			facts.add(new String[] { getString(R.string.options_files), files });
+			if (!mpq) {
+				final String packer = DataFolderCheck.packerTool(folder);
+				facts.add(new String[] { getString(R.string.options_packer),
+					packer.isEmpty() ? getString(R.string.options_not_stated) : packer });
+			}
+		}
+		facts.add(new String[] { getString(R.string.options_reforged_ui),
+			getString(SkinCache.hasReforged(this.activity) ? R.string.options_found : R.string.options_missing) });
+		facts.add(new String[] { getString(R.string.options_hd_graphics),
+			getString(SkinCache.hasGraphics(this.activity, GraphicsSet.REFORGED) ? R.string.options_found
+					: R.string.options_missing_classic) });
+		facts.add(new String[] { getString(R.string.options_de_graphics),
+			getString(SkinCache.hasGraphics(this.activity, GraphicsSet.DE) ? R.string.options_found
+					: R.string.options_missing_classic) });
+		if (!mpq) {
+			final int recordings = this.activity.art.recordings();
+			facts.add(new String[] { getString(R.string.options_backgrounds),
+				recordings == 0 ? getString(R.string.options_backgrounds_missing)
+						: getString(R.string.options_backgrounds_count, recordings, SkinArt.SCENES.length) });
+		}
+		final OptionRow row = group(rows, R.string.options_group_game_data);
+		final List<TextView> values = row.facts(facts.toArray(new String[0][]));
+		values.get(1).setEllipsize(TextUtils.TruncateAt.START);
+		if (filesAt >= 0) {
+			final TextView shown = values.get(filesAt);
+			final DataFolderCheck.Readability known = DataFolderCheck.lastReadability(folder);
+			if (known != null) {
+				shown.setText(filesText(files, known));
+			}
+			else {
+				walkReadability(shown, folder, files);
+			}
+		}
+		row.alone();
+		final float buttonW = b.tablet ? 320 : 220;
+		row.button(getString(R.string.options_change), buttonW, true, v -> this.activity.openGameData());
+		row.button(getString(R.string.options_recheck), buttonW, true, v -> recheck());
+		row.done();
 	}
 
 	/** The player's content folder: where it is and the buttons that choose or leave it. */
-	private void customContentRows(final LinearLayout rows, final float buttonW, final float buttonH) {
+	private void customContentRow(final LinearLayout rows) {
 		final LauncherBoard b = this.activity.board;
 		final File custom = this.activity.customContent.folder();
-		infoRow(rows, R.string.options_custom_folder,
-				custom == null ? getString(R.string.options_custom_none) : custom.getAbsolutePath(), custom != null);
-		final FrameLayout row = row(rows);
-		// The name of the first button is long.
-		final float chooseW = buttonW * 1.6f;
-		place(row, button(getString(R.string.options_custom_choose), buttonH, b.tablet ? 32 : 22,
-				v -> this.activity.customContent.chooseFolder()),
-				b.labelX, (b.rowH - buttonH) / 2, chooseW, buttonH);
+		final OptionRow row = group(rows, R.string.options_custom_folder);
+		row.info(custom == null ? getString(R.string.options_custom_none) : custom.getAbsolutePath(), custom != null);
+		row.alone();
+		row.button(getString(R.string.options_custom_choose), b.tablet ? 640 : 420, true,
+				v -> this.activity.customContent.chooseFolder());
 		if (custom != null) {
-			place(row, button(getString(R.string.options_custom_clear), buttonH, b.tablet ? 36 : 26,
-					v -> this.activity.customContent.clear()),
-					b.labelX + chooseW + (b.tablet ? 32 : 24), (b.rowH - buttonH) / 2, buttonW, buttonH);
+			row.button(getString(R.string.options_custom_clear), b.tablet ? 320 : 220, true,
+					v -> this.activity.customContent.clear());
 		}
+		row.done();
 	}
 
-	private void aboutRows(final LinearLayout rows) {
-		infoRow(rows, R.string.options_launcher, this.activity.homePage.buildLine(), false);
-		launcherLanguageRow(rows);
-		infoRow(rows, R.string.options_engine, getString(R.string.options_engine_value), false);
-		infoRow(rows, R.string.options_license, getString(R.string.options_license_value), false);
-		infoRow(rows, R.string.options_source_code, ProjectLink.shortUrl(), false);
-		final View sourceRow = rows.getChildAt(rows.getChildCount() - 1);
-		sourceRow.setContentDescription(getString(R.string.options_source_code));
-		onTap(sourceRow, false, v -> {
+	private void aboutRow(final LinearLayout rows) {
+		final OptionRow row = group(rows, R.string.options_about);
+		final List<TextView> values = row.facts(new String[][] {
+			{ getString(R.string.options_launcher), this.activity.homePage.buildLine() },
+			{ getString(R.string.options_engine), getString(R.string.options_engine_value) },
+			{ getString(R.string.options_license), getString(R.string.options_license_value) },
+			{ getString(R.string.options_source_code), ProjectLink.shortUrl() },
+			{ getString(R.string.options_art), getString(R.string.options_art_value) } });
+		row.done();
+		final TextView source = values.get(3);
+		source.setContentDescription(getString(R.string.options_source_code));
+		onTap(source, false, v -> {
 			try {
 				this.activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ProjectLink.url())));
 			}
@@ -635,93 +934,72 @@ final class OptionsPage extends LauncherViews {
 				// No browser on the device; the address stays readable in the row.
 			}
 		});
-		infoRow(rows, R.string.options_art, getString(R.string.options_art_value), false);
-		checkRow(rows, R.string.options_check_updates, this.activity.preferences.getBoolean(KEY_UPDATE_CHECK, true),
-				on -> this.activity.preferences.edit().putBoolean(KEY_UPDATE_CHECK, on).apply());
-		final String skipped = this.activity.preferences.getString(KEY_UPDATE_SKIPPED, "");
-		if (!skipped.isEmpty()) {
-			infoRow(rows, R.string.options_skipped_update, getString(R.string.options_skipped_update_value, skipped),
-					false);
-			final View skippedRow = rows.getChildAt(rows.getChildCount() - 1);
-			onTap(skippedRow, false, v -> {
-				this.activity.preferences.edit().remove(KEY_UPDATE_SKIPPED).apply();
-				showOptions(TAB_ABOUT);
-			});
-			skippedRow.setContentDescription(getString(R.string.options_skipped_update));
-		}
-	}
-
-	/** The launcher's own language; the game is played in the language of its data, which this leaves alone. */
-	private void launcherLanguageRow(final LinearLayout rows) {
-		final LauncherBoard b = this.activity.board;
-		final String label = getString(R.string.options_launcher_language);
-		final FrameLayout row = labelledRow(rows, label);
-		tipMark(row, label, b.rowH, getString(R.string.options_launcher_language_tip));
-		final float height = b.tablet ? 96 : 72;
-		final View menu = dropdown(LauncherLanguage.names(), LauncherLanguage.index(LauncherLanguage.current()), true,
-				height, b.body, choice -> chooseLauncherLanguage(LauncherLanguage.codes()[choice]));
-		place(row, menu, controlX(0), (b.rowH - height) / 2, b.tablet ? 640 : 400, height);
-	}
-
-	/** The pages are made again in the chosen language, starting with this one. */
-	private void chooseLauncherLanguage(final String code) {
-		this.activity.preferences.edit().putString(LauncherLanguage.KEY, code).apply();
-		LauncherLanguage.use(code);
-		showOptions(TAB_ABOUT);
 	}
 
 	/**
-	 * Keep session logs, then Report a Bug, which needs the logs: one zip for a GitHub issue, copied where the player
-	 * finds it. Turning the logs on asks first; turning them off deletes them.
+	 * Campaigns the player opens by hand when the progress got stuck: one switch per campaign of the game data. Only a
+	 * separate flag is kept, so the progress and the saves are the player's own whether the switch is on or off.
 	 */
-	private void debuggingRows(final LinearLayout rows) {
-		final LauncherBoard b = this.activity.board;
-		final boolean logsOn = AndroidSessionLog.enabled(this.activity);
-		askedCheckRow(rows, getString(R.string.options_session_logs), logsOn, on -> {
-			if (!on) {
-				AndroidSessionLog.setEnabled(this.activity, false);
-				showOptions(TAB_DEBUGGING);
+	private void unlockRow(final LinearLayout rows) {
+		final OptionRow row = group(rows, R.string.options_unlock_campaigns, getString(R.string.options_unlock_note));
+		// Showing the page makes it a new one, so the answer is for the generation that follows this build.
+		final int generation = this.activity.generation + 1;
+		final List<GameCatalog.UnlockEntry> listed = this.unlockEntries;
+		this.unlockEntries = null;
+		if ((listed == null) || listed.isEmpty()) {
+			row.info(getString(R.string.options_unlock_none), false, LauncherKit.DISABLED);
+		}
+		if (listed == null) {
+			row.done();
+			this.activity.catalog.unlockEntries(found -> {
+				if ((found == null) || (generation != this.activity.generation)
+						|| (this.activity.shown != LauncherActivity.PAGE_OPTIONS) || (this.optionsTab != TAB_DEV)) {
+					return;
+				}
+				this.unlockEntries = found;
+				showOptions(TAB_DEV);
+			});
+			return;
+		}
+		for (final GameCatalog.UnlockEntry entry : listed) {
+			row.check(glueLabel(entry.name, entry.name).toString(), entry.unlocked, on -> {
+				if (!on || this.activity.preferences.getBoolean(KEY_UNLOCK_ASKED, false)) {
+					setUnlocked(entry, on);
+					return false;
+				}
+				this.activity.dialogs.showQuestion(getString(R.string.unlock_title), getString(R.string.unlock_line),
+						new CharSequence[] { glueLabel("CANCEL", getString(R.string.unlock_cancel)),
+							getString(R.string.unlock_turn_on) },
+						new Runnable[] { () -> showOptions(TAB_DEV), () -> {
+							this.activity.preferences.edit().putBoolean(KEY_UNLOCK_ASKED, true).apply();
+							setUnlocked(entry, true);
+						} }, null, 12, true);
 				return false;
-			}
-			this.activity.dialogs.showQuestion(getString(R.string.session_logs_title),
-					getString(R.string.session_logs_line),
-					new CharSequence[] { glueLabel("CANCEL", getString(R.string.crash_logs_cancel)),
-						getString(R.string.crash_logs_turn_on) },
-					new Runnable[] { () -> showOptions(TAB_DEBUGGING), () -> {
-						AndroidSessionLog.setEnabled(this.activity, true);
-						showOptions(TAB_DEBUGGING);
-					} }, null, 12, true);
-			return false;
-		}, getString(R.string.options_session_logs_tip));
-		final EngineSettings engine = new EngineSettings(this.activity);
-		checkRow(rows, R.string.options_experimental_controls, engine.experimentalControls(), on -> {
-			engine.setExperimentalControls(on);
-			final TouchInputRouter router = TouchInputRouter.installedRouter();
-			if (router != null) {
-				router.setTouchLayout(engine.touchLayout());
-			}
-		});
-		holdTip(rows, R.string.options_experimental_controls, getString(R.string.options_experimental_controls_tip));
-		final FrameLayout makeRow = labelledRow(rows, R.string.options_report);
-		tipMark(makeRow, getString(R.string.options_report), b.rowH,
-				getString(R.string.options_report_tip, CrashLogs.reportLocation(this.activity)));
-		final float makeH = b.tablet ? 80 : 64;
-		final float makeW = b.tablet ? 300 : 200;
-		final View make = button(
-				getString(this.makingReport ? R.string.options_report_making : R.string.options_report_make), makeH,
-				b.tablet ? 32 : 24, v -> makeReport());
-		make.setEnabled(logsOn && !this.makingReport);
-		place(makeRow, make, controlX(0), (b.rowH - makeH) / 2, makeW, makeH);
-		final TextView marks = text("", b.body, this.activity.art.text());
-		marks.setGravity(Gravity.CENTER_VERTICAL);
-		place(makeRow, marks, controlX(makeW + (b.tablet ? 24 : 16)), 0, b.tablet ? 200 : 140, b.rowH);
-		showMarkedMoments(marks);
-		final FrameLayout importedRow = labelledRow(rows, R.string.options_delete_imported);
-		final float importedH = b.tablet ? 80 : 64;
-		place(importedRow, button(getString(R.string.options_delete_imported_button), importedH, b.tablet ? 32 : 24,
-				v -> this.activity.customContent.askDeleteImported()), controlX(0), (b.rowH - importedH) / 2,
-				b.tablet ? 300 : 200, importedH);
-		unlockRows(rows);
+			}).alone();
+		}
+		row.done();
+	}
+
+	/**
+	 * The launcher reads its texts and the campaign lists in the game language, so the choice is read again from the
+	 * configuration, with the glue strings made again when the language changed.
+	 */
+	private void chooseLanguage(final EngineSettings engine, final String language) {
+		if (language.equals(engine.language())) {
+			return;
+		}
+		engine.setLanguage(language);
+		this.activity.reloadContent();
+		this.activity.cache = SkinCache.forConfiguration(this.activity, this.activity.ini,
+				this.activity.cache.reforged() ? SkinArt.REFORGED_SKIN : SkinArt.CLASSIC_SKIN);
+		this.optionsTab = TAB_GENERAL;
+		if (this.activity.cache.isCurrent()) {
+			showOptions(TAB_GENERAL);
+		}
+		else {
+			this.activity.afterPrep = LauncherActivity.PAGE_OPTIONS;
+			this.activity.prepPage.showPrep();
+		}
 	}
 
 	/** The moments marked with Capture a Bug in the latest game, as [n] with the number in red; nothing when none. */
@@ -739,7 +1017,7 @@ final class OptionsPage extends LauncherViews {
 			return;
 		}
 		this.makingReport = true;
-		showOptions(TAB_DEBUGGING);
+		showOptions(TAB_DEV);
 		new Thread(() -> {
 			final ProblemReport.Request request;
 			try {
@@ -777,8 +1055,8 @@ final class OptionsPage extends LauncherViews {
 	/** @param copy where the player finds the report, or null when it could not be copied there */
 	private void reportMade(final ProblemReport.Result result, final String copy) {
 		this.makingReport = false;
-		if (this.activity.shown == LauncherActivity.PAGE_OPTIONS && (this.optionsTab == TAB_DEBUGGING)) {
-			showOptions(TAB_DEBUGGING);
+		if (this.activity.shown == LauncherActivity.PAGE_OPTIONS && (this.optionsTab == TAB_DEV)) {
+			showOptions(TAB_DEV);
 		}
 		if (result == null) {
 			this.activity.dialogs.showMessage(getString(R.string.options_report),
@@ -816,64 +1094,13 @@ final class OptionsPage extends LauncherViews {
 				}, copyText, share }, null, 12, true);
 	}
 
-	/**
-	 * Campaigns the player opens by hand when the progress got stuck: one switch per campaign of the game data. Only a
-	 * separate flag is kept, so the progress and the saves are the player's own whether the switch is on or off.
-	 */
-	private void unlockRows(final LinearLayout rows) {
-		final LauncherBoard b = this.activity.board;
-		final FrameLayout heading = row(rows);
-		final TextView title = text(getString(R.string.options_unlock_campaigns), b.body, this.activity.art.text2());
-		title.setGravity(Gravity.CENTER_VERTICAL);
-		place(heading, title, b.labelX, 0, b.contentW - (2 * b.pageFrame) - (2 * b.labelX), b.rowH);
-		tipMark(heading, getString(R.string.options_unlock_campaigns), b.rowH,
-				getString(R.string.options_unlock_note));
-		// Showing the page makes it a new one, so the answer is for the generation that follows this build.
-		final int generation = this.activity.generation + 1;
-		final List<GameCatalog.UnlockEntry> listed = this.unlockEntries;
-		this.unlockEntries = null;
-		if ((listed == null) || listed.isEmpty()) {
-			final TextView none = text(getString(R.string.options_unlock_none), b.body, LauncherKit.DISABLED);
-			none.setGravity(Gravity.CENTER_VERTICAL);
-			place(heading, none, controlX(0), 0, b.contentW - b.controlX - b.pageFrame - 24, b.rowH);
-		}
-		if (listed == null) {
-			this.activity.catalog.unlockEntries(found -> {
-				if ((found == null) || (generation != this.activity.generation)
-						|| (this.activity.shown != LauncherActivity.PAGE_OPTIONS)
-						|| (this.optionsTab != TAB_DEBUGGING)) {
-					return;
-				}
-				this.unlockEntries = found;
-				showOptions(TAB_DEBUGGING);
-			});
-			return;
-		}
-		for (final GameCatalog.UnlockEntry entry : listed) {
-			askedCheckRow(rows, glueLabel(entry.name, entry.name).toString(), entry.unlocked, on -> {
-				if (!on || this.activity.preferences.getBoolean(KEY_UNLOCK_ASKED, false)) {
-					setUnlocked(entry, on);
-					return false;
-				}
-				this.activity.dialogs.showQuestion(getString(R.string.unlock_title), getString(R.string.unlock_line),
-						new CharSequence[] { glueLabel("CANCEL", getString(R.string.unlock_cancel)),
-							getString(R.string.unlock_turn_on) },
-						new Runnable[] { () -> showOptions(TAB_DEBUGGING), () -> {
-							this.activity.preferences.edit().putBoolean(KEY_UNLOCK_ASKED, true).apply();
-							setUnlocked(entry, true);
-						} }, null, 12, true);
-				return false;
-			});
-		}
-	}
-
 	/** Keeps the choice beside the profile, then lists again; the campaign pages read the progress anew. */
 	private void setUnlocked(final GameCatalog.UnlockEntry entry, final boolean on) {
 		final int generation = this.activity.generation;
 		this.activity.catalog.setCampaignUnlocked(entry.section, on, kept -> {
 			this.activity.campaigns = null;
 			if ((generation == this.activity.generation) && (this.activity.shown == LauncherActivity.PAGE_OPTIONS)) {
-				showOptions(TAB_DEBUGGING);
+				showOptions(TAB_DEV);
 			}
 		});
 	}
@@ -882,238 +1109,8 @@ final class OptionsPage extends LauncherViews {
 	FrameLayout row(final LinearLayout rows) {
 		final LauncherBoard b = this.activity.board;
 		final FrameLayout row = new FrameLayout(this.activity);
-		if (rows.getChildCount() > 0) {
-			final View line = new View(this.activity);
-			line.setBackgroundColor(Color.argb(0x14, 0xFF, 0xFF, 0xFF));
-			row.addView(line, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, px(2))));
-		}
 		rows.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(b.rowH)));
 		return row;
-	}
-
-	private FrameLayout labelledRow(final LinearLayout rows, final int label) {
-		return labelledRow(rows, getString(label));
-	}
-
-	private FrameLayout labelledRow(final LinearLayout rows, final String label) {
-		final LauncherBoard b = this.activity.board;
-		final FrameLayout row = row(rows);
-		final TextView name = text(label, b.body, this.activity.art.gold());
-		name.setGravity(Gravity.CENTER_VERTICAL);
-		place(row, name, b.labelX, 0, b.controlX - b.pageFrame - b.labelX - 16, b.rowH);
-		return row;
-	}
-
-	/** Control positions are given in content coordinates; the rows start inside the panel frame. */
-	private float controlX(final float offset) {
-		return (this.activity.board.controlX - this.activity.board.pageFrame) + offset;
-	}
-
-	private void checkRow(final LinearLayout rows, final int label, final boolean value,
-			final Consumer<Boolean> changed) {
-		askedCheckRow(rows, label, value, on -> {
-			changed.accept(on);
-			return true;
-		});
-	}
-
-	/** @param changed gets the new value; false leaves the box as it was, for a change that waits for an answer */
-	private void askedCheckRow(final LinearLayout rows, final int label, final boolean value,
-			final Predicate<Boolean> changed) {
-		askedCheckRow(rows, getString(label), value, changed);
-	}
-
-	private void askedCheckRow(final LinearLayout rows, final String label, final boolean value,
-			final Predicate<Boolean> changed) {
-		askedCheckRow(rows, label, value, changed, null);
-	}
-
-	private void askedCheckRow(final LinearLayout rows, final String label, final boolean value,
-			final Predicate<Boolean> changed, final String tip) {
-		final LauncherBoard b = this.activity.board;
-		final FrameLayout row = labelledRow(rows, label);
-		final LauncherKit.CheckDrawable check = new LauncherKit.CheckDrawable(this.activity.art);
-		check.setChecked(value);
-		final View box = new View(this.activity);
-		box.setBackground(check);
-		place(row, box, controlX(0), (b.rowH - b.control) / 2, b.control, b.control);
-		final boolean[] on = { value };
-		// The whole row is the touch target.
-		onTap(row, false, v -> {
-			if (changed.test(!on[0])) {
-				on[0] = !on[0];
-				check.setChecked(on[0]);
-			}
-		});
-		row.setContentDescription(label);
-		tipMark(row, label, b.rowH, tip);
-	}
-
-	void radioRow(final LinearLayout rows, final int label, final String[] choices, final boolean[] enabled,
-			final int selected, final IntConsumer changed) {
-		radioRow(rows, label, choices, enabled, selected, changed, null);
-	}
-
-	/** @param lockedNote shown beside a greyed-out choice when it is tapped or held, to say why it cannot be chosen */
-	private void radioRow(final LinearLayout rows, final int label, final String[] choices, final boolean[] enabled,
-			final int selected, final IntConsumer changed, final String lockedNote) {
-		radioRow(rows, label, choices, enabled, selected, changed, lockedNote, null);
-	}
-
-	/** @param tip what the row's mark shows, or null for a row that has nothing to explain */
-	void radioRow(final LinearLayout rows, final int label, final String[] choices, final boolean[] enabled,
-			final int selected, final IntConsumer changed, final String lockedNote, final String tip) {
-		radioRow(rows, label, choices, enabled, selected, changed, lockedNote, tip, null);
-	}
-
-	/**
-	 * @param choiceTips what holding each choice shows, for choices that each need their own explanation; read when a
-	 *                   choice is held
-	 */
-	void radioRow(final LinearLayout rows, final int label, final String[] choices, final boolean[] enabled,
-			final int selected, final IntConsumer changed, final String lockedNote, final String tip,
-			final String[] choiceTips) {
-		final LauncherBoard b = this.activity.board;
-		final TextView[] names = new TextView[choices.length];
-		final float[] nameWidths = new float[choices.length];
-		for (int i = 0; i < choices.length; i++) {
-			final boolean active = (enabled == null) || enabled[i];
-			names[i] = text(choices[i], b.body, active ? this.activity.art.text() : LauncherKit.DISABLED);
-			nameWidths[i] = names[i].getPaint().measureText(choices[i]) / this.activity.scale;
-		}
-		final LauncherBoard.RadioPlaces places = b.radioPlaces(nameWidths, b.contentW - (2 * b.pageFrame));
-		final FrameLayout row = row(rows);
-		row.getLayoutParams().height = px(places.height);
-		final TextView rowName = text(getString(label), b.body, this.activity.art.gold());
-		rowName.setGravity(Gravity.CENTER_VERTICAL);
-		place(row, rowName, b.labelX, 0,
-				(places.ownLine ? b.contentW - (2 * b.pageFrame) : b.controlX - b.pageFrame) - b.labelX - 16,
-				places.labelH);
-		tipMark(row, getString(label), places.labelH, tip);
-		final LauncherKit.RadioDrawable[] marks = new LauncherKit.RadioDrawable[choices.length];
-		final int[] current = { selected };
-		for (int i = 0; i < choices.length; i++) {
-			final int choice = i;
-			final boolean active = (enabled == null) || enabled[i];
-			final LinearLayout item = new LinearLayout(this.activity);
-			item.setGravity(Gravity.CENTER_VERTICAL);
-			marks[i] = new LauncherKit.RadioDrawable(this.activity.art);
-			marks[i].set(i == selected, active);
-			final View mark = new View(this.activity);
-			mark.setBackground(marks[i]);
-			item.addView(mark, new LinearLayout.LayoutParams(px(b.control), px(b.control)));
-			final TextView name = names[i];
-			// A name cut to share a narrow line ends in an ellipsis instead of running into the next choice.
-			final LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0,
-					ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-			nameParams.leftMargin = px(LauncherBoard.RADIO_NAME_GAP);
-			item.addView(name, nameParams);
-			item.setEnabled(active);
-			// A disabled view takes no touches, so a locked choice stays enabled and only ignores the selection.
-			if (!active && (lockedNote != null)) {
-				item.setEnabled(true);
-				onTap(item, false, v -> showHint(item, lockedNote));
-				item.setOnLongClickListener(v -> {
-					showHint(item, lockedNote);
-					return true;
-				});
-			}
-			if (active && (choiceTips != null) && (choiceTips[i] != null)) {
-				item.setContentDescription(choices[i] + "\n" + choiceTips[i]);
-				// Read when held: a row below can change what the tip says.
-				item.setOnLongClickListener(v -> {
-					showHint(item, choiceTips[choice]);
-					return true;
-				});
-			}
-			if (active) {
-				onTap(item, false, v -> {
-					if (current[0] == choice) {
-						return;
-					}
-					marks[current[0]].set(false, true);
-					current[0] = choice;
-					marks[choice].set(true, true);
-					changed.accept(choice);
-				});
-			}
-			place(row, item, places.x[i], places.choicesY, places.w[i], b.rowH);
-		}
-	}
-
-	/**
-	 * Holding the row added last shows its tip below or above it, without a mark: for rows whose choices have tips of
-	 * their own, and the rows beside them.
-	 */
-	void holdTip(final LinearLayout rows, final int label, final String tip) {
-		final View row = rows.getChildAt(rows.getChildCount() - 1);
-		row.setContentDescription(getString(label) + "\n" + tip);
-		row.setOnLongClickListener(v -> {
-			showHint(row, tip);
-			return true;
-		});
-	}
-
-	/**
-	 * A small mark after the row's label that shows the tip when tapped; holding the row shows it too, for a row the
-	 * mark is hidden behind a long label.
-	 */
-	private void tipMark(final FrameLayout row, final String label, final float cellH, final String tip) {
-		if (tip == null) {
-			return;
-		}
-		final LauncherBoard b = this.activity.board;
-		final float size = Math.min(cellH, b.rowH) * 0.36f;
-		final float labelW = text(label, b.body, 0).getPaint().measureText(label) / this.activity.scale;
-		final float limit = Math.max(b.labelX, b.controlX - b.pageFrame - 16) - size - 8;
-		final TextView mark = text("i", b.small, this.activity.art.text2());
-		mark.setGravity(Gravity.CENTER);
-		final GradientDrawable ring = new GradientDrawable();
-		ring.setShape(GradientDrawable.OVAL);
-		ring.setStroke(Math.max(1, px(2)), this.activity.art.text2());
-		mark.setBackground(ring);
-		mark.setContentDescription(tip);
-		onTap(mark, false, v -> showHint(mark, tip));
-		place(row, mark, Math.min(b.labelX + labelW + 14, limit), (cellH - size) / 2, size, size);
-		row.setOnLongClickListener(v -> {
-			showHint(mark, tip);
-			return true;
-		});
-	}
-
-	private void sliderRow(final LinearLayout rows, final int label, final int value, final String low,
-			final String high, final LauncherKit.Slider.Listener changed) {
-		sliderRow(rows, label, value, low, high, changed, null);
-	}
-
-	/** Low and High on either side of the slider, or the slider and its value shown after it. */
-	private void sliderRow(final LinearLayout rows, final int label, final int value, final String low,
-			final String high, final LauncherKit.Slider.Listener changed, final TextView shown) {
-		sliderRow(rows, label, value, low, high, changed, shown, null);
-	}
-
-	/** @param tip what the row's mark shows, or null for a row that has nothing to explain */
-	private void sliderRow(final LinearLayout rows, final int label, final int value, final String low,
-			final String high, final LauncherKit.Slider.Listener changed, final TextView shown, final String tip) {
-		final LauncherBoard b = this.activity.board;
-		final FrameLayout row = labelledRow(rows, label);
-		tipMark(row, getString(label), b.rowH, tip);
-		final float lowW = low != null ? (b.tablet ? 90 : 72) : 0;
-		final float sliderW = b.tablet ? 720 : 380;
-		if (low != null) {
-			final TextView lowText = text(low, b.small, this.activity.art.text());
-			lowText.setGravity(Gravity.CENTER_VERTICAL);
-			place(row, lowText, controlX(0), 0, lowW, b.rowH);
-		}
-		final LauncherKit.Slider slider = new LauncherKit.Slider(this.activity, this.activity.art, px(b.control * 0.5f),
-				px(b.control));
-		slider.setValue(value);
-		slider.setListener(changed);
-		slider.setContentDescription(getString(label));
-		place(row, slider, controlX(lowW), 0, sliderW, b.rowH);
-		final TextView after = shown != null ? shown : text(high, b.small, this.activity.art.text());
-		after.setGravity(Gravity.CENTER_VERTICAL);
-		place(row, after, controlX(lowW + sliderW + (b.tablet ? 20 : 12)), 0, b.tablet ? 240 : 140, b.rowH);
 	}
 
 	/**
@@ -1162,43 +1159,40 @@ final class OptionsPage extends LauncherViews {
 				: getString(R.string.options_files_unreadable, files, readability.unreadable);
 	}
 
-	private TextView infoRow(final LinearLayout rows, final int label, final String value, final boolean path) {
-		return infoRow(rows, label, value, path, null);
-	}
-
-	private TextView infoRow(final LinearLayout rows, final int label, final String value, final boolean path,
-			final String tip) {
-		final LauncherBoard b = this.activity.board;
-		final FrameLayout row = labelledRow(rows, label);
-		tipMark(row, getString(label), b.rowH, tip);
-		final TextView shown = text(value, b.body, this.activity.art.text());
-		shown.setGravity(Gravity.CENTER_VERTICAL);
-		// A long folder keeps its last parts visible.
-		shown.setEllipsize(path ? TextUtils.TruncateAt.START : TextUtils.TruncateAt.END);
-		place(row, shown, controlX(0), 0, b.contentW - b.controlX - b.pageFrame - 24, b.rowH);
-		return shown;
-	}
-
 	/**
-	 * The launcher reads its texts and the campaign lists in the game language, so the choice is read again from the
-	 * configuration, with the glue strings made again when the language changed.
+	 * The editor in a dialog: the picture of the screen with Mirror, Reset and Done under it; every change is kept at
+	 * once. Only the given buttons can be moved.
 	 */
-	private void chooseLanguage(final EngineSettings engine, final String language) {
-		if (language.equals(engine.language())) {
+	private void showTouchButtonsEditor(final EngineSettings engine, final Element... editable) {
+		final LauncherBoard b = this.activity.board;
+		final float w = b.width - (b.tablet ? 160 : 60);
+		final float h = b.height - (b.tablet ? 120 : 40);
+		final FrameLayout box = this.activity.dialogs.dialogBox(w, h);
+		if (box == null) {
 			return;
 		}
-		engine.setLanguage(language);
-		this.activity.reloadContent();
-		this.activity.cache = SkinCache.forConfiguration(this.activity, this.activity.ini,
-				this.activity.cache.reforged() ? SkinArt.REFORGED_SKIN : SkinArt.CLASSIC_SKIN);
-		this.optionsTab = TAB_GAME_DATA;
-		if (this.activity.cache.isCurrent()) {
-			showOptions(TAB_GAME_DATA);
-		}
-		else {
-			this.activity.afterPrep = LauncherActivity.PAGE_OPTIONS;
-			this.activity.prepPage.showPrep();
-		}
+		final float edge = b.tablet ? 56 : 36;
+		final float buttonH = b.tablet ? 104 : 76;
+		final float gap = b.tablet ? 28 : 18;
+		final float aspect = (float) b.width / b.height;
+		final float[] screen = new float[5];
+		TouchHudGeometry.visible(aspect, engine.hudScalePercent() / 100f, screen);
+		final TouchHudEditor editor = new TouchHudEditor(engine.touchHudLayout(), screen[0], screen[1], screen[2], screen[3],
+				screen[4]);
+		editor.restrictTo(editable);
+		final TouchLayoutView view = new TouchLayoutView(this.activity, editor, screen, this.activity.art.gold(),
+				this.activity.art.text(), layout -> engine.setTouchHudLayout(layout));
+		place(box, view, edge, edge, w - (2 * edge), h - (2 * edge) - buttonH - gap);
+		final float buttonW = Math.min(b.tablet ? 460 : 320, (w - (2 * edge) - (2 * gap)) / 3);
+		final float rowW = (3 * buttonW) + (2 * gap);
+		final float y = h - edge - buttonH;
+		final float x = (w - rowW) / 2;
+		place(box, button(getString(R.string.options_touch_mirror), buttonH, b.tablet ? 36 : 26, v -> view.mirror()), x, y,
+				buttonW, buttonH);
+		place(box, button(getString(R.string.options_touch_reset), buttonH, b.tablet ? 36 : 26, v -> view.reset()),
+				x + buttonW + gap, y, buttonW, buttonH);
+		place(box, button(getString(R.string.options_touch_done), buttonH, b.tablet ? 36 : 26,
+				v -> this.activity.dialogs.closeDialog()), x + (2 * (buttonW + gap)), y, buttonW, buttonH);
 	}
 
 	private void chooseSkin(final boolean reforged) {
@@ -1206,7 +1200,7 @@ final class OptionsPage extends LauncherViews {
 		this.activity.preferences.edit().putString(KEY_SKIN, skin).apply();
 		this.activity.cache = SkinCache.forConfiguration(this.activity, this.activity.ini, skin);
 		if (this.activity.cache.isCurrent()) {
-			showOptions(TAB_GRAPHICS);
+			showOptions(TAB_GENERAL);
 		}
 		else {
 			this.activity.afterPrep = LauncherActivity.PAGE_OPTIONS;
@@ -1219,7 +1213,6 @@ final class OptionsPage extends LauncherViews {
 		DataFolderCheck.forget(new File(this.activity.homePage.dataFolder()));
 		this.activity.cache.invalidate();
 		this.activity.afterPrep = LauncherActivity.PAGE_OPTIONS;
-		this.optionsTab = TAB_GAME_DATA;
+		this.optionsTab = TAB_DEV;
 		this.activity.prepPage.showPrep();
-	}
-}
+	}}

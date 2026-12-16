@@ -219,6 +219,8 @@ public final class LanHost {
 	/** A participant that differs this many times is not brought back into step any more. */
 	private static final int MAX_RESYNCS = 3;
 
+	/** Wall time of one simulation step at normal speed, which the turns of a start are as long as. */
+	private static final int STEP_MS = 50;
 	/** The shortest wall time between the turns of a game that stands still. */
 	private static final int PAUSED_TURN_MS = 100;
 
@@ -813,6 +815,9 @@ public final class LanHost {
 			this.config.map = t.setup.map;
 			this.config.mapFile = t.mapFile;
 			this.config.maxSlots = Math.max(1, t.setup.slots.size());
+			// The running game's turns are as long as its start says; this machine's own settings are for games it makes.
+			this.config.turnSteps = t.setup.turnSteps;
+			this.config.turnIntervalMs = t.setup.turnSteps * STEP_MS;
 			this.config.playerMask = definedSlots();
 			if (t.mapFile != null) {
 				this.maps.setMap(t.mapFile, t.setup.map.size);

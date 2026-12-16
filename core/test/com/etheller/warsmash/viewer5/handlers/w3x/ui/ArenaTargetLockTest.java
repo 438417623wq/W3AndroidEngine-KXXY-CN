@@ -20,14 +20,17 @@ import com.badlogic.gdx.math.Rectangle;
 class ArenaTargetLockTest {
 	private final Set<Integer> attackable = new HashSet<>();
 	private final Map<Integer, Float> distances = new HashMap<>();
+	/** The serial of the unit each handle names now; 1 unless a later unit took the handle. */
+	private final Map<Integer, Integer> serials = new HashMap<>();
 	private final ArenaTargetLock.Targets targets = new ArenaTargetLock.Targets() {
 		@Override
-		public boolean attackable(final int targetHandleId) {
-			return ArenaTargetLockTest.this.attackable.contains(targetHandleId);
+		public boolean attackable(final int targetHandleId, final int targetSerial) {
+			return ArenaTargetLockTest.this.attackable.contains(targetHandleId)
+					&& (ArenaTargetLockTest.this.serials.getOrDefault(targetHandleId, 1) == targetSerial);
 		}
 
 		@Override
-		public float distance(final int targetHandleId) {
+		public float distance(final int targetHandleId, final int targetSerial) {
 			return ArenaTargetLockTest.this.distances.getOrDefault(targetHandleId, 100f);
 		}
 
@@ -48,7 +51,7 @@ class ArenaTargetLockTest {
 	@Test
 	void aTappedEnemyIsLockedAndTheStickWalkingKeepsIt() {
 		this.attackable.add(7);
-		this.lock.attacked(7);
+		this.lock.attacked(7, 1);
 		this.lock.steered();
 		this.lock.steered();
 		assertEquals(7, this.lock.target());
@@ -60,7 +63,7 @@ class ArenaTargetLockTest {
 	@Test
 	void aReleaseWithoutAWalkGivesNoAttackSoARestingThumbBreaksNothing() {
 		this.attackable.add(7);
-		this.lock.attacked(7);
+		this.lock.attacked(7, 1);
 		assertEquals(0, this.lock.released(this.targets));
 		assertEquals(7, this.lock.target());
 	}
@@ -68,7 +71,7 @@ class ArenaTargetLockTest {
 	@Test
 	void theAttackIsGivenOnceForEachWalk() {
 		this.attackable.add(7);
-		this.lock.attacked(7);
+		this.lock.attacked(7, 1);
 		this.lock.steered();
 		assertEquals(7, this.lock.released(this.targets));
 		assertEquals(0, this.lock.released(this.targets));
@@ -80,10 +83,10 @@ class ArenaTargetLockTest {
 	void anotherEnemyTakesTheLockAndTheSameOneTappedAgainKeepsIt() {
 		this.attackable.add(7);
 		this.attackable.add(8);
-		this.lock.attacked(7);
-		this.lock.attacked(7);
+		this.lock.attacked(7, 1);
+		this.lock.attacked(7, 1);
 		assertEquals(7, this.lock.target());
-		this.lock.attacked(8);
+		this.lock.attacked(8, 1);
 		assertEquals(8, this.lock.target());
 		this.lock.steered();
 		assertEquals(8, this.lock.released(this.targets));
@@ -92,28 +95,42 @@ class ArenaTargetLockTest {
 	@Test
 	void aTargetThatCannotBeAttackedAnyMoreLetsTheLockGo() {
 		this.attackable.add(7);
-		this.lock.attacked(7);
+		this.lock.attacked(7, 1);
 		this.lock.steered();
 		// died, went into the fog, turned invulnerable or got too far: the game says it cannot be attacked
 		this.attackable.remove(7);
 		assertEquals(0, this.lock.released(this.targets));
 		assertEquals(0, this.lock.target());
 		this.attackable.add(7);
-		this.lock.attacked(7);
+		this.lock.attacked(7, 1);
 		this.attackable.clear();
 		assertFalse(this.lock.check(this.targets));
 		assertEquals(0, this.lock.target());
 	}
 
 	@Test
+	void aLaterUnitGivenTheHandleOfTheLockedOneIsNotItsTarget() {
+		this.attackable.add(7);
+		this.lock.attacked(7, 1);
+		this.lock.steered();
+		// the locked unit is gone and a new enemy got its handle
+		this.serials.put(7, 2);
+		assertEquals(0, this.lock.released(this.targets));
+		assertEquals(0, this.lock.target());
+		this.lock.attacked(7, 2);
+		assertEquals(2, this.lock.targetSerial());
+		assertTrue(this.lock.check(this.targets));
+	}
+
+	@Test
 	void anOrderOfThePlayersOwnOrTheHerosDeathLetsTheLockGo() {
 		this.attackable.add(7);
-		this.lock.attacked(7);
+		this.lock.attacked(7, 1);
 		this.lock.steered();
 		this.lock.otherOrder();
 		assertEquals(0, this.lock.target());
 		assertEquals(0, this.lock.released(this.targets));
-		this.lock.attacked(7);
+		this.lock.attacked(7, 1);
 		this.lock.clear();
 		assertEquals(0, this.lock.target());
 	}
@@ -122,14 +139,14 @@ class ArenaTargetLockTest {
 	void aWalkBeforeTheLockIsNoWalkWithIt() {
 		this.attackable.add(7);
 		this.lock.steered();
-		this.lock.attacked(7);
+		this.lock.attacked(7, 1);
 		assertEquals(0, this.lock.released(this.targets));
 	}
 
 	@Test
 	void theHeroWalkingTwiceItsAcquisitionRangeAwayLetsTheLockGo() {
 		this.attackable.add(7);
-		this.lock.attacked(7);
+		this.lock.attacked(7, 1);
 		assertTrue(this.lock.check(this.targets));
 		this.distances.put(7, 1200f);
 		assertTrue(this.lock.check(this.targets));
@@ -141,7 +158,7 @@ class ArenaTargetLockTest {
 	void aTargetLockedFromAfarStaysWhileTheHeroComesAndLetsGoWhenItFallsARangeBehind() {
 		this.attackable.add(7);
 		this.distances.put(7, 4000f);
-		this.lock.attacked(7);
+		this.lock.attacked(7, 1);
 		assertTrue(this.lock.check(this.targets));
 		this.distances.put(7, 3000f);
 		assertTrue(this.lock.check(this.targets));
@@ -155,9 +172,9 @@ class ArenaTargetLockTest {
 	void tappingTheSameTargetAgainKeepsHowCloseTheHeroCame() {
 		this.attackable.add(7);
 		this.distances.put(7, 3000f);
-		this.lock.attacked(7);
+		this.lock.attacked(7, 1);
 		assertTrue(this.lock.check(this.targets));
-		this.lock.attacked(7);
+		this.lock.attacked(7, 1);
 		this.distances.put(7, 3700f);
 		assertFalse(this.lock.check(this.targets));
 	}

@@ -1011,8 +1011,9 @@ public final class SimulationChecksum {
 	}
 
 	private void hashTimers(final CSimulation simulation) throws IOException {
+		final List<CTimer> activeTimers = simulation.getActiveTimers();
 		int activeCount = 0;
-		for (final CTimer timer : simulation.getActiveTimers()) {
+		for (final CTimer timer : activeTimers) {
 			if (!timer.isRenderOnly()) {
 				activeCount++;
 			}
@@ -1025,7 +1026,7 @@ public final class SimulationChecksum {
 		}
 		begin(6, "timers", "count").i("active", activeCount).i("added", addedCount).end();
 		int index = 0;
-		for (final CTimer timer : simulation.getActiveTimers()) {
+		for (final CTimer timer : activeTimers) {
 			if (timer.isRenderOnly()) {
 				continue;
 			}

@@ -23,7 +23,7 @@ public class Attachment extends GenericObject {
 		this.internalModel = null;
 
 		// Second condition is against custom resources using arbitrary paths
-		if (!path.equals("") && (path.indexOf(".mdx") != -1) && !isAbsentVariation(model, path)) {
+		if (!path.equals("") && (path.indexOf(".mdx") != -1) && !isAbsentModel(model, path)) {
 			// While the game goes on, the model of a building's birth animation or the like is read and built a few
 			// units a frame like the model that attaches it, which waits for it before its instances load.
 			final boolean deferBefore = model.viewer.setDeferModelLoads(model.viewer.isDeferModelTextures());
@@ -44,15 +44,19 @@ public class Attachment extends GenericObject {
 
 	/**
 	 * The HD hero models carry an attachment for a numbered variation of their effect model ("1_HeroBladeMasterSpin")
-	 * that no package holds; the game shows nothing for it, and so does this.
+	 * that no package holds, and some models name a model by a bare file name or by its folders run together
+	 * ("NEBirth.MDL", "ObjectsSpawnmodelsNightElf...mdl") that no folder holds: the game shows nothing for them, and so
+	 * does this.
 	 */
-	private static boolean isAbsentVariation(final MdxModel model, final String path) {
+	static boolean isAbsentModel(final MdxModel model, final String path) {
 		final int nameStart = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1;
 		int digits = nameStart;
 		while ((digits < path.length()) && Character.isDigit(path.charAt(digits))) {
 			digits++;
 		}
-		return (digits > nameStart) && (digits < path.length()) && (path.charAt(digits) == '_')
+		final boolean numberedVariation = (digits > nameStart) && (digits < path.length())
+				&& (path.charAt(digits) == '_');
+		return (numberedVariation || (nameStart == 0))
 				&& (ModelViewer.lookupSource(model.viewer.dataSource, path) == null);
 	}
 

@@ -107,7 +107,7 @@ final class CustomMapNatives {
 		});
 		add("ReviveHero", (arguments, globalScope, triggerScope) -> {
 			final CUnit unit = object(arguments, 0);
-			if ((unit == null) || (unit.getHeroData() == null) || !unit.isDead()) {
+			if ((unit == null) || (HeroNatives.scriptHeroData(unit) == null) || !unit.isDead()) {
 				return BooleanJassValue.FALSE;
 			}
 			unit.reviveHeroAtPoint(this.simulation, real(arguments, 1), real(arguments, 2), bool(arguments, 3));

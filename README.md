@@ -6,7 +6,7 @@
 
 <p align="center">
   <img alt="Platform: Windows, macOS and Android" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Android%208.0%2B-3DDC84?logo=android&logoColor=white">
-  <img alt="Version 0.5.467" src="https://img.shields.io/badge/version-0.5.467-blue">
+  <img alt="Version 0.6.0" src="https://img.shields.io/badge/version-0.6.0-blue">
   <img alt="Licence: AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-orange">
   <img alt="Engine: Warsmash" src="https://img.shields.io/badge/engine-Warsmash-8a2be2">
   <img alt="Languages: Java 17, JASS2, GLSL" src="https://img.shields.io/badge/code-Java%2017%20%7C%20JASS2%20%7C%20GLSL-lightgrey">
@@ -324,7 +324,7 @@ docs/images/            images used in this file
 
 ## Status and roadmap
 
-Current version: **v0.5.467**
+Current version: **v0.6.0**
 
 - **Custom games:** work end-to-end.
 - **Campaigns:** Reign of Chaos and The Frozen Throne can be completed to the end. Tweaking required.
@@ -332,6 +332,8 @@ Current version: **v0.5.467**
 - **Launcher:** built from your own game data, with Campaign, Custom Campaigns, Custom Game, Load Game and Options; the same
   launcher on Android and Windows.
 - **Cinematics:** campaign intro, opening and ending movies play from the game data (Windows x64 and Android).
+- **Map downloads:** maps and custom campaigns from EpicWar, Hive Workshop and wc3maps are downloaded in the launcher
+  and installed into Custom Games and Custom Campaigns.
 - **Save and load**, also from the main menu.
 - **LAN games:** hosting and joining over the local network between phones, tablets and PCs; players that drop out
   rejoin the running game, and the game moves to another host if the host leaves.

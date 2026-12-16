@@ -205,16 +205,20 @@ final class MapViewerUpdate {
 	 */
 	private static float beginScaledWorld(final War3MapViewer viewer, final boolean allowed) {
 		float scale = 1f;
-		if (allowed && (viewer.renderScale < 1f)) {
+		final boolean hdr = viewer.hdrWorld();
+		if (allowed && ((viewer.renderScale < 1f) || hdr)) {
 			final Rectangle rect = viewer.worldScene.camera.rect;
 			final int width = Math.max(Gdx.graphics.getBackBufferWidth(), (int) Math.ceil(rect.x + rect.width));
 			final int height = Math.max(Gdx.graphics.getBackBufferHeight(), (int) Math.ceil(rect.y + rect.height));
-			if (viewer.renderScaler.begin(width, height, viewer.renderScale)) {
+			if (viewer.renderScaler.begin(width, height, viewer.renderScale, hdr)) {
 				scale = viewer.renderScale;
 			}
 		}
-		else if (viewer.renderScale >= 1f) {
+		else if ((viewer.renderScale >= 1f) && !hdr) {
 			viewer.renderScaler.dispose();
+		}
+		if (allowed) {
+			viewer.reportHdr(hdr && viewer.renderScaler.isHdr());
 		}
 		viewer.worldScene.setRenderScale(scale);
 		if (viewer.skyScene != null) {
@@ -307,6 +311,7 @@ final class MapViewerUpdate {
 			}
 			viewer.startFrame();
 			final boolean terrainShown = viewer.scriptUiState.isTerrainShown();
+			worldScene.shadowReceiver = null;
 			final boolean unitShadows = !viewer.worldHidden && terrainShown
 					&& viewer.dynamicShadowManager.renderUnitShadowMask(viewer.webGL, worldScene, viewer.terrain);
 			final float scale = beginScaledWorld(viewer, true);
@@ -336,7 +341,7 @@ final class MapViewerUpdate {
 			}
 			PerfStats.end(PerfStats.Section.SPLATS);
 			if (!viewer.worldHidden && terrainShown && (viewer.debugDepth > 5)) {
-				viewer.terrain.renderWater();
+				viewer.terrain.renderWater(viewer.dynamicShadowManager);
 			}
 			PerfStats.end(PerfStats.Section.WATER);
 			if (!viewer.worldHidden && (viewer.debugDepth > 6)) {
@@ -347,8 +352,8 @@ final class MapViewerUpdate {
 				viewer.terrain.renderUberSplats(true);
 			}
 			PerfStats.end(PerfStats.Section.SPLATS);
-			if (scale < 1f) {
-				viewer.renderScaler.end(worldScene.camera.rect, scale);
+			if (viewer.renderScaler.isActive()) {
+				viewer.renderScaler.end(viewer.webGL, worldScene.camera.rect, scale);
 			}
 
 			final List<Scene> scenes = viewer.scenes;

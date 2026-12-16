@@ -241,7 +241,7 @@ public class GeometryEmitterFuncs {
 		shader.setUniformf(loc.teamColored, emitterObject.teamColored);
 		shader.setUniformi(loc.unshaded, emitterObject.emitterUsesMdlOrUnshaded != 0 ? 1 : 0);
 		shader.setUniformi(loc.unfogged, emitterObject.unfogged != 0 ? 1 : 0);
-		scene.fogSettings.uploadUniforms(shader, loc.fogColor, loc.fogParams, loc.fogHeight);
+		scene.fogSettings.uploadUniforms(shader, loc.fogColor, loc.fogParams, loc.fogHeight, loc.fogOrigin);
 
 		final W3xSceneLightManager lightManager = (W3xSceneLightManager) scene.getLightManager();
 		final DataTexture unitLightsTexture = lightManager.getUnitLightsTexture();

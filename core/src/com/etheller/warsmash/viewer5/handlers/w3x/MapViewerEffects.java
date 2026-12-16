@@ -600,6 +600,8 @@ final class MapViewerEffects {
 		return null;
 	}
 
+	private static final String NO_MODEL_FILE = "IntentionallyLeftBlank";
+
 	/** A model field with no file name, also once a caller has put the extension on it (".mdx", "_.mdl"). */
 	static boolean isNoModelPath(final String path) {
 		String name = path.trim();
@@ -607,7 +609,10 @@ final class MapViewerEffects {
 		if (lower.endsWith(".mdx") || lower.endsWith(".mdl")) {
 			name = name.substring(0, name.length() - 4);
 		}
-		return name.isEmpty() || "_".equals(name);
+		// The data's own "no model" file name: Blizzard names it for units (the line of sight blockers) and ships no file.
+		return name.isEmpty() || "_".equals(name)
+				|| name.substring(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1)
+						.equalsIgnoreCase(NO_MODEL_FILE);
 	}
 
 	/**

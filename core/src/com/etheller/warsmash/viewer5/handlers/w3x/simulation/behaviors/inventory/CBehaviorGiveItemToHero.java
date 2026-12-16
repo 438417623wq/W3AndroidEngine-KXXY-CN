@@ -75,11 +75,18 @@ public class CBehaviorGiveItemToHero extends CAbstractRangedBehavior {
 
 	@Override
 	protected CBehavior update(final CSimulation simulation, final boolean withinFacingWindow) {
+		if (!isItemHeldByGiver()) {
+			// Measured on 1.29: an item that left the unit on the way (dropped, given on, removed) is not handed over or
+			// pawned on arrival; the order only runs out.
+			return this.unit.pollNextOrderBehavior(simulation);
+		}
 		if (receivesItems(simulation)) {
 			// Measured on 1.29: the item keeps the position it had, it does not move to the new holder.
 			this.inventory.dropItem(simulation, this.unit, this.targetItem, this.targetItem.getX(),
 					this.targetItem.getY(), true);
-			this.targetHero.getInventoryData().giveItem(simulation, this.targetHero, this.targetItem, false);
+			if (isItemFree()) {
+				this.targetHero.getInventoryData().giveItem(simulation, this.targetHero, this.targetItem, false);
+			}
 		}
 		else {
 			final CAbilityShopPurhaseItem shopPurchaseItemAbility = this.targetHero
@@ -95,6 +102,10 @@ public class CBehaviorGiveItemToHero extends CAbstractRangedBehavior {
 			else if (shopPurchaseItemAbility != null) {
 				this.inventory.dropItem(simulation, this.unit, this.targetItem, this.target.getX(),
 						this.target.getY(), true);
+				if (!isItemFree()) {
+					// A drop event's trigger took the item again: nothing is sold.
+					return this.unit.pollNextOrderBehavior(simulation);
+				}
 				final CPlayer player = simulation.getPlayer(this.unit.getPlayerIndex());
 
 				final int goldCost = this.targetItem.getItemType().getGoldCost();
@@ -120,6 +131,15 @@ public class CBehaviorGiveItemToHero extends CAbstractRangedBehavior {
 			}
 		}
 		return this.unit.pollNextOrderBehavior(simulation);
+	}
+
+	private boolean isItemHeldByGiver() {
+		return !this.targetItem.isRemoved() && ((this.inventory.getSlot(this.targetItem) >= 0)
+				|| (this.inventory.getLoadoutSlot(this.targetItem) >= 0));
+	}
+
+	private boolean isItemFree() {
+		return !this.targetItem.isRemoved() && (this.targetItem.getContainedInventory() == null);
 	}
 
 	@Override

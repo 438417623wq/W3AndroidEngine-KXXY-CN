@@ -30,9 +30,10 @@ public class ABActionChargeItem implements ABSingleAction {
 			it = this.item.callback(game, caster, localStore, castId);
 		}
 
-		it.setCharges(it.getCharges() - 1);
+		final int chargesBefore = it.getCharges();
+		it.setCharges(Math.max(0, chargesBefore - 1));
 		if ((this.checkForPerish != null) && this.checkForPerish.callback(game, caster, localStore, castId)
-				&& it.isPerishable() && (it.getCharges() == 0)) {
+				&& it.isPerishable() && (chargesBefore == 1)) {
 			it.forceDropIfHeld(game);
 			game.removeItem(it);
 		}

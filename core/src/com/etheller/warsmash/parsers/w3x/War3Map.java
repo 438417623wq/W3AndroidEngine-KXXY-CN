@@ -68,6 +68,15 @@ public class War3Map implements DataSource {
 	}
 
 	public War3Map(final DataSource dataSource, final String mapFileName) {
+		this(dataSource, mapFileName, false);
+	}
+
+	/**
+	 * @param fromDisk
+	 *            read an archive that lies in a file from the file whatever its size, as a list of maps does, which
+	 *            opens each map only to read a few of its files and keeps none of the archive in the heap
+	 */
+	public War3Map(final DataSource dataSource, final String mapFileName, final boolean fromDisk) {
 		try {
 			// Slightly complex. Here's the theory:
 			// 1.) Copy map into RAM
@@ -83,7 +92,7 @@ public class War3Map implements DataSource {
 				return;
 			}
 			final File onDisk = holder.fileOnDisk(mapFileName);
-			if ((onDisk != null) && (onDisk.length() > IN_MEMORY_LIMIT)) {
+			if ((onDisk != null) && (fromDisk || (onDisk.length() > IN_MEMORY_LIMIT))) {
 				this.internalMpqContentsDataSource = openFromFile(onDisk);
 			}
 			else {

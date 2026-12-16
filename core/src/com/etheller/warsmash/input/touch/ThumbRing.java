@@ -8,15 +8,17 @@ package com.etheller.warsmash.input.touch;
 public final class ThumbRing {
 	/** How far past the ring's edge a finger still lands on it, as a part of the radius. */
 	static final float GRAB_MARGIN = 0.25f;
-	/** The part of the radius round the middle in which the finger gives no push. */
-	static final float DEAD_ZONE = 0.12f;
+	/** The part of the radius round the middle in which the finger gives no push, unless the settings say otherwise. */
+	static final float DEFAULT_DEAD_ZONE = 0.12f;
 	static final float CURVE = 1.5f;
-	static final long TAP_MAX_MS = 250;
+	static final long DEFAULT_TAP_MAX_MS = 250;
 
 	private float centerX;
 	private float centerY;
 	private float radius;
 	private final float tapSlopPx;
+	private volatile float deadZone = DEFAULT_DEAD_ZONE;
+	private volatile long tapMaxMs = DEFAULT_TAP_MAX_MS;
 	private int pointerId = -1;
 	private long downMs;
 	private float downX;
@@ -28,6 +30,15 @@ public final class ThumbRing {
 	/** @param tapSlopPx how far a finger may move in a tap */
 	public ThumbRing(final float tapSlopPx) {
 		this.tapSlopPx = tapSlopPx;
+	}
+
+	public void setDeadZone(final float deadZone) {
+		this.deadZone = Math.max(0, Math.min(0.9f, deadZone));
+	}
+
+	/** How long a finger may rest on the ring without moving and still tap it. */
+	public void setTapMaxMs(final long tapMaxMs) {
+		this.tapMaxMs = tapMaxMs;
 	}
 
 	/** Where the ring is now, in screen pixels with y down. */
@@ -88,7 +99,7 @@ public final class ThumbRing {
 	 */
 	public boolean up(final float px, final float py, final long timeMs) {
 		move(px, py);
-		final boolean tap = !this.dragging && ((timeMs - this.downMs) <= TAP_MAX_MS);
+		final boolean tap = !this.dragging && ((timeMs - this.downMs) <= this.tapMaxMs);
 		cancel();
 		return tap;
 	}
@@ -100,7 +111,7 @@ public final class ThumbRing {
 
 	/** Whether the finger pushes the camera now: it has moved on, or rests longer than a tap lasts. */
 	public boolean pushes(final long nowMs) {
-		return isHeld() && (this.dragging || ((nowMs - this.downMs) > TAP_MAX_MS));
+		return isHeld() && (this.dragging || ((nowMs - this.downMs) > this.tapMaxMs));
 	}
 
 	/** The push to the right, -1 to 1 of the camera's speed. */
@@ -130,10 +141,11 @@ public final class ThumbRing {
 		final float dy = this.y - this.downY;
 		final float length = (float) Math.sqrt((dx * dx) + (dy * dy));
 		final float lean = Math.min(1f, length / this.radius);
-		if (lean <= DEAD_ZONE) {
+		final float dead = this.deadZone;
+		if (lean <= dead) {
 			return 0;
 		}
-		final float strength = (float) Math.pow((lean - DEAD_ZONE) / (1 - DEAD_ZONE), CURVE);
+		final float strength = (float) Math.pow((lean - dead) / (1 - dead), CURVE);
 		return strength * (offset / length);
 	}
 }

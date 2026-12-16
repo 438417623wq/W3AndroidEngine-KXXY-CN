@@ -396,6 +396,8 @@ public class MdxModel extends com.etheller.warsmash.viewer5.Model<MdxHandler> {
 
 	private FutureTask<Prepared> preparation;
 	private volatile boolean discarded;
+	/** Whether a build began to fill the model; until then a failed reading leaves nothing behind. */
+	private boolean buildStarted;
 	/** The build of a pending model that is begun and goes on in later frames. */
 	private Build build;
 
@@ -443,6 +445,11 @@ public class MdxModel extends com.etheller.warsmash.viewer5.Model<MdxHandler> {
 		});
 		executor.execute(this.preparation);
 		return true;
+	}
+
+	@Override
+	protected boolean isUntouched() {
+		return !this.buildStarted;
 	}
 
 	@Override
@@ -522,6 +529,7 @@ public class MdxModel extends com.etheller.warsmash.viewer5.Model<MdxHandler> {
 			}
 			this.loaded = true;
 			this.arrayPool = new ArrayPool();
+			this.buildStarted = true;
 			this.build = new Build(prepared.parser, prepared.geometry, prepared.textureSources, true);
 		}
 		final Build build = this.build;
@@ -560,6 +568,7 @@ public class MdxModel extends com.etheller.warsmash.viewer5.Model<MdxHandler> {
 				}
 				parser = StreamBytes.parse((InputStream) bufferOrParser, MdlxModel::new);
 			}
+			this.buildStarted = true;
 			build = new Build(parser, null, null, false);
 			build.run(Long.MAX_VALUE);
 			built = true;
@@ -1139,6 +1148,16 @@ public class MdxModel extends com.etheller.warsmash.viewer5.Model<MdxHandler> {
 
 	public List<Camera> getCameras() {
 		return this.cameras;
+	}
+
+	/** The model's own portrait camera when it has several, else its first; null for a model without cameras. */
+	public Camera getPrimaryCamera() {
+		for (final Camera candidate : this.cameras) {
+			if ("Portrait_Camera".equalsIgnoreCase(candidate.name)) {
+				return candidate;
+			}
+		}
+		return this.cameras.isEmpty() ? null : this.cameras.get(0);
 	}
 
 	public List<EventObjectEmitterObject> getEventObjects() {

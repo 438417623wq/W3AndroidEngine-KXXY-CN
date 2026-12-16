@@ -323,6 +323,18 @@ public class DesktopLauncher {
 					}
 
 					@Override
+					public com.etheller.warsmash.input.touch.ArenaSettings arenaSettings() {
+						return new com.etheller.warsmash.launcher.EngineSettings(new File("Save"), "", iniFile)
+								.arenaSettings();
+					}
+
+					@Override
+					public void saveArena(final com.etheller.warsmash.input.touch.ArenaSetting setting, final int value) {
+						new com.etheller.warsmash.launcher.EngineSettings(new File("Save"), "", iniFile).setArena(setting,
+								value);
+					}
+
+					@Override
 					public boolean experimentalControls() {
 						return new com.etheller.warsmash.launcher.EngineSettings(new File("Save"), "", iniFile)
 								.experimentalControls();

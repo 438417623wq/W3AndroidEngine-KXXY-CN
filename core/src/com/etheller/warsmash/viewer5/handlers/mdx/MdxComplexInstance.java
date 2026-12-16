@@ -1269,6 +1269,31 @@ public class MdxComplexInstance extends ModelInstance implements SceneUpdateWork
 				.loadInstanceTexture(replaceableTextureFile + "_orm.dds", PathSolver.DEFAULT, null);
 	}
 
+	/**
+	 * Whether a texture the instance draws with is not uploaded yet; one that was let go is asked for, as its draw
+	 * would. Drawn meanwhile, the model shows only the parts whose textures are there.
+	 */
+	public boolean hasPendingTexture() {
+		final GL20 gl = this.model.viewer.gl;
+		boolean pending = false;
+		for (final Texture texture : ((MdxModel) this.model).textures) {
+			final Texture mapped = texture == null ? null : this.textureMapper.get(texture);
+			pending |= BatchGroup.isPending(gl, mapped != null ? mapped : texture);
+		}
+		return pending | anyPending(gl, this.replaceableTextures) | anyPending(gl, this.replaceableTextures_diffuse)
+				| anyPending(gl, this.replaceableTextures_normal) | anyPending(gl, this.replaceableTextures_orm);
+	}
+
+	private static boolean anyPending(final GL20 gl, final Texture[] textures) {
+		boolean pending = false;
+		if (textures != null) {
+			for (final Texture texture : textures) {
+				pending |= BatchGroup.isPending(gl, texture);
+			}
+		}
+		return pending;
+	}
+
 	private void ownVertexColor() {
 		if (this.vertexColor == WHITE_VERTEX_COLOR) {
 			this.vertexColor = WHITE_VERTEX_COLOR.clone();
@@ -1564,6 +1589,11 @@ public class MdxComplexInstance extends ModelInstance implements SceneUpdateWork
 
 	public void setBlendTime(final float blendTime) {
 		this.blendTime = blendTime;
+	}
+
+	/** Shows the current sequence's pose at once instead of blending into it from the one before. */
+	public void endBlending() {
+		this.blendTimeRemaining = 0;
 	}
 
 	public void setFrame(final int frame) {

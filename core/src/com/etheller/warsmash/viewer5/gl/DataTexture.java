@@ -1,6 +1,8 @@
 package com.etheller.warsmash.viewer5.gl;
 
 import java.nio.Buffer;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 
 import com.badlogic.gdx.graphics.GL20;
@@ -40,10 +42,16 @@ public class DataTexture {
 
 			this.lastCount = -1;
 			gl.glBindTexture(GL20.GL_TEXTURE_2D, this.texture);
+			// The uploads fill only the rows in use, and a texture made without data holds whatever the driver's
+			// memory held (zeros on a desktop, often not on a phone); the rest is made zero, which reads as no light.
 			gl.glTexImage2D(GL20.GL_TEXTURE_2D, 0, this.internalFormat, this.width, this.height, 0, this.format,
-					GL20.GL_FLOAT, null);
+					GL20.GL_FLOAT, zeros(this.width * this.height * (this.format == GL20.GL_RGB ? 3 : 4)));
 		}
 
+	}
+
+	private static FloatBuffer zeros(final int floats) {
+		return ByteBuffer.allocateDirect(floats * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
 	}
 
 	public void dispose() {

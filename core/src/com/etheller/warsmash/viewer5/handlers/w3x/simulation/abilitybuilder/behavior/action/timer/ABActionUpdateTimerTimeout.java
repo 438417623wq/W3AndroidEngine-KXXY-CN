@@ -18,12 +18,8 @@ public class ABActionUpdateTimerTimeout implements ABSingleAction {
 	@Override
 	public void runAction(final CSimulation game, final CUnit caster, final Map<String, Object> localStore,
 			final int castId) {
-		CTimer theT = this.timer.callback(game, caster, localStore, castId);
-		theT.resetTimeoutTime(this.timeout.callback(game, caster, localStore, castId));
-		if (theT.isRunning() && theT.hasExactTiming()) {
-			// the queue is ordered by fire tick, which just changed
-			game.registerTimer(theT);
-		}
+		final CTimer theT = this.timer.callback(game, caster, localStore, castId);
+		game.changeTimerTimeout(theT, this.timeout.callback(game, caster, localStore, castId));
 	}
 
 	@Override

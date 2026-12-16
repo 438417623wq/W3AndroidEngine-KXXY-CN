@@ -166,10 +166,10 @@ final class WeaponFieldNatives {
 		switch (id) {
 		case "ubs1":
 		case "ubs2":
-			return attack.getAnimationBackswingPoint();
+			return attack.getAnimationBackswingPointBase();
 		case "udp1":
 		case "udp2":
-			return attack.getAnimationDamagePoint();
+			return attack.getAnimationDamagePointBase();
 		case "ua1c":
 		case "ua2c":
 			return attack.getCooldownTimeBase();

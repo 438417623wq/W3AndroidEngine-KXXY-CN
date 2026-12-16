@@ -19,6 +19,8 @@ import java.util.Map;
 
 import com.etheller.warsmash.datasources.GameLanguage;
 import com.etheller.warsmash.datasources.GraphicsSettings;
+import com.etheller.warsmash.input.touch.ArenaSetting;
+import com.etheller.warsmash.input.touch.ArenaSettings;
 import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.input.touch.TouchHudLayout;
 import com.etheller.warsmash.input.touch.TouchLayout;
@@ -65,6 +67,11 @@ public class EngineSettings {
 		catch (final IOException e) {
 			LauncherLog.w("Unable to read " + this.options, e);
 		}
+	}
+
+	/** Whether the engine runs on a phone or tablet, where some defaults spare the GPU. */
+	public boolean mobile() {
+		return false;
 	}
 
 	/** Defaults are the engine's own, for a value the player never set. */
@@ -132,7 +139,7 @@ public class EngineSettings {
 	}
 
 	public TouchLayout touchLayout() {
-		return TouchLayout.parse(touch("TouchLayout", ""), TouchLayout.CLASSIC, experimentalControls());
+		return TouchLayout.parse(touch("TouchLayout", ""), TouchLayout.DEFAULT, experimentalControls());
 	}
 
 	/** Whether the controls still in testing are offered ([Touch] ExperimentalControls). */
@@ -161,7 +168,20 @@ public class EngineSettings {
 	}
 
 	public void setArenaMultiboard(final boolean shown) {
-		setTouch("ArenaMultiboard", shown ? "On" : "Off");
+		setArena(ArenaSetting.MULTIBOARD, shown ? 1 : 0);
+	}
+
+	/** The Hero Arena scheme's settings as stored, with the scheme's own behaviour for those never set. */
+	public ArenaSettings arenaSettings() {
+		return ArenaSettings.parse(key -> touch(key, ""));
+	}
+
+	public int arena(final ArenaSetting setting) {
+		return setting.parse(touch(setting.key, ""));
+	}
+
+	public void setArena(final ArenaSetting setting, final int value) {
+		setTouch(setting.key, setting.format(value));
 	}
 
 	/** How long a finger rests before moving it draws a selection box, in milliseconds. */

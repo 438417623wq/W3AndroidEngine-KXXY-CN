@@ -24,11 +24,11 @@ public final class TouchHudGeometry {
 	/** The hero stick is at least this far from the left edge of the visible screen, and its bottom is this high. */
 	public static final float STICK_LEFT = 0.05f;
 	public static final float STICK_BOTTOM = 0.215f;
-	public static final float SHIFT_WIDTH = 0.085f;
+	public static final float SHIFT_WIDTH = 0.0935f;
 	/** How far the Hero Arena block of round buttons usually stands from the right edge and from the bottom. */
 	public static final float ABILITIES_RIGHT = 0.03f;
 	public static final float ABILITIES_BOTTOM = 0.02f;
-	public static final float SHIFT_HEIGHT = 0.022f;
+	public static final float SHIFT_HEIGHT = HERO_BUTTON_SIZE;
 
 	private TouchHudGeometry() {
 	}

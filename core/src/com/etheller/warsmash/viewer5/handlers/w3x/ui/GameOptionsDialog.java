@@ -9,8 +9,12 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.etheller.warsmash.datasources.GraphicsSettings;
+import com.etheller.warsmash.input.touch.ArenaSetting;
+import com.etheller.warsmash.input.touch.ArenaSettings;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.input.touch.TouchLayout;
+import com.etheller.warsmash.launcher.ArenaOptions;
+import com.etheller.warsmash.launcher.LauncherText;
 import com.etheller.warsmash.launcher.TouchHudLayoutStore;
 import com.etheller.warsmash.launcher.CustomFolderChooser;
 import com.etheller.warsmash.launcher.LauncherOptions;
@@ -21,8 +25,10 @@ import com.etheller.warsmash.parsers.fdf.datamodel.FrameDefinition;
 import com.etheller.warsmash.parsers.fdf.datamodel.FramePoint;
 import com.etheller.warsmash.parsers.fdf.datamodel.MenuItem;
 import com.etheller.warsmash.parsers.fdf.datamodel.SetPointDefinition;
+import com.etheller.warsmash.parsers.fdf.datamodel.TextJustify;
 import com.etheller.warsmash.parsers.fdf.datamodel.fields.FloatFrameDefinitionField;
 import com.etheller.warsmash.parsers.fdf.datamodel.fields.StringFrameDefinitionField;
+import com.etheller.warsmash.parsers.fdf.datamodel.fields.TextJustifyFrameDefinitionField;
 import com.etheller.warsmash.parsers.fdf.frames.AbstractUIFrame;
 import com.etheller.warsmash.parsers.fdf.frames.CheckBoxFrame;
 import com.etheller.warsmash.parsers.fdf.frames.GlueTextButtonFrame;
@@ -68,8 +74,6 @@ final class GameOptionsDialog {
 	private static final float PANEL_WIDTH = 0.288f;
 	private static final float PANEL_HEIGHT = 0.384f;
 	private static final float TOUCH_ROWS_HEIGHT = 0.07f;
-	/** One more button's line, which the Hero Arena scheme adds under the other two. */
-	private static final float ARENA_ROW_HEIGHT = 0.032f;
 
 	private final GameUI rootFrame;
 	private final Viewport uiViewport;
@@ -87,8 +91,18 @@ final class GameOptionsDialog {
 	private boolean touchRows;
 	private int optionButtons;
 	private GlueTextButtonFrame schemeButton;
-	private GlueTextButtonFrame editorButton;
-	private GlueTextButtonFrame multiboardButton;
+	private GlueTextButtonFrame arenaButton;
+	private GlueTextButtonFrame arenaStickButton;
+	private GlueTextButtonFrame arenaPrevious;
+	private GlueTextButtonFrame arenaNext;
+	private StringFrame arenaTitle;
+	private final List<ArenaRow> arenaRows = new ArrayList<>();
+	private final List<UIFrame> arenaFrames = new ArrayList<>();
+	private final List<UIFrame> hiddenForArena = new ArrayList<>();
+	private boolean arenaMode;
+	private int arenaPage;
+	private ArenaSettings arenaBase = ArenaSettings.DEFAULTS;
+	private ArenaSettings arenaPending = ArenaSettings.DEFAULTS;
 	private GlueTextButtonFrame debuggingButton;
 	private CheckBoxFrame debugPaths;
 	private Runnable activeWrite;
@@ -280,7 +294,7 @@ final class GameOptionsDialog {
 				this.rootFrame.smashString("SMASH_SHOW_CINE_PORTRAITS", "Show Portraits in Cinematics"));
 		this.newHeroBars = addCheckBox("NewHeroBarsCheckBox", "CinematicPortraitsCheckBox",
 				"OPTIONS_NEW_HERO_BARS",
-				this.rootFrame.smashString("SMASH_NEW_HERO_BARS", "New hero bars"));
+				this.rootFrame.smashString("SMASH_NEW_HERO_BARS", "Reforged Hero bars"));
 		addCustomFolderRow();
 		addTouchLayoutRow();
 	}
@@ -318,26 +332,11 @@ final class GameOptionsDialog {
 			}
 			showTouchScheme(scheme);
 		});
-		final GlueTextButtonFrame editor = touchButton(scheme, this.rootFrame.smashString("SMASH_TOUCH_STICK",
-				"Hero Stick..."), null);
-		this.editorButton = editor;
-		if (editor != null) {
-			editor.setOnClick(() -> {
-				close();
-				this.host.touchLayoutEditorRequested();
-			});
-		}
-		final GlueTextButtonFrame multiboard = touchButton(editor != null ? editor : scheme, "", null);
-		this.multiboardButton = multiboard;
-		if (multiboard != null) {
-			multiboard.setOnClick(() -> {
-				final TouchHudLayoutStore store = TouchHudLayoutStore.Holder.get();
-				if (store != null) {
-					store.saveArenaMultiboard(!store.arenaMultiboard());
-				}
-				showMultiboardChoice();
-				this.host.applied();
-			});
+		final GlueTextButtonFrame arena = touchButton(scheme, LauncherText.get("options_arena_open"), null);
+		this.arenaButton = arena;
+		if (arena != null) {
+			createArenaPage();
+			arena.setOnClick(this::enterArena);
 		}
 	}
 
@@ -351,27 +350,16 @@ final class GameOptionsDialog {
 		return layout == TouchLayout.HERO_ARENA;
 	}
 
-	private void showMultiboardChoice() {
-		if (this.multiboardButton == null) {
-			return;
-		}
-		final TouchHudLayoutStore store = TouchHudLayoutStore.Holder.get();
-		final boolean shown = (store != null) && store.arenaMultiboard();
-		this.multiboardButton.setVisible(offersMultiboardChoice(TouchInputRouter.installedRouter().touchLayout()));
-		if (this.multiboardButton.getButtonText() instanceof StringFrame) {
-			this.rootFrame.setText((StringFrame) this.multiboardButton.getButtonText(),
-					this.rootFrame.smashString("SMASH_TOUCH_MULTIBOARD", "Multiboard:") + " "
-							+ this.rootFrame.smashString(shown ? "SMASH_TOUCH_SHOWN" : "SMASH_TOUCH_HIDDEN",
-									shown ? "Shown" : "Hidden"));
-		}
+	/** Whether the touch scheme in force has settings of its own the player can change here: the Hero Arena's. */
+	static boolean offersArenaSettings(final TouchLayout layout) {
+		return layout == TouchLayout.HERO_ARENA;
 	}
 
 	private void showTouchScheme(final GlueTextButtonFrame button) {
 		final TouchLayout layout = TouchInputRouter.installedRouter().touchLayout();
-		if (this.editorButton != null) {
-			this.editorButton.setVisible(offersLayoutEditor(layout));
+		if (this.arenaButton != null) {
+			this.arenaButton.setVisible(offersArenaSettings(layout) && (this.arenaTitle != null));
 		}
-		showMultiboardChoice();
 		if (this.activePanel == this.gameplayPanel) {
 			fit();
 		}
@@ -467,6 +455,12 @@ final class GameOptionsDialog {
 	private CheckBoxFrame addCheckBox(final AbstractUIFrame panel, final String name, final FramePoint anchorPoint,
 			final String below, final float offsetX, final float offsetY, final String textKey,
 			final String absentText) {
+		return addCheckBox(panel, name, anchorPoint, below, offsetX, offsetY, textKey, absentText, 0.195f);
+	}
+
+	private CheckBoxFrame addCheckBox(final AbstractUIFrame panel, final String name, final FramePoint anchorPoint,
+			final String below, final float offsetX, final float offsetY, final String textKey,
+			final String absentText, final float labelWidth) {
 		final FrameDefinition boxTemplate = this.rootFrame.getTemplates().getFrame("EscMenuCheckBoxTemplate");
 		final FrameDefinition labelTemplate = this.rootFrame.getTemplates().getFrame("EscMenuLabelTextTemplate");
 		if ((boxTemplate == null) || (labelTemplate == null)) {
@@ -480,12 +474,382 @@ final class GameOptionsDialog {
 		final String text = this.rootFrame.getTemplates().getDecoratedString(textKey);
 		final FrameDefinition label = new FrameDefinition(FrameClass.Frame, "TEXT", name + "Label");
 		label.inheritFrom(labelTemplate, false);
-		label.set("Width", new FloatFrameDefinitionField(0.195f));
+		label.set("Width", new FloatFrameDefinitionField(labelWidth));
 		label.set("Height", new FloatFrameDefinitionField(0.024f));
 		label.set("Text", new StringFrameDefinitionField(textKey.equals(text) ? absentText : text));
 		label.add(new SetPointDefinition(FramePoint.LEFT, name, FramePoint.RIGHT, 0.003f, 0));
 		panel.add(this.rootFrame.inflate(label, panel, null, label.has("DecorateFileNames")));
 		return boxFrame instanceof CheckBoxFrame ? (CheckBoxFrame) boxFrame : null;
+	}
+
+	/** One setting of the Hero Arena page: its place on the page and the controls that show and change it. */
+	private static final class ArenaRow {
+		final ArenaSetting setting;
+		final int page;
+		CheckBoxFrame box;
+		GlueTextButtonFrame minus;
+		GlueTextButtonFrame plus;
+		/** The slider of a number, as the panel's own settings have; the minus and plus above are its fallback. */
+		ScrollBarFrame slider;
+		StringFrame label;
+		/** The label's own colour, which it gets back when what it hangs on is turned on again. */
+		com.badlogic.gdx.graphics.Color labelColor;
+
+		ArenaRow(final ArenaSetting setting, final int page) {
+			this.setting = setting;
+			this.page = page;
+		}
+	}
+
+	/**
+	 * The Hero Arena settings as a page of the gameplay panel, shown in the place of its other controls while the
+	 * player is on it: one group of {@link ArenaOptions} at a time, with the arrows next to the title going from group to
+	 * group. A check is a check box, a number has a minus and a plus; what hangs on a check that is off is greyed.
+	 * Like the rest of the panel the page is written on OK only.
+	 */
+	private void createArenaPage() {
+		if (!buildArenaPage()) {
+			// A page the data cannot make in full is not offered at all.
+			for (final UIFrame frame : this.arenaFrames) {
+				frame.setVisible(false);
+			}
+			this.arenaTitle = null;
+		}
+	}
+
+	private boolean buildArenaPage() {
+		final UIFrame gameplay = this.gameplayPanel;
+		final FrameDefinition labelTemplate = this.rootFrame.getTemplates().getFrame("EscMenuLabelTextTemplate");
+		if (!(gameplay instanceof AbstractUIFrame) || (labelTemplate == null)
+				|| (this.rootFrame.getTemplates().getFrame("EscMenuCheckBoxTemplate") == null)) {
+			return false;
+		}
+		final AbstractUIFrame panel = (AbstractUIFrame) gameplay;
+		this.arenaTitle = arenaLabel(panel, labelTemplate, "SmashArenaTitle", null, 0.15f);
+		if (this.arenaTitle == null) {
+			return false;
+		}
+		// The gameplay panel's own frame has no extent of its own, so the page hangs from the box drawn around it.
+		this.arenaTitle.addSetPoint(new SetPoint(FramePoint.TOPLEFT, this.optionsPanel, FramePoint.TOPLEFT,
+				GameUI.convertX(this.uiViewport, 0.024f), GameUI.convertY(this.uiViewport, -0.03f)));
+		this.arenaFrames.add(this.arenaTitle);
+		this.arenaPrevious = arenaStep(panel, "SmashArenaPrevious", "<", this.arenaTitle, -1);
+		if (this.arenaPrevious == null) {
+			return false;
+		}
+		this.arenaNext = arenaStep(panel, "SmashArenaNext", ">", this.arenaPrevious, 1);
+		final ArenaOptions[] groups = ArenaOptions.values();
+		for (int page = 0; page < groups.length; page++) {
+			UIFrame previous = this.arenaTitle;
+			for (int cell = 0; cell < groups[page].size(); cell++) {
+				final ArenaRow row = new ArenaRow(groups[page].cell(cell), page);
+				previous = row.setting.check ? createArenaCheck(panel, row, previous)
+						: createArenaNumber(panel, labelTemplate, row, previous);
+				if (previous == null) {
+					return false;
+				}
+				this.arenaRows.add(row);
+			}
+			if (page == (groups.length - 1)) {
+				this.arenaStickButton = textButton("SmashArenaStickButton", LauncherText.get("options_arena_stick_edit"),
+						previous);
+				if (this.arenaStickButton != null) {
+					this.arenaFrames.add(this.arenaStickButton);
+					this.arenaStickButton.setOnClick(() -> {
+						writeArena();
+						this.host.applied();
+						close();
+						this.host.touchLayoutEditorRequested();
+					});
+				}
+			}
+		}
+		for (final UIFrame frame : this.arenaFrames) {
+			frame.setVisible(false);
+		}
+		return (this.arenaPrevious != null) && (this.arenaNext != null);
+	}
+
+	private StringFrame arenaLabel(final AbstractUIFrame panel, final FrameDefinition labelTemplate, final String name,
+			final SetPointDefinition place, final float width) {
+		final FrameDefinition label = new FrameDefinition(FrameClass.Frame, "TEXT", name);
+		label.inheritFrom(labelTemplate, false);
+		label.set("Width", new FloatFrameDefinitionField(width));
+		label.set("Height", new FloatFrameDefinitionField(0.024f));
+		label.set("Text", new StringFrameDefinitionField(""));
+		label.set("FontJustificationH", new TextJustifyFrameDefinitionField(TextJustify.LEFT));
+		if (place != null) {
+			label.add(place);
+		}
+		final UIFrame made = this.rootFrame.inflate(label, panel, null, label.has("DecorateFileNames"));
+		panel.add(made);
+		return made instanceof StringFrame ? (StringFrame) made : null;
+	}
+
+	/** The arrow of the page's title that goes to the next group (or back to the one before). */
+	private GlueTextButtonFrame arenaStep(final AbstractUIFrame panel, final String name, final String label,
+			final UIFrame left, final int direction) {
+		final GlueTextButtonFrame button = MenuButtons.make(this.rootFrame, name, label, panel, 0.04f, 0.026f);
+		if (button == null) {
+			return null;
+		}
+		button.addSetPoint(new SetPoint(FramePoint.LEFT, left, FramePoint.RIGHT,
+				GameUI.convertX(this.uiViewport, 0.004f), 0));
+		panel.add(button);
+		button.setOnClick(() -> {
+			final int pages = ArenaOptions.values().length;
+			this.arenaPage = (this.arenaPage + direction + pages) % pages;
+			showArenaPage();
+		});
+		this.arenaFrames.add(button);
+		return button;
+	}
+
+	private UIFrame createArenaCheck(final AbstractUIFrame panel, final ArenaRow row, final UIFrame previous) {
+		final String name = "SmashArena" + row.setting.name();
+		final CheckBoxFrame box = addCheckBox(panel, name, FramePoint.BOTTOMLEFT, previous.getName(), 0, -0.002f,
+				row.setting.label(), LauncherText.get(row.setting.label()), 0.225f);
+		if (box == null) {
+			return null;
+		}
+		row.box = box;
+		this.arenaFrames.add(box);
+		final UIFrame label = frame(name + "Label");
+		if (label instanceof StringFrame) {
+			row.label = (StringFrame) label;
+			this.arenaFrames.add(label);
+		}
+		box.setOnClick(() -> {
+			this.arenaPending = this.arenaPending.with(row.setting, box.isChecked() ? 1 : 0);
+			showArenaEnabled();
+		});
+		return box;
+	}
+
+	private UIFrame createArenaNumber(final AbstractUIFrame panel, final FrameDefinition labelTemplate,
+			final ArenaRow row, final UIFrame previous) {
+		final String name = "SmashArena" + row.setting.name();
+		if (this.rootFrame.getTemplates().getFrame("EscMenuSliderTemplate") != null) {
+			return createArenaSlider(panel, labelTemplate, row, previous, name);
+		}
+		final GlueTextButtonFrame minus = MenuButtons.make(this.rootFrame, name + "Minus", "-", panel, 0.026f, 0.026f);
+		final GlueTextButtonFrame plus = MenuButtons.make(this.rootFrame, name + "Plus", "+", panel, 0.026f, 0.026f);
+		if ((minus == null) || (plus == null)) {
+			return null;
+		}
+		minus.addSetPoint(new SetPoint(FramePoint.TOPLEFT, previous, FramePoint.BOTTOMLEFT, 0,
+				GameUI.convertY(this.uiViewport, -0.002f)));
+		panel.add(minus);
+		plus.addSetPoint(new SetPoint(FramePoint.LEFT, minus, FramePoint.RIGHT,
+				GameUI.convertX(this.uiViewport, 0.004f), 0));
+		panel.add(plus);
+		final StringFrame label = arenaLabel(panel, labelTemplate, name + "Value",
+				new SetPointDefinition(FramePoint.LEFT, plus.getName(), FramePoint.RIGHT, 0.006f, 0), 0.19f);
+		if (label == null) {
+			return null;
+		}
+		row.minus = minus;
+		row.plus = plus;
+		row.label = label;
+		this.arenaFrames.add(minus);
+		this.arenaFrames.add(plus);
+		this.arenaFrames.add(label);
+		minus.setOnClick(() -> stepArena(row, -row.setting.step));
+		plus.setOnClick(() -> stepArena(row, row.setting.step));
+		return minus;
+	}
+
+	/** A number as the panel's own settings show one: its name and value over a slider that goes from the least to the most. */
+	private UIFrame createArenaSlider(final AbstractUIFrame panel, final FrameDefinition labelTemplate,
+			final ArenaRow row, final UIFrame previous, final String name) {
+		final StringFrame label = arenaLabel(panel, labelTemplate, name + "Value",
+				new SetPointDefinition(FramePoint.TOPLEFT, previous.getName(), FramePoint.BOTTOMLEFT, 0, -0.004f), 0.26f);
+		if (label == null) {
+			return null;
+		}
+		final FrameDefinition definition = new FrameDefinition(FrameClass.Frame, "SLIDER", name + "Slider");
+		definition.inheritFrom(this.rootFrame.getTemplates().getFrame("EscMenuSliderTemplate"), true);
+		definition.set("Width", new FloatFrameDefinitionField(0.2f));
+		definition.add(new SetPointDefinition(FramePoint.TOPLEFT, label.getName(), FramePoint.BOTTOMLEFT, 0, -0.002f));
+		final UIFrame made = this.rootFrame.inflate(definition, panel, null, definition.has("DecorateFileNames"));
+		if (!(made instanceof ScrollBarFrame)) {
+			return null;
+		}
+		panel.add(made);
+		final ScrollBarFrame slider = (ScrollBarFrame) made;
+		final ArenaSetting setting = row.setting;
+		slider.setMinValue(0);
+		slider.setMaxValue((setting.max - setting.min) / setting.step);
+		slider.setStepSize(1);
+		slider.setChangeListener((gameUI, viewport, value) -> {
+			this.arenaPending = this.arenaPending.with(setting, setting.min + (value * setting.step));
+			showArenaEnabled();
+		});
+		row.slider = slider;
+		row.label = label;
+		this.arenaFrames.add(label);
+		this.arenaFrames.add(slider);
+		return slider;
+	}
+
+	private void stepArena(final ArenaRow row, final int by) {
+		this.arenaPending = this.arenaPending.with(row.setting, this.arenaPending.value(row.setting) + by);
+		showArenaEnabled();
+	}
+
+	/** Opens the page in the place of the panel's other controls, which come back when it is left. */
+	private void enterArena() {
+		if (this.arenaMode || (this.arenaTitle == null) || !(this.gameplayPanel instanceof AbstractUIFrame)) {
+			return;
+		}
+		this.arenaMode = true;
+		this.hiddenForArena.clear();
+		for (final UIFrame child : new ArrayList<>(((AbstractUIFrame) this.gameplayPanel).getChildFrames())) {
+			if (!this.arenaFrames.contains(child) && child.isVisible()) {
+				this.hiddenForArena.add(child);
+				child.setVisible(false);
+			}
+		}
+		final Runnable gameplayWrite = this.activeWrite;
+		this.activeWrite = () -> {
+			if (gameplayWrite != null) {
+				gameplayWrite.run();
+			}
+			writeArena();
+		};
+		readArena();
+		fit();
+	}
+
+	private void leaveArena() {
+		if (!this.arenaMode) {
+			return;
+		}
+		this.arenaMode = false;
+		for (final UIFrame frame : this.arenaFrames) {
+			frame.setVisible(false);
+		}
+		for (final UIFrame frame : this.hiddenForArena) {
+			frame.setVisible(true);
+		}
+		this.hiddenForArena.clear();
+	}
+
+	private void readArena() {
+		final TouchInputRouter router = TouchInputRouter.installedRouter();
+		final TouchHudLayoutStore store = TouchHudLayoutStore.Holder.get();
+		ArenaSettings settings = router == null ? ArenaSettings.DEFAULTS : router.arenaSettings();
+		if (store != null) {
+			settings = settings.with(ArenaSetting.MULTIBOARD, store.arenaMultiboard() ? 1 : 0);
+		}
+		this.arenaBase = settings;
+		this.arenaPending = settings;
+		this.arenaPage = 0;
+		for (final ArenaRow row : this.arenaRows) {
+			if (row.box != null) {
+				row.box.setChecked(settings.on(row.setting));
+			}
+			if (row.slider != null) {
+				row.slider.setValue(this.rootFrame, this.uiViewport,
+						(settings.value(row.setting) - row.setting.min) / row.setting.step);
+			}
+		}
+		showArenaPage();
+	}
+
+	private void writeArena() {
+		final TouchInputRouter router = TouchInputRouter.installedRouter();
+		final TouchHudLayoutStore store = TouchHudLayoutStore.Holder.get();
+		if (store != null) {
+			for (final ArenaSetting setting : ArenaSetting.values()) {
+				if (this.arenaPending.value(setting) != this.arenaBase.value(setting)) {
+					store.saveArena(setting, this.arenaPending.value(setting));
+				}
+			}
+		}
+		if (router != null) {
+			router.setArenaSettings(this.arenaPending);
+		}
+		this.arenaBase = this.arenaPending;
+	}
+
+	private void showArenaPage() {
+		final ArenaOptions[] groups = ArenaOptions.values();
+		for (final ArenaRow row : this.arenaRows) {
+			final boolean visible = row.page == this.arenaPage;
+			setVisible(row.box, visible);
+			setVisible(row.minus, visible);
+			setVisible(row.plus, visible);
+			setVisible(row.slider, visible);
+			setVisible(row.label, visible);
+			if ((row.slider != null) && visible) {
+				// The thumb of a slider that was hidden sits where its bounds were last known, so it is put where the value is.
+				row.slider.setValue(this.rootFrame, this.uiViewport,
+						(this.arenaPending.value(row.setting) - row.setting.min) / row.setting.step);
+			}
+		}
+		if (this.arenaStickButton != null) {
+			this.arenaStickButton.setVisible(this.arenaPage == (groups.length - 1));
+		}
+		this.arenaTitle.setVisible(true);
+		setVisible(this.arenaPrevious, true);
+		setVisible(this.arenaNext, true);
+		this.rootFrame.setText(this.arenaTitle, LauncherText.get(groups[this.arenaPage].label) + " ("
+				+ (this.arenaPage + 1) + "/" + groups.length + ")");
+		showArenaEnabled();
+	}
+
+	/** The texts and the greying of the page's rows after one of its settings changed. */
+	private final com.badlogic.gdx.graphics.Color arenaGreyed = new com.badlogic.gdx.graphics.Color(0.5f, 0.5f,
+			0.5f, 1);
+
+	private void showArenaEnabled() {
+		for (final ArenaRow row : this.arenaRows) {
+			final ArenaSetting setting = row.setting;
+			final boolean live = ArenaOptions.shown(setting, this.arenaPending);
+			if (row.label != null) {
+				if (row.labelColor == null) {
+					row.labelColor = new com.badlogic.gdx.graphics.Color(row.label.getColor());
+				}
+				row.label.setColor(live ? row.labelColor : this.arenaGreyed);
+			}
+			if (row.box != null) {
+				row.box.setEnabled(live);
+				if (row.label != null) {
+					this.rootFrame.setText(row.label, LauncherText.get(setting.label()));
+				}
+				continue;
+			}
+			final int value = this.arenaPending.value(setting);
+			if (row.slider != null) {
+				row.slider.setEnabled(live);
+			}
+			if (row.minus != null) {
+				row.minus.setEnabled(live && (value > setting.min));
+				row.plus.setEnabled(live && (value < setting.max));
+				showButtonText(row.minus, "-");
+				showButtonText(row.plus, "+");
+			}
+			this.rootFrame.setText(row.label,
+					LauncherText.get(setting.label()) + ": " + LauncherText.get(ArenaOptions.unit(setting), value));
+		}
+		showButtonText(this.arenaPrevious, "<");
+		showButtonText(this.arenaNext, ">");
+		if (this.arenaStickButton != null) {
+			showButtonText(this.arenaStickButton, LauncherText.get("options_arena_stick_edit"));
+		}
+	}
+
+	private void showButtonText(final GlueTextButtonFrame button, final String text) {
+		if ((button != null) && (button.getButtonText() instanceof StringFrame)) {
+			this.rootFrame.setText((StringFrame) button.getButtonText(), text);
+		}
+	}
+
+	private static void setVisible(final UIFrame frame, final boolean visible) {
+		if (frame != null) {
+			frame.setVisible(visible);
+		}
 	}
 
 	/** The panel of a test build's debugging switches: the frames of the network panel are hidden and the switches added. */
@@ -540,6 +904,17 @@ final class GameOptionsDialog {
 			}
 		}
 		setUpPopup("EscOptionsParticlesMenu", index -> this.particles = index);
+		// The panel offers shadows on or off; the launcher's four qualities take its place, named as there.
+		final PopupMenuFrame shadows = (PopupMenuFrame) frame("EscOptionsShadowsMenu");
+		if ((shadows != null) && (shadows.getPopupMenuFrame() instanceof MenuFrame)) {
+			final List<MenuItem> modes = new ArrayList<>();
+			for (final String name : LauncherOptions.SHADOW_QUALITY.choices) {
+				modes.add(new MenuItem(LauncherText.get(name), -2));
+			}
+			((MenuFrame) shadows.getPopupMenuFrame()).setItems(this.uiViewport, modes);
+		}
+		relabel("ShadowsLabel", "SMASH_SHADOW_QUALITY", "Shadow Quality:");
+		relabel("GammaLabel", "SMASH_BRIGHTNESS", "Brightness:");
 		setUpPopup("EscOptionsShadowsMenu", index -> this.unitShadows = index);
 		if (GameOptions.isVSyncAdjustable()) {
 			disablePopup("EscOptionsWindowModeMenu", this.rootFrame.getTemplates().getDecoratedString(
@@ -563,17 +938,26 @@ final class GameOptionsDialog {
 			caps.add(fps == 0 ? this.rootFrame.smashString("SMASH_NO_LIMIT", "No limit") : fps + " FPS");
 		}
 		this.frameCapMenu = reuseLine("EscOptionsOcclusionMenu", "OcclusionLabel",
-				this.rootFrame.smashString("SMASH_FRAME_RATE_LIMIT", "Frame rate limit:"), caps,
+				this.rootFrame.smashString("SMASH_FRAME_RATE_LIMIT", "FPS limit:"), caps,
 				index -> this.frameCap = index);
 		// The resolution line, which shows what no setting backs, makes room for the performance display.
 		this.perfIndicatorMenu = reuseLine("EscOptionsResolutionMenu", "ResolutionLabel",
-				this.rootFrame.smashString("SMASH_PERF_INDICATOR", "Performance display:"),
-				Arrays.asList(this.rootFrame.smashString("SMASH_PERF_OFF", "Off"), "FPS",
-						this.rootFrame.smashString("SMASH_PERF_FULL", "Full")),
+				this.rootFrame.smashString("SMASH_PERF_INDICATOR", "Overlay:"),
+				Arrays.asList(this.rootFrame.smashString("SMASH_PERF_OFF", "Off"),
+						this.rootFrame.smashString("SMASH_PERF_FPS", "FPS only"),
+						this.rootFrame.smashString("SMASH_PERF_FULL", "Detailed")),
 				index -> this.perfIndicator = index);
 		hide("ModelDetailLabel", "ModelDetailValue", "AnimQualityLabel", "AnimQualityValue", "TextureQualityLabel",
 				"TextureQualityValue", "ResolutionValue", "SpellFilterLabel", "SpellFilterValue",
 				"SpellDetailLabel", "SpellDetailValue", "GammaValue");
+	}
+
+	/** A line of the panel under the launcher's name for its setting. */
+	private void relabel(final String labelName, final String key, final String english) {
+		final UIFrame label = frame(labelName);
+		if (label instanceof StringFrame) {
+			this.rootFrame.setText((StringFrame) label, this.rootFrame.smashString(key, english));
+		}
 	}
 
 	private void createSoundControls() {
@@ -704,6 +1088,7 @@ final class GameOptionsDialog {
 
 	private void showOptionsPanel() {
 		closePopups();
+		leaveArena();
 		if (this.activePanel != null) {
 			this.activePanel.setVisible(false);
 		}
@@ -728,11 +1113,7 @@ final class GameOptionsDialog {
 
 	private void fit() {
 		// The two touch buttons take two lines under the usual ones, so the gameplay panel is taller with them.
-		float extra = (this.touchRows && (this.activePanel == this.gameplayPanel)) ? TOUCH_ROWS_HEIGHT : 0;
-		if ((extra > 0) && (this.multiboardButton != null)
-				&& offersMultiboardChoice(TouchInputRouter.installedRouter().touchLayout())) {
-			extra += ARENA_ROW_HEIGHT;
-		}
+		final float extra = (this.touchRows && (this.activePanel == this.gameplayPanel)) ? TOUCH_ROWS_HEIGHT : 0;
 		this.optionsPanel.setHeight(GameUI.convertY(this.uiViewport, PANEL_HEIGHT + extra));
 		SavedGameDialog.fit(this.holder, this.backdrop, this.optionsPanel, this.rootFrame, this.uiViewport);
 	}
@@ -758,9 +1139,8 @@ final class GameOptionsDialog {
 		if (this.schemeButton != null) {
 			showTouchScheme(this.schemeButton);
 		}
-		if ((this.editorButton != null) && (this.editorButton.getButtonText() instanceof StringFrame)) {
-			this.rootFrame.setText((StringFrame) this.editorButton.getButtonText(),
-					this.rootFrame.smashString("SMASH_TOUCH_STICK", "Hero Stick..."));
+		if ((this.arenaButton != null) && (this.arenaButton.getButtonText() instanceof StringFrame)) {
+			this.rootFrame.setText((StringFrame) this.arenaButton.getButtonText(), LauncherText.get("options_arena_open"));
 		}
 		setSlider(this.mouseScroll, options.getMouseScroll());
 		setSlider(this.keyScroll, options.getKeyboardScroll());
@@ -789,7 +1169,7 @@ final class GameOptionsDialog {
 		setSlider(this.gamma, options.getGamma());
 		check(this.vSync, options.isVSync());
 		this.particles = options.getParticles();
-		this.unitShadows = options.isUnitShadows() ? 1 : 0;
+		this.unitShadows = options.shownShadowQuality();
 		showPopupValue((PopupMenuFrame) frame("EscOptionsParticlesMenu"), this.particles);
 		showPopupValue((PopupMenuFrame) frame("EscOptionsShadowsMenu"), this.unitShadows);
 		final RenderScaleStore store = RenderScaleStore.Holder.get();
@@ -812,7 +1192,9 @@ final class GameOptionsDialog {
 		options.setGamma(value(this.gamma, options.getGamma()));
 		options.setVSync(checked(this.vSync, options.isVSync()));
 		options.setParticles(this.particles);
-		options.setUnitShadows(this.unitShadows != 0);
+		if (this.unitShadows != options.shownShadowQuality()) {
+			options.setShadowQuality(this.unitShadows);
+		}
 		final RenderScaleStore store = RenderScaleStore.Holder.get();
 		if ((store != null) && (this.renderScaleMenu != null)) {
 			final int percent = GraphicsSettings.RENDER_SCALES[this.renderScale];

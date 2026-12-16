@@ -5,6 +5,8 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.etheller.interpreter.ast.util.CHandle;
 import com.etheller.warsmash.parsers.fdf.frames.ColorCodedText;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedDefault;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedTransient;
 
 public class TextTag implements CHandle {
 	public static final int NO_RECEIVING_PLAYER = -1;
@@ -12,7 +14,17 @@ public class TextTag implements CHandle {
 	private final Vector3 position;
 	private final Vector2 velocity;
 	private String text;
-	private final Color color;
+	// A saved game keeps the colour as numbers: render types such as Color are left out of it.
+	@SavedDefault("1")
+	private float red;
+	@SavedDefault("1")
+	private float green;
+	@SavedDefault("1")
+	private float blue;
+	@SavedDefault("1")
+	private float alpha;
+	@SavedTransient
+	private Color color;
 	private float lifetimeDuration;
 	private float fadeStart;
 	private float fontHeight;
@@ -27,14 +39,18 @@ public class TextTag implements CHandle {
 	private boolean centered;
 	private boolean centeredOnPoint;
 	private int receivingPlayer = NO_RECEIVING_PLAYER;
-	private final ColorCodedText layout = new ColorCodedText();
+	@SavedTransient
+	private ColorCodedText layout;
 
 	public TextTag(final Vector3 position, final Vector2 velocity, final String text, final Color color,
 			final float lifetimeDuration, final float fadeStart, final float fontHeight, final int handleId) {
 		this.position = position;
 		this.velocity = velocity;
 		this.text = text;
-		this.color = new Color(color);
+		this.red = color.r;
+		this.green = color.g;
+		this.blue = color.b;
+		this.alpha = color.a;
 		this.lifetimeDuration = lifetimeDuration;
 		this.fadeStart = fadeStart;
 		this.fontHeight = fontHeight;
@@ -42,6 +58,61 @@ public class TextTag implements CHandle {
 		this.screenCoordTravelOffset = new Vector2(0, 0);
 		this.visible = true;
 		this.position.z += 10f;
+	}
+
+	/** A copy of the tag's state, for a stand-in that takes its place. */
+	protected TextTag(final TextTag other) {
+		this.position = new Vector3(other.position);
+		this.velocity = new Vector2(other.velocity);
+		this.text = other.text;
+		this.red = other.red;
+		this.green = other.green;
+		this.blue = other.blue;
+		this.alpha = other.alpha;
+		this.lifetimeDuration = other.lifetimeDuration;
+		this.fadeStart = other.fadeStart;
+		this.fontHeight = other.fontHeight;
+		this.handleId = other.handleId;
+		this.screenCoordTravelOffset = new Vector2(other.screenCoordTravelOffset);
+		this.lifetime = other.lifetime;
+		this.gameAge = other.gameAge;
+		this.suspended = other.suspended;
+		this.visible = other.visible;
+		this.permanent = other.permanent;
+		this.centered = other.centered;
+		this.centeredOnPoint = other.centeredOnPoint;
+		this.receivingPlayer = other.receivingPlayer;
+	}
+
+	/**
+	 * Gives another tag this one's state through its setters, so a tag that passes its changes on (to the render side)
+	 * passes all of it.
+	 */
+	public void copyStateTo(final TextTag target) {
+		target.setText(this.text);
+		// the setter adds the lift the constructor gave
+		target.setPosition(this.position.x, this.position.y, this.position.z - 10f);
+		target.setVelocity(this.velocity.x, this.velocity.y);
+		target.setColor(Math.round(this.red * 255f), Math.round(this.green * 255f), Math.round(this.blue * 255f),
+				this.alpha * 255f);
+		target.setFontHeight(this.fontHeight);
+		target.setFadeStart(this.fadeStart);
+		target.setLifetimeDuration(this.lifetimeDuration);
+		// the age the simulation counted; a stand-in for the render side's tag does not run its frames
+		target.setLifetime(this.gameAge);
+		target.setPermanent(this.permanent);
+		target.setSuspended(this.suspended);
+		target.setVisible(this.visible);
+		target.setCentered(this.centered);
+		target.setCenteredOnPoint(this.centeredOnPoint);
+		target.setReceivingPlayer(this.receivingPlayer);
+		target.setHandleId(this.handleId);
+		target.gameAge = this.gameAge;
+	}
+
+	/** The tag the render side draws for this one: itself, unless it is a stand-in. Null when none is drawn. */
+	public TextTag drawn() {
+		return this;
 	}
 
 	public boolean update(final float deltaTime) {
@@ -65,6 +136,9 @@ public class TextTag implements CHandle {
 	}
 
 	public Color getColor() {
+		if (this.color == null) {
+			this.color = new Color(this.red, this.green, this.blue, this.alpha);
+		}
 		return this.color;
 	}
 
@@ -80,7 +154,7 @@ public class TextTag implements CHandle {
 		if ((fadingSeconds > 0) && (this.lifetime > this.fadeStart)) {
 			return Math.max(0f, Math.min(1f, getRemainingLife() / fadingSeconds));
 		}
-		return this.color.a;
+		return this.alpha;
 	}
 
 	public String getText() {
@@ -156,10 +230,13 @@ public class TextTag implements CHandle {
 	}
 
 	public void setColor(final int r, final int g, final int b, final float alpha) {
-		this.color.r = r / 255.0f;
-		this.color.g = g / 255.0f;
-		this.color.b = b / 255.0f;
-		this.color.a = alpha / 255f;
+		this.red = r / 255.0f;
+		this.green = g / 255.0f;
+		this.blue = b / 255.0f;
+		this.alpha = alpha / 255f;
+		if (this.color != null) {
+			this.color.set(this.red, this.green, this.blue, this.alpha);
+		}
 	}
 
 	public void setVelocity(final float vx, final float vy) {
@@ -210,6 +287,9 @@ public class TextTag implements CHandle {
 
 	/** The text laid out for drawing, kept by the renderer between frames. */
 	public ColorCodedText getLayout() {
+		if (this.layout == null) {
+			this.layout = new ColorCodedText();
+		}
 		return this.layout;
 	}
 }

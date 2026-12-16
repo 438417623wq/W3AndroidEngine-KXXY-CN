@@ -147,6 +147,13 @@ public class Shaders {
 				"        }\r\n";
 	}
 
+	/**
+	 * The colour balance the Reforged graphics give their lit models and ground as the last step of the material: a
+	 * little more saturation, red and blue pushed a touch further than green. Each row sums to one, so greys stay grey.
+	 * Water and the Classic models do not take it.
+	 */
+	public static final String HD_GRADE = "mat3(1.07, -0.03, -0.03, -0.06, 1.04, -0.06, -0.01, -0.01, 1.09)";
+
 	public static String fogSystem(final boolean supportsUnfoggedMaterial,
 			final String fogIncreasesPixelColorBranchCondition) {
 		return fogSystem(supportsUnfoggedMaterial ? "!u_unfogged" : null, fogIncreasesPixelColorBranchCondition);
@@ -182,25 +189,52 @@ public class Shaders {
 					"        color.rgb = color.rgb * (1.0 - fogAmount) + u_fogColor.rgb * fogAmount;\r\n" //
 			;
 		}
+		// u_fogParams: style (FogStyle ordinal), start, end, density per world unit. u_fogHeight: draw over the sky,
+		// height of full fog, height of no fog, Reforged falloff. The depth is the view depth, not the distance.
 		return firstLine + //
 				"        float fogDepth = 1.0 / gl_FragCoord.w;\r\n" + //
+				"        float fogStyle = u_fogParams.x;\r\n" + //
+				"        float fogRange = u_fogParams.z - u_fogParams.y;\r\n" + //
 				"        float fogAmount;\r\n" + //
-				"        if (u_fogParams.x < 1.5) {\r\n" + //
-				"          fogAmount = clamp((fogDepth - u_fogParams.y) / (u_fogParams.z - u_fogParams.y), 0.0, 1.0);\r\n"
-				+ //
-				"        } else if (u_fogParams.x < 2.5) {\r\n" + //
-				"          fogAmount = clamp(1.0 - exp(-u_fogParams.w * fogDepth), 0.0, 1.0);\r\n" + //
+				"        if (fogStyle < 1.5) {\r\n" + //
+				"          if (u_fogHeight.w > 0.5) {\r\n" + //
+				"            fogRange = max(fogRange, 0.001);\r\n" + //
+				"          }\r\n" + //
+				"          fogAmount = clamp((fogDepth - u_fogParams.y) / fogRange, 0.0, 1.0);\r\n" + //
 				"        } else {\r\n" + //
-				"          float fogExponent = u_fogParams.w * fogDepth;\r\n" + //
-				"          fogAmount = clamp(1.0 - exp(-fogExponent * fogExponent), 0.0, 1.0);\r\n" + //
-				"        }\r\n"
+				// The styles of the Reforged maps run their ramp over at least 0.001.
+				"          fogRange = max(fogRange, 0.001);\r\n" + //
+				"          if (fogStyle > 3.5 && fogStyle < 4.5) {\r\n" + //
+				// Height style: the ramp runs over the ground distance from the camera, thinned by height; the fog
+				// is never thinner than at the camera's own height.
+				"            float fogTop = u_fogHeight.z;\r\n" + //
+				"            float heightFog = clamp((fogTop - min(v_fogPos.z, u_fogOrigin.z))\r\n" + //
+				"                / (fogTop - min(fogTop - 0.001, u_fogHeight.y)), 0.0, 1.0);\r\n" + //
+				"            fogAmount = clamp((length(v_fogPos.xy - u_fogOrigin.xy) - u_fogParams.y) / fogRange, 0.0, 1.0)\r\n"
 				+ //
-				"        fogAmount = min(fogAmount, u_fogColor.a);\r\n" + //
-				// Height fog (w3i v39+): the fog thins out with world height between u_fogHeight.y (full fog) and
-				// u_fogHeight.z (none). u_fogHeight.x is 0 for every map without a height range, which skips this.
-				"        if (u_fogHeight.x > 0.5) {\r\n" + //
-				"          fogAmount *= clamp((u_fogHeight.z - v_fogZ) / (u_fogHeight.z - u_fogHeight.y), 0.0, 1.0);\r\n"
-				+ //
+				"                * heightFog;\r\n" + //
+				"          } else {\r\n" + //
+				// The plain exponential styles take the depth itself, the ramped ones the 0 to 1 ramp.
+				"            float fogExponent = u_fogParams.w * (fogStyle < 3.5 ? fogDepth\r\n" + //
+				"                : clamp((fogDepth - u_fogParams.y) / fogRange, 0.0, 1.0));\r\n" + //
+				"            if (fogStyle > 5.5 || (fogStyle > 2.5 && fogStyle < 3.5)) {\r\n" + //
+				"              fogExponent *= fogExponent;\r\n" + //
+				"            }\r\n" + //
+				"            fogAmount = 1.0 - exp(-fogExponent);\r\n" + //
+				"          }\r\n" + //
+				"        }\r\n" + //
+				"        if (u_fogHeight.w > 0.5) {\r\n" + //
+				// The Reforged graphics fog by the square of the amount; the cap (squared too) limits the depth
+				// styles, not the height style. Past 32768 is the sky, which takes fog only when the map says so.
+				"          fogAmount *= fogAmount;\r\n" + //
+				"          if (fogStyle < 3.5 || fogStyle > 4.5) {\r\n" + //
+				"            fogAmount *= min(u_fogColor.a * u_fogColor.a, 1.0);\r\n" + //
+				"          }\r\n" + //
+				"          if (fogDepth > 32768.0 && u_fogHeight.x < 0.5) {\r\n" + //
+				"            fogAmount = 0.0;\r\n" + //
+				"          }\r\n" + //
+				"        } else {\r\n" + //
+				"          fogAmount = min(fogAmount, u_fogColor.a);\r\n" + //
 				"        }\r\n" + //
 				rgbModification + //
 				"      }\r\n";

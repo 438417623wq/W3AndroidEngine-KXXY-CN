@@ -463,8 +463,10 @@ public class EventObjectEmitterObject extends GenericObject implements EmitterOb
 		}
 		else if (!"SND".equals(this.type)) {
 			// (A sound event with no row in the sound tables plays nothing in the original either: models name codes
-			// that neither the 1.29 nor the 2.0 table has, so it is no warning.)
-			Log.warn("Unknown event object ID: " + this.type + this.id);
+			// that neither the 1.29 nor the 2.0 table has, so it is no warning. The same holds for the footprints
+			// and splats: the Seal's "FPTxSER1" names a row no version of the table has.)
+			Log.info("Model " + this.model.fetchUrl + ": event object " + this.type + this.id
+					+ " names no row of the splat tables; nothing is drawn");
 		}
 	}
 

@@ -54,7 +54,7 @@ class StaticStateTest {
 			"simulation.pathing.CPathfindingProcessor#STEP_Y", "simulation.pathing.RegionGraph#STEP_X", "simulation.pathing.RegionGraph#STEP_Y", "simulation.pathing.CPathfindingProcessor#STEP_LENGTH",
 			"simulation.pathing.CPathfindingProcessor#STEP_COST", "simulation.pathing.CPathfindingProcessor#STEP_COST_TURN",
 			// Scratch enumerators, reset before every use within one call.
-			"simulation.CUnitPlacement#regionCheckerImpl", "simulation.CUnitAcquisition#autoAttackTargetFinderEnum",
+			"simulation.CGameplayConstants#NEGATIVE_ARMOR_DAMAGE_RATIO", "simulation.CUnitPlacement#regionCheckerImpl", "simulation.CUnitAcquisition#autoAttackTargetFinderEnum",
 			"simulation.CUnitAcquisition#autocastTargetFinderEnum",
 			// The checksum switch and its file, which holds every game the process runs.
 			"simulation.MovementTrace#all", "simulation.MovementTrace#handles", "simulation.MovementTrace#writer", "simulation.MovementTrace#linesLeft", "simulation.MovementTrace#lastLine",
@@ -251,6 +251,8 @@ class StaticStateTest {
 
 	private static final Set<String> PROCESS_ALLOWED = new HashSet<>(Arrays.asList(
 			"core.util.PerfStats#simThreadSeen",
+			// The map site list asks no faster than a set gap and reads the site's robots.txt once per run.
+			"core.launcher.EpicWar#lastRequest", "core.launcher.EpicWar#robotsChecked",
 			// Process-wide caches bounded by their key space or their size: the build info, the CASC mounts and parsed
 			// aliases, the data folder listings (one per data folder), the shared field names and values of object data
 			// (cleared past a size).
@@ -270,7 +272,8 @@ class StaticStateTest {
 			"core.util.WorldEditStrings#LOADED",
 			// State of the graphics device, the render thread and the platform, set up when a GL context or an activity
 			// starts; scratch of the render thread; the open resource scopes of the screens.
-			"core.GammaOverlay#white", "core.GammaOverlay#whiteContext", "core.GammaOverlay#whiteGeneration",
+			"core.GammaOverlay#frame", "core.GammaOverlay#shader", "core.GammaOverlay#shaderFailed",
+			"core.GammaOverlay#context", "core.GammaOverlay#generation",
 			"core.viewer5.RenderScaler#currentTarget", "core.util.FrameLimiter#maxFps", "core.util.FrameLimiter#deadline", "core.util.DisplayRateHint$Holder#installed",
 			"core.util.GraphicsContext#generation", "core.parsers.fdf.DynamicFontGeneratorHolder#POOL",
 			"core.parsers.fdf.FontGeneratorHolder#LIVE", "core.parsers.fdf.GlyphFallbackFont#ANDROID_FONTS",
@@ -391,7 +394,7 @@ class StaticStateTest {
 			// Tables, arrays and sets filled once when the class loads and never written again (object data field lists,
 			// launcher menus and names, skin art, anchor priorities, decoder tables, lookup maps).
 			"core.datasources.AssetPathFallback#GRAPHICS_PACKAGES", "core.datasources.GameLanguage#NAMES", "core.datasources.GameLanguage#skinLanguage", "core.datasources.GameLanguage#gameLanguage", "core.util.ImageUtils#PREFETCHED", "core.util.OffHeapBlock#LIVE", "core.util.ImageUtils#prefetchExecutor", "core.util.ImageUtils#recordedTextures", "core.util.ImageUtils#recordingThread", "core.datasources.GraphicsSettings#TEXTURE_SIZES",
-			"core.datasources.GraphicsSettings#RENDER_SCALES", "core.datasources.GraphicsSettings#deviceMemoryMb", "core.datasources.GraphicsSettings#SOFTWARE_RENDERERS", "core.launcher.LauncherOptions#RENDER_SCALES",
+			"core.datasources.GraphicsSettings#RENDER_SCALES", "core.datasources.GraphicsSettings#SHARPENING_LEVELS", "core.launcher.LauncherOptions#SHARPENING_NAMES", "core.datasources.GraphicsSettings#deviceMemoryMb", "core.datasources.GraphicsSettings#SOFTWARE_RENDERERS", "core.launcher.LauncherOptions#RENDER_SCALES",
 			"core.launcher.LauncherOptions#FRAME_CAPS", "core.launcher.LauncherOptions#FRAME_CAP_NAMES",
 			"core.datasources.LayeredDataSource#OTHER_PICTURES", "core.launcher.CampaignResult#ROWS",
 			"core.launcher.CustomGame#SLOT_TYPES", "core.launcher.CustomGame#RACES", "core.launcher.CustomGame#OPTION_NAMES",
@@ -401,9 +404,9 @@ class StaticStateTest {
 			"core.launcher.HotkeyCatalog#HALLS", "core.launcher.HotkeyCatalog#RACE_NAMES", "core.launcher.HotkeyCatalog#BASE",
 			"core.launcher.LauncherKeys#DIFFICULTIES", "core.launcher.LauncherKeys#CAMPAIGN_MAPS",
 			"core.launcher.Profiles#FIELDS", "core.launcher.ProfileStorage#FOLDERS", "core.launcher.DataContentCheck#SCRIPTS", "core.launcher.DataContentCheck#REQUIRED",
-			"core.launcher.LauncherOptions#GRAPHICS", "core.launcher.LauncherOptions#GRAPHICS_SETS",
-			"core.launcher.LauncherOptions#TEXTURE_SIZES", "core.launcher.LauncherOptions#SOUND",
-			"core.launcher.LauncherOptions#GAMEPLAY", "core.launcher.SkinArt#RACE_SYMBOLS", "core.launcher.SkinArt#SCENES",
+			"core.launcher.LauncherOptions#ALL", "core.launcher.LauncherOptions#GRAPHICS_SETS",
+			"core.launcher.LauncherOptions#TEXTURE_SIZES",
+			"core.launcher.SkinArt#RACE_SYMBOLS", "core.launcher.SkinArt#SCENES",
 			"core.launcher.SkinArt#STRING_FILES", "core.launcher.SkinArt#RACE_FILES", "core.launcher.SkinArt#CLASSIC_RACE_BUTTONS", "core.launcher.SkinArt#CLASSIC_BADGES", "core.launcher.SkinArt#CLASSIC_PORTRAIT_RACES",
 			"core.launcher.SkinArt#CLASSIC_PORTRAITS", "core.launcher.SkinArt#EDGE_PLACES",
 			"core.launcher.PlayerIcons#ALL", "core.launcher.PlayerIcons#ROWS", "core.launcher.PlayerIcons#FIRST_WINS", "core.launcher.PlayerIcons#EXPANSION_WINS", "core.launcher.PlayerIcons#RACE_KEYS",

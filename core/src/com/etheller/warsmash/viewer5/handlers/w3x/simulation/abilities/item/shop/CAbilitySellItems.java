@@ -256,21 +256,41 @@ public final class CAbilitySellItems extends AbstractCAbility {
 				final CUnit purchasingHero = neutralBuildingData.getSelectedPlayerUnit(playerIndex);
 				final CAbilityInventory purchasingInventoryData = purchasingHero.getInventoryData();
 				if (purchasingInventoryData != null) {
-					if (game.getPlayer(playerIndex).charge(itemType.getGoldCost(), itemType.getLumberCost())) {
-						itemSellState.chargeStock(1);
+					final CPlayer buyer = game.getPlayer(playerIndex);
+					if (buyer.charge(itemType.getGoldCost(), itemType.getLumberCost())) {
+						// Measured on 1.29: the stock is taken after the charge, so an order given again from the
+						// trigger of the resource change sells the last item a second time.
+						final boolean stockTaken = itemSellState.chargeStock(1);
 						// Measured on 1.29: the item is made at the buyer and the sell event runs before it is picked up.
 						final CItem newItem = game.createItem(itemTypeId, purchasingHero.getX(), purchasingHero.getY());
+						if (newItem == null) {
+							buyer.refund(itemType.getGoldCost(), itemType.getLumberCost());
+							if (stockTaken) {
+								itemSellState.restoreStock(1);
+							}
+							return null;
+						}
 						CShopEvents.fireSellItemEvents(game, caster, newItem, purchasingHero);
-						if ((newItem != null) && (newItem.getContainedInventory() == null)) {
+						CUnit.alertCreepsToPurchase(game, caster, game.getGameplayConstants().getItemSaleAggroRange(),
+								purchasingHero, null);
+						if (newItem.getContainedInventory() == null) {
 							purchasingInventoryData.giveItem(game, purchasingHero, newItem, false);
 						}
 					}
 				}
 			}
 			else if ((neutralBuildingData == null) || (playerIndex == caster.getPlayerIndex())) {
-				if (game.getPlayer(playerIndex).charge(itemType.getGoldCost(), itemType.getLumberCost())) {
-					itemSellState.chargeStock(1);
+				final CPlayer buyer = game.getPlayer(playerIndex);
+				if (buyer.charge(itemType.getGoldCost(), itemType.getLumberCost())) {
+					final boolean stockTaken = itemSellState.chargeStock(1);
 					final CItem newItem = game.createItem(itemTypeId, caster.getX(), caster.getY());
+					if (newItem == null) {
+						buyer.refund(itemType.getGoldCost(), itemType.getLumberCost());
+						if (stockTaken) {
+							itemSellState.restoreStock(1);
+						}
+						return null;
+					}
 					CShopEvents.fireSellItemEvents(game, caster, newItem, null);
 				}
 			}

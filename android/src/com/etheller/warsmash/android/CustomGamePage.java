@@ -90,6 +90,7 @@ final class CustomGamePage extends LauncherViews {
 		final LinearLayout rows = scrollList(listPanel, frame, frame, rowW, fullH - (2 * frame));
 		final String chosen = chosenMap();
 		rows.addView(importRow(rowW, rowH), new LinearLayout.LayoutParams(MATCH, px(rowH)));
+		rows.addView(getMapsRow(rowW, rowH), new LinearLayout.LayoutParams(MATCH, px(rowH)));
 		final List<MapListCache.Skipped> skipped = this.activity.catalog.skippedMaps();
 		final LinearLayout list = new LinearLayout(this.activity);
 		list.setOrientation(LinearLayout.VERTICAL);
@@ -161,6 +162,23 @@ final class CustomGamePage extends LauncherViews {
 		row.addView(title, titleParams);
 		row.setContentDescription(label);
 		onTap(row, false, v -> this.activity.customContent.chooseMap());
+		return row;
+	}
+
+	/** The second row of the list: the way to the map sites. */
+	private View getMapsRow(final float w, final float rowH) {
+		final LinearLayout row = new LinearLayout(this.activity);
+		row.setGravity(Gravity.CENTER_VERTICAL);
+		row.setPadding(px(6), 0, px(8), 0);
+		final float line = Math.min(rowH * 0.86f, 84);
+		final String label = getString(R.string.game_get_maps);
+		final TextView title = text(label, line * 0.56f, this.activity.art.gold());
+		final LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0,
+				ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+		titleParams.leftMargin = px(18);
+		row.addView(title, titleParams);
+		row.setContentDescription(label);
+		onTap(row, false, v -> this.activity.mapsPage.open());
 		return row;
 	}
 

@@ -112,6 +112,8 @@ public class LauncherActivity extends AndroidApplication {
 	static final int PAGE_LAN = 9;
 	/** Only a page to return to: the profile on its Matches tab, where a replay started from a game's card ends. */
 	static final int PAGE_PROFILE_MATCHES = 10;
+	/** Get maps, reached from Custom Games; the rail shows Custom Games pressed. */
+	static final int PAGE_MAPS = 11;
 
 	/** The layer of the live scene: the page's backdrop. */
 	static final int LAYER_PAGE = 0;
@@ -163,6 +165,7 @@ public class LauncherActivity extends AndroidApplication {
 	final OptionsPage optionsPage = new OptionsPage(this);
 	final CampaignPage campaignPage = new CampaignPage(this);
 	final CustomGamePage customPage = new CustomGamePage(this);
+	final MapsPage mapsPage = new MapsPage(this);
 	final CustomContentActions customContent = new CustomContentActions(this);
 	final LoadPage loadPage = new LoadPage(this);
 	final ReplayPage replayPage = new ReplayPage(this);
@@ -715,6 +718,9 @@ public class LauncherActivity extends AndroidApplication {
 				this.dialogs.closeDialog();
 			}
 		}
+		else if (this.shown == PAGE_MAPS) {
+			this.mapsPage.back();
+		}
 		else if ((this.shown == PAGE_MISSIONS) && (this.campaignResult != null)) {
 			this.campaignResult = null;
 			this.campaignPage.showMissions();
@@ -786,6 +792,9 @@ public class LauncherActivity extends AndroidApplication {
 			lanModel.pageHidden();
 		}
 		this.shown = kind;
+		if (kind != PAGE_MAPS) {
+			this.mapsPage.release();
+		}
 		// Preparing the skin comes before the page a game returns to, and keeps its result for it.
 		if ((kind != PAGE_MISSIONS) && (kind != PAGE_PREP)) {
 			this.campaignResult = null;
@@ -876,6 +885,9 @@ public class LauncherActivity extends AndroidApplication {
 		case PAGE_CUSTOM:
 			this.customPage.showCustom();
 			break;
+		case PAGE_MAPS:
+			this.mapsPage.open();
+			break;
 		case PAGE_LOAD:
 			this.loadPage.showLoad();
 			break;
@@ -943,7 +955,7 @@ public class LauncherActivity extends AndroidApplication {
 	void openEntry(final int entry) {
 		if (entry == RAIL_OPTIONS) {
 			this.optionsPage
-					.showOptions(this.shown == PAGE_OPTIONS ? this.optionsPage.optionsTab : OptionsPage.TAB_GRAPHICS);
+					.showOptions(this.shown == PAGE_OPTIONS ? this.optionsPage.optionsTab : OptionsPage.TAB_GENERAL);
 		}
 		else if (entry == RAIL_CAMPAIGN) {
 			this.campaignPage.showCampaign();

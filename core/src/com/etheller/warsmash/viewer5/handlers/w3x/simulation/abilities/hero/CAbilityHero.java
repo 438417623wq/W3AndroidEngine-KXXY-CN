@@ -616,7 +616,20 @@ public class CAbilityHero extends AbstractCAbility {
 		this.xp += xp * simulation.getPlayer(unit.getPlayerIndex()).getHandicapXP();
 		simulation.getPlayer(unit.getPlayerIndex()).addExperienceGained(this.xp - before);
 		levelUpHero(simulation, unit, showEffect, true);
+		clampXpAtLevelCap(simulation);
 		unit.internalPublishHeroStatsChanged();
+	}
+
+	// A hero at the level cap keeps exactly the experience that level needs: anything above it is dropped.
+	private void clampXpAtLevelCap(final CSimulation simulation) {
+		final CGameplayConstants gameplayConstants = simulation.getGameplayConstants();
+		final int maxHeroLevel = gameplayConstants.getMaxHeroLevel();
+		if (this.heroLevel >= maxHeroLevel) {
+			final int capXp = maxHeroLevel > 1 ? gameplayConstants.getNeedHeroXPSum(maxHeroLevel - 1) : 0;
+			if (this.xp > capXp) {
+				this.xp = capXp;
+			}
+		}
 	}
 
 	// In the original engine setXp is only called if the passed xp value > the

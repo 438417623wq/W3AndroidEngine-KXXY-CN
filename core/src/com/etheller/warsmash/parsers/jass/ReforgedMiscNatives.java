@@ -29,7 +29,6 @@ import com.etheller.warsmash.units.GameObject;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.FogSettings;
-import com.etheller.warsmash.viewer5.FogStyle;
 import com.etheller.warsmash.viewer5.handlers.w3x.ScriptUiState;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.LocalUiLink;
@@ -512,7 +511,7 @@ final class ReforgedMiscNatives {
 			return null;
 		});
 		addCommand("BlzSetTerrainFogDensity", (arguments, globalScope, triggerScope) -> {
-			this.viewer.worldScene.fogSettings.setDensityPerUnit(real(arguments, 0));
+			this.viewer.worldScene.fogSettings.density = real(arguments, 0);
 			return null;
 		});
 		addCommand("BlzSetTerrainFogHeightStart", (arguments, globalScope, triggerScope) -> {
@@ -538,15 +537,10 @@ final class ReforgedMiscNatives {
 			fog.setStyleByIndex(integer(arguments, 0) + 1);
 			fog.start = real(arguments, 1);
 			fog.end = real(arguments, 2);
-			fog.setDensityPerUnit(real(arguments, 3));
+			fog.density = real(arguments, 3);
 			fog.heightMin = real(arguments, 4);
 			fog.heightMax = real(arguments, 5);
-			final float linearStart = real(arguments, 6);
-			final float linearEnd = real(arguments, 7);
-			if ((fog.style == FogStyle.LINEAR) && (linearEnd > linearStart) && (linearEnd > 0)) {
-				fog.start = linearStart;
-				fog.end = linearEnd;
-			}
+			fog.takeLinearRange(real(arguments, 6), real(arguments, 7));
 			fog.color = new Color(real(arguments, 8), real(arguments, 9), real(arguments, 10), 1f);
 			return null;
 		});

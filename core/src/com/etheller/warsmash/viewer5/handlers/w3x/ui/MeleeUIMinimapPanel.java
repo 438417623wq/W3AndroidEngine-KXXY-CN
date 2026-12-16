@@ -43,9 +43,9 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimFrame;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.UiFrameState;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.UnitFrameState;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ui.UiFrameSource;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CGameplayConstants;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.data.CUnitData;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CMapControl;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
@@ -73,8 +73,8 @@ final class MeleeUIMinimapPanel {
 	private final List<float[]> knownCreepCamps = new ArrayList<>();
 	/** Creeps that existed at the start or were already grouped; only units made later can start a new camp. */
 	private final Set<CUnit> accountedCreeps = new HashSet<>();
-	// as accountedCreeps, by handle, where the game is shown from frames
-	private final Set<Integer> accountedCreepHandles = new HashSet<>();
+	// as accountedCreeps, by handle and creation serial (handles are reused), where the game is shown from frames
+	private final Set<Long> accountedCreepHandles = new HashSet<>();
 	private boolean creepCampsStarted;
 	private long creepCampsRefreshMillis;
 
@@ -356,7 +356,7 @@ final class MeleeUIMinimapPanel {
 		final float linkDistanceSq = linkDistance * linkDistance;
 		final boolean observer = this.ui.war3MapViewer.isObserverView();
 		final List<CUnit> creeps = new ArrayList<>();
-		final List<Integer> creepHandles = new ArrayList<>();
+		final List<Long> creepHandles = new ArrayList<>();
 		final List<float[]> creepPoints = new ArrayList<>();
 		if (simFrame != null) {
 			final UnitFrameState units = simFrame.units;
@@ -364,7 +364,7 @@ final class MeleeUIMinimapPanel {
 				final int flags = units.flags[row];
 				if (((flags & (UnitFrameState.DEAD | UnitFrameState.HIDDEN | UnitFrameState.BUILDING)) == 0)
 						&& ((flags & UnitFrameState.CREEP) != 0)) {
-					creepHandles.add(units.handle[row]);
+					creepHandles.add(unitKey(units.handle[row], units.serial[row]));
 					creepPoints.add(new float[] { units.x[row], units.y[row], units.level[row],
 							(observer || ((flags & UnitFrameState.VISIBLE_TO_LOCAL) != 0)) ? 1 : 0 });
 				}
@@ -413,8 +413,8 @@ final class MeleeUIMinimapPanel {
 			}
 		}
 		if (simFrame != null) {
-			this.accountedCreepHandles.removeIf((handle) -> {
-				final int row = simFrame.units.indexOf(handle);
+			this.accountedCreepHandles.removeIf((key) -> {
+				final int row = simFrame.units.indexOf((int) (key >>> 32), (int) key.longValue());
 				return (row < 0) || ((simFrame.units.flags[row] & UnitFrameState.DEAD) != 0);
 			});
 		}
@@ -630,14 +630,18 @@ final class MeleeUIMinimapPanel {
 			// relations); the live objects are only named by their handles. Said where the simulation is, the
 			// judging is the interface's.
 			final int unitHandle = unit.getHandleId();
+			final int unitSerial = unit.getCreationSerial();
 			final int attackerHandle = attacker.getHandleId();
+			final int attackerSerial = attacker.getCreationSerial();
 			final LocalUiLink link = this.ui.isSimulationThreadCall() ? this.ui.war3MapViewer.localUiLink() : null;
 			if (link == null) {
-				this.ui.afterSimulation(() -> unitAttackedFromFrame(clock, unitHandle, attackerHandle));
+				this.ui.afterSimulation(
+						() -> unitAttackedFromFrame(clock, unitHandle, unitSerial, attackerHandle, attackerSerial));
 			}
 			else {
 				// an alert only draws and sounds; the step does not wait for it
-				link.send(RenderEvent.FRAME_COMMAND, () -> unitAttackedFromFrame(clock, unitHandle, attackerHandle));
+				link.send(RenderEvent.FRAME_COMMAND,
+						() -> unitAttackedFromFrame(clock, unitHandle, unitSerial, attackerHandle, attackerSerial));
 			}
 			return;
 		}
@@ -657,22 +661,26 @@ final class MeleeUIMinimapPanel {
 				&& simulation.getPlayer(localPlayerIndex).hasAlliance(owner, CAllianceType.PASSIVE))) {
 			return;
 		}
-		if (unit.isBuilding() && (unit.getAbilityByRawcode(CUnitData.ALARM_ABILITY_ID) == null)) {
+		if (unit.isBuilding() && !unit.isAlarmActive()) {
 			return;
 		}
 		raiseAttackAlert(owner, ownerPlayer.getName(), own, unit.isBuilding(), unit.getX(), unit.getY(),
 				simulation.getGameTurnTick());
 	}
 
-	private void unitAttackedFromFrame(final PresentationClock clock, final int unitHandle,
-			final int attackerHandle) {
+	private static long unitKey(final int handle, final int serial) {
+		return ((long) handle << 32) | (serial & 0xFFFFFFFFL);
+	}
+
+	private void unitAttackedFromFrame(final PresentationClock clock, final int unitHandle, final int unitSerial,
+			final int attackerHandle, final int attackerSerial) {
 		final UiFrameState players = presentedPlayers();
 		// The frame after the one on screen is the closest to the moment of the event; a unit made since has a row
 		// only there.
 		final SimFrame after = clock.frameAfter();
 		final SimFrame before = clock.frameBefore();
-		final SimFrame frame = (after != null) && (after.units.indexOf(unitHandle) >= 0) ? after : before;
-		final int row = frame == null ? -1 : frame.units.indexOf(unitHandle);
+		final SimFrame frame = (after != null) && (after.units.indexOf(unitHandle, unitSerial) >= 0) ? after : before;
+		final int row = frame == null ? -1 : frame.units.indexOf(unitHandle, unitSerial);
 		if ((row < 0) || (players == null)) {
 			return;
 		}
@@ -680,11 +688,11 @@ final class MeleeUIMinimapPanel {
 		final int localPlayerIndex = this.ui.war3MapViewer.getLocalPlayerIndex();
 		final int owner = units.owner[row];
 		// An attacker the frames no longer have (it died or left in the meantime) cannot be told from an enemy.
-		int attackerRow = units.indexOf(attackerHandle);
+		int attackerRow = units.indexOf(attackerHandle, attackerSerial);
 		int attackerOwner = attackerRow < 0 ? -1 : units.owner[attackerRow];
 		if (attackerRow < 0) {
 			final SimFrame other = frame == after ? before : after;
-			attackerRow = other == null ? -1 : other.units.indexOf(attackerHandle);
+			attackerRow = other == null ? -1 : other.units.indexOf(attackerHandle, attackerSerial);
 			attackerOwner = attackerRow < 0 ? -1 : other.units.owner[attackerRow];
 		}
 		if ((attackerOwner >= 0) && ((attackerOwner == owner)
@@ -758,17 +766,9 @@ final class MeleeUIMinimapPanel {
 	}
 
 	private void readAttackNotifySettings() {
-		final Element misc = this.ui.war3MapViewer.miscData.get("Misc");
-		this.attackNotifyDelay = 30;
-		this.attackNotifyRange = 1250;
-		if (misc != null) {
-			if (misc.hasField("AttackNotifyDelay")) {
-				this.attackNotifyDelay = misc.getFieldFloatValue("AttackNotifyDelay");
-			}
-			if (misc.hasField("AttackNotifyRange")) {
-				this.attackNotifyRange = misc.getFieldFloatValue("AttackNotifyRange");
-			}
-		}
+		final CGameplayConstants constants = this.ui.war3MapViewer.simulation.getGameplayConstants();
+		this.attackNotifyDelay = constants.getAttackNotifyDelay();
+		this.attackNotifyRange = constants.getAttackNotifyRange();
 	}
 
 	private int[] pingColor() {

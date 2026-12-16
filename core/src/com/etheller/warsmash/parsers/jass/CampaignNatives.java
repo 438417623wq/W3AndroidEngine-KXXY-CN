@@ -38,6 +38,11 @@ import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.unit.CUnitTypeJass;
+import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CTargetType;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CWeaponType;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.CUnitAttack;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.data.CUnitData;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.data.CUnitRace;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CRace;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CRaceManager;
@@ -635,7 +640,12 @@ final class CampaignNatives {
 		});
 		soundSetter("SetSoundChannel", arguments -> {
 			final int channel = integer(arguments, 1);
-			return sound -> sound.setChannel(channel);
+			// Only the sixteen channels the game has are taken; any other number leaves the sound as it was.
+			return sound -> {
+				if (channel < 16) {
+					sound.setChannel(channel);
+				}
+			};
 		});
 		soundSetter("SetSoundPosition", arguments -> {
 			final float x = real(arguments, 1), y = real(arguments, 2), z = real(arguments, 3);
@@ -842,8 +852,8 @@ final class CampaignNatives {
 					final String mdx = War3MapViewer.mdx(file);
 					if (this.viewer.dataSource.has(mdx) || this.viewer.dataSource.has(War3MapViewer.mdl(mdx))) {
 						final com.etheller.warsmash.viewer5.handlers.mdx.MdxModel model = this.viewer.loadModelMdx(file);
-						if ((model != null) && !model.getCameras().isEmpty()) {
-							camera().setCinematicCamera(model.getCameras().get(0), model);
+						if ((model != null) && (model.getPrimaryCamera() != null)) {
+							camera().setCinematicCamera(model.getPrimaryCamera(), model);
 						}
 					}
 				}, 60f);
@@ -1407,8 +1417,9 @@ final class CampaignNatives {
 			return BooleanJassValue.of((unitType != null) && (whichType != null) && isOfType(unitType, whichType));
 		});
 		add("IsHeroUnitId", (arguments, globalScope, triggerScope) -> {
-			final CUnitType unitType = this.simulation.getUnitData().getUnitType(new War3ID(integer(arguments, 0)));
-			return BooleanJassValue.of((unitType != null) && unitType.isHero());
+			// A hero is told by the capital first letter of its id alone, whether or not a type has that id.
+			final int firstByte = integer(arguments, 0) >>> 24;
+			return BooleanJassValue.of((firstByte >= 'A') && (firstByte <= 'Z'));
 		});
 		add("GetHeroProperName", (arguments, globalScope, triggerScope) -> {
 			final CUnit unit = object(arguments, 0);
@@ -1450,7 +1461,7 @@ final class CampaignNatives {
 		});
 		add("UnitStripHeroLevel", (arguments, globalScope, triggerScope) -> {
 			final CUnit unit = object(arguments, 0);
-			final CAbilityHero hero = unit == null ? null : unit.getHeroData();
+			final CAbilityHero hero = HeroNatives.scriptHeroData(unit);
 			final int levels = integer(arguments, 1);
 			if ((hero == null) || (levels <= 0)) {
 				return BooleanJassValue.FALSE;
@@ -1460,7 +1471,7 @@ final class CampaignNatives {
 		add("ReviveHeroLoc", (arguments, globalScope, triggerScope) -> {
 			final CUnit unit = object(arguments, 0);
 			final AbilityPointTarget location = object(arguments, 1);
-			if ((unit == null) || (location == null) || (unit.getHeroData() == null) || !unit.isDead()) {
+			if ((unit == null) || (location == null) || (HeroNatives.scriptHeroData(unit) == null) || !unit.isDead()) {
 				return BooleanJassValue.FALSE;
 			}
 			unit.reviveHeroAtPoint(this.simulation, location.x, location.y, bool(arguments, 2));
@@ -1477,8 +1488,20 @@ final class CampaignNatives {
 			final CUnit unit = object(arguments, 0);
 			return BooleanJassValue.of((unit != null) && unit.isNaturallyAsleep());
 		});
-		add("UnitIgnoreAlarm", (arguments, globalScope, triggerScope) -> BooleanJassValue.FALSE);
-		add("UnitIgnoreAlarmToggled", (arguments, globalScope, triggerScope) -> BooleanJassValue.FALSE);
+		add("UnitIgnoreAlarm", (arguments, globalScope, triggerScope) -> {
+			// The flag lives with the alarm ability: a unit that has none (or lost it) cannot take it.
+			final CUnit unit = object(arguments, 0);
+			if ((unit == null) || (unit.getAbilityByRawcode(CUnitData.ALARM_ABILITY_ID) == null)) {
+				return BooleanJassValue.FALSE;
+			}
+			unit.setAlarmIgnored(bool(arguments, 1));
+			return BooleanJassValue.TRUE;
+		});
+		add("UnitIgnoreAlarmToggled", (arguments, globalScope, triggerScope) -> {
+			final CUnit unit = object(arguments, 0);
+			return BooleanJassValue.of((unit != null) && unit.isAlarmIgnored()
+					&& (unit.getAbilityByRawcode(CUnitData.ALARM_ABILITY_ID) != null));
+		});
 		add("UnitSuspendDecay", (arguments, globalScope, triggerScope) -> {
 			final CUnit unit = object(arguments, 0);
 			if (unit != null) {
@@ -1690,6 +1713,38 @@ final class CampaignNatives {
 			return unitType.isHero();
 		case STRUCTURE:
 			return unitType.isBuilding();
+		case FLYING:
+			return unitType.getMovementType() == PathingGrid.MovementType.FLY;
+		case GROUND:
+			// No unit type of the game reads as ground by its id, whatever it walks on.
+			return false;
+		case ATTACKS_FLYING:
+			return enabledAttacksTarget(unitType, CTargetType.AIR);
+		case ATTACKS_GROUND:
+			return enabledAttacksTarget(unitType, CTargetType.GROUND);
+		case MELEE_ATTACKER:
+		case RANGED_ATTACKER:
+			boolean hasAttacks = false;
+			boolean hasRanged = false;
+			final List<CUnitAttack> attacks = unitType.getAttacks();
+			for (int i = 0; i < attacks.size(); i++) {
+				if ((unitType.getAttacksEnabled() & (1 << i)) != 0) {
+					hasAttacks = true;
+					hasRanged |= attacks.get(i).getWeaponType() != CWeaponType.NORMAL;
+				}
+			}
+			return (whichType == CUnitTypeJass.RANGED_ATTACKER) ? hasRanged : (hasAttacks && !hasRanged);
+		case DEAD:
+		case STUNNED:
+		case PLAGUED:
+		case SNARED:
+		case POISONED:
+		case POLYMORPHED:
+		case SLEEPING:
+		case RESISTANT:
+		case ETHEREAL:
+		case MAGIC_IMMUNE:
+			return false;
 		default:
 			for (final CUnitClassification classification : unitType.getClassifications()) {
 				if (classification.name().equals(whichType.name())) {
@@ -1698,6 +1753,17 @@ final class CampaignNatives {
 			}
 			return false;
 		}
+	}
+
+	private static boolean enabledAttacksTarget(final CUnitType unitType, final CTargetType target) {
+		final List<CUnitAttack> attacks = unitType.getAttacks();
+		for (int i = 0; i < attacks.size(); i++) {
+			if (((unitType.getAttacksEnabled() & (1 << i)) != 0)
+					&& attacks.get(i).getTargetsAllowed().contains(target)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static CAbility abilityOf(final CUnit unit, final int rawcode) {

@@ -11,6 +11,11 @@ public interface W3xSceneLightManager {
 
 	public int getTerrainLightCount();
 
+	/** The environment map this scene's HD materials use in place of the one their model names; null keeps the model's. */
+	public default com.badlogic.gdx.graphics.Texture getEnvironmentMap() {
+		return null;
+	}
+
 	/** The share of the environment map light the HD materials get in this scene. */
 	public default float getHdIblScale() {
 		return 1f;

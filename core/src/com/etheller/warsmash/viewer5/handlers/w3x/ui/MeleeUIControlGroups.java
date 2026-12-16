@@ -64,7 +64,8 @@ final class MeleeUIControlGroups {
 	private static final long HERO_ALERT_MINIMAP_SHOWN = 300;
 	// The red button keeps its red channel and a quarter of the others.
 	private static final float HERO_ALERT_TINT = 0.25f;
-	private final Map<Integer, Long> heroAlertStarts = new HashMap<>();
+	/** When the alert of a hero began, by its handle and serial: a handle is given again to a later unit. */
+	private final Map<Long, Long> heroAlertStarts = new HashMap<>();
 	private final HeroBarIcon[] heroBarIcons = new HeroBarIcon[HERO_BAR_SIZE];
 	/** The unit of each hero bar slot, 0 for a slot kept but empty. */
 	private final int[] heroBarHandles = new int[HERO_BAR_SIZE];
@@ -394,17 +395,21 @@ final class MeleeUIControlGroups {
 						&& !owner.hasAlliance(localPlayerIndex, CAllianceType.SHARED_CONTROL))) {
 			return;
 		}
-		final int handleId = unit.getHandleId();
+		final long hero = heroKey(unit.getHandleId(), unit.getCreationSerial());
 		this.ui.afterSimulation(() -> {
 			final long now = TimeUtils.millis();
-			final Long start = this.heroAlertStarts.get(handleId);
+			final Long start = this.heroAlertStarts.get(hero);
 			if ((start == null) || ((now - start) >= HERO_ALERT_MILLIS)) {
-				this.heroAlertStarts.put(handleId, now);
+				this.heroAlertStarts.put(hero, now);
 			}
 		});
 	}
 
-	private long heroAlertTime(final int hero, final long now) {
+	static long heroKey(final int handle, final int serial) {
+		return ((long) handle << 32) | (serial & 0xFFFFFFFFL);
+	}
+
+	private long heroAlertTime(final long hero, final long now) {
 		final Long start = this.heroAlertStarts.get(hero);
 		if (start == null) {
 			return -1;
@@ -418,22 +423,23 @@ final class MeleeUIControlGroups {
 	}
 
 	/** Whether the hero is dead in the frame; a hero the frame does not list counts as not dead. */
-	private boolean isHeroDead(final int hero) {
+	private boolean isHeroDead(final long hero) {
 		final UiFrameState state = this.ui.commands.frameState(false);
 		for (int i = 0; i < state.heroCount; i++) {
-			if (state.heroes[i] == hero) {
-				return state.heroDetails[i].dead;
+			final UnitDetailsModel details = state.heroDetails[i];
+			if ((state.heroes[i] != 0) && (heroKey(state.heroes[i], details.unitSerial) == hero)) {
+				return details.dead;
 			}
 		}
 		return false;
 	}
 
 	boolean isHeroAlertMinimapShown(final CUnit hero) {
-		final long elapsed = heroAlertTime(hero.getHandleId(), TimeUtils.millis());
+		final long elapsed = heroAlertTime(heroKey(hero.getHandleId(), hero.getCreationSerial()), TimeUtils.millis());
 		return (elapsed >= 0) && ((elapsed % HERO_ALERT_MINIMAP_PERIOD) < HERO_ALERT_MINIMAP_SHOWN);
 	}
 
-	private boolean isHeroAlertButtonShown(final int hero, final long now) {
+	private boolean isHeroAlertButtonShown(final long hero, final long now) {
 		final long elapsed = heroAlertTime(hero, now);
 		if (elapsed < 0) {
 			return false;
@@ -465,7 +471,7 @@ final class MeleeUIControlGroups {
 				final UnitDetailsModel hero = state.heroDetails[i];
 				icon.setTexture(hero.iconPath == null ? null
 						: hero.dead ? this.ui.commands.iconDisabled(hero.iconPath) : this.ui.commands.icon(hero.iconPath));
-				if (isHeroAlertButtonShown(hero.unitHandle, now)) {
+				if (isHeroAlertButtonShown(heroKey(hero.unitHandle, hero.unitSerial), now)) {
 					icon.setIconColor(1f, HERO_ALERT_TINT, HERO_ALERT_TINT, 1f);
 				}
 				else {

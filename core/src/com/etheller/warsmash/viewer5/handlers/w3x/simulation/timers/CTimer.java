@@ -1,9 +1,12 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers;
 
+import java.util.Set;
+
 import com.etheller.warsmash.util.WarsmashConstants;
+import com.etheller.warsmash.viewer5.handlers.w3x.save.SavedAddedFields;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 
-public abstract class CTimer {
+public abstract class CTimer implements SavedAddedFields {
 	private static final float MIN_SAME_TICK_TIMEOUT = 0.001f;
 	/**
 	 * A length read from data or a script as a decimal number of seconds is a float a little under it (0.65 is
@@ -15,8 +18,19 @@ public abstract class CTimer {
 	private static final int EXACT_LENGTH_MAX_DECIMALS = 6;
 	/** Half of a float's relative precision: a decimal this close to a float is the one it was written as. */
 	private static final double FLOAT_HALF_RELATIVE_PRECISION = 0x1p-24;
+	/** The shortest wait a game-time timer has: one started with 0 s still comes after the time it was started at. */
+	private static final float MIN_EXACT_LENGTH = 1e-4f;
+	/**
+	 * Game-time expiries are float seconds counted from the start of a 300 s span, so they keep their precision in a
+	 * long game; one past the span's end is carried into the next span without loss.
+	 */
+	private static final double TIME_SPAN = 300;
+	/** A script timer longer than this waits in whole parts of it, then the rest. */
+	private static final float SCRIPT_TIMER_PART = 120f;
 
 	private int engineFireTick;
+	private double dueTime;
+	private long sequence;
 	private double scheduleTime;
 	private float timeoutTime;
 	private float segmentTime;
@@ -28,6 +42,12 @@ public abstract class CTimer {
 	private int resumedFiresLeft;
 	private int generation;
 	private byte queueState;
+	/** Kept by {@link CTimerQueue}: the timer's place in it and the key it was queued with. */
+	int queueIndex;
+	int queuedTick;
+	double queuedTime;
+	long queuedSequence;
+	long queuedOrder;
 
 	/** Where the simulation keeps this timer: {@link CSimulation#TIMER_NOT_QUEUED} and its siblings; set only by it. */
 	public byte getQueueState() {
@@ -46,12 +66,13 @@ public abstract class CTimer {
 		this.timeoutTime = timeoutTime;
 		this.segmentTime = timeoutTime;
 		if (isExactTiming()) {
-			this.engineFireTick = (int) Math.ceil(((this.scheduleTime + timeoutTime)
-					/ WarsmashConstants.SIMULATION_STEP_TIME) - 1e-3);
+			this.dueTime = dueAfter(this.scheduleTime, timeoutTime);
+			this.engineFireTick = fireTickOf(this.dueTime);
 		}
 		else {
 			this.engineFireTick = (int) Math.round(this.scheduleTime / WarsmashConstants.SIMULATION_STEP_TIME)
 					+ wholeSteps(timeoutTime);
+			this.dueTime = this.engineFireTick * (double) WarsmashConstants.SIMULATION_STEP_TIME;
 		}
 	}
 
@@ -95,8 +116,19 @@ public abstract class CTimer {
 		return false;
 	}
 
+	/** A script timer: a long wait is counted in parts of {@link #SCRIPT_TIMER_PART}, which round on their own. */
+	protected boolean waitsInParts() {
+		return false;
+	}
+
+	/** A game-time timer started inside another one's callback that is due by the end of the step fires in it. */
 	public boolean canFireInCurrentTick() {
-		return isExactTiming() && (this.segmentTime >= MIN_SAME_TICK_TIMEOUT);
+		return isExactTiming();
+	}
+
+	/** Start order: the earlier started of two timers due at the same time fires first; a periodic one keeps its own. */
+	public long getSequence() {
+		return this.sequence;
 	}
 
 	private static double now(final CSimulation simulation) {
@@ -114,12 +146,9 @@ public abstract class CTimer {
 		return now(simulation);
 	}
 
-	/** Time this timer is ordered by among those of its step. */
-	public double getQueueTime() {
-		if (isExactTiming()) {
-			return this.scheduleTime + this.segmentTime;
-		}
-		return this.engineFireTick * (double) WarsmashConstants.SIMULATION_STEP_TIME;
+	/** Time this timer is ordered by among those of its step: its exact expiry, or its step's end for a step timer. */
+	public final double getQueueTime() {
+		return this.dueTime;
 	}
 
 	/** One-shot expiry at the given game time, which may lie inside a step. */
@@ -127,21 +156,29 @@ public abstract class CTimer {
 		this.repeats = false;
 		this.resumedFiresLeft = 0;
 		final double now = now(simulation);
-		schedule(simulation, now, (float) Math.max(0, time - now));
+		this.sequence = simulation.nextTimerSequence();
+		scheduleUntil(simulation, now, (float) Math.max(0, time - now), Math.max(now, time));
 	}
 
 	public void start(final CSimulation simulation) {
 		this.resumedFiresLeft = 0;
+		this.sequence = simulation.nextTimerSequence();
 		schedule(simulation, now(simulation), this.timeoutTime);
 	}
 
 	public void startRepeatingTimerWithDelay(final CSimulation simulation, final float delay) {
 		this.repeats = true;
 		this.resumedFiresLeft = 0;
+		this.sequence = simulation.nextTimerSequence();
 		schedule(simulation, now(simulation), delay);
 	}
 
 	private void schedule(final CSimulation simulation, final double startTime, final float length) {
+		scheduleUntil(simulation, startTime, length, isExactTiming() ? dueAfter(startTime, length) : 0);
+	}
+
+	private void scheduleUntil(final CSimulation simulation, final double startTime, final float length,
+			final double due) {
 		this.generation++;
 		this.running = true;
 		this.paused = false;
@@ -149,13 +186,57 @@ public abstract class CTimer {
 		this.segmentTime = length;
 		final int currentTick = simulation.getGameTurnTick();
 		if (isExactTiming()) {
-			this.engineFireTick = Math.max(currentTick,
-					(int) Math.ceil(((startTime + length) / WarsmashConstants.SIMULATION_STEP_TIME) - 1e-3));
+			this.dueTime = due;
+			this.engineFireTick = Math.max(currentTick, fireTickOf(due));
 		}
 		else {
 			this.engineFireTick = currentTick + wholeSteps(length);
+			this.dueTime = this.engineFireTick * (double) WarsmashConstants.SIMULATION_STEP_TIME;
 		}
 		simulation.registerTimer(this);
+	}
+
+	private static int fireTickOf(final double time) {
+		return (int) Math.ceil((time / WarsmashConstants.SIMULATION_STEP_TIME) - 1e-3);
+	}
+
+	/**
+	 * The game time a wait of the given length started at the given time ends at, as the original game counts it:
+	 * float seconds within the current span, each addition rounded toward zero, never less than a tenth of a
+	 * millisecond.
+	 */
+	private double dueAfter(final double startTime, final float length) {
+		float remaining = Math.max(length, MIN_EXACT_LENGTH);
+		double time = startTime;
+		if (waitsInParts() && (remaining >= SCRIPT_TIMER_PART)) {
+			final int parts = ((int) remaining) / (int) SCRIPT_TIMER_PART;
+			remaining = Math.max(remaining % SCRIPT_TIMER_PART, MIN_EXACT_LENGTH);
+			for (int i = 0; i < parts; i++) {
+				time = timeAfter(time, SCRIPT_TIMER_PART);
+			}
+		}
+		return timeAfter(time, remaining);
+	}
+
+	/** A game time plus a float length, counted within the 300 s span the time is in (its end belongs to it). */
+	public static double timeAfter(final double time, final float length) {
+		final double spanStart = time > TIME_SPAN ? (Math.ceil(time / TIME_SPAN) - 1) * TIME_SPAN : 0;
+		final double inSpan = time - spanStart;
+		float start = (float) inSpan;
+		if (start > inSpan) {
+			start = Math.nextDown(start);
+		}
+		return spanStart + addTowardZero(start, length);
+	}
+
+	/**
+	 * Float addition of two lengths or times (not negative) that drops the bits that do not fit instead of rounding
+	 * them. Their exact sum fits a double, so it is the double sum rounded down to a float.
+	 */
+	static float addTowardZero(final float a, final float b) {
+		final double sum = (double) a + (double) b;
+		final float rounded = (float) sum;
+		return rounded > sum ? Math.nextDown(rounded) : rounded;
 	}
 
 	/** Whole simulation steps in a length of seconds, the part of a step left over dropped. */
@@ -219,6 +300,7 @@ public abstract class CTimer {
 		// 1.29: a resumed periodic timer fires after what was left, once more after a full period, then stops and
 		// reads as paused again.
 		this.resumedFiresLeft = this.repeats ? 2 : 1;
+		this.sequence = simulation.nextTimerSequence();
 		schedule(simulation, now(simulation), this.pausedRemaining);
 	}
 
@@ -241,6 +323,14 @@ public abstract class CTimer {
 		this.repeats = repeats;
 	}
 
+	@Override
+	public void initAddedFields(final Set<String> fieldNames) {
+		// A timer of an earlier save is due at the step it was queued for.
+		if (fieldNames.contains("dueTime")) {
+			this.dueTime = this.engineFireTick * (double) WarsmashConstants.SIMULATION_STEP_TIME;
+		}
+	}
+
 	public int getEngineFireTick() {
 		return this.engineFireTick;
 	}
@@ -256,7 +346,7 @@ public abstract class CTimer {
 		// while firing (we might recycle this timer object)
 		final boolean repeats = this.repeats;
 		final int generation = this.generation;
-		final double firedAt = this.scheduleTime + this.segmentTime;
+		final double firedAt = isExactTiming() ? this.dueTime : this.scheduleTime + this.segmentTime;
 		final double outerTime = simulation.getTimerFiringExactTime();
 		if (isExactTiming()) {
 			// A timer that could not fire in the step of its expiry (a 0 s one) fires at the start of a later step,
@@ -282,6 +372,7 @@ public abstract class CTimer {
 			}
 		}
 		if (repeats) {
+			// The next period counts from this expiry and keeps the timer's place among timers due at the same time.
 			if (isExactTiming() && (this.timeoutTime >= MIN_SAME_TICK_TIMEOUT)) {
 				schedule(simulation, firedAt, this.timeoutTime);
 			}

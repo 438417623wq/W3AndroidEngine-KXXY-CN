@@ -218,7 +218,7 @@ final class CUnitUpdate {
 							game.getWorldCollision().addUnit(self);
 						}
 					}
-				} else if (game.getGameTurnTick() > (self.death.deathTurnTick
+				} else if (!self.death.lastingCorpse && game.getGameTurnTick() > (self.death.deathTurnTick
 						+ CTimer.wholeSteps(decayTime(self, game, self.getEndingDecayTime(game))))) {
 					if (self.unitType.isHero()) {
 						if (!self.getHeroData().isAwaitingRevive()) {

@@ -323,6 +323,10 @@ final class Gui {
 	void dispose() {
 		this.batch.dispose();
 		this.white.dispose();
+		if (this.disc != null) {
+			this.disc.dispose();
+			this.ring.dispose();
+		}
 		if (this.glow != null) {
 			this.glow.dispose();
 		}
@@ -1129,15 +1133,59 @@ final class Gui {
 		return (state & CLICK) != 0;
 	}
 
+	/** A check box that cannot be changed: drawn dimmed, takes no clicks. */
+	void checkOff(final float x, final float y, final float s, final boolean on) {
+		image(SkinArt.CHECKBOX, x, y, s, s, 0.4f);
+		if (on) {
+			image(SkinArt.CHECKBOX_CHECK, x, y, s, s, 0.4f);
+		}
+	}
+
+	private Texture disc;
+	private Texture ring;
+
+	/** A filled circle, or the ring of one, in the square at x, y of side s. */
+	void circle(final boolean outline, final float x, final float y, final float s, final int argb) {
+		if (this.disc == null) {
+			this.disc = circleTexture(false);
+			this.ring = circleTexture(true);
+		}
+		setColor(argb, 1);
+		this.batch.draw(outline ? this.ring : this.disc, x, y, s, s);
+		this.batch.setColor(Color.WHITE);
+	}
+
+	/** A white anti-aliased disc, or a ring a sixteenth of the diameter wide, for a colour to tint. */
+	private static Texture circleTexture(final boolean outline) {
+		final int size = 128;
+		final float r = size / 2f;
+		final Pixmap pixmap = new Pixmap(size, size, Pixmap.Format.RGBA8888);
+		for (int py = 0; py < size; py++) {
+			for (int px = 0; px < size; px++) {
+				final float d = (float) Math.hypot((px + 0.5f) - r, (py + 0.5f) - r);
+				float a = Math.max(0, Math.min(1, r - d + 0.5f));
+				if (outline) {
+					a *= Math.max(0, Math.min(1, d - (r - (size / 16f)) + 0.5f));
+				}
+				pixmap.setColor(1, 1, 1, a);
+				pixmap.drawPixel(px, py);
+			}
+		}
+		final Texture texture = new Texture(pixmap);
+		texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+		pixmap.dispose();
+		return texture;
+	}
+
 	/** A radio button; true when clicked. */
 	boolean radio(final Object id, final float x, final float y, final float s, final boolean on, final float hitW) {
 		final int state = hit(id, x, y, hitW, s);
 		if (this.art.reforged) {
 			final float r = s / 2;
-			fill(x + (s * 0.1f), y + (s * 0.1f), s * 0.8f, s * 0.8f, 0x99000000);
-			outline(x + (s * 0.05f), y + (s * 0.05f), s * 0.9f, s * 0.9f, s * 0.05f, this.palette.line);
+			circle(false, x, y, s, 0x99000000);
+			circle(true, x, y, s, this.palette.line);
 			if (on) {
-				fill((x + r) - (r * 0.45f), (y + r) - (r * 0.45f), r * 0.9f, r * 0.9f, this.palette.gold);
+				circle(false, (x + r) - (r * 0.56f), (y + r) - (r * 0.56f), r * 1.12f, this.palette.gold);
 			}
 		}
 		else {
@@ -1152,8 +1200,6 @@ final class Gui {
 	/** A slider over 0..100; gives the value, changed while it is dragged. */
 	int slider(final Object id, final float x, final float y, final float w, final float control, final int value) {
 		final int state = hit(id, x, y, w, control);
-		final float grooveH = control * 0.5f;
-		final float grooveY = y + ((control - grooveH) / 2);
 		if (((state & HELD) != 0) && this.justPressed) {
 			this.dragged = id;
 		}
@@ -1166,7 +1212,20 @@ final class Gui {
 			next = Math.max(0, Math.min(100, value + (step * 5)));
 			this.keyStepped = id;
 		}
-		final float v = next / 100f;
+		drawSlider(x, y, w, control, next);
+		return next;
+	}
+
+	/** A slider that cannot be changed: drawn dimmed, takes no input. */
+	void sliderOff(final float x, final float y, final float w, final float control, final int value) {
+		drawSlider(x, y, w, control, value);
+		fill(x, y, w, control, 0x88000000);
+	}
+
+	private void drawSlider(final float x, final float y, final float w, final float control, final int value) {
+		final float grooveH = control * 0.5f;
+		final float grooveY = y + ((control - grooveH) / 2);
+		final float v = value / 100f;
 		if (this.art.reforged) {
 			fill(x, grooveY, w, grooveH, 0xFF0A0908);
 			outline(x, grooveY, w, grooveH, 2, 0xFF3A3631);
@@ -1183,7 +1242,6 @@ final class Gui {
 			final float knobW = control * 0.55f;
 			image(SkinArt.KNOB, x + ((w - knobW) * v), y + ((control - knobW) / 2), knobW, knobW);
 		}
-		return next;
 	}
 
 	/** The slider being dragged was let go this frame. */

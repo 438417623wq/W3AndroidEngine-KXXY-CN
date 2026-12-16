@@ -32,6 +32,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimThreadGuard;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.WorldPeerData;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CDestructable;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CDoodadTable;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.build.AbstractCAbilityBuild;
 
 /**
  * Creates the doodads and destructables of a map, and works out their pathing.
@@ -246,11 +247,7 @@ final class MapViewerDoodads {
 	}
 
 	static float snapRunTimeDestructableCoordinate(final float coordinate, final int pathingCells) {
-		float snapped = ((int) (coordinate / 64f)) * 64f;
-		if (((pathingCells / 2) % 2) == 1) {
-			snapped += coordinate < 0 ? -32f : 32f;
-		}
-		return snapped;
+		return AbstractCAbilityBuild.roundToBuildGrid(coordinate, pathingCells);
 	}
 
 	static RenderDestructable createNewDestructable(final War3MapViewer viewer, final War3ID doodadId, final GameObject row,

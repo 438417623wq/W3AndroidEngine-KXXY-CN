@@ -7,8 +7,10 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -74,6 +76,8 @@ public abstract class ModelViewer {
 	/** Frame numbers at the budget checks with their times, the oldest first, to tell how long ago a frame was. */
 	private final ArrayDeque<long[]> budgetCheckFrames = new ArrayDeque<>();
 	private int evictedTextures;
+	/** The textures read again on the app's return that are not back yet. */
+	private final List<RawOpenGLTextureResource> restoring = new ArrayList<>();
 	private int evictedModels;
 	private boolean deferTextureLoads;
 	private boolean deferModelTextures;
@@ -85,6 +89,8 @@ public abstract class ModelViewer {
 	private int lazyModels;
 	private final ArrayDeque<Model<?>> pendingModels = new ArrayDeque<>();
 	private final ModelPrepareBudget prepareBudget = new ModelPrepareBudget();
+	/** The keys of the models {@link #evictModel} let go: their files were read and built before. */
+	private final Set<String> evictedModelKeys = new HashSet<>();
 	private final TextureLoadQueue deferredTextureLoads = new TextureLoadQueue(TextureWorkers.EXECUTOR,
 			TextureWorkers.THREADS, TextureWorkers.READY_BYTES);
 
@@ -287,10 +293,11 @@ public abstract class ModelViewer {
 			return;
 		}
 		final List<Model<?>> loadedNow = new ArrayList<>();
+		final long now = System.nanoTime();
 		for (int pass = 0; pass < 2; pass++) {
 			final boolean urgentPass = pass == 0;
 			for (final Model<?> model : this.pendingModels) {
-				if ((model.lazySource != null) && (model.isUrgent() == urgentPass)) {
+				if ((model.lazySource != null) && (model.isUrgent() == urgentPass) && !model.waitsToLoadAgain(now)) {
 					if (!mayStartPreparation()) {
 						pass = 2;
 						break;
@@ -348,8 +355,20 @@ public abstract class ModelViewer {
 		}
 		model.lazySource = null;
 		this.lazyModels--;
+		final InputStream stream;
 		try {
-			final InputStream stream = openForHelper(source);
+			stream = openForHelper(source);
+		}
+		catch (final IOException e) {
+			if (!model.loadedBefore) {
+				throw new IllegalStateException("Unable to load data: " + source, e);
+			}
+			// read and built before: the model is complete as not loaded, and its completion reads it again later
+			Log.error(e);
+			model.loaded = true;
+			return false;
+		}
+		try {
 			if ((stream != null) && model.prepareLater(stream, ModelWorkers.EXECUTOR)) {
 				return true;
 			}
@@ -370,6 +389,10 @@ public abstract class ModelViewer {
 
 	/** Builds a pending model until the time is up, and completes it when it is built. */
 	private void buildPending(final Model<?> model, final long endNanos) {
+		if (model.waitsToLoadAgain(System.nanoTime())) {
+			// its instances wait for the next reading, which a model asked for every frame would otherwise repeat
+			return;
+		}
 		boolean done = true;
 		boolean returned = false;
 		boolean progressed = false;
@@ -454,6 +477,10 @@ public abstract class ModelViewer {
 	}
 
 	private void completeModel(final Model<?> model) {
+		if (model.loadsAgainAfterFailure()) {
+			loadAgainLater(model);
+			return;
+		}
 		this.pendingModels.remove(model);
 		final long fileBytes = model.getPreparedFileBytes();
 		if (fileBytes > 0) {
@@ -471,6 +498,25 @@ public abstract class ModelViewer {
 		if (PerfStats.ENABLED) {
 			PerfStats.loaded(model.fetchUrl, nanos);
 		}
+	}
+
+	/**
+	 * A model read and built before whose file could not be read again now (a phone's heap that ran out while the
+	 * helper parsed it, a read of the storage that failed): it stays pending with its waiting instances, which show it
+	 * once it is built, and its file is read again after a while, longer after each failed reading. Made empty in its
+	 * place, the units of its type would stay unseen to the end of the game.
+	 */
+	private void loadAgainLater(final Model<?> model) {
+		final long fileBytes = model.getPreparedFileBytes();
+		if (fileBytes > 0) {
+			this.prepareBudget.read(fileBytes);
+		}
+		if (this.building == model) {
+			this.building = null;
+		}
+		model.waitToLoadAgain(System.nanoTime());
+		this.lazyModels++;
+		Log.warn("Model could not be read again, reading it later: " + model.fetchUrl);
 	}
 
 	/** The thread that reads and parses the model files of {@link #setDeferModelLoads}. */
@@ -597,15 +643,23 @@ public abstract class ModelViewer {
 	 */
 	public int restoreTexturesUsedWithin(final int frames, final long budgetNanos) {
 		final int usedSince = this.frame - frames;
+		// the ones still on their way from an earlier return are wanted as well, though nothing drew them since
+		final Set<RawOpenGLTextureResource> earlier = Collections.newSetFromMap(new IdentityHashMap<>());
+		earlier.addAll(this.restoring);
+		this.restoring.clear();
 		final List<RawOpenGLTextureResource> wanted = new ArrayList<>();
 		for (final Resource resource : new ArrayList<>(this.resources)) {
 			if (resource instanceof RawOpenGLTextureResource) {
 				final RawOpenGLTextureResource texture = (RawOpenGLTextureResource) resource;
-				if (texture.isEvicted() && (texture.getLastUsedFrame() >= usedSince)) {
+				if (texture.isEvicted() && ((texture.getLastUsedFrame() >= usedSince) || earlier.contains(texture))) {
 					wanted.add(texture);
+				}
+				else if (earlier.contains(texture) && !texture.isBack()) {
+					this.restoring.add(texture);
 				}
 			}
 		}
+		this.restoring.addAll(wanted);
 		// The ones drawn last are on the screen: they are read before the first frame, as far as the budget goes, and
 		// the rest on helper threads while their small stand-ins are drawn.
 		wanted.sort((a, b) -> Integer.compare(b.getLastUsedFrame(), a.getLastUsedFrame()));
@@ -614,6 +668,20 @@ public abstract class ModelViewer {
 			texture.restore(System.nanoTime() >= deadline);
 		}
 		return wanted.size();
+	}
+
+	/**
+	 * Whether a texture {@link #restoreTexturesUsedWithin} read again is not back yet: drawn now, what uses it would show
+	 * nothing or its blurred stand-in. Their uploads are done by {@link #finishReadyDeferredTexture()}.
+	 */
+	public boolean isRestoringTextures() {
+		this.restoring.removeIf(RawOpenGLTextureResource::isBack);
+		return !this.restoring.isEmpty();
+	}
+
+	/** How many textures read again on the app's return are not back yet. */
+	public int restoringTextureCount() {
+		return this.restoring.size();
 	}
 
 	public boolean hasTextureBudget() {
@@ -718,6 +786,7 @@ public abstract class ModelViewer {
 		}
 		this.resources.clear();
 		this.fetchCache.clear();
+		this.evictedModelKeys.clear();
 		this.missingSources.clear();
 		for (final Scene scene : this.scenes) {
 			scene.dispose();
@@ -873,9 +942,11 @@ public abstract class ModelViewer {
 
 				this.resources.add(resource);
 
-				this.fetchCache.put(cacheKey(finalSrc), resource);
+				final String key = cacheKey(finalSrc);
+				this.fetchCache.put(key, resource);
 				if (resource instanceof Model) {
 					((Model<?>) resource).requested();
+					((Model<?>) resource).loadedBefore = this.evictedModelKeys.contains(key);
 				}
 
 				// TODO this is a synchronous hack, skipped some Ghostwolf code
@@ -895,9 +966,20 @@ public abstract class ModelViewer {
 						this.pendingModels.add(model);
 					}
 					else {
-						final InputStream stream = (this.deferTextureLoads && (resource instanceof Texture))
-								|| (this.deferModelLoads && (resource instanceof Model)) ? openForHelper(finalSrc)
-										: this.dataSource.getResourceAsStream(finalSrc);
+						InputStream stream;
+						try {
+							stream = (this.deferTextureLoads && (resource instanceof Texture))
+									|| (this.deferModelLoads && (resource instanceof Model)) ? openForHelper(finalSrc)
+											: this.dataSource.getResourceAsStream(finalSrc);
+						}
+						catch (final IOException e) {
+							if (!(resource instanceof Model) || !((Model<?>) resource).loadedBefore) {
+								throw e;
+							}
+							// read before: left not loaded below, and read again later
+							Log.error(e);
+							stream = null;
+						}
 						if ((stream != null) && this.deferModelLoads && (resource instanceof Model)
 								&& ((Model<?>) resource).prepareLater(stream, ModelWorkers.EXECUTOR)) {
 							((Model<?>) resource).setPending(true);
@@ -905,6 +987,12 @@ public abstract class ModelViewer {
 						}
 						else {
 							resource.loadData(stream, null);
+							if ((resource instanceof Model) && ((Model<?>) resource).loadsAgainAfterFailure()) {
+								final Model<?> model = (Model<?>) resource;
+								model.setPending(true);
+								this.pendingModels.add(model);
+								loadAgainLater(model);
+							}
 						}
 					}
 					if (PerfStats.ENABLED) {
@@ -998,6 +1086,9 @@ public abstract class ModelViewer {
 	 * when it is asked for next.
 	 */
 	public void evictModel(final Model<?> model) {
+		if (!"".equals(model.fetchUrl)) {
+			this.evictedModelKeys.add(cacheKey(model.fetchUrl));
+		}
 		unload(model);
 		this.textureMappers.remove(model);
 		model.dispose();

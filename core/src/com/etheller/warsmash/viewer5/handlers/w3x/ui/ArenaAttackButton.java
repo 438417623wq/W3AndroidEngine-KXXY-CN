@@ -1,5 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
+import com.etheller.warsmash.input.touch.ArenaSetting;
+
 /**
  * What a finger on the Attack button of the Hero Arena console asks for. A tap attacks when the finger lifts, so a
  * finger that leaves the button can still turn the press into aiming: let go over the world, it attacks what lies
@@ -7,8 +9,8 @@ package com.etheller.warsmash.viewer5.handlers.w3x.ui;
  * hits: the first tap's attack has started, and the stop cancels its swing.
  */
 final class ArenaAttackButton {
-	/** How soon after a tap the next press on the button is the second of a double tap. */
-	static final long DOUBLE_TAP_MILLIS = 300;
+	/** How soon after a tap the next press on the button is the second of a double tap, unless the settings say otherwise. */
+	static final long DOUBLE_TAP_MILLIS = ArenaSetting.DOUBLE_TAP_MS.fallback;
 
 	enum Act {
 		/** Nothing for the game. */
@@ -28,16 +30,21 @@ final class ArenaAttackButton {
 		ENEMY, DENY, GROUND
 	}
 
+	private long doubleTapMillis = DOUBLE_TAP_MILLIS;
 	private long lastTapMillis = Long.MIN_VALUE / 2;
 	private boolean pressed;
 	private boolean stopPress;
 	private boolean aiming;
 
+	void setDoubleTapMillis(final long millis) {
+		this.doubleTapMillis = millis;
+	}
+
 	/** A finger comes down on the button. */
 	Act down(final long now) {
 		this.pressed = true;
 		this.aiming = false;
-		if ((now - this.lastTapMillis) <= DOUBLE_TAP_MILLIS) {
+		if ((now - this.lastTapMillis) <= this.doubleTapMillis) {
 			this.lastTapMillis = Long.MIN_VALUE / 2;
 			this.stopPress = true;
 			return Act.STOP;

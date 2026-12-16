@@ -39,7 +39,23 @@ class ArenaAttackPickTest {
 			public boolean structure(final int index) {
 				return rows[index][4] != 0;
 			}
+
+			@Override
+			public boolean destructable(final int index) {
+				return (rows[index].length > 5) && (rows[index][5] != 0);
+			}
 		};
+	}
+
+	@Test
+	void aGateIsTakenOnlyWhenNoUnitIsInTheCircle() {
+		final float[] gate = { 7, 30, 0, 0, 0, 1 };
+		assertEquals(3, ArenaAttackPick.pick(0, false, 0, 0, 800, units(gate, new float[] { 3, 600, 0, 0, 1 })),
+				"a structure further away still comes before a gate");
+		assertEquals(7, ArenaAttackPick.pick(0, false, 0, 0, 800, units(gate)));
+		assertEquals(0, ArenaAttackPick.pick(0, false, 900, 0, 800, units(gate)), "a gate outside the circle");
+		assertEquals(7, ArenaAttackPick.pick(7, true, 0, 0, 800, units(new float[] { 2, 10, 0, 1, 0 })),
+				"a gate the player chose wins as a chosen unit does");
 	}
 
 	@Test
@@ -108,5 +124,12 @@ class ArenaAttackPickTest {
 		assertTrue(ArenaAttackPick.deniable(false, false, false, true, true, 400, 1000));
 		assertFalse(ArenaAttackPick.deniable(false, false, false, true, true, 600, 1000), "a healthy tower");
 		assertFalse(ArenaAttackPick.deniable(false, false, false, true, false, 100, 1000), "a base or a shop");
+	}
+
+	@Test
+	void theReachSettingScalesTheMarginPastTheAttackRange() {
+		assertEquals(ArenaAttackPick.radius(600f), ArenaAttackPick.radius(600f, 1f), 0f);
+		assertEquals(600f + (ArenaAttackPick.ACQUIRE_MARGIN * 2), ArenaAttackPick.radius(600f, 2f), 0.001f);
+		assertEquals(600f + (ArenaAttackPick.ACQUIRE_MARGIN / 2), ArenaAttackPick.radius(600f, 0.5f), 0.001f);
 	}
 }

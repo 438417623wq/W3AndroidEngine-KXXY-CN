@@ -203,17 +203,20 @@ public final class LanClient {
 	private final Map<Integer, byte[]> pending = new LinkedHashMap<Integer, byte[]>();
 	private final Object cmdLock = new Object();
 	private int nextSeq;
-	private LanConnection conn;
-	private InetSocketAddress lastAddress;
-	private boolean welcomed;
-	private int participantId = LanProtocol.NO_PARTICIPANT;
+	// Fields below are written on the network loop only; the game thread reads them without asking the loop.
+	private volatile LanConnection conn;
+	private volatile InetSocketAddress lastAddress;
+	private volatile boolean welcomed;
+	private volatile int participantId = LanProtocol.NO_PARTICIPANT;
 	private volatile int mySlot = LanProtocol.NO_SLOT;
 	private byte[] token;
 	private long gameId;
-	private LanGameSetup setup;
+	/** The key to store for a later rejoin, made again where the token, the game or the address change. */
+	private volatile RejoinKey keptKey;
+	private volatile LanGameSetup setup;
 	private volatile int lastTurn = -1;
-	private boolean inGame;
-	private boolean leaving;
+	private volatile boolean inGame;
+	private volatile boolean leaving;
 	private volatile boolean catchingUp;
 	private volatile int catchUpTotal;
 	private volatile long catchUpSteps;
@@ -247,25 +250,25 @@ public final class LanClient {
 	 */
 	private final java.util.TreeMap<Integer, Integer> reportedSums = new java.util.TreeMap<Integer, Integer>();
 	private final Map<Integer, Integer> presence = new java.util.HashMap<Integer, Integer>();
-	private int hostId = LanProtocol.NO_PARTICIPANT;
+	private volatile int hostId = LanProtocol.NO_PARTICIPANT;
 	private int phase = LanProtocol.STATE_LOBBY;
 	private LanMessages.LobbyState lastLobby;
 	private boolean welcomedOnce;
 	private boolean ended;
 	private boolean loadedSent;
 	private boolean simPausedNow;
-	private boolean migrating;
+	private volatile boolean migrating;
 	private boolean attempting;
 	private String lostReason = "";
 	private long migrateDeadline;
 	private int candidateIndex;
 	private LanStandby standby;
-	private int ownListenPort;
-	private LanHost promotedHost;
+	private volatile int ownListenPort;
+	private volatile LanHost promotedHost;
 	private LanLoop.Timer candidateTimer;
 	private LanData.MapInfo mapInfo;
-	private int mapState = -1;
-	private File mapFile;
+	private volatile int mapState = -1;
+	private volatile File mapFile;
 	private MapDownload download;
 	private int mapGeneration;
 	private long lastMapEvent;
@@ -297,6 +300,7 @@ public final class LanClient {
 				if (key != null) {
 					LanClient.this.token = key.token();
 					LanClient.this.gameId = key.gameId;
+					publishKey();
 				}
 			}
 		});
@@ -391,6 +395,7 @@ public final class LanClient {
 				LanClient.this.rejectedWhileReconnecting = false;
 				LanClient.this.ended = false;
 				LanClient.this.lastAddress = address;
+				publishKey();
 				LanClient.this.loop.connect(address, LanClient.this.loop.timings().connectTimeoutMs,
 						new LanLoop.ConnectCallback() {
 							@Override
@@ -589,6 +594,7 @@ public final class LanClient {
 			this.participantId = w.participantId;
 			this.token = w.slotToken;
 			this.gameId = w.gameId;
+			publishKey();
 			this.hostId = w.ownerId;
 			if (this.migrating || this.migrateDeadline != 0) {
 				endMigration();
@@ -942,9 +948,15 @@ public final class LanClient {
 
 	/** The game after a resync exists and takes the turns now. */
 	public void resumeTurns() {
-		this.held = false;
-		this.resyncKind = -1;
-		this.resyncTick = -1;
+		// In the order of the sums the game sent before: those are held back while the turns are.
+		this.loop.run(new Runnable() {
+			@Override
+			public void run() {
+				LanClient.this.held = false;
+				LanClient.this.resyncKind = -1;
+				LanClient.this.resyncTick = -1;
+			}
+		});
 	}
 
 	private void resetHistory() {
@@ -1071,12 +1083,7 @@ public final class LanClient {
 
 	/** Whether the host has started the game (GO, or a rejoin's answer) and this client has not left it. */
 	public boolean isInGame() {
-		return query(new Callable<Boolean>() {
-			@Override
-			public Boolean call() {
-				return LanClient.this.inGame && !LanClient.this.leaving;
-			}
-		});
+		return this.inGame && !this.leaving;
 	}
 
 	/** Whether this client entered a game that had started without it (it plays the whole game from the first turn). */
@@ -1436,6 +1443,7 @@ public final class LanClient {
 					return;
 				}
 				LanClient.this.lastAddress = address;
+				publishKey();
 				attach(c, true, true);
 				LanClient.this.candidateTimer = LanClient.this.loop.schedule(
 						LanClient.this.loop.timings().hostGoneMs + LanClient.this.loop.timings().migrateWaitMs,
@@ -1530,6 +1538,7 @@ public final class LanClient {
 					return;
 				}
 				LanClient.this.lastAddress = own;
+				publishKey();
 				attach(c, true, true);
 			}
 
@@ -1860,41 +1869,21 @@ public final class LanClient {
 	}
 
 	public int participantId() {
-		return query(new Callable<Integer>() {
-			@Override
-			public Integer call() {
-				return LanClient.this.participantId;
-			}
-		});
+		return this.participantId;
 	}
 
 	public boolean isConnected() {
-		return query(new Callable<Boolean>() {
-			@Override
-			public Boolean call() {
-				return LanClient.this.conn != null && LanClient.this.welcomed;
-			}
-		});
+		return this.conn != null && this.welcomed;
 	}
 
 	/** One of the {@code MAP_*} states, or -1 before the first lobby arrived. */
 	public int mapState() {
-		return query(new Callable<Integer>() {
-			@Override
-			public Integer call() {
-				return LanClient.this.mapState;
-			}
-		});
+		return this.mapState;
 	}
 
 	/** The verified map file once {@link #MAP_READY}; null while missing or when no index is configured. */
 	public File mapFile() {
-		return query(new Callable<File>() {
-			@Override
-			public File call() {
-				return LanClient.this.mapFile;
-			}
-		});
+		return this.mapFile;
 	}
 
 	public int pendingCommands() {
@@ -1908,68 +1897,44 @@ public final class LanClient {
 
 	/** The key to store for a later rejoin, or null before WELCOME. */
 	public RejoinKey rejoinKey() {
-		return query(new Callable<RejoinKey>() {
-			@Override
-			public RejoinKey call() {
-				if (LanClient.this.token == null) {
-					return null;
-				}
-				final InetSocketAddress a = LanClient.this.lastAddress;
-				// A host on this very machine goes with its process: there is nothing to look for later.
-				final String host = a == null || a.getAddress() == null || a.getAddress().isLoopbackAddress() ? null
-						: a.getAddress().getHostAddress() + ":" + a.getPort();
-				return new RejoinKey(LanClient.this.gameId, LanClient.this.token, host);
-			}
-		});
+		return this.keptKey;
+	}
+
+	/** On the network loop: makes the key to store again from the token, the game and the address now. */
+	private void publishKey() {
+		if (this.token == null) {
+			this.keptKey = null;
+			return;
+		}
+		final InetSocketAddress a = this.lastAddress;
+		// A host on this very machine goes with its process: there is nothing to look for later.
+		final String host = a == null || a.getAddress() == null || a.getAddress().isLoopbackAddress() ? null
+				: a.getAddress().getHostAddress() + ":" + a.getPort();
+		this.keptKey = new RejoinKey(this.gameId, this.token, host);
 	}
 
 	/** The participant that is the host now, or {@link LanProtocol#NO_PARTICIPANT} before WELCOME. */
 	public int hostId() {
-		return query(new Callable<Integer>() {
-			@Override
-			public Integer call() {
-				return LanClient.this.hostId;
-			}
-		});
+		return this.hostId;
 	}
 
 	/** The port this client listens on for the others to come to it when the host is gone; 0 when it does not. */
 	public int standbyPort() {
-		return query(new Callable<Integer>() {
-			@Override
-			public Integer call() {
-				return LanClient.this.ownListenPort;
-			}
-		});
+		return this.ownListenPort;
 	}
 
 	/** The host this client made of itself when the host was gone, or null. */
 	public LanHost promotedHost() {
-		return query(new Callable<LanHost>() {
-			@Override
-			public LanHost call() {
-				return LanClient.this.promotedHost;
-			}
-		});
+		return this.promotedHost;
 	}
 
 	/** Whether the game has lost its host and is looking for a new one. */
 	public boolean isMigrating() {
-		return query(new Callable<Boolean>() {
-			@Override
-			public Boolean call() {
-				return LanClient.this.migrating;
-			}
-		});
+		return this.migrating;
 	}
 
 	public LanGameSetup setup() {
-		return query(new Callable<LanGameSetup>() {
-			@Override
-			public LanGameSetup call() {
-				return LanClient.this.setup;
-			}
-		});
+		return this.setup;
 	}
 
 	private <T> T query(final Callable<T> c) {

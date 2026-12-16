@@ -9,12 +9,16 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 import com.badlogic.gdx.utils.IntMap;
+import com.etheller.warsmash.input.touch.ArenaSetting;
+import com.etheller.warsmash.input.touch.ArenaSettings;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.units.GameObject;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ui.ArenaHudModel;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CDestructable;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidgetFilterFunction;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.generic.GenericSingleIconActiveAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.generic.SingleOrderAbility;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityPointTarget;
@@ -31,6 +35,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTargetVisitor;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.types.definitions.impl.AbilityFields;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.BehaviorTargetUnitVisitor;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.BehaviorTargetVisitor;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorCategory;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehaviorMove;
@@ -220,6 +225,7 @@ final class ArenaMinions {
 	/** The hero the minions follow when the player has chosen a copy of it, which they must not follow instead. */
 	private CUnit anchor;
 	private int lock;
+	private int lockSerial;
 	private int lastThink = NEVER;
 	/**
 	 * The player's units seen at the last think: the step they were last seen at and what they were then (alive, a
@@ -233,9 +239,17 @@ final class ArenaMinions {
 	private int castStep = NEVER;
 	private boolean ownOrder;
 	private int version;
+	/** What the player chose; written by the interface thread, read once at the start of each think. */
+	private volatile ArenaSettings settings = ArenaSettings.DEFAULTS;
+	private ArenaSettings current = ArenaSettings.DEFAULTS;
 
 	ArenaMinions(final Host host) {
 		this.host = host;
+	}
+
+	/** The player's Hero Arena settings; they take effect at the next think. */
+	void setSettings(final ArenaSettings settings) {
+		this.settings = settings;
 	}
 
 	/** The scheme was left or the hero changed for good: everything is forgotten and thought anew. */
@@ -424,10 +438,11 @@ final class ArenaMinions {
 	 * listener of the player as a click would.
 	 *
 	 * @param lockTarget the hero's locked target, 0 for none
+	 * @param lockSerial the serial of the locked target, which tells it from a later unit with its handle
 	 * @param selected the handles of the units the player has selected
 	 */
-	void think(final CSimulation game, final Supplier<CUnit> heroSource, final int lockTarget, final int[] selected,
-			final int selectedCount) {
+	void think(final CSimulation game, final Supplier<CUnit> heroSource, final int lockTarget, final int lockSerial,
+			final int[] selected, final int selectedCount) {
 		final int step = game.getGameTurnTick();
 		if ((step >= this.lastThink) && ((step - this.lastThink) < ArenaMinionRules.THINK_STEPS)) {
 			return;
@@ -435,6 +450,7 @@ final class ArenaMinions {
 		this.lastThink = step;
 		this.heroSource = heroSource;
 		this.lock = lockTarget;
+		this.lockSerial = lockSerial;
 		this.selectedHandles = selected;
 		this.selectedCount = selectedCount;
 		thinkNow();
@@ -486,6 +502,7 @@ final class ArenaMinions {
 		final CSimulation game = this.host.simulation();
 		final int step = game.getGameTurnTick();
 		final CPlayer player = this.host.localPlayer();
+		this.current = this.settings;
 		final CUnit hero = followed(this.heroSource.get());
 		this.hero = hero;
 		final boolean heroAlive = (hero != null) && !hero.isDead() && !hero.isHidden();
@@ -553,7 +570,7 @@ final class ArenaMinions {
 			if (unit.isBuilding()) {
 				final float range = attackRange(unit);
 				if ((range > 0) && (this.towers < MAX_TOWERS)
-						&& (heroDistance <= (range + ArenaMinionRules.radius(attackRange(hero)) + 1500))) {
+						&& (heroDistance <= (range + ArenaMinionRules.radius(attackRange(hero), this.current.attackReachScale()) + 1500))) {
 					this.towerX[this.towers] = unit.getX();
 					this.towerY[this.towers] = unit.getY();
 					this.towerRange[this.towers] = range;
@@ -577,13 +594,14 @@ final class ArenaMinions {
 		// Units the player has when the hero is first there are not new, whenever the map made them.
 		this.firstThink &= !heroAlive;
 		dropGone();
-		if (this.towers > 0) {
+		if ((this.towers > 0) && this.current.active(ArenaSetting.MINION_TOWER_AVOID)) {
 			findCover(units, player);
 		}
 		if (heroAlive) {
-			final float radius = ArenaMinionRules.radius(attackRange(hero));
+			final float radius = ArenaMinionRules.radius(attackRange(hero), this.current.attackReachScale());
 			final float back = ArenaMinionRules.back(game.getGameplayConstants().getFollowRange(), radius);
-			final CUnit lockUnit = this.lock == 0 ? null : game.getUnit(this.lock);
+			final CUnit locked = this.lock == 0 ? null : game.getUnit(this.lock);
+			final CUnit lockUnit = (locked != null) && (locked.getCreationSerial() == this.lockSerial) ? locked : null;
 			final CUnit attackerUnit = attacker == 0 ? null : game.getUnit(attacker);
 			for (int i = 0; i < this.order.size(); i++) {
 				think(game, player, this.order.get(i), i, hero, radius, back, lockUnit, attackerUnit, step);
@@ -613,12 +631,16 @@ final class ArenaMinions {
 			minion.parked = true;
 			minion.hasSlot = false;
 		}
+		if (!followsKind(minion.kind)) {
+			return;
+		}
 		if (isSelected(unit) || unit.isHidden() || isCasting(unit)) {
 			return;
 		}
+		final float followScale = this.current.followScale();
 		if (minion.parked) {
 			final float reach = ArenaFollowSlots.gap(hero.getUnitType().getCollisionSize(),
-					unit.getUnitType().getCollisionSize()) + ArenaFollowSlots.PICKUP;
+					unit.getUnitType().getCollisionSize(), followScale) + ArenaFollowSlots.PICKUP;
 			if (distanceBetween(hero, unit) > reach) {
 				return;
 			}
@@ -631,17 +653,19 @@ final class ArenaMinions {
 		seen.heroDistance = (float) unit.distance(hero.getX(), hero.getY());
 		seen.radius = radius;
 		seen.back = back;
-		if ((lockUnit != null) && canAttack(game, player, unit, lockUnit)) {
+		final boolean fights = this.current.active(ArenaSetting.MINION_ATTACK);
+		final boolean avoidsTowers = this.current.active(ArenaSetting.MINION_TOWER_AVOID);
+		if (fights && (lockUnit != null) && canAttack(game, player, unit, lockUnit)) {
 			seen.lock = lockUnit.getHandleId();
 			seen.lockDistance = (float) hero.distance(lockUnit.getX(), lockUnit.getY());
-			seen.lockUncovered = uncovered(lockUnit);
+			seen.lockUncovered = avoidsTowers && uncovered(lockUnit);
 		}
-		if ((attackerUnit != null) && canAttack(game, player, unit, attackerUnit)) {
+		if (fights && (attackerUnit != null) && canAttack(game, player, unit, attackerUnit)) {
 			seen.attacker = attackerUnit.getHandleId();
 			seen.attackerDistance = (float) hero.distance(attackerUnit.getX(), attackerUnit.getY());
-			seen.attackerUncovered = uncovered(attackerUnit);
+			seen.attackerUncovered = avoidsTowers && uncovered(attackerUnit);
 		}
-		for (int t = 0; t < this.towers; t++) {
+		for (int t = 0; avoidsTowers && (t < this.towers); t++) {
 			if (this.towerTarget[t] == unit.getHandleId()) {
 				seen.towerOnMinion = true;
 			}
@@ -661,6 +685,22 @@ final class ArenaMinions {
 		}
 	}
 
+	/** Whether the player lets the minions of this kind follow the hero and fight beside it. */
+	private boolean followsKind(final int kind) {
+		final ArenaSettings chosen = this.current;
+		if (!chosen.on(ArenaSetting.MINION_FOLLOW)) {
+			return false;
+		}
+		switch (kind) {
+		case SUMMON:
+			return chosen.on(ArenaSetting.FOLLOW_SUMMONS);
+		case CLONE:
+			return chosen.on(ArenaSetting.FOLLOW_CLONES);
+		default:
+			return chosen.on(ArenaSetting.FOLLOW_HIRED);
+		}
+	}
+
 	/**
 	 * Keeps the minion by the hero without crowding it: a minion near enough stays where it is, one farther than the
 	 * leash (or one the hero walks into) walks to a place beside the hero, not to the hero itself.
@@ -672,7 +712,8 @@ final class ArenaMinions {
 		}
 		final float heroCollision = hero.getUnitType().getCollisionSize();
 		final float collision = unit.getUnitType().getCollisionSize();
-		final float gap = ArenaFollowSlots.gap(heroCollision, collision);
+		final float followScale = this.current.followScale();
+		final float gap = ArenaFollowSlots.gap(heroCollision, collision, followScale);
 		final float distance = (float) Math.hypot(unit.getX() - hero.getX(), unit.getY() - hero.getY());
 		final CBehavior heroBehavior = hero.getCurrentBehavior();
 		final boolean heroWalks = (heroBehavior != null)
@@ -687,8 +728,8 @@ final class ArenaMinions {
 		}
 		final ArenaMinionRules.State state = minion.state;
 		final boolean urgent = (state.returningSince >= 0) || (step < state.retreatUntil);
-		final boolean near = distance <= (gap + (minion.recalled ? ArenaFollowSlots.LEASH * 0.5f : ArenaFollowSlots.PICKUP));
-		final boolean far = (urgent || minion.recalled) ? !near : ArenaFollowSlots.beyondLeash(distance, gap);
+		final boolean near = distance <= (gap + (minion.recalled ? ArenaFollowSlots.LEASH * followScale * 0.5f : ArenaFollowSlots.PICKUP));
+		final boolean far = (urgent || minion.recalled) ? !near : ArenaFollowSlots.beyondLeash(distance, gap, followScale);
 		if (near) {
 			minion.recalled = false;
 		}
@@ -698,7 +739,7 @@ final class ArenaMinions {
 			return;
 		}
 		ArenaFollowSlots.slot(hero.getX(), hero.getY(), facing, heroWalks, unit.getX(), unit.getY(), gap, ordinal,
-				this.slotTemp);
+				followScale, this.slotTemp);
 		final CBehavior behavior = unit.getCurrentBehavior();
 		final boolean walking = (behavior != null) && (behavior.getBehaviorCategory() == CBehaviorCategory.MOVEMENT);
 		if (ArenaFollowSlots.keepsOrder(minion.hasSlot,
@@ -775,14 +816,15 @@ final class ArenaMinions {
 	}
 
 	/**
-	 * The player dragged from a minion button: every minion of the group attacks the enemy, or walks to the point when
-	 * no enemy was under the finger. They keep to that until it is done and then think again.
+	 * The player dragged from a minion button: every minion of the group attacks the enemy or the destructable (a gate)
+	 * its attack can hit, or walks to the point when no enemy was under the finger. They keep to that until it is done
+	 * and then think again.
 	 */
-	void command(final Group group, final CUnit enemy, final float x, final float y) {
+	void command(final Group group, final CWidget enemy, final float x, final float y) {
 		this.host.held(() -> commandHeld(group, enemy, x, y));
 	}
 
-	private void commandHeld(final Group group, final CUnit enemy, final float x, final float y) {
+	private void commandHeld(final Group group, final CWidget enemy, final float x, final float y) {
 		final CPlayerUnitOrderListener orders = this.host.orders();
 		if ((group == null) || (orders == null)) {
 			return;
@@ -793,7 +835,8 @@ final class ArenaMinions {
 			for (int i = 0; i < group.units.size(); i++) {
 				final CUnit unit = group.units.get(i);
 				final Minion minion = minion(unit);
-				final boolean attack = (enemy != null) && (unit.getFirstAbilityOfType(CAbilityAttack.class) != null);
+				final boolean attack = (enemy != null) && (unit.getFirstAbilityOfType(CAbilityAttack.class) != null)
+						&& ((enemy instanceof CUnit) || attacks(this.host.simulation(), unit, enemy));
 				final boolean given = attack ? give(orders, unit, OrderIds.attack, enemy.getHandleId(), 0, 0, false)
 						: give(orders, unit, OrderIds.move, 0, x, y, true);
 				if (given && (minion != null)) {
@@ -825,8 +868,8 @@ final class ArenaMinions {
 		}
 		switch (minion.manual) {
 		case MANUAL_ATTACK: {
-			final CUnit target = game.getUnit(minion.manualTarget);
-			return (target == null) || target.isDead() || (targetOf(unit) != minion.manualTarget);
+			final CWidget target = game.getWidget(minion.manualTarget);
+			return (target == null) || target.isDead() || (widgetTargetOf(unit) != minion.manualTarget);
 		}
 		case MANUAL_MOVE:
 			return behavior.getBehaviorCategory() != CBehaviorCategory.MOVEMENT;
@@ -1090,6 +1133,28 @@ final class ArenaMinions {
 		return CWidgetAbilityTargetCheckReceiver.INSTANCE.getTarget() != null;
 	}
 
+	/** Whether the unit's attack can hit the destructable now: it stands and can be damaged. */
+	private static boolean attacks(final CSimulation game, final CUnit unit, final CWidget destructable) {
+		final CAbilityAttack attack = unit.getFirstAbilityOfType(CAbilityAttack.class);
+		if ((attack == null) || destructable.isDead() || destructable.isInvulnerable()) {
+			return false;
+		}
+		CWidgetAbilityTargetCheckReceiver.INSTANCE.reset();
+		attack.checkCanTarget(game, unit, unit.getPlayerIndex(), OrderIds.attack, false, destructable,
+				CWidgetAbilityTargetCheckReceiver.INSTANCE);
+		return CWidgetAbilityTargetCheckReceiver.INSTANCE.getTarget() != null;
+	}
+
+	/** The handle of the unit or destructable the unit attacks now, 0 for none. */
+	private static int widgetTargetOf(final CUnit unit) {
+		final CBehavior behavior = unit.getCurrentBehavior();
+		if ((behavior == null) || (behavior.getBehaviorCategory() != CBehaviorCategory.ATTACK)) {
+			return 0;
+		}
+		final AbilityTarget target = behavior.visit(BehaviorTargetVisitor.INSTANCE);
+		return target instanceof CWidget ? ((CWidget) target).getHandleId() : 0;
+	}
+
 	/** The handle of the unit the unit attacks or walks after now, 0 for none. */
 	private static int targetOf(final CUnit unit) {
 		final CBehavior behavior = unit.getCurrentBehavior();
@@ -1288,7 +1353,76 @@ final class ArenaMinions {
 		out.state = out.total == 0 ? CHAIN_NONE : out.ready == 0 ? CHAIN_BUSY : CHAIN_READY;
 	}
 
-	/** How a target of a chain cast was taken: none, a unit, or a point. */
+	/**
+	 * What a finger of the chain gesture may pick for the skill, as a click picks for an active command: the widgets
+	 * (a unit, a gate, a tree) that a minion of the group able to cast it takes as target by the ability's own flags.
+	 * One instance is reused; with the simulation held.
+	 */
+	CWidgetFilterFunction chainFilter(final Group group, final War3ID skill) {
+		final ChainPickFilter filter = this.chainPickFilter;
+		filter.casters.clear();
+		filter.abilities.clear();
+		filter.orders.clear();
+		if ((group == null) || (skill == null)) {
+			return filter;
+		}
+		final CSimulation game = this.host.simulation();
+		final int player = this.host.localPlayer().getId();
+		for (int i = 0; i < group.units.size(); i++) {
+			final CUnit caster = group.units.get(i);
+			if (caster.isDead() || caster.isHidden()) {
+				continue;
+			}
+			final CAbility ability = abilityOf(caster, skill);
+			final int orderId = ability == null ? 0 : ((SingleOrderAbility) ability).getBaseOrderId();
+			if (orderId == 0) {
+				continue;
+			}
+			this.chainActivation.reset();
+			ability.checkCanUse(game, caster, player, orderId, false, this.chainActivation);
+			if (this.chainActivation.ok) {
+				filter.casters.add(caster);
+				filter.abilities.add(ability);
+				filter.orders.add(orderId);
+			}
+		}
+		filter.game = game;
+		filter.player = player;
+		return filter;
+	}
+
+	private final ChainPickFilter chainPickFilter = new ChainPickFilter();
+
+	private static final class ChainPickFilter implements CWidgetFilterFunction {
+		final List<CUnit> casters = new ArrayList<>();
+		final List<CAbility> abilities = new ArrayList<>();
+		final List<Integer> orders = new ArrayList<>();
+		CSimulation game;
+		int player;
+
+		@Override
+		public boolean call(final CWidget widget) {
+			final boolean unit = widget instanceof CUnit;
+			if (!ArenaChainTarget.aimable(unit, widget.isDead(), unit && ((CUnit) widget).isHidden(),
+					!unit || ((CUnit) widget).isVisible(this.game, this.player),
+					(widget instanceof CDestructable) && (((CDestructable) widget).isRemovalQueued()
+							|| ((CDestructable) widget).isRemovedFromGame()))) {
+				return false;
+			}
+			for (int i = 0; i < this.casters.size(); i++) {
+				final BooleanAbilityTargetCheckReceiver<CWidget> receiver = BooleanAbilityTargetCheckReceiver
+						.<CWidget>getInstance().reset();
+				this.abilities.get(i).checkCanTarget(this.game, this.casters.get(i), this.player, this.orders.get(i),
+						false, widget, receiver);
+				if (receiver.isTargetable()) {
+					return true;
+				}
+			}
+			return false;
+		}
+	}
+
+	/** How a target of a chain cast was taken: none, a widget (unit, gate, tree), or a point. */
 	static final int CHAIN_NO_TARGET = 0;
 	static final int CHAIN_UNIT_TARGET = 1;
 	static final int CHAIN_POINT_TARGET = 2;
@@ -1301,7 +1435,7 @@ final class ArenaMinions {
 	 * @param kind receives how the target was taken, in the first element
 	 * @return how many minions take the target
 	 */
-	int chainCast(final Group group, final War3ID skill, final CUnit unit, final float x, final float y,
+	int chainCast(final Group group, final War3ID skill, final CWidget unit, final float x, final float y,
 			final boolean issue, final int[] kind) {
 		kind[0] = CHAIN_NO_TARGET;
 		final CPlayerUnitOrderListener orders = this.host.orders();

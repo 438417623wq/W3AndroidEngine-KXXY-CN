@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedList;
 
 import org.junit.jupiter.api.Test;
 
@@ -21,6 +20,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilitybuilder.buff
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CGameExit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.sound.CSoundMixer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimer;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimerQueue;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CSoundVolumeGroup;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.unit.NonStackingStatBuff;
 
@@ -31,7 +31,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.unit.NonStackingSta
 class GameStateIsolationTest {
 	private static CSimulation simulation() {
 		final CSimulation simulation = TestObjects.allocate(CSimulation.class);
-		TestObjects.set(simulation, "activeTimers", new LinkedList<CTimer>());
+		TestObjects.set(simulation, "timerQueue", new CTimerQueue());
 		TestObjects.set(simulation, "addedTimers", new ArrayList<CTimer>());
 		TestObjects.set(simulation, "timerFiringExactTime", Double.NaN);
 		TestObjects.set(simulation, "queuedCinematics", new ArrayList<String>());

@@ -12,7 +12,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.SimulationRend
 
 /**
  * Create Corpse (Graveyard): once built, the graveyard raises its gravestones in a ring around itself and lays a
- * corpse beyond an empty one after every interval, up to one corpse per gravestone.
+ * corpse beyond an empty one at once and then after every interval, up to one corpse per gravestone.
  */
 public class CAbilityCreateCorpse extends CAbilityPassiveSpellBase {
 	private int maximumCorpses;
@@ -59,6 +59,9 @@ public class CAbilityCreateCorpse extends CAbilityPassiveSpellBase {
 						unit.getY() + (float) (StrictMath.sin(angle) * this.gravestoneRadius),
 						(float) StrictMath.toDegrees(angle), getAlias(), CEffectType.SPECIAL, 0);
 			}
+			// Measured on 1.29: the first corpse lies there as soon as the Graveyard stands, the next ones follow
+			// after every interval.
+			this.ticksTowardsCorpse = (int) StrictMath.ceil(this.interval / WarsmashConstants.SIMULATION_STEP_TIME) - 1;
 		}
 		int emptySlot = -1;
 		for (int i = 0; i < this.maximumCorpses; i++) {
@@ -78,11 +81,12 @@ public class CAbilityCreateCorpse extends CAbilityPassiveSpellBase {
 		if ((this.ticksTowardsCorpse * WarsmashConstants.SIMULATION_STEP_TIME) >= this.interval) {
 			this.ticksTowardsCorpse = 0;
 			final double angle = slotAngle(unit, emptySlot);
-			final CUnit corpse = game.createUnit(this.corpseUnitType, unit.getPlayerIndex(),
+			// Measured on 1.29: the corpses belong to Neutral Passive and never decay.
+			final CUnit corpse = game.createCorpse(this.corpseUnitType, game.getNeutralPassivePlayerIndex(),
 					unit.getX() + (float) (StrictMath.cos(angle) * this.corpseRadius),
-					unit.getY() + (float) (StrictMath.sin(angle) * this.corpseRadius), (float) StrictMath.toDegrees(angle));
+					unit.getY() + (float) (StrictMath.sin(angle) * this.corpseRadius), (float) StrictMath.toDegrees(angle),
+					false, true);
 			if (corpse != null) {
-				corpse.becomeCorpse(game);
 				this.corpses[emptySlot] = corpse;
 			}
 		}

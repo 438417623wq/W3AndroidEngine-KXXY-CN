@@ -582,25 +582,12 @@ final class ArenaShopWindow implements Disposable {
 		final int player = this.ui.localPlayer.getId();
 		final AbilityDataUI dataUI = this.ui.war3MapViewer.getAbilityDataUI();
 		int firstOfClicked = -1;
+		int sharedSide = -1;
 		final List<String> forces = this.ui.war3MapViewer.forceNames();
-		// A map that names its taverns after its sides (DotA's Sentinel and Scourge) sells each side its own heroes:
-		// the list is the player's side, or the clicked tavern's side when no tavern of the player's is there.
-		int shownSide = this.ui.war3MapViewer.forceOfPlayer(player);
-		if (shownSide >= 0) {
-			boolean own = false;
-			for (final CUnit unit : heroSellers(game)) {
-				if ((sideOf(forces, unit) == shownSide) && sellsToPlayer(game, unit, player)) {
-					own = true;
-					break;
-				}
-			}
-			if (!own) {
-				shownSide = sideOf(forces, clicked);
-			}
-		}
+		// A tavern is listed when the player can hire from it now and the map has not shut every one of its heroes to the
+		// player (DotA sets the other side's heroes to none in its normal modes and lifts that in -ap).
 		for (final CUnit unit : heroSellers(game)) {
-			if (((unit != clicked) && !sellsToPlayer(game, unit, player))
-					|| ((shownSide >= 0) && (sideOf(forces, unit) >= 0) && (sideOf(forces, unit) != shownSide))) {
+			if ((unit != clicked) && (!sellsToPlayer(game, unit, player) || !offersToPlayer(game, unit))) {
 				continue;
 			}
 			final CAbilitySellUnits sell = heroSeller(game, unit);
@@ -608,6 +595,8 @@ final class ArenaShopWindow implements Disposable {
 				continue;
 			}
 			this.tavernCount++;
+			final int side = sideOf(forces, unit);
+			sharedSide = this.tavernCount == 1 ? side : (side == sharedSide ? side : -1);
 			for (final War3ID id : sell.getUnitsSold()) {
 				final CUnitType type = game.getUnitData().getUnitType(id);
 				if ((type == null) || !type.isHero() || (this.entryCount >= this.entries.length)) {
@@ -663,8 +652,8 @@ final class ArenaShopWindow implements Disposable {
 				? this.ui.rootFrame.smashString("SMASH_HERO_ARENA_TAVERNS", "Taverns (%d)").replace("%d",
 						Integer.toString(this.tavernCount))
 				: clicked.getUnitType().getName();
-		if ((shownSide >= 0) && (this.tavernCount > 1)) {
-			this.title = forces.get(shownSide) + " - " + this.title;
+		if ((sharedSide >= 0) && (this.tavernCount > 1)) {
+			this.title = forces.get(sharedSide) + " - " + this.title;
 		}
 		this.listScroll = Math.min(this.listScroll, maxScroll());
 		if (this.selected < 0) {
@@ -764,6 +753,21 @@ final class ArenaShopWindow implements Disposable {
 			return shop.isUnitAlly(game.getPlayer(player));
 		}
 		return CAbilityNeutralBuilding.hasPatron(shop, player);
+	}
+
+	/** Whether the player may hire at least one of the heroes the building sells (the map's tech limits). */
+	private boolean offersToPlayer(final CSimulation game, final CUnit shop) {
+		final CAbilitySellUnits sell = heroSeller(game, shop);
+		if (sell == null) {
+			return false;
+		}
+		for (final War3ID id : sell.getUnitsSold()) {
+			final CUnitType type = game.getUnitData().getUnitType(id);
+			if ((type != null) && type.isHero() && this.ui.localPlayer.isTechtreeAllowedByMax(id)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	static int tipCost(final String tip) {

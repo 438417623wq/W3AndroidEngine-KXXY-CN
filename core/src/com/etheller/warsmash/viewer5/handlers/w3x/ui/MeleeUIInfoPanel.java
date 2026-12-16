@@ -845,7 +845,28 @@ final class MeleeUIInfoPanel {
 		 * sequence yet, without the camera's animation.
 		 */
 		private void showNewModel() {
+			// shown by showWhenTexturesReady, which may ask for textures and so runs only where the frame is drawn
+			this.modelInstance.hide();
 			update(0);
+		}
+
+		/**
+		 * Render thread, before the frame is drawn: drawn before all its textures are there, a portrait shows only the
+		 * parts that are, which can fill the box with one colour.
+		 */
+		void showWhenTexturesReady() {
+			if (this.modelInstance == null) {
+				return;
+			}
+			final boolean ready = !this.modelInstance.hasPendingTexture();
+			if (ready != this.modelInstance.shown()) {
+				if (ready) {
+					this.modelInstance.show();
+				}
+				else {
+					this.modelInstance.hide();
+				}
+			}
 		}
 	}
 
@@ -1138,7 +1159,8 @@ final class MeleeUIInfoPanel {
 					this.ui.rootFrame.setText(this.ui.simpleNameValue, d.name);
 					// An illusion hero shows its timed life bar in place of the experience bar.
 					this.ui.simpleHeroLevelBar.setVisible(!d.illusion);
-					this.ui.simpleHeroLevelBar.setValue(d.heroXp / (float) d.heroXpToNextLevel);
+					this.ui.simpleHeroLevelBar
+							.setValue(d.heroXpToNextLevel <= 0 ? 1f : d.heroXp / (float) d.heroXpToNextLevel);
 				}
 				else {
 					this.ui.simpleClassValue.setVisible(!d.building);

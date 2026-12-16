@@ -89,7 +89,11 @@ final class ArenaMinionRules {
 
 	/** The hero's attack radius for an attack range, as the Attack button's search circle has it. */
 	static float radius(final float heroAttackRange) {
-		return ArenaAttackPick.radius(heroAttackRange);
+		return radius(heroAttackRange, 1f);
+	}
+
+	static float radius(final float heroAttackRange, final float reachScale) {
+		return ArenaAttackPick.radius(heroAttackRange, reachScale);
 	}
 
 	/** How near the hero a minion coming back counts as back: past the distance a follow stops at. */

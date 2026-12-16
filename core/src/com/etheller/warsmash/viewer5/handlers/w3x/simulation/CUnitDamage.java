@@ -263,18 +263,15 @@ final class CUnitDamage {
 			}
 
 			final float damageRatioFromArmorClass = simulation.getGameplayConstants().getDamageRatioAgainst(attackType,
-					(self.isBuilding() && self.isConstructing()) ? CDefenseType.NORMAL : self.getDefenseType());
+					(self.isBuilding() && self.isConstructing()) ? CDefenseType.NORMAL.ordinal()
+							: self.getDefenseTypeIndex());
 			final float damageRatioFromDefense;
 			final float defense = self.defenseState.currentDefense;
 			// Measured on 1.29: a Kaboom blast (demolition) is reduced by the armor like a normal hit.
 			if ((damageType != CDamageType.NORMAL && damageType != CDamageType.DEMOLITION) || (self.isBuilding() && self.isConstructing())) {
 				damageRatioFromDefense = 1.0f;
-			} else if (defense >= 0) {
-				damageRatioFromDefense = 1f - ((defense * simulation.getGameplayConstants().getDefenseArmor())
-						/ (1 + (simulation.getGameplayConstants().getDefenseArmor() * defense)));
 			} else {
-				damageRatioFromDefense = 2f
-						- (float) StrictMath.pow(1f - simulation.getGameplayConstants().getDefenseArmor(), -defense);
+				damageRatioFromDefense = simulation.getGameplayConstants().getDamageRatioFromDefense(defense);
 			}
 			trueDamage = damageRatioFromArmorClass * damageRatioFromDefense * result.computeFinalDamage();
 			if ((source != null) && (trueDamage > 0)) {

@@ -30,8 +30,8 @@ public final class LanSession {
 	private final CopyOnWriteArrayList<LanClient.Listener> listeners = new CopyOnWriteArrayList<LanClient.Listener>();
 	private LanLoop hostLoop;
 	private LanLoop clientLoop;
-	private LanHost host;
-	private LanClient client;
+	private volatile LanHost host;
+	private volatile LanClient client;
 	private LanFaultInjector faults;
 	private final LanNetwork network;
 	private LanLoop searchLoop;
@@ -39,7 +39,7 @@ public final class LanSession {
 	private LanDiscovery announcing;
 	private boolean announce;
 	private boolean sessionLockHeld;
-	private boolean closed;
+	private volatile boolean closed;
 	private volatile Runnable catchUp;
 	private volatile RejoinStore rejoinStore;
 	private volatile LanHost.Config hostTemplate;

@@ -203,7 +203,7 @@ final class CameraNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("GetCameraField",
 				(arguments, globalScope, triggerScope) -> {
 					final CCameraField field = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
-					if (field == null) {
+					if ((field == null) || !isReadableCameraField(field)) {
 						return RealJassValue.of(0.0f);
 					}
 					// The player's own camera: see the camera position natives.
@@ -500,5 +500,18 @@ final class CameraNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("IsCineFilterDisplayed",
 				(arguments, globalScope, triggerScope) -> BooleanJassValue
 						.of(this.link.view().cineFilterDisplayed()));
+	}
+
+	/**
+	 * The depth of field distance reads back as 0 whatever it is set to; the field of view and the z offset read their
+	 * live values (measured on 1.29: 70 degrees at the start, 400 after a setup with that z offset is applied).
+	 */
+	private static boolean isReadableCameraField(final CCameraField field) {
+		switch (field) {
+		case DEPTH_OF_FIELD_DISTANCE:
+			return false;
+		default:
+			return true;
+		}
 	}
 }

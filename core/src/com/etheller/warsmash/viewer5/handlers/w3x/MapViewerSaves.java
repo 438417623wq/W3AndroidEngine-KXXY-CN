@@ -80,6 +80,7 @@ final class MapViewerSaves {
 		state.fogStyle = fog.style.ordinal();
 		state.fogColor = new float[] { fog.color.r, fog.color.g, fog.color.b, fog.color.a };
 		state.fogDensity = fog.density;
+		state.fogDensityPerUnit = true;
 		state.fogStart = fog.start;
 		state.fogEnd = fog.end;
 		state.fogMaxOpacity = fog.maxOpacity;
@@ -113,7 +114,7 @@ final class MapViewerSaves {
 			final FogSettings fog = viewer.worldScene.fogSettings;
 			fog.setStyleByIndex(state.fogStyle);
 			fog.color = new Color(state.fogColor[0], state.fogColor[1], state.fogColor[2], state.fogColor[3]);
-			fog.density = state.fogDensity;
+			fog.density = state.fogDensityPerUnit ? state.fogDensity : state.fogDensity * 0.001f;
 			fog.start = state.fogStart;
 			fog.end = state.fogEnd;
 			if (state.fogMaxOpacity > 0) {

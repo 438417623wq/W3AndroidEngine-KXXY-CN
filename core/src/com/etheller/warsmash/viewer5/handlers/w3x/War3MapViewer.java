@@ -127,10 +127,12 @@ import com.etheller.warsmash.viewer5.SimpleScene;
 import com.etheller.warsmash.viewer5.SceneLightManager;
 import com.etheller.warsmash.viewer5.WorldScene;
 import com.etheller.warsmash.viewer5.gl.Extensions;
+import com.etheller.warsmash.viewer5.gl.ShaderFailure;
 import com.etheller.warsmash.viewer5.gl.WebGL;
 import com.etheller.warsmash.viewer5.handlers.AbstractMdxModelViewer;
 import com.etheller.warsmash.viewer5.handlers.ResourceHandler;
 import com.etheller.warsmash.viewer5.handlers.ResourceHandlerConstructionParams;
+import com.etheller.warsmash.viewer5.handlers.mdx.LightInstance;
 import com.etheller.warsmash.viewer5.handlers.mdx.MdxComplexInstance;
 import com.etheller.warsmash.viewer5.handlers.mdx.MdxHandler;
 import com.etheller.warsmash.viewer5.handlers.mdx.MdxHandler.ShaderEnvironmentType;
@@ -287,6 +289,9 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 	/** The part of the screen the world is drawn at, stretched to fill (see {@link RenderScaler}). */
 	float renderScale = 1f;
 	final RenderScaler renderScaler = new RenderScaler();
+	/** Whether the Reforged graphics draw the world through the half float target (exposure, tone curve, glow). */
+	private boolean hdrWanted = false;
+	private boolean hdrReported;
 	NoRenderController renderController;
 	/** The step the game plays on to without drawing (see {@link #fastForwardTo}), or -1. */
 	volatile int fastForwardTarget = -1;
@@ -370,6 +375,9 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 	MdxComplexInstance confirmationInstance;
 	/** The ring that fades out on the target of an order, drawn from the model the Classic interface uses for it. */
 	MdxComplexInstance targetFeedbackInstance;
+	/** The environment map of the world's HD materials, from the tileset's day and night maps; null keeps the models'. */
+	HdEnvironmentMaps environmentMaps;
+	private HdEnvironmentMaps portraitEnvironmentMaps;
 	public MdxComplexInstance dncUnit;
 	public MdxComplexInstance dncTerrain;
 	public MdxComplexInstance dncTarget;
@@ -381,6 +389,7 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 	public Vector2[] startLocations;
 
 	final DynamicShadowManager dynamicShadowManager = new DynamicShadowManager();
+	private final MdxHandler mdxHandler;
 	private Vector3 shadowSunDirection;
 
 	/** Seeds the simulation; -Dwarsmash.seed fixes it so test runs repeat. Kept in saved games. */
@@ -516,11 +525,13 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 
 		final WebGL webGL = this.webGL;
 
-		addHandler(new MdxHandler());
+		this.mdxHandler = new MdxHandler();
+		addHandler(this.mdxHandler);
 
 		this.wc3PathSolver = PathSolver.DEFAULT;
 
 		this.worldScene = addWorldScene();
+		this.worldScene.fogSettings.squaredFalloff = isHdGraphics();
 
 		if (!this.dynamicShadowManager.setup(webGL)) {
 			throw new IllegalStateException("FrameBuffer setup failed");
@@ -675,7 +686,7 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 			this.terrain.dispose();
 		}
 		this.dynamicShadowManager.dispose();
-		this.renderScaler.dispose();
+		this.renderScaler.disposeAll();
 		if (this.lightningTypeToModel != null) {
 			for (final LightningEffectModel model : this.lightningTypeToModel.values()) {
 				model.dispose();
@@ -1171,6 +1182,13 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 			// the removals are for the peers of the game being left, not for the ones the loaded game makes next
 			this.simThread.playFrames();
 		}
+		// the tags of the game being left; the loaded game's script tags are made again from the save
+		this.textTags.clear();
+	}
+
+	/** With the simulation thread: the unit's peer is there, the events of its creation are not played yet. */
+	public boolean isAwaitingCreationEvents(final CUnit unit) {
+		return (this.simThread != null) && this.simThread.isAwaitingCreationEvents(unit);
 	}
 
 	public void finishLoadingSavedGame(final Collection<CDestructable> preparedDestructables) {
@@ -2148,6 +2166,16 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 		switch (this.firstFrameStage) {
 		case FIRST_FRAME_SHADOWS:
 			this.dynamicShadowManager.prepare(this.webGL);
+			if (this.dynamicShadowManager.isReceiving()) {
+				try {
+					this.mdxHandler.prepareReceivingShaders(this.webGL, isHdGraphics());
+				}
+				catch (final ShaderFailure failure) {
+					// A driver that cannot compile them draws the models as before, without the shadows on them.
+					Log.error(failure);
+					this.dynamicShadowManager.receiveUnsupported();
+				}
+			}
 			// Without the thread's own steps (SERIAL) the frames are made as the steps are, so they are left to the frames.
 			this.firstFrameStage = (!this.anyReady || NO_RENDER || ((this.simThread != null) && !this.simThread.isThreaded())
 					|| (this.fastForwardTarget >= 0) || isReplayPlayback() || (this.simulation.getGameTurnTick() != 0))
@@ -2291,6 +2319,42 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 
 	public void setRenderScale(final float renderScale) {
 		this.renderScale = Math.max(0.25f, Math.min(1f, renderScale));
+	}
+
+	/** The strength of the sharpen of the world drawn below the full size, from 0 (none) to 1. */
+	public void setSharpen(final float strength) {
+		this.renderScaler.setSharpen(strength);
+	}
+
+	public void setHdrWanted(final boolean hdrWanted) {
+		this.hdrWanted = hdrWanted;
+	}
+
+	/** The world is drawn through the half float target: HD and DE graphics only, Classic looks as it did. */
+	boolean hdrWorld() {
+		return this.hdrWanted && isPackageInterface();
+	}
+
+	/** Says once per game whether the half float world target is in use, and why not when it is not. */
+	void reportHdr(final boolean drawn) {
+		if (this.hdrReported) {
+			return;
+		}
+		this.hdrReported = true;
+		final String result;
+		if (drawn) {
+			result = "on (" + LayeredDataSource.graphicsOf(this.gameDataSource).getIniName() + " graphics)";
+		}
+		else if (!this.hdrWanted) {
+			result = "off (setting is off)";
+		}
+		else if (!isPackageInterface()) {
+			result = "off (Classic graphics)";
+		}
+		else {
+			result = "off (the device cannot draw into a half float target)";
+		}
+		Gdx.app.log("Warsmash", "HDR lighting: " + result);
 	}
 
 	public float getRenderScale() {
@@ -2805,8 +2869,16 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 	}
 
 	private W3xScenePortraitLightManager newPortraitLights() {
-		return isPackageInterface() ? W3xScenePortraitLightManager.forPackageModels(this, this.lightDirection)
-				: new W3xScenePortraitLightManager(this, this.lightDirection);
+		if (!isPackageInterface()) {
+			return new W3xScenePortraitLightManager(this, this.lightDirection);
+		}
+		final W3xScenePortraitLightManager lights = W3xScenePortraitLightManager.forPackageModels(this,
+				this.lightDirection);
+		if (this.portraitEnvironmentMaps == null) {
+			this.portraitEnvironmentMaps = HdEnvironmentMaps.forPortraits(this.dataSource, this.worldEditData);
+		}
+		lights.setEnvironmentMaps(this.portraitEnvironmentMaps);
+		return lights;
 	}
 
 	/** The scene of the unit portrait: the only simple scene whose light SetPortraitLight replaces. */
@@ -2814,8 +2886,14 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 		SimThreadGuard.assertGl();
 		assertNoScenePass();
 		final W3xScenePortraitLightManager portraitLights = newPortraitLights();
-		portraitLights.setLightOverride(() -> (this.dncPortrait == null) || this.dncPortrait.getLights().isEmpty() ? null
-				: this.dncPortrait.getLights().get(0));
+		portraitLights.setLightOverride(() -> {
+			if ((this.dncPortrait == null) || this.dncPortrait.getLights().isEmpty()) {
+				return null;
+			}
+			// The Classic files light by their first light alone, the package models by all of theirs.
+			final List<LightInstance> modelLights = this.dncPortrait.getLights();
+			return isPackageInterface() ? modelLights : modelLights.subList(0, 1);
+		});
 		final Scene scene = new SimpleScene(this, portraitLights);
 		this.scenes.add(scene);
 		return scene;
@@ -3836,6 +3914,10 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 
 			addStart(0.1, () -> {
 				applyTilesetDayNightModels(this.tileset);
+				if (isPackageInterface() && (War3MapViewer.this.environmentMaps == null)) {
+					War3MapViewer.this.environmentMaps = HdEnvironmentMaps.forWorld(War3MapViewer.this.dataSource,
+							War3MapViewer.this.worldEditData, this.tileset);
+				}
 			});
 
 			addStart(0.1, () -> {

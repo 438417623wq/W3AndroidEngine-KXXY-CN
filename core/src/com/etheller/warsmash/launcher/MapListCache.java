@@ -8,9 +8,11 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.zip.CRC32;
 
@@ -36,9 +38,12 @@ public final class MapListCache {
 	// 4: maps that cannot be read in the player's own folders are kept with their reason.
 	// 5: every map also holds the issue that keeps it from being played.
 	// 6: a map whose script calls functions the game data lacks is held back too; the campaigns' maps are left out.
-	private static final int FORMAT = 6;
+	// 7: every map also holds the size and time of its file, so only added or changed maps are opened again.
+	private static final int FORMAT = 7;
 	private static final int MAP_FOLDER_DEPTH = 8;
 	private static final String SKIPPED = "!";
+	/** Starts the second line of a kept list, which says what the list was made for. */
+	private static final String IDENTITY = "=";
 
 	/** Where the launcher and the engine keep the list; set by the platform before either reads it. */
 	private static volatile File shared;
@@ -66,10 +71,17 @@ public final class MapListCache {
 	public static final class Listing {
 		public final List<GameCatalog.MapEntry> maps;
 		public final List<Skipped> skipped;
+		/** What each map's file looked like when it was read, by path; a map without one is always read again. */
+		final Map<String, String> stamps;
 
 		Listing(final List<GameCatalog.MapEntry> maps, final List<Skipped> skipped) {
+			this(maps, skipped, new HashMap<>());
+		}
+
+		Listing(final List<GameCatalog.MapEntry> maps, final List<Skipped> skipped, final Map<String, String> stamps) {
 			this.maps = maps;
 			this.skipped = skipped;
+			this.stamps = stamps;
 		}
 	}
 
@@ -94,10 +106,26 @@ public final class MapListCache {
 		GameLanguage.useInGame(ini);
 		Listing listing = read(file, header);
 		if (listing == null) {
-			listing = scan(data);
-			write(file, header, listing);
+			listing = refresh(file, header, GameCatalog.dataKey(ini), ini, data);
 		}
 		return listing;
+	}
+
+	/**
+	 * Makes the list again after the map files changed: a map whose file is as it was when the kept list was made is
+	 * not opened, only the maps added or replaced are. The list is kept again.
+	 */
+	public static Listing refresh(final File file, final String header, final String dataKey, final DataTable ini,
+			final DataSource data) {
+		final String identity = identity(dataKey, ini);
+		final Listing listing = scan(data, previous(file, identity), archiveStamp(ini));
+		write(file, header, identity, listing);
+		return listing;
+	}
+
+	/** What a kept list must have been made for to be used in part: the format, the data sources and the language. */
+	static String identity(final String dataKey, final DataTable ini) {
+		return FORMAT + "|" + dataKey + "|" + GameLanguage.effective(ini);
 	}
 
 	static String header(final String dataKey, final DataTable ini) {
@@ -131,17 +159,45 @@ public final class MapListCache {
 				addMapFacts(facts, new File(root, "Maps"), "/Maps", 1, true);
 			}
 			else {
-				// A directory's own time changes with any file added beside the maps, so only a file source counts.
-				if (root.isFile()) {
-					addFileFacts(facts, root, "");
-				}
-				// A CASC storage is updated through its build information.
-				addFileFacts(facts, new File(root, ".build.info"), ".build.info");
+				addArchiveFacts(facts, root);
 			}
 		}
+		return checksum(facts);
+	}
+
+	private static String checksum(final StringBuilder facts) {
 		final CRC32 crc = new CRC32();
 		crc.update(facts.toString().getBytes(StandardCharsets.UTF_8));
 		return Long.toHexString(crc.getValue()) + "-" + facts.length();
+	}
+
+	private static void addArchiveFacts(final StringBuilder facts, final File root) {
+		// A directory's own time changes with any file added beside the maps, so only a file source counts.
+		if (root.isFile()) {
+			addFileFacts(facts, root, "");
+		}
+		// A CASC storage is updated through its build information.
+		addFileFacts(facts, new File(root, ".build.info"), ".build.info");
+	}
+
+	/**
+	 * Tells when the game data other than the map folders changed: a map is read again then, since what its script
+	 * calls is checked against that data.
+	 */
+	static String archiveStamp(final DataTable ini) {
+		final Element sources = ini.get("DataSources");
+		final StringBuilder facts = new StringBuilder();
+		for (int i = 0; (sources != null) && (i < sources.size()); i++) {
+			final String id = String.format(Locale.ROOT, "%02d", i);
+			final String path = sources.getField("Path" + id);
+			final String type = sources.getField("Type" + id);
+			if ((path == null) || path.isEmpty() || "Folder".equals(type) || CustomContent.SOURCE_TYPE.equals(type)) {
+				continue;
+			}
+			facts.append('#').append(i).append('\n');
+			addArchiveFacts(facts, new File(path));
+		}
+		return checksum(facts);
 	}
 
 	private static void addFileFacts(final StringBuilder facts, final File file, final String name) {
@@ -177,45 +233,72 @@ public final class MapListCache {
 	}
 
 	static Listing read(final File file, final String header) {
+		return read(file, header, false);
+	}
+
+	/** The kept list made for what the header says, or, with the line of what it was made for, for the same data. */
+	private static Listing read(final File file, final String expected, final boolean byIdentity) {
 		if ((file == null) || !file.isFile()) {
 			return null;
 		}
 		try {
 			final List<String> lines = Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
-			if (lines.isEmpty() || !lines.get(0).equals(header)) {
+			final boolean hasIdentity = (lines.size() > 1) && lines.get(1).startsWith(IDENTITY);
+			if (lines.isEmpty() || (byIdentity ? !(hasIdentity && lines.get(1).equals(IDENTITY + expected))
+					: !lines.get(0).equals(expected))) {
 				return null;
 			}
 			final List<GameCatalog.MapEntry> entries = new ArrayList<>();
 			final List<Skipped> skipped = new ArrayList<>();
-			for (int i = 1; i < lines.size(); i++) {
+			final Map<String, String> stamps = new HashMap<>();
+			for (int i = hasIdentity ? 2 : 1; i < lines.size(); i++) {
 				final String[] parts = lines.get(i).split("\t", -1);
-				if ((parts.length == 3) && SKIPPED.equals(parts[0])) {
+				if (((parts.length == 3) || (parts.length == 4)) && SKIPPED.equals(parts[0])) {
 					skipped.add(new Skipped(parts[1], Problem.valueOf(parts[2])));
+					if (parts.length == 4) {
+						stamps.put(parts[1], parts[3]);
+					}
 				}
-				else if (parts.length == 5) {
+				else if ((parts.length == 5) || (parts.length == 6)) {
 					entries.add(new GameCatalog.MapEntry(parts[0], Integer.parseInt(parts[1]), parts[2],
 							"1".equals(parts[3]), MapIssue.valueOf(parts[4])));
+					if (parts.length == 6) {
+						stamps.put(parts[0], parts[5]);
+					}
 				}
 			}
-			return new Listing(entries, skipped);
+			return new Listing(entries, skipped, stamps);
 		}
 		catch (final IOException | RuntimeException e) {
 			return null;
 		}
 	}
 
+	static Listing previous(final File file, final String identity) {
+		return read(file, identity, true);
+	}
+
 	static void write(final File file, final String header, final Listing listing) {
+		write(file, header, null, listing);
+	}
+
+	static void write(final File file, final String header, final String identity, final Listing listing) {
 		if (file == null) {
 			return;
 		}
 		final StringBuilder text = new StringBuilder().append(header).append('\n');
+		if (identity != null) {
+			text.append(IDENTITY).append(identity).append('\n');
+		}
 		for (final GameCatalog.MapEntry entry : listing.maps) {
 			text.append(entry.path).append('\t').append(entry.players).append('\t')
 					.append(entry.name.replace('\t', ' ').replace('\n', ' ')).append('\t')
-					.append(entry.melee ? '1' : '0').append('\t').append(entry.issue.name()).append('\n');
+					.append(entry.melee ? '1' : '0').append('\t').append(entry.issue.name());
+			appendStamp(text, listing, entry.path);
 		}
 		for (final Skipped skip : listing.skipped) {
-			text.append(SKIPPED).append('\t').append(skip.path).append('\t').append(skip.problem.name()).append('\n');
+			text.append(SKIPPED).append('\t').append(skip.path).append('\t').append(skip.problem.name());
+			appendStamp(text, listing, skip.path);
 		}
 		// Written beside the file first, since the launcher and a game can write the list at the same time.
 		final File partial = new File(file.getAbsoluteFile().getParentFile(),
@@ -231,6 +314,14 @@ public final class MapListCache {
 		}
 	}
 
+	private static void appendStamp(final StringBuilder text, final Listing listing, final String path) {
+		final String stamp = listing.stamps.get(path);
+		if (stamp != null) {
+			text.append('\t').append(stamp);
+		}
+		text.append('\n');
+	}
+
 	/** Whether a map lies in the folders of the player's own content, whose unreadable maps are reported. */
 	static boolean isOwnMap(final String path) {
 		final String lower = path.replace('/', '\\').toLowerCase(Locale.ROOT);
@@ -239,8 +330,27 @@ public final class MapListCache {
 
 	/** Opens the maps of the data as the engine's list does, ordered by players, then by name. */
 	static Listing scan(final DataSource data) {
+		return scan(data, null, "");
+	}
+
+	/**
+	 * As {@link #scan(DataSource)}, but a map whose file is as {@code kept} found it is taken from there and not
+	 * opened. A map is opened only to read its information, from its file and not from a copy in memory, and closed.
+	 */
+	static Listing scan(final DataSource data, final Listing kept, final String archiveStamp) {
 		final List<GameCatalog.MapEntry> entries = new ArrayList<>();
 		final List<Skipped> skipped = new ArrayList<>();
+		final Map<String, String> stamps = new HashMap<>();
+		final Map<String, GameCatalog.MapEntry> keptEntries = new HashMap<>();
+		final Map<String, Skipped> keptSkipped = new HashMap<>();
+		if (kept != null) {
+			for (final GameCatalog.MapEntry entry : kept.maps) {
+				keptEntries.put(entry.path, entry);
+			}
+			for (final Skipped skip : kept.skipped) {
+				keptSkipped.put(skip.path, skip);
+			}
+		}
 		final Set<String> seen = new HashSet<>();
 		final Set<String> campaignMaps = DataContentCheck.campaignMapFiles(data);
 		for (final String path : MapListContainer.listedMaps(data)) {
@@ -251,9 +361,24 @@ public final class MapListCache {
 			if (!seen.add(path.replace('\\', '/').toLowerCase(Locale.ROOT))) {
 				continue;
 			}
+			final String stamp = stampOf(data, path, archiveStamp);
+			stamps.put(path, stamp);
+			if ((kept != null) && stamp.equals(kept.stamps.get(path))) {
+				final GameCatalog.MapEntry entry = keptEntries.get(path);
+				if (entry != null) {
+					entries.add(entry);
+					continue;
+				}
+				final Skipped skip = keptSkipped.get(path);
+				if (skip != null) {
+					skipped.add(skip);
+					continue;
+				}
+			}
 			Problem problem = Problem.UNREADABLE;
+			War3Map map = null;
 			try {
-				final War3Map map = new War3Map(data, path);
+				map = new War3Map(data, path, true);
 				problem = Problem.NO_INFORMATION;
 				final War3MapW3i info = map.readMapInformation();
 				final WTS wts = Warcraft3MapObjectData.loadWTS(map);
@@ -268,10 +393,30 @@ public final class MapListCache {
 					skipped.add(new Skipped(path, problem));
 				}
 			}
+			finally {
+				closeQuietly(map);
+			}
 		}
 		Collections.sort(entries, (a, b) -> a.players == b.players ? a.name.compareTo(b.name)
 				: Integer.compare(a.players, b.players));
 		Collections.sort(skipped, (a, b) -> a.path.compareToIgnoreCase(b.path));
-		return new Listing(entries, skipped);
+		return new Listing(entries, skipped, stamps);
+	}
+
+	/** What the map's file looks like now; a map that is not a file of its own is as the data other than folders is. */
+	private static String stampOf(final DataSource data, final String path, final String archiveStamp) {
+		final File file = data.fileOnDisk(path);
+		return ((file != null) && file.isFile() ? file.length() + ":" + file.lastModified() : "-") + "@" + archiveStamp;
+	}
+
+	private static void closeQuietly(final War3Map map) {
+		if (map != null) {
+			try {
+				map.close();
+			}
+			catch (final IOException | RuntimeException e) {
+				LauncherLog.w("Unable to close a map of the list", e);
+			}
+		}
 	}
 }

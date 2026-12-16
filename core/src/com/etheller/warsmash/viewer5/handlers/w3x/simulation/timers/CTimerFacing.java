@@ -20,6 +20,20 @@ public class CTimerFacing extends CTimer {
 	private int stepsLeft;
 	private float lastFacing;
 
+	/** The smallest angle in radians per turn tick that is still applied; a smaller step is dropped. */
+	private static final float MIN_STEP_RADIANS = 2.0e-07f;
+	private static final float TICK_SECONDS = 0.03f;
+
+	public static boolean stepBelowEpsilon(final CUnit unit, final float facing, final float duration) {
+		float delta = ((facing - unit.getFacing()) % 360 + 360) % 360;
+		if (delta > 180) {
+			delta -= 360;
+		}
+		final float ticks = duration / TICK_SECONDS;
+		return (ticks < MIN_STEP_RADIANS)
+				|| (Math.abs((float) Math.toRadians(delta) / ticks) < MIN_STEP_RADIANS);
+	}
+
 	public CTimerFacing(final CUnit unit, final float facing, final float duration) {
 		this.unit = unit;
 		float delta = ((facing - unit.getFacing()) % 360 + 360) % 360;

@@ -380,7 +380,7 @@ public class MeleeUIMinimap {
 		final int passiveWithLocal = ui.alliancePassive[localPlayer];
 		for (final RenderUnit unit : units) {
 			final CUnit simUnit = unit.getSimulationUnit();
-			final int row = frameUnits.indexOf(simUnit.getHandleId());
+			final int row = frameUnits.indexOf(simUnit.getHandleId(), simUnit.getCreationSerial());
 			if (row < 0) {
 				continue;
 			}

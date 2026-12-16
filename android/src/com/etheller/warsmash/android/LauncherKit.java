@@ -897,9 +897,15 @@ final class LauncherKit {
 		private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
 		private Listener listener;
 		private int value;
+		private int stops;
+		private final int touchSlop;
+		private float downX;
+		private float downY;
+		private boolean dragging;
 
 		Slider(final Context context, final SkinCache.Art art, final float grooveHeight, final float knobSize) {
 			super(context);
+			this.touchSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
 			final Bitmap border = art.reforged() ? null : art.bitmap(SkinArt.SLIDER_BORDER);
 			this.groove = new FrameDrawable(border, Math.max(3, grooveHeight * 0.3f))
 					.tiled(art.reforged() ? null : art.bitmap(SkinArt.SLIDER_BACKGROUND), grooveHeight)
@@ -918,6 +924,11 @@ final class LauncherKit {
 		void setValue(final int value) {
 			this.value = Math.max(0, Math.min(100, value));
 			invalidate();
+		}
+
+		/** A slider of that many places the knob stands on, one after the other; 0 leaves it free. */
+		void setStops(final int stops) {
+			this.stops = stops;
 		}
 
 		private float travel() {
@@ -957,13 +968,37 @@ final class LauncherKit {
 			}
 			switch (event.getActionMasked()) {
 			case MotionEvent.ACTION_DOWN:
-				getParent().requestDisallowInterceptTouchEvent(true);
-				//$FALL-THROUGH$
+				// The knob waits for the finger to go sideways or lift, so that a swipe that scrolls the page and
+				// starts on a slider does not move it.
+				this.downX = event.getX();
+				this.downY = event.getY();
+				this.dragging = false;
+				return true;
 			case MotionEvent.ACTION_MOVE:
+				if (!this.dragging) {
+					final float dx = Math.abs(event.getX() - this.downX);
+					if ((dx <= this.touchSlop) || (dx <= Math.abs(event.getY() - this.downY))) {
+						return true;
+					}
+					this.dragging = true;
+					getParent().requestDisallowInterceptTouchEvent(true);
+				}
+				//$FALL-THROUGH$
 			case MotionEvent.ACTION_UP:
+				if (!this.dragging && ((Math.abs(event.getX() - this.downX) > this.touchSlop)
+						|| (Math.abs(event.getY() - this.downY) > this.touchSlop))) {
+					// A swipe along the page that the page did not take: not meant for the knob.
+					return true;
+				}
 				final float at = event.getX() - (this.knobSize / 2);
-				final int next = Math.round(Math.max(0, Math.min(1, at / Math.max(1, travel()))) * 100);
+				int next = Math.round(Math.max(0, Math.min(1, at / Math.max(1, travel()))) * 100);
+				if (this.stops > 1) {
+					next = Math.round(Math.round((next / 100f) * (this.stops - 1)) * (100f / (this.stops - 1)));
+				}
 				final boolean done = event.getActionMasked() == MotionEvent.ACTION_UP;
+				if (done) {
+					this.dragging = false;
+				}
 				if ((next != this.value) || done) {
 					setValue(next);
 					if (this.listener != null) {
@@ -972,9 +1007,10 @@ final class LauncherKit {
 				}
 				return true;
 			case MotionEvent.ACTION_CANCEL:
-				if (this.listener != null) {
+				if (this.dragging && (this.listener != null)) {
 					this.listener.changed(this.value, true);
 				}
+				this.dragging = false;
 				return true;
 			default:
 				return true;

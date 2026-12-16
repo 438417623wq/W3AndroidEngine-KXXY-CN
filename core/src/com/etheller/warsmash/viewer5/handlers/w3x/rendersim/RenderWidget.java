@@ -336,6 +336,11 @@ public interface RenderWidget {
 							? ((sequence.getInterval()[1] - sequence.getInterval()[0]) / 1000.0f) / duration
 							: 1.0f;
 					this.instance.setAnimationSpeed(this.currentSpeedRatio);
+					if (this.currentSpeedRatio == 0) {
+						// An endless duration (a corpse that never decays) holds the first frame; a blend into a
+						// pose that never advances would never finish.
+						this.instance.endBlending();
+					}
 				}
 			}
 		}

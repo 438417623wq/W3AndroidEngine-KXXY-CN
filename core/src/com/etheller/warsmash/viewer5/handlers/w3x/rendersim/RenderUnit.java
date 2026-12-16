@@ -136,16 +136,20 @@ public class RenderUnit implements RenderWidget {
 	private float correctionX;
 	private float correctionY;
 
-	public RenderUnit(final War3MapViewer map, final float x, final float y, final float z, final int playerIndex,
-			final CUnit simulationUnit, final RenderUnitType typeData, final BuildingShadow buildingShadow,
-			final float selectionCircleScaleFactor, final float animationWalkSpeed, final float animationRunSpeed,
-			final float scalingValue) {
+	/**
+	 * The facing (degrees), fly height and building flag are the simulation's, copied when it made the event: the peer
+	 * may be built on the render thread while the simulation goes on, so the unit itself is only a key.
+	 */
+	public RenderUnit(final War3MapViewer map, final float x, final float y, final float z, final float facing,
+			final float flyHeight, final boolean building, final int playerIndex, final CUnit simulationUnit,
+			final RenderUnitType typeData, final BuildingShadow buildingShadow, final float selectionCircleScaleFactor,
+			final float animationWalkSpeed, final float animationRunSpeed, final float scalingValue) {
 		this.simulationUnit = simulationUnit;
 		this.handleId = simulationUnit.getHandleId();
 		this.serial = simulationUnit.getCreationSerial();
 		this.frameMode = map.getPresentation() != null;
-		resetRenderUnit(map, x, y, z, playerIndex, simulationUnit, typeData, true, buildingShadow,
-				selectionCircleScaleFactor, animationWalkSpeed, animationRunSpeed, scalingValue);
+		resetRenderUnit(map, x, y, z, facing, flyHeight, building, playerIndex, simulationUnit, typeData, true,
+				buildingShadow, selectionCircleScaleFactor, animationWalkSpeed, animationRunSpeed, scalingValue);
 
 	}
 
@@ -154,7 +158,8 @@ public class RenderUnit implements RenderWidget {
 	}
 
 	public void resetRenderUnit(final War3MapViewer map, final float x, final float y, final float z,
-			final int playerIndex, final CUnit simulationUnit, final RenderUnitType typeData, boolean updatePortrait,
+			final float facing, final float flyHeight, final boolean building, final int playerIndex,
+			final CUnit simulationUnit, final RenderUnitType typeData, boolean updatePortrait,
 			final BuildingShadow buildingShadow, final float selectionCircleScaleFactor, final float animationWalkSpeed,
 			final float animationRunSpeed, final float scalingValue) {
 		if (updatePortrait) {
@@ -176,7 +181,7 @@ public class RenderUnit implements RenderWidget {
 		this.location[1] = y;
 		this.location[2] = z;
 		instance.move(this.location);
-		this.facing = simulationUnit.getFacing();
+		this.facing = facing;
 		final float angle = (float) Math.toRadians(this.facing);
 //		instance.localRotation.setFromAxisRad(RenderMathUtils.VEC3_UNIT_Z, angle);
 		instance.rotate(tempQuat.setFromAxisRad(RenderMathUtils.VEC3_UNIT_Z, angle));
@@ -199,7 +204,7 @@ public class RenderUnit implements RenderWidget {
 			}
 			map.simulationAnimationTagsReady(simulationUnit, this.unitAnimationListenerImpl);
 
-			heapZ[2] = simulationUnit.getFlyHeight();
+			heapZ[2] = flyHeight;
 			this.location[2] += heapZ[2];
 
 			instance.move(heapZ);
@@ -225,7 +230,7 @@ public class RenderUnit implements RenderWidget {
 			updateColor(map);
 		}
 		this.soundset = typeData.getSoundset();
-		this.building = simulationUnit.isBuilding();
+		this.building = building;
 	}
 
 	public void populateCommandCard(final CSimulation game, final GameUI gameUI,
@@ -274,6 +279,12 @@ public class RenderUnit implements RenderWidget {
 			this.poseY = this.pose.y;
 			this.poseFacing = this.pose.facing;
 			this.poseDead = (frameFlags & UnitFrameState.DEAD) != 0;
+			if (this.poseDead && !this.dead && map.isAwaitingCreationEvents(this.simulationUnit)) {
+				// A unit made as a corpse: the animations of its making come with its creation events, which can be
+				// played after its first pose and would stand it up again, so it shows once they are played.
+				this.instance.hide();
+				return;
+			}
 			this.frameTeamPlayer = frameState.teamPlayer[frameRow];
 			this.frameTeamRelation = frameState.relation[frameRow];
 			this.frameLandmark = frameState.landmark[frameRow];

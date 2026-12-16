@@ -20,11 +20,15 @@ final class TouchEditorPage {
 	private boolean held;
 
 	TouchEditorPage(final EngineSettings engine, final float aspect) {
+		this(engine, aspect, Element.GROUPS, Element.SHIFT, Element.IDLE, Element.HEROES);
+	}
+
+	TouchEditorPage(final EngineSettings engine, final float aspect, final Element... editable) {
 		this.engine = engine;
 		TouchHudGeometry.visible(aspect, engine.hudScalePercent() / 100f, this.screen);
 		this.editor = new TouchHudEditor(engine.touchHudLayout(), this.screen[0], this.screen[1], this.screen[2],
 				this.screen[3], this.screen[4]);
-		this.editor.restrictTo(Element.GROUPS, Element.SHIFT, Element.IDLE, Element.HEROES);
+		this.editor.restrictTo(editable);
 	}
 
 	/** @return whether the editor is done and the Options page comes back */
@@ -82,7 +86,8 @@ final class TouchEditorPage {
 			g.fill(left, top, at[2] * unit, at[3] * unit, (color & 0x00FFFFFF) | (element == selected ? 0x38000000 : 0x1E000000));
 			g.outline(left, top, at[2] * unit, at[3] * unit, Math.max(2, unit * 0.003f), color);
 			final String label = element == Element.SHIFT ? "Shift"
-					: element == Element.IDLE ? "Idle" : "";
+					: element == Element.IDLE ? "Idle" : element == Element.STICK ? "Stick"
+							: element == Element.ABILITIES ? "Buttons" : "";
 			if (!label.isEmpty()) {
 				g.text(label, left, top, at[2] * unit, at[3] * unit,
 						Math.max(14, unit * 0.026f), color, Align.center);

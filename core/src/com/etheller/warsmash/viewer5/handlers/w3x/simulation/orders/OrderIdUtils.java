@@ -95,7 +95,7 @@ public class OrderIdUtils {
 		if (orderIdString == null) {
 			return 0;
 		}
-		final Integer orderId = stringToOrderId.get(orderIdString.toLowerCase(Locale.ROOT));
+		final Integer orderId = stringToOrderId.get(foldScriptName(orderIdString));
 		if (orderId == null) {
 			return 0;
 		}
@@ -104,7 +104,27 @@ public class OrderIdUtils {
 
 	/** A name the game has no built-in order id for; the lookup is exact apart from the case, as for the built-in names. */
 	public static boolean isBuiltInName(final String orderString) {
-		return (orderString != null) && stringToOrderId.containsKey(orderString.toLowerCase(Locale.ROOT));
+		return (orderString != null) && stringToOrderId.containsKey(foldScriptName(orderString));
+	}
+
+	/**
+	 * The game folds only the letters a to z when it looks a script's order name up, so other letters keep their case
+	 * (a name with one never matches a built-in one).
+	 */
+	private static String foldScriptName(final String name) {
+		for (int i = 0; i < name.length(); i++) {
+			final char c = name.charAt(i);
+			if ((c >= 'A') && (c <= 'Z')) {
+				final char[] folded = name.toCharArray();
+				for (int k = i; k < folded.length; k++) {
+					if ((folded[k] >= 'A') && (folded[k] <= 'Z')) {
+						folded[k] = (char) (folded[k] + ('a' - 'A'));
+					}
+				}
+				return new String(folded);
+			}
+		}
+		return name;
 	}
 
 	/**

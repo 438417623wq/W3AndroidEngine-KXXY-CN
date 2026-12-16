@@ -14,4 +14,5 @@ final class CUnitDefenseState {
 	float baseDefense;
 	float currentDefense;
 	CDefenseType defenseType;
+	int defenseTypeIndex;
 }

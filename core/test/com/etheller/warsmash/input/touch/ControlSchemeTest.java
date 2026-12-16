@@ -70,7 +70,7 @@ class ControlSchemeTest {
 		Files.write(ini.toPath(), "[Touch]\nTouchControls=Off\nTapSlopDp=10\n".getBytes(StandardCharsets.UTF_8));
 		final EngineSettings engine = new EngineSettings(folder, "p", ini);
 		assertEquals(ControlScheme.MOUSE_KEYBOARD, engine.controlScheme(ControlScheme.TOUCH));
-		assertEquals(TouchLayout.CLASSIC, engine.touchLayout());
+		assertEquals(TouchLayout.DOUBLE_TAP, engine.touchLayout());
 		engine.setControlScheme(ControlScheme.TOUCH);
 		engine.setTouchLayout(TouchLayout.DOUBLE_TAP);
 		final EngineSettings again = new EngineSettings(folder, "p", ini);

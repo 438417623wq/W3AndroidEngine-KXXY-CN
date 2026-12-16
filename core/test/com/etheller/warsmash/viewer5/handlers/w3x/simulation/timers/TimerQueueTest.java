@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -49,10 +48,34 @@ class TimerQueueTest {
 		}
 	}
 
+	/** A game-time timer, like a script timer: it fires at its exact time inside a step. */
+	private final class ExactTestTimer extends CTimer {
+		private final String name;
+		private final Consumer<CSimulation> callback;
+
+		ExactTestTimer(final String name, final float timeout, final Consumer<CSimulation> callback) {
+			this.name = name;
+			this.callback = callback;
+			setTimeoutTime(timeout);
+		}
+
+		@Override
+		protected boolean isExactTiming() {
+			return true;
+		}
+
+		@Override
+		public void onFire(final CSimulation simulation) {
+			TimerQueueTest.this.fired.add(this.name);
+			TimerQueueTest.this.firedTicks.add(simulation.getGameTurnTick());
+			this.callback.accept(simulation);
+		}
+	}
+
 	@BeforeEach
 	void setUp() {
 		this.simulation = TestObjects.allocate(CSimulation.class);
-		TestObjects.set(this.simulation, "activeTimers", new LinkedList<CTimer>());
+		TestObjects.set(this.simulation, "timerQueue", new CTimerQueue());
 		TestObjects.set(this.simulation, "addedTimers", new ArrayList<CTimer>());
 		TestObjects.set(this.simulation, "timerFiringExactTime", Double.NaN);
 	}
@@ -107,6 +130,133 @@ class TimerQueueTest {
 		steps(10);
 		assertEquals(Arrays.asList("first", "later"), this.fired);
 		assertEquals(Arrays.asList(ticks(0.1f), ticks(0.1f) + 1), this.firedTicks);
+	}
+
+	private static TestTimer keyed(final TimerQueueTest test, final int name, final int tick, final double time,
+			final long sequence) {
+		final TestTimer timer = test.new TestTimer(Integer.toString(name), 0f);
+		TestObjects.set(timer, "engineFireTick", tick);
+		TestObjects.set(timer, "dueTime", time);
+		TestObjects.set(timer, "sequence", sequence);
+		return timer;
+	}
+
+	@Test
+	void queueGivesTimersInTheOrderOfASortedListThatPutsEachBehindItsEquals() {
+		final java.util.Random random = new java.util.Random(5);
+		final CTimerQueue queue = new CTimerQueue();
+		final List<CTimer> sorted = new ArrayList<>();
+		for (int i = 0; i < 4000; i++) {
+			if ((random.nextInt(4) == 0) && !sorted.isEmpty()) {
+				final CTimer removed = sorted.remove(random.nextInt(sorted.size()));
+				queue.remove(removed);
+				continue;
+			}
+			final int tick = random.nextInt(20);
+			final CTimer timer = keyed(this, i, tick, (tick * 0.05) - (random.nextInt(3) * 0.01), random.nextInt(4));
+			queue.add(timer);
+			int at = sorted.size();
+			while ((at > 0) && after(sorted.get(at - 1), timer)) {
+				at--;
+			}
+			sorted.add(at, timer);
+		}
+		assertEquals(sorted, queue.inOrder());
+		final List<CTimer> polled = new ArrayList<>();
+		while (!queue.isEmpty()) {
+			polled.add(queue.poll());
+		}
+		assertEquals(sorted, polled);
+	}
+
+	private static boolean after(final CTimer a, final CTimer b) {
+		if (a.getEngineFireTick() != b.getEngineFireTick()) {
+			return a.getEngineFireTick() > b.getEngineFireTick();
+		}
+		if (a.getQueueTime() != b.getQueueTime()) {
+			return a.getQueueTime() > b.getQueueTime();
+		}
+		return a.getSequence() > b.getSequence();
+	}
+
+	@Test
+	void aRunningTimerGivenANewTimeoutFiresAtItCountedFromItsStart() {
+		final TestTimer shortened = new TestTimer("shortened", 1.0f);
+		final TestTimer lengthened = new TestTimer("lengthened", 0.25f);
+		final TestTimer other = new TestTimer("other", 0.5f);
+		shortened.start(this.simulation);
+		lengthened.start(this.simulation);
+		other.start(this.simulation);
+		steps(2);
+		this.simulation.changeTimerTimeout(shortened, 0.3f);
+		this.simulation.changeTimerTimeout(lengthened, 0.75f);
+		steps(20);
+		assertEquals(Arrays.asList("shortened", "other", "lengthened"), this.fired);
+		assertEquals(Arrays.asList(6, 10, 15), this.firedTicks);
+	}
+
+	@Test
+	void timersOfAnEarlierSaveFireInTheOrderOfItsList() {
+		final java.util.LinkedList<CTimer> saved = new java.util.LinkedList<>();
+		for (int i = 0; i < 6; i++) {
+			final TestTimer timer = keyed(this, i, 1 + (i / 2), 0, 0);
+			timer.setQueueState(CSimulation.TIMER_ACTIVE);
+			saved.add(timer);
+		}
+		TestObjects.set(this.simulation, "activeTimers", saved);
+		steps(3);
+		assertEquals(Arrays.asList("0", "1", "2", "3", "4", "5"), this.fired);
+		assertEquals(Arrays.asList(1, 1, 2, 2, 3, 3), this.firedTicks);
+	}
+
+	@Test
+	void zeroTimerStartedInAGameTimeCallbackFiresInTheSameStepWhenItFits() {
+		final ExactTestTimer inside = new ExactTestTimer("inside", 0f, simulation -> {
+		});
+		final ExactTestTimer atEnd = new ExactTestTimer("atEnd", 0f, simulation -> {
+		});
+		// 0.12 s lies inside the third step, 0.15 s is its end.
+		final ExactTestTimer middle = new ExactTestTimer("middle", 0.12f, simulation -> inside.start(simulation));
+		final ExactTestTimer end = new ExactTestTimer("end", 0.15f, simulation -> atEnd.start(simulation));
+		middle.start(this.simulation);
+		end.start(this.simulation);
+		steps(6);
+		assertEquals(Arrays.asList("middle", "inside", "end", "atEnd"), this.fired);
+		assertEquals(Arrays.asList(3, 3, 3, 4), this.firedTicks);
+	}
+
+	@Test
+	void periodicTimerKeepsItsPlaceAmongTimersDueAtTheSameTime() {
+		final ExactTestTimer periodic = new ExactTestTimer("periodic", 0.25f, simulation -> {
+		});
+		periodic.setRepeats(true);
+		final ExactTestTimer oneShot = new ExactTestTimer("oneShot", 0.5f, simulation -> {
+		});
+		periodic.start(this.simulation);
+		oneShot.start(this.simulation);
+		steps(10);
+		assertEquals(Arrays.asList("periodic", "periodic", "oneShot"), this.fired);
+	}
+
+	@Test
+	void gameTimeAdditionsDropWhatDoesNotFit() {
+		assertEquals(Math.nextDown(0.3f), CTimer.addTowardZero(0.1f, 0.2f));
+		assertEquals(1f, CTimer.addTowardZero(1f, 1e-8f));
+		assertEquals(0.25f, CTimer.addTowardZero(0f, 0.25f));
+		// Six and twelve fires of a 0.05 s periodic timer started at 2 s, and a 0.3 s wait started at the sixth: the
+		// wait ends one float step after the twelfth fire.
+		double tick = 2;
+		double sixth = 0;
+		for (int i = 1; i <= 12; i++) {
+			tick = CTimer.timeAfter(tick, 0.05f);
+			if (i == 6) {
+				sixth = tick;
+			}
+		}
+		assertEquals(Math.nextUp((float) tick), (float) CTimer.timeAfter(sixth, 0.3f));
+		// Past 300 s the time is counted within the next span, where a float holds it more finely.
+		assertEquals(300.25, CTimer.timeAfter(300, 0.25f));
+		assertEquals(3 * Math.ulp(300f), CTimer.timeAfter(600, 1e-4f) - 600, 1e-12);
 	}
 
 	@Test

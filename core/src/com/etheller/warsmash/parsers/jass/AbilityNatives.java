@@ -110,7 +110,7 @@ final class AbilityNatives extends CommonNatives {
 					if (ability == null) {
 						return BooleanJassValue.FALSE;
 					}
-					ability.setPermanent(permanent);
+					ability.addPermanentCount(permanent ? 1 : -1);
 					return BooleanJassValue.TRUE;
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("IncUnitAbilityLevel",
@@ -181,7 +181,7 @@ final class AbilityNatives extends CommonNatives {
 					}
 					if (found instanceof CLevelingAbility) {
 						final int leveled = Math.max(1, level);
-						applyLevel(this.simulation, whichUnit, war3id, (CLevelingAbility) found, leveled);
+						stepToLevel(whichUnit, war3id, (CLevelingAbility) found, leveled);
 						if (found instanceof AbstractCAbility) {
 							((AbstractCAbility) found).setScriptLevel(1);
 						}
@@ -714,5 +714,19 @@ final class AbilityNatives extends CommonNatives {
 		final CItem item = ability.getItem();
 		final War3ID itemKey = (item == null) ? null : CAbilityInventory.cooldownKey(item, ability);
 		return (itemKey != null) ? itemKey : ability.getCode();
+	}
+
+	/** The level moves one step at a time, so each level between the old and the new one takes its turn. */
+	private void stepToLevel(final CUnit unit, final War3ID id, final CLevelingAbility ability, final int target) {
+		int level = ability.getLevel();
+		if (level == target) {
+			applyLevel(this.simulation, unit, id, ability, target);
+			return;
+		}
+		final int step = (target > level) ? 1 : -1;
+		while (level != target) {
+			level += step;
+			applyLevel(this.simulation, unit, id, ability, level);
+		}
 	}
 }

@@ -322,6 +322,16 @@ public class AndroidLauncher extends AndroidApplication {
 			public boolean experimentalControls() {
 				return new EngineSettings(AndroidLauncher.this).experimentalControls();
 			}
+
+			@Override
+			public com.etheller.warsmash.input.touch.ArenaSettings arenaSettings() {
+				return new EngineSettings(AndroidLauncher.this).arenaSettings();
+			}
+
+			@Override
+			public void saveArena(final com.etheller.warsmash.input.touch.ArenaSetting setting, final int value) {
+				new EngineSettings(AndroidLauncher.this).setArena(setting, value);
+			}
 		});
 		PerfIndicator.installProbe(new AndroidPerfProbe(this));
 		DisplayRateHint.Holder.install(this::showFrameCap);

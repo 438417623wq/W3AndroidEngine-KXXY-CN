@@ -19,6 +19,10 @@ public class ABConditionIsLocationPathableForUnitType extends ABCondition {
 	public Boolean callback(CSimulation game, CUnit caster, Map<String, Object> localStore, int castId) {
 		War3ID uType = unitType.callback(game, caster, localStore, castId);
 		AbilityPointTarget loc = location.callback(game, caster, localStore, castId);
+		if (game.getGameplayConstants().isMorphLandClosest()) {
+			// The unit lands on the closest ground it can stand on instead of being refused.
+			return true;
+		}
 		return game.getPathingGrid().isPathable(loc.x, loc.y, game.getUnitData().getUnitType(uType).getMovementType());
 	}
 

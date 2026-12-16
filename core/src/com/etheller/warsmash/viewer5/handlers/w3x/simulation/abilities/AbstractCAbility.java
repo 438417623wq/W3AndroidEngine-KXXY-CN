@@ -18,6 +18,7 @@ public abstract class AbstractCAbility extends CExtensibleHandleAbstract impleme
 	private boolean iconShowing = true;
 	private int containerMenuOrderId;
 	private boolean permanent = false;
+	private int permanentCount = 0;
 	/**
 	 * The level scripts read for an ability without levels of its own (attack, move, train queue): 1, or what
 	 * SetUnitAbilityLevel left, capped at the data's level count, which is 0 for most of them.
@@ -151,6 +152,18 @@ public abstract class AbstractCAbility extends CExtensibleHandleAbstract impleme
 
 	@Override
 	public final void setPermanent(final boolean permanent) {
+		this.permanentCount = permanent ? 1 : 0;
+		applyPermanent();
+	}
+
+	@Override
+	public final void addPermanentCount(final int delta) {
+		this.permanentCount += delta;
+		applyPermanent();
+	}
+
+	private void applyPermanent() {
+		final boolean permanent = this.permanentCount > 0;
 		this.permanent = permanent;
 		onSetPermanent(permanent);
 	}

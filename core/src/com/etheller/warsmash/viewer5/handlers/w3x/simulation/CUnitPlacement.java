@@ -10,6 +10,7 @@ import com.etheller.warsmash.util.ArgbImage;
 import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid.MovementType;
 import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit.PendingRegionEvent;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.build.AbstractCAbilityBuild;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.region.CRegion;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.region.CRegionEnumFunction;
@@ -29,16 +30,8 @@ final class CUnitPlacement {
 	static RegionCheckerImpl regionCheckerImpl = new RegionCheckerImpl();
 
 	static void regeneratePathingInstance(final CUnit self, final CSimulation game, final ArgbImage buildingPathingPixelMap) {
-		float unitX = self.getX();
-		float unitY = self.getY();
-		unitX = (float) Math.floor(unitX / 64f) * 64f;
-		unitY = (float) Math.floor(unitY / 64f) * 64f;
-		if (((buildingPathingPixelMap.getWidth() / 2) % 2) == 1) {
-			unitX += 32f;
-		}
-		if (((buildingPathingPixelMap.getHeight() / 2) % 2) == 1) {
-			unitY += 32f;
-		}
+		final float unitX = AbstractCAbilityBuild.roundToBuildGrid(self.getX(), buildingPathingPixelMap.getWidth());
+		final float unitY = AbstractCAbilityBuild.roundToBuildGrid(self.getY(), buildingPathingPixelMap.getHeight());
 		self.placement.pathingInstance = game.getPathingGrid().blitRemovablePathingOverlayTexture(unitX, unitY,
 				270 /* no rotation, face forward */, buildingPathingPixelMap);
 		self.setX(unitX);
@@ -133,6 +126,26 @@ final class CUnitPlacement {
 				MovementType.FOOT);
 		setPoint(self, free[0], free[1], collision, game.getRegionManager());
 		game.unitRepositioned(self);
+	}
+
+	/**
+	 * Measured (1.29): a unit that lands over ground it cannot stand on (MorphLandClosest) is set down on the lower left
+	 * corner of the first free cell of the spiral, not on the cell's middle as a flyer forced down by Web is.
+	 */
+	static void landOnClosestGround(final CUnit self, final CSimulation game, final float collisionSize) {
+		final CWorldCollision collision = game.getWorldCollision();
+		final PathingGrid pathingGrid = game.getPathingGrid();
+		final float size = Math.max(64f, collisionSize * 2);
+		CWidget.tempRect.setSize(size, size);
+		if (fitsAt(self, self.getX(), self.getY(), collision, pathingGrid, collisionSize, MovementType.FOOT)) {
+			return;
+		}
+		final float[] free = findFreeCellBeyond(self, self.getX(), self.getY(), collision, pathingGrid, collisionSize,
+				MovementType.FOOT, 0);
+		if (free != null) {
+			setPoint(self, free[0] - 16f, free[1] - 16f, collision, game.getRegionManager());
+			game.unitRepositioned(self);
+		}
 	}
 
 	/**

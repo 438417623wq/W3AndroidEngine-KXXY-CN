@@ -225,10 +225,10 @@ class HeroArenaRouterTest {
 
 	@Test
 	void aFingerThatLeavesTheHeroBeforeLiftingTapsNothing() {
-		assertFalse(TouchInputRouter.isArenaTap(true, 3, 4, 50));
-		assertFalse(TouchInputRouter.isArenaTap(true, 3, -1, 50));
-		assertFalse(TouchInputRouter.isArenaTap(false, 3, 3, 50));
-		assertTrue(TouchInputRouter.isArenaTap(true, 3, 3, 50));
+		assertFalse(TouchInputRouter.isArenaTap(true, 3, 4, 50, 350));
+		assertFalse(TouchInputRouter.isArenaTap(true, 3, -1, 50, 350));
+		assertFalse(TouchInputRouter.isArenaTap(false, 3, 3, 50, 350));
+		assertTrue(TouchInputRouter.isArenaTap(true, 3, 3, 50, 350));
 	}
 
 	@Test

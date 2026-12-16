@@ -76,6 +76,10 @@ public class CGameplayConstants {
 	private final boolean displayBuildingStatus;
 	private final boolean itemStackingEnabled;
 	private final boolean illusionsBestowAuras;
+	private final float unitSaleAggroRange;
+	private final boolean morphLandClosest;
+	private final float itemSaleAggroRange;
+	private final float abilSaleAggroRange;
 	private final boolean drainTransfersLife;
 	private final boolean drainTransfersMana;
 	private final boolean drainGivesBonusLife;
@@ -174,6 +178,10 @@ public class CGameplayConstants {
 	private final float[] upkeepGoldTax;
 	private final float[] upkeepLumberTax;
 	private final float missDamageReduction;
+	private final float attackNotifyRange;
+	private final float attackNotifyDelay;
+	private final float rallyZOffset;
+	private final float scaledAnimTime;
 
 	public CGameplayConstants(final DataTable parsedDataTable) {
 		final Element miscData = parsedDataTable.get("Misc");
@@ -320,6 +328,18 @@ public class CGameplayConstants {
 		this.itemStackingEnabled = !miscData.hasFieldValue("ItemStackingEnabled")
 				|| (miscData.getFieldValue("ItemStackingEnabled") != 0);
 		this.illusionsBestowAuras = miscData.getFieldValue("IllusionsBestowAuras") != 0;
+		// How far from a shop the neutral creeps notice something bought there; a Reforged data set may omit the keys.
+		this.unitSaleAggroRange = miscData.hasFieldValue("UnitSaleAggroRange")
+				? miscData.getFieldFloatValue("UnitSaleAggroRange")
+				: 600f;
+		this.morphLandClosest = !miscData.hasFieldValue("MorphLandClosest")
+				|| (miscData.getFieldValue("MorphLandClosest") != 0);
+		this.itemSaleAggroRange = miscData.hasFieldValue("ItemSaleAggroRange")
+				? miscData.getFieldFloatValue("ItemSaleAggroRange")
+				: 0f;
+		this.abilSaleAggroRange = miscData.hasFieldValue("AbilSaleAggroRange")
+				? miscData.getFieldFloatValue("AbilSaleAggroRange")
+				: 0f;
 		// Measured: a drain cannot be ordered on an ally for a resource the constants stop it transferring, and the
 		// bonus above the maximum is not given when its constant is off.
 		this.drainTransfersLife = !miscData.hasFieldValue("DrainTransfersLife")
@@ -391,6 +411,10 @@ public class CGameplayConstants {
 		// NeedHeroXP is the total experience for each level, starting at level 2 (200, 500, 900, 1400...).
 		this.needHeroXpSum = parseTable(miscData.getField("NeedHeroXP"), this.needHeroXPFormulaA,
 				this.needHeroXPFormulaB, this.needHeroXPFormulaC, this.maxHeroLevel, 2);
+		// The last entry repeats the one before it: no level beyond the cap needs more experience.
+		if (this.needHeroXpSum.length > 1) {
+			this.needHeroXpSum[this.needHeroXpSum.length - 1] = this.needHeroXpSum[this.needHeroXpSum.length - 2];
+		}
 		this.needHeroXp = new int[this.needHeroXpSum.length];
 		for (int i = 0; i < this.needHeroXp.length; i++) {
 			this.needHeroXp[i] = i == 0 ? this.needHeroXpSum[i] : this.needHeroXpSum[i] - this.needHeroXpSum[i - 1];
@@ -438,6 +462,12 @@ public class CGameplayConstants {
 
 		this.chanceToMiss = miscData.getFieldFloatValue("ChanceToMiss");
 		this.missDamageReduction = miscData.getFieldFloatValue("MissDamageReduction");
+		this.attackNotifyRange = miscData.hasField("AttackNotifyRange") ? miscData.getFieldFloatValue("AttackNotifyRange")
+				: 1250f;
+		this.attackNotifyDelay = miscData.hasField("AttackNotifyDelay") ? miscData.getFieldFloatValue("AttackNotifyDelay")
+				: 30f;
+		this.rallyZOffset = miscData.hasField("RallyZOffset") ? miscData.getFieldFloatValue("RallyZOffset") : 200f;
+		this.scaledAnimTime = miscData.hasField("ScaledAnimTime") ? miscData.getFieldFloatValue("ScaledAnimTime") : 60f;
 	}
 
 	public float getAttackHalfAngle() {
@@ -447,6 +477,30 @@ public class CGameplayConstants {
 	public float getDamageRatioAgainst(final CAttackType attackType, final CDefenseType defenseType) {
 		return this.damageBonusTable[attackType.ordinal()][defenseType.ordinal()];
 	}
+
+	/**
+	 * The table is one run of rows (spells, normal, pierce, siege, magic, chaos, hero), so the armor index one past
+	 * the last type reads the next attack type's small column: normal against index 8 gets pierce against small.
+	 * Measured on 1.29: indexes beyond that hit as unarmored and below the first type small stands in. The hero row
+	 * has no next row: its one-past cell is the word that follows the table in memory, a tiny positive float (about
+	 * 2.15e-38), so a hero attack on armor 8 deals practically nothing.
+	 */
+	public float getDamageRatioAgainst(final CAttackType attackType, final int defenseTypeIndex) {
+		final int columns = CDefenseType.VALUES.length;
+		if (defenseTypeIndex < columns) {
+			return this.damageBonusTable[attackType.ordinal()][Math.max(0, defenseTypeIndex)];
+		}
+		final int nextRow = attackType.ordinal() + 1;
+		if (defenseTypeIndex > columns) {
+			return this.damageBonusTable[attackType.ordinal()][CDefenseType.NONE.ordinal()];
+		}
+		if (nextRow > CAttackType.HERO.ordinal()) {
+			return HERO_PAST_TABLE_RATIO;
+		}
+		return this.damageBonusTable[nextRow][CDefenseType.SMALL.ordinal()];
+	}
+
+	private static final float HERO_PAST_TABLE_RATIO = 2.14699664e-38f;
 
 	public float getMaxCollisionRadius() {
 		return this.maxCollisionRadius;
@@ -538,6 +592,19 @@ public class CGameplayConstants {
 
 	public float getDefenseArmor() {
 		return this.defenseArmor;
+	}
+
+	/** Armor below zero is cut toward zero and read from a fixed table that stops at 20 whatever DefenseArmor says. */
+	private static final float[] NEGATIVE_ARMOR_DAMAGE_RATIO = { 1.0f, 1.06f, 1.1164f, 1.16941f, 1.21925f, 1.26609f,
+			1.31013f, 1.35152f, 1.39043f, 1.427f, 1.46138f, 1.4937f, 1.52407f, 1.55263f, 1.57947f, 1.6047f, 1.62842f,
+			1.65072f, 1.67167f, 1.69137f, 1.70989f };
+
+	/** The share of a normal hit that a unit with this armor takes. */
+	public float getDamageRatioFromDefense(final float defense) {
+		if (defense >= 0) {
+			return 1f - ((defense * this.defenseArmor) / (1 + (this.defenseArmor * defense)));
+		}
+		return NEGATIVE_ARMOR_DAMAGE_RATIO[Math.min((int) -defense, NEGATIVE_ARMOR_DAMAGE_RATIO.length - 1)];
 	}
 
 	public boolean isCanDisableDivineShield() {
@@ -826,6 +893,23 @@ public class CGameplayConstants {
 		return this.illusionsGetDefenseBonus;
 	}
 
+	/** Whether a unit ordered to land over ground it cannot stand on lands on the closest ground it can. */
+	public boolean isMorphLandClosest() {
+		return this.morphLandClosest;
+	}
+
+	public float getUnitSaleAggroRange() {
+		return this.unitSaleAggroRange;
+	}
+
+	public float getItemSaleAggroRange() {
+		return this.itemSaleAggroRange;
+	}
+
+	public float getAbilSaleAggroRange() {
+		return this.abilSaleAggroRange;
+	}
+
 	public boolean isIllusionsBestowAuras() {
 		return this.illusionsBestowAuras;
 	}
@@ -910,6 +994,22 @@ public class CGameplayConstants {
 
 	public float getChanceToMiss() {
 		return chanceToMiss;
+	}
+
+	public float getAttackNotifyRange() {
+		return this.attackNotifyRange;
+	}
+
+	public float getAttackNotifyDelay() {
+		return this.attackNotifyDelay;
+	}
+
+	public float getRallyZOffset() {
+		return this.rallyZOffset;
+	}
+
+	public float getScaledAnimTime() {
+		return this.scaledAnimTime;
 	}
 
 	public float getMissDamageReduction() {

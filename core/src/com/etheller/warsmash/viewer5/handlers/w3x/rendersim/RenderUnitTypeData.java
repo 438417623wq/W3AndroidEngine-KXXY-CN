@@ -283,12 +283,15 @@ public class RenderUnitTypeData extends RenderWidgetTypeData<RenderUnitType> {
 		}
 	}
 
-	/** The model of a type that was let go, read on a helper thread as the first unit of a type is. */
+	/**
+	 * The model of a type that was let go, read on a helper thread as the first unit of a type is. Only a model read
+	 * from its file is let go, so the path names a file; a reading of it that fails is tried again by the viewer, with
+	 * the model's own name, while the units made meanwhile wait for it.
+	 */
 	private MdxModel loadModelAgain(final String path) {
 		final boolean deferBefore = this.mapViewer.setDeferModelLoadsInGame(true);
 		try {
-			final MdxModel model = this.mapViewer.loadModelMdx(path);
-			return model != null ? model : this.mapViewer.emptyModel();
+			return this.mapViewer.loadModelMdx(path);
 		}
 		finally {
 			this.mapViewer.setDeferModelLoadsInGame(deferBefore);

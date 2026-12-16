@@ -20,6 +20,7 @@ public class MdxShaders {
 			"    uniform vec3 u_eyePos;\r\n" + //
 			"    uniform sampler2D u_lightTexture;\r\n" + //
 			"    uniform float u_lightTextureHeight;\r\n" + //
+			"    uniform float u_lightCount;\r\n" + //
 			"    uniform float u_layerAlpha;\r\n" + //
 			"    uniform bool u_hasBones;\r\n" + //
 			"    " + //
@@ -54,7 +55,7 @@ public class MdxShaders {
 			"    varying vec3 v_worldTangent;\r\n" + //
 			"    varying vec3 v_worldBinormal;\r\n" + //
 			"    varying vec3 v_worldEye;\r\n" + //
-			"    varying float v_fogZ;\r\n" + //
+			"    varying vec3 v_fogPos;\r\n" + //
 			"    \r\n" + //
 			"    \r\n" + //
 			"    void main() {\r\n" + //
@@ -105,7 +106,7 @@ public class MdxShaders {
 			"          v_lightDir = vec4(normalize(TBN(lightDir, t, b, n)), 1.0/pow(dist, 2.0));\r\n" + //
 			"      }\r\n" + //
 			"      \r\n" + //
-			"      if( u_lightTextureHeight > 1.5 ) {\r\n" + //
+			"      if( u_lightCount > 1.5 ) {\r\n" + //
 			"          float rowPos = (1.5) / u_lightTextureHeight;\r\n" + //
 			"          vec4 lightPosition2 = texture2D(u_lightTexture, vec2(0.125, rowPos));\r\n" + //
 			"          vec4 lightExtra2 = texture2D(u_lightTexture, vec2(0.375, rowPos));\r\n" + //
@@ -123,7 +124,7 @@ public class MdxShaders {
 			"                float dist = length(delta) / 64.0 + 1.0;\r\n" + //
 			"              v_lightDir2 = vec4(normalize(TBN(lightDir2, t, b, n)), 1.0/pow(dist, 2.0));\r\n" + //
 			"          }\r\n" + //
-			"          if( u_lightTextureHeight > 2.5 ) {\r\n" + //
+			"          if( u_lightCount > 2.5 ) {\r\n" + //
 			"              float rowPos = (2.5) / u_lightTextureHeight;\r\n" + //
 			"              vec4 lightPosition3 = texture2D(u_lightTexture, vec2(0.125, rowPos));\r\n" + //
 			"              vec4 lightExtra3 = texture2D(u_lightTexture, vec2(0.375, rowPos));\r\n" + //
@@ -140,7 +141,7 @@ public class MdxShaders {
 			"                    float dist = length(delta) / 64.0 + 1.0;\r\n" + //
 			"                  v_lightDir3 = vec4(normalize(TBN(lightDir3, t, b, n)), 1.0/pow(dist, 2.0));\r\n" + //
 			"              }\r\n" + //
-			"              if( u_lightTextureHeight > 3.5 ) {\r\n" + //
+			"              if( u_lightCount > 3.5 ) {\r\n" + //
 			"                  float rowPos = (3.5) / u_lightTextureHeight;\r\n" + //
 			"                  vec4 lightPosition4 = texture2D(u_lightTexture, vec2(0.125, rowPos));\r\n" + //
 			"                  vec4 lightExtra4 = texture2D(u_lightTexture, vec2(0.375, rowPos));\r\n" + //
@@ -157,7 +158,7 @@ public class MdxShaders {
 			"                        float dist = length(delta) / 64.0 + 1.0;\r\n" + //
 			"                      v_lightDir4 = vec4(normalize(TBN(lightDir4, t, b, n)), 1.0/pow(dist, 2.0));\r\n" + //
 			"                  }\r\n" + //
-			"                  if( u_lightTextureHeight > 4.5 ) {\r\n" + //
+			"                  if( u_lightCount > 4.5 ) {\r\n" + //
 			"                      float rowPos = (4.5) / u_lightTextureHeight;\r\n" + //
 			"                      vec4 lightPosition5 = texture2D(u_lightTexture, vec2(0.125, rowPos));\r\n" + //
 			"                      vec4 lightExtra5 = texture2D(u_lightTexture, vec2(0.375, rowPos));\r\n" + //
@@ -175,7 +176,7 @@ public class MdxShaders {
 			"                          v_lightDir5 = vec4(normalize(TBN(lightDir5, t, b, n)), 1.0/pow(dist, 2.0));\r\n"
 			+ //
 			"                      }\r\n" + //
-			"                      if( u_lightTextureHeight > 5.5 ) {\r\n" + //
+			"                      if( u_lightCount > 5.5 ) {\r\n" + //
 			"                          float rowPos = (5.5) / u_lightTextureHeight;\r\n" + //
 			"                          vec4 lightPosition6 = texture2D(u_lightTexture, vec2(0.125, rowPos));\r\n" + //
 			"                          vec4 lightExtra6 = texture2D(u_lightTexture, vec2(0.375, rowPos));\r\n" + //
@@ -193,7 +194,7 @@ public class MdxShaders {
 			"                              v_lightDir6 = vec4(normalize(TBN(lightDir6, t, b, n)), 1.0/pow(dist, 2.0));\r\n"
 			+ //
 			"                          }\r\n" + //
-			"                          if( u_lightTextureHeight > 6.5 ) {\r\n" + //
+			"                          if( u_lightCount > 6.5 ) {\r\n" + //
 			"                              float rowPos = (6.5) / u_lightTextureHeight;\r\n" + //
 			"                              vec4 lightPosition7 = texture2D(u_lightTexture, vec2(0.125, rowPos));\r\n" + //
 			"                              vec4 lightExtra7 = texture2D(u_lightTexture, vec2(0.375, rowPos));\r\n" + //
@@ -211,7 +212,7 @@ public class MdxShaders {
 			"                                  v_lightDir7 = vec4(normalize(TBN(lightDir7, t, b, n)), 1.0/pow(dist, 2.0));\r\n"
 			+ //
 			"                              }\r\n" + //
-			"                              if( u_lightTextureHeight > 7.5 ) {\r\n" + //
+			"                              if( u_lightCount > 7.5 ) {\r\n" + //
 			"                                  float rowPos = (7.5) / u_lightTextureHeight;\r\n" + //
 			"                                  vec4 lightPosition8 = texture2D(u_lightTexture, vec2(0.125, rowPos));\r\n"
 			+ //
@@ -266,7 +267,7 @@ public class MdxShaders {
 			"      v_worldTangent = tangent;\r\n" + //
 			"      v_worldBinormal = binormal;\r\n" + //
 			"      v_worldEye = u_eyePos - position;\r\n" + //
-			"      v_fogZ = position.z;\r\n" + //
+			"      v_fogPos = position;\r\n" + //
 			"      // v_lightDirWorld = normalize(lightDir);\r\n" + //
 			"      \r\n" + //
 			// TODO ONLY_TANGENTS
@@ -274,13 +275,20 @@ public class MdxShaders {
 			"    }";
 
 	public static final String fsHd(final boolean menu, final boolean groundShaded) {
+		return fsHd(menu, groundShaded, false);
+	}
+
+	/** @param receiveShadow whether the model is darkened where the dynamic shadow map of the world covers it */
+	public static final String fsHd(final boolean menu, final boolean groundShaded, final boolean receiveShadow) {
 		return "#version 120\r\n" + //
 				(groundShaded ? GROUND_SHADED : "") + //
+				(receiveShadow ? RECEIVE_SHADOW : "") + //
 				"\r\n" + //
 				"\r\n" + //
 				"\r\n" + //
 				"uniform sampler2D u_lightTexture;\r\n" + //
 				"uniform float u_lightTextureHeight;\r\n" + //
+				"uniform float u_lightCount;\r\n" + //
 				"\r\n" + //
 				"uniform sampler2D u_diffuseMap;\r\n" + //
 				"uniform sampler2D u_normalsMap;\r\n" + //
@@ -290,9 +298,11 @@ public class MdxShaders {
 				"uniform sampler2D u_environmentMap;\r\n" + //
 				"uniform float u_filterMode;\r\n" + //
 				"uniform vec4 u_fogColor;\r\n" + //
-				"uniform vec4 u_fogParams;\r\n    uniform vec4 u_fogHeight;\r\n    varying float v_fogZ;\r\n" + //
+				"uniform vec4 u_fogParams;\r\n    uniform vec4 u_fogHeight;\r\n    uniform vec3 u_fogOrigin;\r\n    varying vec3 v_fogPos;\r\n" + //
 				"uniform vec4 u_vertexColor;\r\n" + //
 				"uniform vec3 u_iblParams;\r\n" + //
+				"uniform vec3 u_emissiveParams;\r\n" + //
+				"uniform vec3 u_fresnelColor;\r\n" + //
 				"uniform vec4 u_tone;\r\n" + //
 				"uniform float u_unlit;\r\n" + //
 				"uniform float u_unshaded;\r\n" + //
@@ -320,6 +330,11 @@ public class MdxShaders {
 				"uniform sampler2D u_groundFogOfWarMap;\r\n" + //
 				"uniform vec2 u_fogTexel;\r\n" + //
 				GROUND_FOG + //
+				"#ifdef RECEIVE_SHADOW\r\n" + //
+				RECEIVE_FRAGMENT + //
+				"uniform mat4 u_receiveVP;\r\n" + //
+				"uniform float u_receiveNormalBias;\r\n" + //
+				"#endif\r\n" + //
 				// The world position comes back from the eye vector rather than from a varying of its own: the
 				// shader is already close to the varying limit of the older GLES drivers.
 				"vec2 groundUv() {\r\n" + //
@@ -544,20 +559,31 @@ public class MdxShaders {
 				"  gl_FragColor = vec4(v_tangent, 1.0);\r\n" + //
 				"}\r\n" + //
 				"#endif\r\n" + //
-				"void applyLight(float rowPos, vec4 thisLightColor, vec4 thisLightDir, vec3 normal, vec3 specTint, float roughness, inout vec3 specularSum, inout vec3 lambertFactorSum) {\r\n" + //
+				// The shade takes away the light's direct part only, its ambient part stays.
+				"void applyLight(float rowPos, vec4 thisLightColor, vec4 thisLightDir, vec3 normal, vec3 f0, float roughness, float shade, inout vec3 specularSum, inout vec3 lambertFactorSum) {\r\n" + //
 				"  vec4 thisLightAmbient = texture2D(u_lightTexture, vec2(0.875, rowPos));\r\n" + //
 				"  if (texture2D(u_lightTexture, vec2(0.375, rowPos)).x < 1.5) {\r\n" + //
 				"    lambertFactorSum += thisLightAmbient.rgb * thisLightAmbient.a * thisLightDir.a;\r\n" + //
 				"  }\r\n" + //
 				"  if (thisLightColor.a > 0.0) {\r\n" + //
-				"    float rawLambert = clamp(dot(normal, thisLightDir.xyz), 0.0, 1.0);\r\n" + //
+				"    float nl = clamp(dot(normal, thisLightDir.xyz), 0.0, 1.0);\r\n" + //
 				"    float lambertFactor = clamp((dot(normal, thisLightDir.xyz) + u_tone.x) / (1.0 + u_tone.x), 0.0, 1.0);\r\n" + //
-				"    vec3 halfwayDir = normalize(thisLightDir.xyz + v_eyeVec);\r\n" + //
-				"    float shininess = clamp(2.0 / max(roughness * roughness, 0.0001) - 2.0, 4.0, 256.0);\r\n" + //
-				"    float spec = pow(max(dot(normal, halfwayDir), 0.0), shininess) * min(rawLambert * 4.0, 1.0);\r\n" + //
-				"    float smoothness = 1.0 - roughness;\r\n" + //
-				"    specularSum += specTint * (smoothness * smoothness) * spec * thisLightColor.rgb * thisLightColor.a * thisLightDir.a;\r\n" + //
-				"    lambertFactorSum += lambertFactor * thisLightColor.rgb * thisLightColor.a * thisLightDir.a;\r\n" + //
+				"    vec3 viewTs = normalize(v_eyeVec);\r\n" + //
+				"    vec3 halfwayDir = normalize(thisLightDir.xyz + viewTs);\r\n" + //
+				// GGX distribution on alpha = roughness squared, one-sided geometry term with k = (1 + roughness)^2 / 8
+				// and Schlick fresnel on the view and half vector. The roughness is kept above the point where the
+				// highlight is a single pixel and sparkles.
+				"    float rough = max(roughness, 0.09);\r\n" + //
+				"    float alpha2 = pow(rough, 4.0);\r\n" + //
+				"    float nh = max(dot(normal, halfwayDir), 0.0);\r\n" + //
+				"    float denom = nh * nh * (alpha2 - 1.0) + 1.0;\r\n" + //
+				"    float distribution = alpha2 / (3.14159265 * denom * denom);\r\n" + //
+				"    float k = 0.125 * (1.0 + rough) * (1.0 + rough);\r\n" + //
+				"    float visibility = clamp(1.0 / (4.0 * (nl * (1.0 - k) + k)), 0.0, 1.0);\r\n" + //
+				"    float vh = clamp(dot(viewTs, halfwayDir), 0.0, 1.0);\r\n" + //
+				"    vec3 fresnel = f0 + (vec3(1.0) - f0) * pow(1.0 - vh, 5.0);\r\n" + //
+				"    specularSum += 3.14159265 * distribution * visibility * nl * fresnel * thisLightColor.rgb * thisLightColor.a * thisLightDir.a * shade;\r\n" + //
+				"    lambertFactorSum += lambertFactor * thisLightColor.rgb * thisLightColor.a * thisLightDir.a * shade;\r\n" + //
 				"  }\r\n" + //
 				"}\r\n" + //
 				"void lambert() {\r\n" + //
@@ -571,7 +597,7 @@ public class MdxShaders {
 				"  }\r\n" + //
 				"  vec3 normal = decodeNormal();\r\n" + //
 				"  vec4 orm = getOrmColor();\r\n" + //
-				"  vec3 emissive = getEmissiveColor();\r\n" + //
+				"  vec3 emissive = getEmissiveColor() * u_emissiveParams.x;\r\n" + //
 				"  vec3 tc = getTeamColor();\r\n" + //
 				"  float aoFactor = orm.r;\r\n" + //
 				"  float roughness = clamp(orm.g, 0.04, 1.0);\r\n" + //
@@ -582,41 +608,53 @@ public class MdxShaders {
 				"    diffuse = diffuse * (1.0 - tcFactor) + diffuse * tc * tcFactor;\r\n" + 
 				"  }\r\n" : "") + //
 				"  vec3 specTint = mix(vec3(0.25), diffuse, metallic);\r\n" + //
+				"  vec3 f0 = mix(vec3(0.04), diffuse, metallic);\r\n" + //
 				"  diffuse *= 1.0 - 0.5 * metallic;\r\n" + //
 				"  vec3 lambertFactorSum = vec3(0.0);\r\n" + //
 				"  vec3 specularSum = vec3(0.0);\r\n" + //
 				"  float rowPos = (0.5) / u_lightTextureHeight;\r\n" + //
-				"  vec4 lightColor = texture2D(u_lightTexture, vec2(0.625, rowPos));\r\n" + //
+				"  vec4 lightColor = u_lightCount > 0.5 ? texture2D(u_lightTexture, vec2(0.625, rowPos)) : vec4(0.0);\r\n" + //
 				"  float dayLevel = clamp(dot(lightColor.rgb * lightColor.a, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);\r\n" + //
-				"  applyLight(rowPos, lightColor, v_lightDir, normal, specTint, roughness, specularSum, lambertFactorSum);\r\n" + //
-				"  if (u_lightTextureHeight > 1.5) {\r\n" + //
+				// The shadow of other models falls on what the sun lights directly: the sky's light and the ambient light
+				// of the sun stay, so a shadow is as deep as the sun's share of the light.
+				"  float sunShade = 1.0;\r\n" + //
+				"  #ifdef RECEIVE_SHADOW\r\n" + //
+				"  if (u_filterMode < 3.0) {\r\n" + //
+				"    vec3 shadowPos = u_eyePos - v_worldEye + normalize(v_normal) * u_receiveNormalBias;\r\n" + //
+				"    sunShade = receivedLight((u_receiveVP * vec4(shadowPos, 1.0)).xyz);\r\n" + //
+				"  }\r\n" + //
+				"  #endif\r\n" + //
+				"  if (u_lightCount > 0.5) {\r\n" + //
+				"    applyLight(rowPos, lightColor, v_lightDir, normal, f0, roughness, sunShade, specularSum, lambertFactorSum);\r\n" + //
+				"  }\r\n" + //
+				"  if (u_lightCount > 1.5) {\r\n" + //
 				"    rowPos = (1.5) / u_lightTextureHeight;\r\n" + //
 				"    lightColor = texture2D(u_lightTexture, vec2(0.625, rowPos));\r\n" + //
-				"    applyLight(rowPos, lightColor, v_lightDir2, normal, specTint, roughness, specularSum, lambertFactorSum);\r\n" + //
-				"    if (u_lightTextureHeight > 2.5) {\r\n" + //
+				"    applyLight(rowPos, lightColor, v_lightDir2, normal, f0, roughness, 1.0, specularSum, lambertFactorSum);\r\n" + //
+				"    if (u_lightCount > 2.5) {\r\n" + //
 				"      rowPos = (2.5) / u_lightTextureHeight;\r\n" + //
 				"      lightColor = texture2D(u_lightTexture, vec2(0.625, rowPos));\r\n" + //
-				"      applyLight(rowPos, lightColor, v_lightDir3, normal, specTint, roughness, specularSum, lambertFactorSum);\r\n" + //
-				"      if (u_lightTextureHeight > 3.5) {\r\n" + //
+				"      applyLight(rowPos, lightColor, v_lightDir3, normal, f0, roughness, 1.0, specularSum, lambertFactorSum);\r\n" + //
+				"      if (u_lightCount > 3.5) {\r\n" + //
 				"        rowPos = (3.5) / u_lightTextureHeight;\r\n" + //
 				"        lightColor = texture2D(u_lightTexture, vec2(0.625, rowPos));\r\n" + //
-				"        applyLight(rowPos, lightColor, v_lightDir4, normal, specTint, roughness, specularSum, lambertFactorSum);\r\n" + //
-				"        if (u_lightTextureHeight > 4.5) {\r\n" + //
+				"        applyLight(rowPos, lightColor, v_lightDir4, normal, f0, roughness, 1.0, specularSum, lambertFactorSum);\r\n" + //
+				"        if (u_lightCount > 4.5) {\r\n" + //
 				"          rowPos = (4.5) / u_lightTextureHeight;\r\n" + //
 				"          lightColor = texture2D(u_lightTexture, vec2(0.625, rowPos));\r\n" + //
-				"          applyLight(rowPos, lightColor, v_lightDir5, normal, specTint, roughness, specularSum, lambertFactorSum);\r\n" + //
-				"          if (u_lightTextureHeight > 5.5) {\r\n" + //
+				"          applyLight(rowPos, lightColor, v_lightDir5, normal, f0, roughness, 1.0, specularSum, lambertFactorSum);\r\n" + //
+				"          if (u_lightCount > 5.5) {\r\n" + //
 				"            rowPos = (5.5) / u_lightTextureHeight;\r\n" + //
 				"            lightColor = texture2D(u_lightTexture, vec2(0.625, rowPos));\r\n" + //
-				"            applyLight(rowPos, lightColor, v_lightDir6, normal, specTint, roughness, specularSum, lambertFactorSum);\r\n" + //
-				"            if (u_lightTextureHeight > 6.5) {\r\n" + //
+				"            applyLight(rowPos, lightColor, v_lightDir6, normal, f0, roughness, 1.0, specularSum, lambertFactorSum);\r\n" + //
+				"            if (u_lightCount > 6.5) {\r\n" + //
 				"              rowPos = (6.5) / u_lightTextureHeight;\r\n" + //
 				"              lightColor = texture2D(u_lightTexture, vec2(0.625, rowPos));\r\n" + //
-				"              applyLight(rowPos, lightColor, v_lightDir7, normal, specTint, roughness, specularSum, lambertFactorSum);\r\n" + //
-				"              if (u_lightTextureHeight > 7.5) {\r\n" + //
+				"              applyLight(rowPos, lightColor, v_lightDir7, normal, f0, roughness, 1.0, specularSum, lambertFactorSum);\r\n" + //
+				"              if (u_lightCount > 7.5) {\r\n" + //
 				"                rowPos = (7.5) / u_lightTextureHeight;\r\n" + //
 				"                lightColor = texture2D(u_lightTexture, vec2(0.625, rowPos));\r\n" + //
-				"                applyLight(rowPos, lightColor, v_lightDir8, normal, specTint, roughness, specularSum, lambertFactorSum);\r\n" + //
+				"                applyLight(rowPos, lightColor, v_lightDir8, normal, f0, roughness, 1.0, specularSum, lambertFactorSum);\r\n" + //
 				"              }\r\n" + //
 				"            }\r\n" + //
 				"          }\r\n" + //
@@ -635,7 +673,13 @@ public class MdxShaders {
 				"  vec3 fresnel = specTint + (vec3(1.0) - specTint) * pow(1.0 - nDotV, 5.0) * smoothness;\r\n" + //
 				"  vec3 iblDiffuse = envDiffuse * iblScale;\r\n" + //
 				"  vec3 iblSpecular = envSpecular * fresnel * (smoothness * smoothness) * iblScale * u_iblParams.z;\r\n" + //
-				"  vec3 color = clamp(specularSum, 0.0, 1.0) * u_iblParams.z + diffuse * (lambertFactorSum + iblDiffuse * aoFactor) + iblSpecular * aoFactor + emissive;\r\n" + //
+				"  vec3 color = clamp(specularSum, 0.0, 1.0) * u_iblParams.z + diffuse * (lambertFactorSum + iblDiffuse * aoFactor) + iblSpecular * aoFactor;\r\n" + //
+				"  color += emissive;\r\n" + //
+				// The model's own rim glow: strongest where the surface turns away from the eye, in its colour or in the player's.
+				"  if (u_emissiveParams.y > 0.0) {\r\n" + //
+				"    float rim = pow(1.0 - nDotV, 3.0);\r\n" + //
+				"    color += mix(u_fresnelColor, tc, u_emissiveParams.z) * (u_emissiveParams.y * rim);\r\n" + //
+				"  }\r\n" + //
 				// The ground is lit by its lights alone, with no environment map light or highlights, so a model that is part of
 				// it has to be as well to match it.
 				"  #ifdef GROUND_SHADED\r\n" + //
@@ -652,6 +696,7 @@ public class MdxShaders {
 				"  color *= u_vertexColor.rgb;\r\n" + //
 				"  color = groundShaded(color);\r\n" + //
 				Shaders.fogSystem("u_unfogged < 0.5", null) + //
+				"  color = " + Shaders.HD_GRADE + " * color;\r\n" + //
 				// The unit's own transparency (invisibility, fading corpses, a trigger's alpha) and the geoset and layer alpha.
 				"  gl_FragColor = vec4(color, baseColor.a * v_layerAlpha * u_vertexColor.a);\r\n" + //
 				"}\r\n" + //
@@ -682,6 +727,38 @@ public class MdxShaders {
 				"}";
 	}
 
+	/** Turns the model shaders into the ones of a model that takes the shadows of the dynamic shadow map. */
+	public static final String RECEIVE_SHADOW = "#define RECEIVE_SHADOW\r\n";
+
+	/**
+	 * Reads the dynamic shadow map at a point given in its own space: the position on its plane and the depth, which
+	 * is shadowed where the map holds something nearer the light, and not at all outside the map. The four texels
+	 * around the point are compared and their results blended by the distance to each, so an edge fades over one
+	 * texel instead of stepping.
+	 */
+	private static final String RECEIVE_FRAGMENT = "uniform sampler2D u_receiveMap;\r\n" + //
+			"uniform vec4 u_receiveParams;\r\n" + //
+			"float receivedLight(vec3 sc) {\r\n" + //
+			"  vec2 inside = step(vec2(0.0), sc.xy) * step(sc.xy, vec2(1.0));\r\n" + //
+			"  if (inside.x * inside.y == 0.0) {\r\n" + //
+			"    return 1.0;\r\n" + //
+			"  }\r\n" + //
+			"  vec2 st = sc.xy * u_receiveParams.z - 0.5;\r\n" + //
+			"  vec2 f = fract(st);\r\n" + //
+			"  vec2 base = (st - f + 0.5) * u_receiveParams.w;\r\n" + //
+			"  float w = u_receiveParams.w;\r\n" + //
+			"  float d = sc.z - u_receiveParams.y;\r\n" + //
+			"  vec4 lit = step(vec4(d), vec4(texture2D(u_receiveMap, base).r,\r\n" + //
+			"      texture2D(u_receiveMap, base + vec2(w, 0.0)).r,\r\n" + //
+			"      texture2D(u_receiveMap, base + vec2(0.0, w)).r,\r\n" + //
+			"      texture2D(u_receiveMap, base + vec2(w, w)).r));\r\n" + //
+			"  vec2 row = mix(lit.xz, lit.yw, f.x);\r\n" + //
+			"  return mix(row.x, row.y, f.y);\r\n" + //
+			"}\r\n" + //
+			"float receivedShadow(vec3 sc) {\r\n" + //
+			"  return 1.0 - u_receiveParams.x * (1.0 - receivedLight(sc));\r\n" + //
+			"}\r\n";
+
 	/** Turns {@link #vsComplex()} and {@link #fsComplex} into the shaders of a model drawn as part of the ground. */
 	public static final String GROUND_SHADED = "#define GROUND_SHADED\r\n";
 
@@ -698,6 +775,11 @@ public class MdxShaders {
 				"    uniform bool u_hasBones;\r\n" + //
 				"    uniform bool u_unshaded;\r\n" + //
 				"    uniform vec4 u_groundMapping;\r\n" + //
+				"    #ifdef RECEIVE_SHADOW\r\n" + //
+				"    uniform mat4 u_receiveVP;\r\n" + //
+				"    uniform float u_receiveNormalBias;\r\n" + //
+				"    varying vec3 v_shadowCoord;\r\n" + //
+				"    #endif\r\n" + //
 				"    #ifdef GROUND_SHADED\r\n" + //
 				"    varying vec2 v_groundUv;\r\n" + //
 				"    #else\r\n" + //
@@ -718,7 +800,7 @@ public class MdxShaders {
 				"    varying vec4 v_color;\r\n" + //
 				"    varying vec4 v_uvTransRot;\r\n" + //
 				"    varying float v_uvScale;\r\n" + //
-				"    varying float v_fogZ;\r\n" + //
+				"    varying vec3 v_fogPos;\r\n" + //
 				"    uniform sampler2D u_lightTexture;\r\n" + //
 				"    uniform float u_lightCount;\r\n" + //
 				"    uniform float u_lightTextureHeight;\r\n" + //
@@ -764,7 +846,10 @@ public class MdxShaders {
 				"      v_uvTransRot = vec4(u_uvTrans, u_uvRot);\r\n" + //
 				"      v_uvScale = u_uvScale;\r\n" + //
 				"      gl_Position = u_mvp * vec4(position, 1.0);\r\n" + //
-				"      v_fogZ = position.z;\r\n" + //
+				"      v_fogPos = position;\r\n" + //
+				"      #ifdef RECEIVE_SHADOW\r\n" + //
+				"      v_shadowCoord = (u_receiveVP * vec4(position + normal * u_receiveNormalBias, 1.0)).xyz;\r\n" + //
+				"      #endif\r\n" + //
 				"      #ifdef GROUND_SHADED\r\n" + //
 				"      v_groundUv = (position.xy - u_groundMapping.xy) * u_groundMapping.zw;\r\n" + //
 				"      #endif\r\n" + //
@@ -790,11 +875,16 @@ public class MdxShaders {
 			"    uniform float u_filterMode;\r\n" + //
 			"    uniform bool u_unfogged;\r\n" + //
 			"    uniform vec4 u_fogColor;\r\n" + //
-			"    uniform vec4 u_fogParams;\r\n    uniform vec4 u_fogHeight;\r\n    varying float v_fogZ;\r\n" + //
+			"    uniform vec4 u_fogParams;\r\n    uniform vec4 u_fogHeight;\r\n    uniform vec3 u_fogOrigin;\r\n    varying vec3 v_fogPos;\r\n" + //
 			"    varying vec2 v_uv;\r\n" + //
 			"    varying vec4 v_color;\r\n" + //
 			"    varying vec4 v_uvTransRot;\r\n" + //
 			"    varying float v_uvScale;\r\n" + //
+			"    #ifdef RECEIVE_SHADOW\r\n" + //
+			"    uniform bool u_unshaded;\r\n" + //
+			"    varying vec3 v_shadowCoord;\r\n" + //
+			RECEIVE_FRAGMENT + //
+			"    #endif\r\n" + //
 			"    #ifdef GROUND_SHADED\r\n" + //
 			"    uniform sampler2D u_groundShadowMap;\r\n" + //
 			"    uniform sampler2D u_groundFogOfWarMap;\r\n" + //
@@ -823,6 +913,11 @@ public class MdxShaders {
 			"      #ifdef GROUND_SHADED\r\n" + //
 			"      float shadow = texture2D(u_groundShadowMap, v_groundUv).r + groundFog(v_groundUv);\r\n" + //
 			"      color.rgb *= 1.0 - clamp(shadow, 0.0, 1.0);\r\n" + //
+			"      #endif\r\n" + //
+			"      #ifdef RECEIVE_SHADOW\r\n" + //
+			"      if (!u_unshaded && u_filterMode < 3.0) {\r\n" + //
+			"        color.rgb *= receivedShadow(v_shadowCoord);\r\n" + //
+			"      }\r\n" + //
 			"      #endif\r\n" + //
 			Shaders.fogSystem(true, "u_filterMode < 3.0 || u_filterMode > 4.0") + //
 			"      gl_FragColor = color;\r\n" + //
@@ -899,7 +994,7 @@ public class MdxShaders {
 				"    attribute vec3 a_leftRightTop;\r\n" + //
 				"    varying vec2 v_texcoord;\r\n" + //
 				"    varying vec4 v_color;\r\n" + //
-				"    varying float v_fogZ;\r\n" + //
+				"    varying vec3 v_fogPos;\r\n" + //
 				"    float getCell(vec3 interval, float factor) {\r\n" + //
 				"      float start = interval[0];\r\n" + //
 				"      float end = interval[1];\r\n" + //
@@ -988,7 +1083,7 @@ public class MdxShaders {
 				"        }\r\n" + //
 				"        position =  a_p0 + (vertices[int(a_position)] * scale);\r\n" + //
 				"        gl_Position = u_mvp * vec4(position, 1.0);\r\n" + //
-				"      v_fogZ = position.z;\r\n" + //
+				"      v_fogPos = position;\r\n" + //
 				"      } else {\r\n" + //
 				"        // Get the normal to the tail in camera space.\r\n" + //
 				"        // This allows to build a 2D rectangle around the 3D tail.\r\n" + //
@@ -1004,7 +1099,7 @@ public class MdxShaders {
 				"          position = a_p0 + boundary;\r\n" + //
 				"        }\r\n" + //
 				"        gl_Position = u_mvp * vec4(position, 1.0);\r\n" + //
-				"      v_fogZ = position.z;\r\n" + //
+				"      v_fogPos = position;\r\n" + //
 				"        lightingNormal = normalize(u_cameraZ);\r\n" + //
 				"      }\r\n" + //
 				"      if(!u_unshaded) {\r\n" + //
@@ -1037,7 +1132,7 @@ public class MdxShaders {
 				"      v_texcoord[1] /= u_rows;\r\n" + //
 				"      v_color = a_color;\r\n" + //
 				"      gl_Position = u_mvp * vec4(position, 1.0);\r\n" + //
-				"      v_fogZ = position.z;\r\n" + //
+				"      v_fogPos = position;\r\n" + //
 				"    }\r\n" + //
 				"    void splat() {\r\n" + //
 				"      float factor = u_lifeSpan - a_health;\r\n" + //
@@ -1073,7 +1168,7 @@ public class MdxShaders {
 				"      v_texcoord[1] /= u_rows;\r\n" + //
 				"      v_color = mix(u_colors[index], u_colors[index + 1], factor) / 255.0;\r\n" + //
 				"      gl_Position = u_mvp * vec4(position, 1.0);\r\n" + //
-				"      v_fogZ = position.z;\r\n" + //
+				"      v_fogPos = position;\r\n" + //
 				"      if(!u_unshaded) {\r\n" + //
 				Shaders.lightSystem("lightingNormal", "position", "u_lightTexture", "u_lightTextureHeight",
 						"u_lightCount", false)
@@ -1108,7 +1203,7 @@ public class MdxShaders {
 				"      }\r\n" + //
 				"      v_color = color / 255.0;\r\n" + //
 				"      gl_Position = u_mvp * vec4(position, 1.0);\r\n" + //
-				"      v_fogZ = position.z;\r\n" + //
+				"      v_fogPos = position;\r\n" + //
 				"    }\r\n" + //
 				"    void main() {\r\n" + //
 				"      if (u_emitter == EMITTER_PARTICLE2) {\r\n" + //
@@ -1132,7 +1227,7 @@ public class MdxShaders {
 			"    varying vec4 v_color;\r\n" + //
 			"    uniform bool u_unfogged;\r\n" + //
 			"    uniform vec4 u_fogColor;\r\n" + //
-			"    uniform vec4 u_fogParams;\r\n    uniform vec4 u_fogHeight;\r\n    varying float v_fogZ;\r\n" + //
+			"    uniform vec4 u_fogParams;\r\n    uniform vec4 u_fogHeight;\r\n    uniform vec3 u_fogOrigin;\r\n    varying vec3 v_fogPos;\r\n" + //
 			"    void main() {\r\n" + //
 			"      vec4 texel = texture2D(u_texture, v_texcoord);\r\n" + //
 			"      vec4 color = texel * v_color;\r\n" + //

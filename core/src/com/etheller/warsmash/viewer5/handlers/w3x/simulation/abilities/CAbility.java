@@ -76,6 +76,12 @@ public interface CAbility extends CAbilityView, CExtensibleHandle {
 
 	void setPermanent(boolean permanent);
 
+	/**
+	 * Script permanence is a count: each "make permanent" adds one, each "not permanent" takes one away, and the ability
+	 * stays through a change of form while the count is above zero.
+	 */
+	void addPermanentCount(int delta);
+
 	void setItemAbility(CItem item, int slot);
 
 	CItem getItem();

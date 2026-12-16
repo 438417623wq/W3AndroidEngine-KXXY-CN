@@ -186,7 +186,20 @@ final class AIMapKnowledge {
 		return sum / camp.members.size();
 	}
 
+	/**
+	 * Camps at or above the minimum level are chosen by distance; camps below it are only a fallback for when none of
+	 * the others is left, so they never take the place of one that qualifies.
+	 */
 	static CUnit getCreepCamp(final AIController ai, final int minLevel, final int maxLevel, final boolean flyersOk) {
+		final CUnit primary = nearestCamp(ai, minLevel, maxLevel, flyersOk, false);
+		if (primary != null) {
+			return primary;
+		}
+		return (minLevel > 0) ? nearestCamp(ai, minLevel, maxLevel, flyersOk, true) : null;
+	}
+
+	private static CUnit nearestCamp(final AIController ai, final int minLevel, final int maxLevel,
+			final boolean flyersOk, final boolean belowMin) {
 		final float homeX = ai.attackCaptain.getHomeX();
 		final float homeY = ai.attackCaptain.getHomeY();
 		List<CUnit> enemyBuildings = null;
@@ -194,7 +207,10 @@ final class AIMapKnowledge {
 		float bestDistance = Float.MAX_VALUE;
 		AIWalking walking = null;
 		for (final Camp camp : campsOf(ai)) {
-			if ((camp.level < minLevel) || (camp.level > maxLevel) || (camp.flyers && !flyersOk)) {
+			if ((camp.level < minLevel) != belowMin) {
+				continue;
+			}
+			if ((camp.level > maxLevel) || (camp.flyers && !flyersOk)) {
 				continue;
 			}
 			boolean reachable = true;

@@ -14,7 +14,6 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.ListIterator;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
@@ -78,6 +77,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.projectile.C
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.projectile.CJassProjectile;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.projectile.CProjectile;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.projectile.CPseudoProjectile;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.projectile.CSpellArtProjectile;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.config.CBasePlayer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.config.CPlayerAPI;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.config.War3MapConfig;
@@ -116,6 +116,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.state.FalseTimeOfDa
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimerFacing;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimerFlyHeight;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimerQueue;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimerSleepAction;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.JassGameEventsWar3;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.trigger.enumtypes.CEffectType;
@@ -198,7 +199,9 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 	private final Map<Integer, CDestructable> handleIdToDestructable = new HashMap<>();
 	private final Map<Integer, CItem> handleIdToItem = new HashMap<>();
 	private final Map<Integer, CAbility> handleIdToAbility = new HashMap<>();
-	private final LinkedList<CTimer> activeTimers = new LinkedList<>();
+	private CTimerQueue timerQueue = new CTimerQueue();
+	/** The queue as games saved before {@link #timerQueue} kept it, a sorted list; moved into that one when used. */
+	private LinkedList<CTimer> activeTimers;
 	private final List<CTimer> addedTimers = new ArrayList<>();
 	private boolean firingTimers;
 	private final List<Trigger> addedOnTickTriggers = new ArrayList<>();
@@ -247,7 +250,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 	private boolean cheatUsed;
 	private boolean saveLoaded;
 	private final List<Runnable> postUpdateCallbacks = new ArrayList<>();
-	private final Set<Integer> queuedRequirementUpdates = new HashSet<>();
+	private final Map<Integer, Runnable> queuedRequirementUpdates = new HashMap<>();
 	private final List<Runnable> runningPostUpdateCallbacks = new ArrayList<>();
 	private final CQuestLog questLog = new CQuestLog();
 	private final CTerrainDeformations terrainDeformations = new CTerrainDeformations();
@@ -260,6 +263,8 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 	/** The expiry time of the exact timer whose callback runs now; NaN outside of one. */
 	@SavedDefault("NaN")
 	private double timerFiringExactTime = Double.NaN;
+	/** Counts timer starts; orders timers due at the same time. */
+	private long timerStarts;
 
 	public CSimulation(final War3MapConfig config, final int mapVersion, final int mapGameVersion,
 			final GameDataConstants gameData,
@@ -539,7 +544,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 			this.addedTimers.remove(timer);
 		}
 		else if (state == TIMER_ACTIVE) {
-			this.activeTimers.remove(timer);
+			timers().remove(timer);
 		}
 		timer.setQueueState(TIMER_NOT_QUEUED);
 	}
@@ -552,6 +557,14 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		removeFromQueues(timer);
 		this.addedTimers.add(timer);
 		timer.setQueueState(TIMER_ADDED);
+	}
+
+	/** A new timeout for a timer, counted from when it was started; a running one is queued again under it. */
+	public void changeTimerTimeout(final CTimer timer, final float timeout) {
+		timer.resetTimeoutTime(timeout);
+		if (timer.isRunning()) {
+			registerTimer(timer);
+		}
 	}
 
 	public void unregisterTimer(final CTimer timer) {
@@ -571,26 +584,13 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 			return false;
 		};
 		this.addedTimers.removeIf(dropped);
-		this.activeTimers.removeIf(dropped);
+		timers().removeIf(dropped);
 	}
 
 	private void internalRegisterTimer(final CTimer timer) {
 		removeFromQueues(timer);
 		timer.setQueueState(TIMER_ACTIVE);
-		// Searched from the back: a timer is mostly due after those already queued. It goes behind every timer that
-		// is not due later, so timers due at the same tick and time keep their start order.
-		final ListIterator<CTimer> listIterator = this.activeTimers.listIterator(this.activeTimers.size());
-		while (listIterator.hasPrevious()) {
-			final CTimer previousTimer = listIterator.previous();
-			if ((previousTimer.getEngineFireTick() < timer.getEngineFireTick())
-					|| ((previousTimer.getEngineFireTick() == timer.getEngineFireTick())
-							&& (previousTimer.getQueueTime() <= timer.getQueueTime()))) {
-				listIterator.next();
-				listIterator.add(timer);
-				return;
-			}
-		}
-		this.activeTimers.addFirst(timer);
+		timers().add(timer);
 	}
 
 	/**
@@ -606,9 +606,9 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		this.addedTimers.clear();
 		this.firingTimers = true;
 		try {
-			while (!this.activeTimers.isEmpty()
-					&& (this.activeTimers.peek().getEngineFireTick() <= this.gameTurnTick)) {
-				final CTimer due = this.activeTimers.pop();
+			final CTimerQueue queue = timers();
+			while (!queue.isEmpty() && (queue.peek().getEngineFireTick() <= this.gameTurnTick)) {
+				final CTimer due = queue.poll();
 				due.setQueueState(TIMER_NOT_QUEUED);
 				due.fire(this);
 			}
@@ -800,10 +800,9 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 	 */
 	private Vector2 findBuildingPlace(final CUnitType unitType, final float x, final float y) {
 		final ArgbImage pathingMap = unitType.getBuildingPathingPixelMap();
-		final float offsetX = ((pathingMap.getWidth() / 2) % 2) == 1 ? 32f : 0f;
-		final float offsetY = ((pathingMap.getHeight() / 2) % 2) == 1 ? 32f : 0f;
-		final Vector2 clamped = placeOutsidePlayableArea(unitType, gridPoint(x, offsetX), gridPoint(y, offsetY), true,
-				new boolean[1]);
+		final Vector2 clamped = placeOutsidePlayableArea(unitType,
+				AbstractCAbilityBuild.roundToBuildGrid(x, pathingMap.getWidth()),
+				AbstractCAbilityBuild.roundToBuildGrid(y, pathingMap.getHeight()), true, new boolean[1]);
 		final float baseX = clamped.x;
 		final float reachX = Math.max(this.pathingGrid.getWorldXFromCorner(0),
 				Math.min(this.pathingGrid.getWorldXFromCorner(0) + (this.pathingGrid.getWidth() * 32f) - 64f, x));
@@ -839,16 +838,6 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 			}
 		}
 		return new Vector2(baseX, baseY);
-	}
-
-	/**
-	 * Measured: the point is cut toward zero onto the 64 grid (-34.5 to -34, -63.25 to -63, 15.75 to 15, 51.56 to 51
-	 * cells), and a building whose centre sits between grid lines is then put half a cell away from zero (a Circle of
-	 * Power asked at -1024, 1616 stands at -1056, 1632; one asked at -976, 1600 at -992, 1632).
-	 */
-	private static float gridPoint(final float value, final float offset) {
-		final float point = ((int) (value / 64f)) * 64f;
-		return value < 0 ? point - offset : point + offset;
 	}
 
 	public void setPlayableMapArea(final Rectangle playableMapArea) {
@@ -1013,39 +1002,7 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 			player.addTechtreeUnlocked(this, typeId);
 			newUnit.unlockUpgradedFromTypes(this, player);
 			player.scoreUnitGained(newUnitType);
-			// nudge unit
-			final boolean silentEnter = this.regionManager.isRunningEnterTriggers();
-			if (silentEnter) {
-				this.regionManager.setSilentEnterUnit(newUnit);
-			}
-			final boolean lateEnter = this.lateCreationRegionEvents && !silentEnter;
-			// Measured on 1.29: the enter-region events of a created unit fire at the next game step, not inside the
-			// script that created it.
-			final boolean nextStepEnter = !this.lateCreationRegionEvents && !silentEnter;
-			if (lateEnter) {
-				newUnit.setRegionEventsLate(true);
-			}
-			else if (nextStepEnter) {
-				newUnit.setRegionEventsSnapshot(true);
-			}
-			if (keepPlace) {
-				newUnit.setPoint(x, y, this.worldCollision, this.regionManager);
-				unitRepositioned(newUnit);
-			}
-			else {
-				newUnit.setPointAndCheckUnstuck(x, y, this);
-				// The unit sees from the spot it was nudged to, so a script can order it against what stands there.
-				updateFogOfWarOfNewUnit(newUnit);
-			}
-			if (lateEnter) {
-				newUnit.setRegionEventsLate(false);
-			}
-			else if (nextStepEnter) {
-				newUnit.setRegionEventsSnapshot(false);
-			}
-			if (silentEnter) {
-				this.regionManager.setSilentEnterUnit(null);
-			}
+			placeCreatedUnit(newUnit, x, y, keepPlace);
 			if (newUnit.isGuarding()) {
 				newUnit.setGuardPosition(newUnit.getX(), newUnit.getY());
 			}
@@ -1056,6 +1013,60 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 			}
 		}
 		return newUnit;
+	}
+
+	/** Puts a unit just made at its place (nudged unless kept) and lets it enter the regions there. */
+	private void placeCreatedUnit(final CUnit newUnit, final float x, final float y, final boolean keepPlace) {
+		final boolean silentEnter = this.regionManager.isRunningEnterTriggers();
+		if (silentEnter) {
+			this.regionManager.setSilentEnterUnit(newUnit);
+		}
+		final boolean lateEnter = this.lateCreationRegionEvents && !silentEnter;
+		// Measured on 1.29: the enter-region events of a created unit fire at the next game step, not inside the
+		// script that created it.
+		final boolean nextStepEnter = !this.lateCreationRegionEvents && !silentEnter;
+		if (lateEnter) {
+			newUnit.setRegionEventsLate(true);
+		}
+		else if (nextStepEnter) {
+			newUnit.setRegionEventsSnapshot(true);
+		}
+		if (keepPlace) {
+			newUnit.setPoint(x, y, this.worldCollision, this.regionManager);
+			unitRepositioned(newUnit);
+		}
+		else {
+			newUnit.setPointAndCheckUnstuck(x, y, this);
+			// The unit sees from the spot it was nudged to, so a script can order it against what stands there.
+			updateFogOfWarOfNewUnit(newUnit);
+		}
+		if (lateEnter) {
+			newUnit.setRegionEventsLate(false);
+		}
+		else if (nextStepEnter) {
+			newUnit.setRegionEventsSnapshot(false);
+		}
+		if (silentEnter) {
+			this.regionManager.setSilentEnterUnit(null);
+		}
+	}
+
+	/**
+	 * Makes a corpse without a death: no death events, bounty or experience. Measured on 1.29 (CreateCorpse, the
+	 * Graveyard's Create Corpse): it lies where it is asked, as corpses do not stand in the way, and enters the regions
+	 * there like a created unit.
+	 *
+	 * @param flesh   starts at the flesh decay, else at the bone decay
+	 * @param lasting never decays
+	 */
+	public CUnit createCorpse(final War3ID typeId, final int playerIndex, final float x, final float y,
+			final float facing, final boolean flesh, final boolean lasting) {
+		final CUnit corpse = createUnit(typeId, playerIndex, x, y, facing);
+		if (corpse != null) {
+			corpse.becomeCorpse(this, flesh, lasting);
+			placeCreatedUnit(corpse, x, y, true);
+		}
+		return corpse;
 	}
 
 	public CDestructable createDestructable(final War3ID typeId, final float x, final float y, final float facing,
@@ -1228,6 +1239,21 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 			final AbilityTarget target) {
 		final CJassProjectile projectile = new CJassProjectile(projectileLaunchX(source, launchX, launchFacing),
 				projectileLaunchY(source, launchY, launchFacing), speed, target, homing, source);
+		this.simulationRenderController.spawnProjectileArt(projectile, source, spellAlias);
+		leadMidStepLaunch(projectile);
+		this.newProjectiles.add(projectile);
+		return projectile;
+	}
+
+	/** A missile of the ability's art, speed and homing that only shows on its way to the target. */
+	public CSpellArtProjectile createSpellArtProjectile(final CUnit source, final War3ID spellAlias,
+			final AbilityTarget target) {
+		final float launchFacing = (float) StrictMath.atan2(target.getY() - source.getY(),
+				target.getX() - source.getX());
+		final CSpellArtProjectile projectile = new CSpellArtProjectile(
+				projectileLaunchX(source, source.getX(), launchFacing),
+				projectileLaunchY(source, source.getY(), launchFacing), abilityMissileSpeed(spellAlias), target,
+				abilityMissileHoming(spellAlias), source);
 		this.simulationRenderController.spawnProjectileArt(projectile, source, spellAlias);
 		leadMidStepLaunch(projectile);
 		this.newProjectiles.add(projectile);
@@ -1892,6 +1918,10 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 			// The new game seeded a stream of its own; the save's game had none, and takes it from its main stream.
 			this.combatRandom = null;
 		}
+		if (fieldNames.contains("timerQueue")) {
+			// The save keeps its timers in the list it was made with; the new game's own are not the save's.
+			this.timerQueue = new CTimerQueue();
+		}
 		if (fieldNames.contains("started") && (this.gameTurnTick >= MAP_START_TICKS)) {
 			// The map's own units are made in the first steps only, which the loaded game is past.
 			this.started = true;
@@ -1962,6 +1992,10 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		this.timerFiringExactTime = time;
 	}
 
+	public long nextTimerSequence() {
+		return ++this.timerStarts;
+	}
+
 	public void unitDamageEvent(final CUnit damagedUnit, final String weaponSound, final String armorType) {
 		this.simulationRenderController.spawnDamageSound(damagedUnit, weaponSound, armorType);
 	}
@@ -2028,6 +2062,10 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 
 	public boolean isNeutralPassive(final int playerIndex) {
 		return playerIndex == (this.players.size() - 1);
+	}
+
+	public int getNeutralPassivePlayerIndex() {
+		return this.players.size() - 1;
 	}
 
 	public void setScriptOrder(final boolean scriptOrder) {
@@ -2179,8 +2217,19 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		return this.stepEndListener;
 	}
 
+	/** The queued timers in the order they fire (a copy). */
 	public List<CTimer> getActiveTimers() {
-		return this.activeTimers;
+		return timers().inOrder();
+	}
+
+	private CTimerQueue timers() {
+		final LinkedList<CTimer> saved = this.activeTimers;
+		if (saved != null) {
+			// Read once every object of the save has its added fields, so the timers' keys are complete.
+			this.activeTimers = null;
+			this.timerQueue.addInOrder(saved);
+		}
+		return this.timerQueue;
 	}
 
 	public List<CTimer> getAddedTimers() {
@@ -2255,9 +2304,17 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 	}
 
 	public void destroyTextTag(final TextTag textTag) {
-		this.simulationRenderController.destroyTextTag(textTag);
+		final TextTag drawn = textTag.drawn();
+		if (drawn != null) {
+			this.simulationRenderController.destroyTextTag(drawn);
+		}
 		this.scriptTextTags.remove(textTag);
 		this.handleIdAllocator.freeTextTagId(textTag.getHandleId());
+	}
+
+	/** The text tags scripts made that are not destroyed yet. */
+	public List<TextTag> getScriptTextTags() {
+		return this.scriptTextTags;
 	}
 
 	/** The image takes the next number of the image pool. */
@@ -2800,12 +2857,18 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 		}
 	}
 
-	/** A script's SetUnitFacingTimed; a duration of 0 or less turns the unit as SetUnitFacing does. */
+	/**
+	 * A script's SetUnitFacingTimed; a duration of a tenth of a second or less turns the unit as SetUnitFacing does, and a
+	 * turn whose step per tick is smaller than the game's epsilon is not made at all.
+	 */
 	public void setUnitFacingTimed(final CUnit unit, final float facing, final float duration) {
 		this.facingTurns.remove(unit);
-		if (duration <= 0) {
+		if (duration <= 0.1f) {
 			unit.getDrawnFacing(this);
 			unit.setFacing(facing);
+			return;
+		}
+		if (CTimerFacing.stepBelowEpsilon(unit, facing, duration)) {
 			return;
 		}
 		final CTimerFacing turn = new CTimerFacing(unit, facing, duration);
@@ -3212,10 +3275,10 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 	// step changes nothing.
 	public void fireRequirementUpdateForAbilities(final CPlayer player, final boolean disable) {
 		final Integer key = (player.getId() * 2) + (disable ? 1 : 0);
-		if (!this.queuedRequirementUpdates.add(key)) {
+		if (this.queuedRequirementUpdates.containsKey(key)) {
 			return;
 		}
-		this.postUpdateCallbacks.add(new Runnable() {
+		final Runnable update = new Runnable() {
 			@Override
 			public void run() {
 				CSimulation.this.queuedRequirementUpdates.remove(key);
@@ -3232,7 +3295,23 @@ public class CSimulation implements CPlayerAPI, CSightWorld, HandleIdSource, Sav
 					}
 				}
 			}
-		});
+		};
+		this.queuedRequirementUpdates.put(key, update);
+		this.postUpdateCallbacks.add(update);
+	}
+
+	/**
+	 * A script that changes what a player has researched or may use is answered by the very next order it issues, so
+	 * the pending requirement updates are applied at once instead of at the end of the step.
+	 */
+	public void flushRequirementUpdates() {
+		if (this.queuedRequirementUpdates.isEmpty()) {
+			return;
+		}
+		for (final Runnable update : new ArrayList<>(this.queuedRequirementUpdates.values())) {
+			this.postUpdateCallbacks.remove(update);
+			update.run();
+		}
 	}
 
 }

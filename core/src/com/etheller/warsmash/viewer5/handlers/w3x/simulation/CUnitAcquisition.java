@@ -141,13 +141,12 @@ final class CUnitAcquisition {
 	}
 
 	/**
-	 * A new unit's first scan, from the step it is made to just under a scan period away, spread evenly over units by
-	 * their handle (measured: 0 to 0.5 s, mean a quarter second).
+	 * A new unit's first scan, from the step it is made to just under a scan period away: one uniform draw when the unit
+	 * is made, so units made together look at phases of their own that differ from game to game (measured: 0 to 0.5 s,
+	 * mean a quarter second, no tie to the unit's handle or creation order).
 	 */
-	static int firstIdleAcquireScanDelay(final CUnit self) {
-		int hash = self.getHandleId() * 0x9E3779B1;
-		hash ^= hash >>> 16;
-		return Math.floorMod(hash, IDLE_ACQUIRE_SCAN_TICKS);
+	static int firstIdleAcquireScanDelay(final CSimulation game) {
+		return (int) (game.getCombatRandom().nextFloat() * IDLE_ACQUIRE_SCAN_TICKS);
 	}
 
 	/**
@@ -293,10 +292,20 @@ final class CUnitAcquisition {
 		return autoAcquireAttackTargets(self, game, disableMove, false, false);
 	}
 
-	/** The scan of a creep made at night: a structure it would only wake for does not count yet. */
+	/**
+	 * The scan of a creep made at night: a structure it would only wake for does not count yet. Measured on 1.29: it
+	 * counts the distance between the centres, an enemy 559 away is left to a creep with the default range of 500 while
+	 * one 400 away is fought.
+	 */
 	static boolean autoAcquireAttackTargetsInOwnRange(final CUnit self, final CSimulation game,
 			final boolean disableMove) {
-		return autoAcquireAttackTargets(self, game, disableMove, false, true);
+		autoAttackTargetFinderEnum.centerReach = true;
+		try {
+			return autoAcquireAttackTargets(self, game, disableMove, false, true);
+		}
+		finally {
+			autoAttackTargetFinderEnum.centerReach = false;
+		}
 	}
 
 	private static boolean autoAcquireAttackTargets(final CUnit self, final CSimulation game, final boolean disableMove,
@@ -407,6 +416,7 @@ final class CUnitAcquisition {
 		autoAttackTargetFinderEnum.reset(game, self, disableMove, null, false);
 		autoAttackTargetFinderEnum.reach = reach;
 		autoAttackTargetFinderEnum.minRank = currentRank;
+		autoAttackTargetFinderEnum.retarget = true;
 		game.getWorldCollision().enumUnitsInRectReadOnly(CWidget.tempRect, autoAttackTargetFinderEnum,
 				CUnitAggro.passiveOwners(game, game.getPlayer(self.playerIndex)));
 		return autoAttackTargetFinderEnum.attackNearest();
@@ -656,12 +666,16 @@ final class CUnitAcquisition {
 		int nearestTargetRank;
 		float reach;
 		int minRank;
+		boolean centerReach;
+		/** The source already holds a target it took itself and only changes it for a better one. */
+		boolean retarget;
 
 		AutoAttackTargetFinderEnum reset(final CSimulation game, final CUnit source,
 				final boolean disableMove, final EnumSet<CTargetType> priorityTargets, final boolean attackRangeOnly) {
 			this.game = game;
 			this.source = source;
 			this.disableMove = disableMove;
+			this.retarget = false;
 			this.priorityTargets = priorityTargets;
 			this.attackRangeOnly = attackRangeOnly;
 			this.ownRangeOnly = false;
@@ -691,8 +705,11 @@ final class CUnitAcquisition {
 				final CUnit source = this.source;
 				final CUnit target = this.nearestTarget;
 				final CBehaviorAttack attackBehavior = source.getAttackBehavior();
-				final CBehavior attack = attackBehavior.delayFirstSwing(game, attackBehavior.reset(game, OrderIds.attack,
-						this.nearestTargetAttack, target, this.disableMove, CBehaviorAttackListener.DO_NOTHING));
+				final CBehavior reset = attackBehavior.reset(game, OrderIds.attack, this.nearestTargetAttack, target,
+						this.disableMove, CBehaviorAttackListener.DO_NOTHING);
+				// A unit that swaps the target it holds for a better one goes on without the reaction wait of a new
+				// fight: the switch follows the look by the same time whatever the look's phase.
+				final CBehavior attack = this.retarget ? reset : attackBehavior.delayFirstSwing(game, reset);
 				attackBehavior.markAutoAcquired();
 				final boolean fromIdle = CUnitAggro.isIdleForAttack(source);
 				source.beginBehavior(game, attack, true);
@@ -727,8 +744,10 @@ final class CUnitAcquisition {
 						CAllianceType.PASSIVE) && !unit.isDead() && !unit.isInvulnerable()
 						&& !unit.isUnitType(CUnitTypeJass.SLEEPING)) {
 					for (final CUnitAttack attack : this.source.getCurrentAttacks()) {
-						if (this.source.canReach(unit, this.attackRangeOnly ? attack.getRange()
-										: ((this.reach > 0) ? this.reach : acquisitionRangeFor(unit)))
+						final float range = this.attackRangeOnly ? attack.getRange()
+								: ((this.reach > 0) ? this.reach : acquisitionRangeFor(unit));
+						if ((this.centerReach ? (this.source.distanceSquaredNoCollision(unit.getX(), unit.getY()) <= (range * range))
+										: this.source.canReach(unit, range))
 								&& (this.attackRangeOnly || !isTooFarForCreep(this.game, this.source, unit))
 								&& unit.canBeTargetedBy(this.game, this.source, attack.getTargetsAllowed())
 								&& (this.source.distance(unit) >= this.source.getUnitType().getMinimumAttackRange())) {

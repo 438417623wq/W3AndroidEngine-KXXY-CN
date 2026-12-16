@@ -21,6 +21,7 @@ import com.badlogic.gdx.utils.viewport.Viewport;
 import com.etheller.warsmash.input.touch.PointerEvent;
 import com.etheller.warsmash.input.touch.TouchHudLayout;
 import com.etheller.warsmash.input.touch.TouchHudLayout.Element;
+import com.etheller.warsmash.input.touch.ArenaSetting;
 import com.etheller.warsmash.input.touch.TouchInputRouter;
 import com.etheller.warsmash.util.LineBreaks;
 import com.etheller.warsmash.util.PerfStats;
@@ -31,6 +32,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.IconUI;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.ability.UnitIconUI;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ui.ArenaHudModel;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.data.CAbilityData;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds;
 import com.etheller.warsmash.units.GameObject;
@@ -107,9 +109,6 @@ final class HeroArenaHud implements Disposable {
 	private static final int FAN_SEGMENTS = 32;
 	/** How many buttons the more fan holds; a card has twelve places, so this is never reached. */
 	private static final int FAN_MAX = 12;
-	static final long LONG_PRESS_MILLIS = 450;
-	/** A second tap on a minion button this soon after the first sends its minions back to the hero. */
-	static final long DOUBLE_TAP_MILLIS = 320;
 	static final long ATTACK_FLASH_MILLIS = 450;
 	private static final float SLOP_DP = 10;
 	private static final Color GOLD = new Color(1f, 0.83f, 0.07f, 1f);
@@ -2140,7 +2139,7 @@ final class HeroArenaHud implements Disposable {
 			return;
 		}
 		final float alpha = this.attackHeld ? 0.85f : 0.85f * (1 - ((now - this.attackFlashMillis) / (float) ATTACK_FLASH_MILLIS));
-		final float radius = ArenaAttackPick.radius(unit.attackRange);
+		final float radius = ArenaAttackPick.radius(unit.attackRange, this.ui.arenaSettings().attackReachScale());
 		final float z = this.ui.war3MapViewer.terrain.getGroundHeight(unit.x, unit.y);
 		final float cx = project(unit.x, unit.y, z, 0);
 		final float cy = this.point.y;
@@ -2499,6 +2498,7 @@ final class HeroArenaHud implements Disposable {
 			this.attackPress = (part == Part.ATTACK) && (this.ui.activeCommand == null) && !bigIsCommand();
 			if (this.attackPress) {
 				this.aim = null;
+				this.attackButton.setDoubleTapMillis(this.ui.arenaSettings().doubleTapMs());
 				if (this.attackButton.down(time) == ArenaAttackButton.Act.STOP) {
 					this.ui.arenaHudStop();
 				}
@@ -2649,7 +2649,7 @@ final class HeroArenaHud implements Disposable {
 	/** Whether the Deny button stands beside the hero's Attack button: not for other units, nor while a spell is aimed. */
 	private boolean denyShown() {
 		return this.hasHero && !this.gridMode && this.attackSlot.shown && !bigIsCommand()
-				&& (this.ui.activeCommand == null);
+				&& (this.ui.activeCommand == null) && this.ui.arenaSettings().on(ArenaSetting.DENY_BUTTON);
 	}
 
 	private boolean onAttack(final float x, final float y) {
@@ -2658,7 +2658,7 @@ final class HeroArenaHud implements Disposable {
 
 	/** On every frame: a finger held long on a part shows its tip, and lets go of the press. */
 	void update(final long now) {
-		if ((this.pendingSelect >= 0) && ((now - this.lastMinionTapMillis) > DOUBLE_TAP_MILLIS)) {
+		if ((this.pendingSelect >= 0) && ((now - this.lastMinionTapMillis) > this.ui.arenaSettings().doubleTapMs())) {
 			final int index = this.pendingSelect;
 			this.pendingSelect = -1;
 			this.ui.arenaHudSelectGroup(typeGroupUnits(this.minionTypes[index]));
@@ -2667,7 +2667,7 @@ final class HeroArenaHud implements Disposable {
 				|| ((this.pressed == Part.ATTACK) && this.attackPress)) {
 			return;
 		}
-		if ((now - this.downMillis) >= LONG_PRESS_MILLIS) {
+		if ((now - this.downMillis) >= this.ui.arenaSettings().buttonHoldMs()) {
 			this.tipShown = tip(this.pressed, this.pressedIndex);
 		}
 	}
@@ -2849,7 +2849,7 @@ final class HeroArenaHud implements Disposable {
 	private boolean doubleTapped(final Part part, final int index) {
 		final long now = TimeUtils.millis();
 		final int key = (part.ordinal() * 64) + index;
-		if ((key == this.lastMinionTap) && ((now - this.lastMinionTapMillis) <= DOUBLE_TAP_MILLIS)) {
+		if ((key == this.lastMinionTap) && ((now - this.lastMinionTapMillis) <= this.ui.arenaSettings().doubleTapMs())) {
 			this.lastMinionTap = -1;
 			this.ui.arenaMinionsRecall(part == Part.ABILITY ? this.slots[index].skill : null,
 					part == Part.ABILITY ? null : this.minionTypes[index]);
@@ -3065,14 +3065,16 @@ final class HeroArenaHud implements Disposable {
 		final int px = Math.round(screenX);
 		final int py = Math.round(screenY - aimLift());
 		this.ui.war3MapViewer.whileSimulationHeld(() -> {
-			final CUnit unit = this.ui.arenaChainPick(px, py, this.chainGround);
-			this.chainTaken = this.ui.arenaMinions().chainCast(aimedGroup(skill, type), chosen, unit,
-					this.chainGround[0], this.chainGround[1], false, this.chainKind);
+			final ArenaMinions.Group group = aimedGroup(skill, type);
+			final CWidget unit = this.ui.arenaChainPick(px, py, this.chainGround,
+					this.ui.arenaMinions().chainFilter(group, chosen));
+			this.chainTaken = this.ui.arenaMinions().chainCast(group, chosen, unit, this.chainGround[0],
+					this.chainGround[1], false, this.chainKind);
 			this.chainUnitFound = (unit != null) && (this.chainKind[0] == ArenaMinions.CHAIN_UNIT_TARGET);
 			if (this.chainUnitFound) {
 				this.chainUnitX = unit.getX();
 				this.chainUnitY = unit.getY();
-				this.chainUnitAllied = this.ui.arenaAllied(unit);
+				this.chainUnitAllied = (unit instanceof CUnit) && this.ui.arenaAllied((CUnit) unit);
 			}
 		});
 		if (this.chainTaken <= 0) {
@@ -3107,11 +3109,13 @@ final class HeroArenaHud implements Disposable {
 			break;
 		case TARGETED:
 			this.ui.war3MapViewer.whileSimulationHeld(() -> {
-				final CUnit unit = this.ui.arenaChainPick(px, py, this.chainGround);
-				final int taken = this.ui.arenaMinions().chainCast(aimedGroup(aimedSkill, aimedType), chosen, unit,
-						this.chainGround[0], this.chainGround[1], true, this.chainKind);
+				final ArenaMinions.Group group = aimedGroup(aimedSkill, aimedType);
+				final CWidget unit = this.ui.arenaChainPick(px, py, this.chainGround,
+						this.ui.arenaMinions().chainFilter(group, chosen));
+				final int taken = this.ui.arenaMinions().chainCast(group, chosen, unit, this.chainGround[0],
+						this.chainGround[1], true, this.chainKind);
 				TouchInputRouter.debug("arena chain: " + chosen + " at "
-						+ (unit == null ? "ground" : "unit " + unit.getHandleId()) + " by " + taken);
+						+ (unit == null ? "ground" : "widget " + unit.getHandleId()) + " by " + taken);
 			});
 			break;
 		case PLAIN:

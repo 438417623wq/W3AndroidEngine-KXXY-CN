@@ -93,6 +93,7 @@ final class MeleeUIInput {
 	private final Vector3 dragCameraTargetOrigin = new Vector3();
 	/** A press on the minimap that gave an order or a ping leaves the camera alone while the finger moves on. */
 	private boolean minimapPressKeepsCamera;
+	private boolean mouseShiftHeld;
 	private final List<MultiSelectUnitStateListener> multiSelectUnitStateListeners = new ArrayList<>();
 	private long lastUnitClickTime = 0;
 	private RenderWidget lastClickUnit;
@@ -292,6 +293,27 @@ final class MeleeUIInput {
 
 	private RenderItem selectedItemWidget;
 	private RenderDestructable selectedDestructableWidget;
+	/**
+	 * A unit selected while the frame on screen still showed it dead. With the simulation on its own thread that frame
+	 * can be older than the step the unit came back to life in (a revival and the selection that follows it, by a
+	 * script or by the Hero Arena scheme); it is shown once a frame shows it alive, while it is still the selection.
+	 */
+	private RenderUnit selectedBeforeItsFrame;
+
+	/** Every frame: shows a selected unit the frame on screen showed dead when it was selected, once it lives there. */
+	void showSelectionOnceInFrame() {
+		final RenderUnit unit = this.selectedBeforeItsFrame;
+		if (unit == null) {
+			return;
+		}
+		if ((this.ui.selectedUnit != null) || this.ui.selectedUnits.isEmpty() || (this.ui.selectedUnits.get(0) != unit)) {
+			this.selectedBeforeItsFrame = null;
+			return;
+		}
+		if (this.ui.unitView.unit(unit) && !this.ui.unitView.isDead()) {
+			selectUnit(unit);
+		}
+	}
 
 	// A pending aim belongs to the selection it was started on; a selection change by a script, a control group or a
 	// portrait must not carry it over to the next unit's command card.
@@ -305,8 +327,12 @@ final class MeleeUIInput {
 		flushScriptSelection();
 		this.selectedItemWidget = null;
 		this.selectedDestructableWidget = null;
+		this.selectedBeforeItsFrame = null;
 		this.ui.subMenuOrderIdStack.clear();
 		if ((unit != null) && this.ui.unitView.unit(unit) && this.ui.unitView.isDead()) {
+			if (this.ui.unitView.isFrameMode()) {
+				this.selectedBeforeItsFrame = unit;
+			}
 			unit = null;
 		}
 		if (this.ui.selectedUnit != null) {
@@ -844,8 +870,13 @@ final class MeleeUIInput {
 				button == Input.Buttons.RIGHT, isShiftDown())) {
 			return true;
 		}
-		if ((button == Input.Buttons.LEFT) && !TouchInputRouter.isActive() && !this.ui.smashEscMenu.isVisible()) {
+		if ((button == Input.Buttons.LEFT) && controlGroupBarTakesClicks() && !this.ui.smashEscMenu.isVisible()) {
 			final int groupSlot = this.ui.groups.touchOverlaySlotAt(screenX, screenY);
+			if (groupSlot == ControlGroupBar.SHIFT_SLOT) {
+				this.mouseShiftHeld = true;
+				TouchInputRouter.mouseShift(true);
+				return true;
+			}
 			if (groupSlot >= 0) {
 				this.ui.groups.selectControlGroupSlot(groupSlot);
 				return true;
@@ -1533,6 +1564,11 @@ final class MeleeUIInput {
 				item.getDescriptionOverride() != null ? item.getDescriptionOverride() : itemUI.getDescription());
 	}
 
+	/** The destructable selected alone (a gate or a tree clicked), null while units or nothing are. */
+	RenderDestructable selectedDestructable() {
+		return this.selectedDestructableWidget;
+	}
+
 	private void selectDestructable(final RenderDestructable selectedItem) {
 		selectUnit(null);
 		this.selectedDestructableWidget = selectedItem;
@@ -1696,8 +1732,21 @@ final class MeleeUIInput {
 		}
 	}
 
+	/**
+	 * Under the touch scheme a finger's press on the group bar is taken by the router before it gets here, so only a
+	 * pointer that is not a finger (a mouse) is handled here.
+	 */
+	private static boolean controlGroupBarTakesClicks() {
+		return !TouchInputRouter.isActive() || !VirtualCursor.isFingerInput();
+	}
+
 	public boolean touchUp(final int screenX, final int screenY, final float worldScreenY, final int button) {
 		flushScriptSelection();
+		if (this.mouseShiftHeld && (button == Input.Buttons.LEFT)) {
+			this.mouseShiftHeld = false;
+			TouchInputRouter.mouseShift(false);
+			return true;
+		}
 		if (button == Input.Buttons.FORWARD) {
 			return false;
 		}

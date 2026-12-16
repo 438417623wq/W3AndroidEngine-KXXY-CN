@@ -287,7 +287,8 @@ final class PlayerNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("SetPlayerHandicap",
 				(arguments, globalScope, triggerScope) -> {
 					final CPlayer whichPlayer = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
-					final float handicap = arguments.get(1).visit(RealJassValueVisitor.getInstance()).floatValue();
+					final float handicap = clampHandicap(
+							arguments.get(1).visit(RealJassValueVisitor.getInstance()).floatValue());
 					if (whichPlayer == null) {
 						return null;
 					}
@@ -420,6 +421,7 @@ final class PlayerNatives extends CommonNatives {
 							.getType(techIdRawcodeId);
 					if ((player != null) && (upgradeType != null)) {
 						player.setTechResearched(this.simulation, techIdRawcodeId, setToLevel);
+						this.simulation.flushRequirementUpdates();
 					}
 					return null;
 				});
@@ -433,6 +435,7 @@ final class PlayerNatives extends CommonNatives {
 							.getType(techIdRawcodeId);
 					if ((player != null) && (upgradeType != null)) {
 						player.addTechResearched(this.simulation, techIdRawcodeId, levels);
+						this.simulation.flushRequirementUpdates();
 					}
 					return null;
 				});
@@ -463,6 +466,7 @@ final class PlayerNatives extends CommonNatives {
 					final boolean enabled = arguments.get(2).visit(BooleanJassValueVisitor.getInstance());
 					if (player != null) {
 						player.setAbilityEnabled(this.simulation, new War3ID(abilityIdRawcode), enabled);
+						this.simulation.flushRequirementUpdates();
 					}
 					return null;
 				});
@@ -477,7 +481,8 @@ final class PlayerNatives extends CommonNatives {
 		jassProgramVisitor.getJassNativeManager().createNative("SetPlayerHandicapXP",
 				(arguments, globalScope, triggerScope) -> {
 					final CPlayer player = arguments.get(0).visit(ObjectJassValueVisitor.getInstance());
-					final float handicap = arguments.get(1).visit(RealJassValueVisitor.getInstance()).floatValue();
+					final float handicap = clampHandicap(
+							arguments.get(1).visit(RealJassValueVisitor.getInstance()).floatValue());
 					if (player != null) {
 						player.setHandicapXP(handicap);
 					}
@@ -604,6 +609,11 @@ final class PlayerNatives extends CommonNatives {
 				setCrippleExposed(crippledIndex, viewer.getId(), flag);
 			}
 		}
+	}
+
+	/** A handicap a script sets is held to the range the game accepts: one hundredth up to one hundred. */
+	private static float clampHandicap(final float handicap) {
+		return Math.max(0.01f, Math.min(100f, handicap));
 	}
 
 	private void setCrippleExposed(final int crippledIndex, final int viewerIndex, final boolean exposed) {

@@ -1091,6 +1091,10 @@ public class CBehaviorMove implements CBehavior {
 			tempRect.set(x, y, 0, 0);
 		}
 		tempRect.setCenter(x, y);
+		if ((movementType == MovementType.FLY) && (this.unit.getCollisionRectangle() != null)) {
+			return worldCollision.intersectsAirUnitOtherThan(tempRect, this.unit.getCollisionRectangle(), this.unit,
+					gameTurnTick);
+		}
 		if (gameTurnTick == NOT_A_TICK) {
 			return worldCollision.intersectsAnythingOtherThan(tempRect, this.unit, movementType, false);
 		}

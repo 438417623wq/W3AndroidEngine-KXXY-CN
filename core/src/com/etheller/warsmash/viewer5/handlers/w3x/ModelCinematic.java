@@ -159,7 +159,7 @@ public final class ModelCinematic {
 				}
 			}
 			if (found == null) {
-				found = cameras.size() == result.length ? cameras.get(i) : cameras.get(0);
+				found = cameras.size() == result.length ? cameras.get(i) : model.getPrimaryCamera();
 			}
 			result[i] = found;
 		}

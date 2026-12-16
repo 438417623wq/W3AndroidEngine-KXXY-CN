@@ -67,4 +67,20 @@ class ArenaFollowSlotsTest {
 		assertTrue(ArenaFollowSlots.keepsOrder(true, 120, true, false, recent, 10), "already at its place: kept");
 		assertFalse(ArenaFollowSlots.keepsOrder(false, 0, false, false, recent, 0));
 	}
+
+	@Test
+	void theFollowDistanceScalesTheGapTheLeashAndTheRings() {
+		assertEquals(ArenaFollowSlots.gap(32, 16), ArenaFollowSlots.gap(32, 16, 1f), 0f);
+		assertEquals(32 + 16 + (ArenaFollowSlots.EDGE_GAP * 2), ArenaFollowSlots.gap(32, 16, 2f), 0.001f);
+		assertFalse(ArenaFollowSlots.beyondLeash(GAP + ArenaFollowSlots.LEASH + 1, GAP, 2f));
+		assertTrue(ArenaFollowSlots.beyondLeash(GAP + (ArenaFollowSlots.LEASH * 2) + 1, GAP, 2f));
+		final float[] usual = new float[2];
+		final float[] wide = new float[2];
+		ArenaFollowSlots.slot(0, 0, 0, false, -600, 0, GAP, ArenaFollowSlots.RING_SIZE, usual);
+		ArenaFollowSlots.slot(0, 0, 0, false, -600, 0, GAP, ArenaFollowSlots.RING_SIZE, 1f, wide);
+		assertEquals(usual[0], wide[0], 0f);
+		assertEquals(usual[1], wide[1], 0f);
+		ArenaFollowSlots.slot(0, 0, 0, false, -600, 0, GAP, ArenaFollowSlots.RING_SIZE, 2f, wide);
+		assertEquals(GAP + (2 * ArenaFollowSlots.RING_STEP), distance(wide, 0, 0), 0.01);
+	}
 }

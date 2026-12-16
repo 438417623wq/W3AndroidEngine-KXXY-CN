@@ -105,4 +105,19 @@ class ArenaAttackButtonTest {
 		assertEquals(Aim.GROUND, ArenaAttackButton.aimed(false, false, false, false));
 		assertEquals(Aim.GROUND, ArenaAttackButton.aimed(true, true, false, true));
 	}
+
+	@Test
+	void theDoubleTapTimeIsTheSharedDefaultUntilTheSettingsSayOtherwise() {
+		assertEquals(320, ArenaAttackButton.DOUBLE_TAP_MILLIS);
+		final ArenaAttackButton button = new ArenaAttackButton();
+		button.setDoubleTapMillis(200);
+		button.down(1000);
+		button.up(1060, true);
+		assertEquals(Act.NONE, button.down(1061 + 200));
+		button.up(1300, true);
+		button.setDoubleTapMillis(500);
+		button.down(2000);
+		button.up(2060, true);
+		assertEquals(Act.STOP, button.down(2060 + 500));
+	}
 }

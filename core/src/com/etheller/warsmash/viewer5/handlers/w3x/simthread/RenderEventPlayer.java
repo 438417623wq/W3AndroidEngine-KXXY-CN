@@ -90,6 +90,29 @@ public final class RenderEventPlayer {
 		void spawnProjectileArt(CUnit source, War3ID spellAlias, WorldPeerData.ProjectileLaunch launch);
 
 		void createInstantAttackEffect(CUnit source, WorldPeerData.InstantAttack attack, CWidget target);
+
+		void updateItemModel(CItem item, War3ID typeId);
+
+		void spawnUnitConstructionSound(CUnit constructedStructure, float x, float y);
+
+		/** @param upgrade whether the structure finished an upgrade, else its construction */
+		void spawnStructureFinishSound(CUnit structure, boolean upgrade, int playerIndex, float x, float y);
+
+		void spawnDeathExplodeEffect(CUnit source, War3ID explodesOnDeathBuffId, int playerIndex, float facing);
+
+		void spawnUnitReadySound(CUnit trainedUnit, int playerIndex);
+
+		void spawnItemSound(CUnit unit, boolean get, int playerIndex);
+
+		/** @param race ordinal of the owner's race, -1 when not known */
+		void heroRevived(CUnit source, boolean doEyecandy, int race, float x, float y);
+
+		SimulationRenderComponentModel createSpellEffectOverDestructable(CUnit source, CDestructable target,
+				War3ID alias, float artAttachmentHeight, int color);
+
+		/** @param placed whether x and y give where the unit stood, for a unit without a peer */
+		TextTag spawnTextTag(CUnit unit, TextTagConfigType configType, String message, int displayAmount,
+				boolean placed, float x, float y);
 	}
 
 	private final SimulationRenderController target;
@@ -244,6 +267,10 @@ public final class RenderEventPlayer {
 			break;
 		}
 		case RenderCallCodes.ITEM_UPDATE_MODEL:
+			if (this.target instanceof ValueTarget) {
+				((ValueTarget) this.target).updateItemModel((CItem) e.o0, id(e.b));
+				break;
+			}
 			this.target.updateItemModel((CItem) e.o0);
 			break;
 		case RenderCallCodes.DESTRUCTABLE_CREATE:
@@ -295,26 +322,56 @@ public final class RenderEventPlayer {
 			break;
 		}
 		case RenderCallCodes.CONSTRUCTION_SOUND:
+			if (this.target instanceof ValueTarget) {
+				((ValueTarget) this.target).spawnUnitConstructionSound(unit(e.b), e.f0, e.f1);
+				break;
+			}
 			this.target.spawnUnitConstructionSound(unit(e.a), unit(e.b));
 			break;
 		case RenderCallCodes.CONSTRUCTION_FINISH_SOUND:
-			this.target.spawnUnitConstructionFinishSound(unit(e.a));
+		case RenderCallCodes.UPGRADE_FINISH_SOUND: {
+			final boolean upgrade = e.code == RenderCallCodes.UPGRADE_FINISH_SOUND;
+			if (this.target instanceof ValueTarget) {
+				((ValueTarget) this.target).spawnStructureFinishSound(unit(e.a), upgrade, e.c, e.f0, e.f1);
+			}
+			else if (upgrade) {
+				this.target.spawnUnitUpgradeFinishSound(unit(e.a));
+			}
+			else {
+				this.target.spawnUnitConstructionFinishSound(unit(e.a));
+			}
 			break;
-		case RenderCallCodes.UPGRADE_FINISH_SOUND:
-			this.target.spawnUnitUpgradeFinishSound(unit(e.a));
-			break;
+		}
 		case RenderCallCodes.UNIT_READY_SOUND:
+			if (this.target instanceof ValueTarget) {
+				((ValueTarget) this.target).spawnUnitReadySound(unit(e.a), e.c);
+				break;
+			}
 			this.target.spawnUnitReadySound(unit(e.a));
 			break;
 		case RenderCallCodes.UI_GET_ITEM_SOUND:
+			if (this.target instanceof ValueTarget) {
+				((ValueTarget) this.target).spawnItemSound(unit(e.a), true, e.c);
+				break;
+			}
 			this.target.spawnUIUnitGetItemSound(unit(e.a), (CItem) e.o0);
 			break;
 		case RenderCallCodes.UI_DROP_ITEM_SOUND:
+			if (this.target instanceof ValueTarget) {
+				((ValueTarget) this.target).spawnItemSound(unit(e.a), false, e.c);
+				break;
+			}
 			this.target.spawnUIUnitDropItemSound(unit(e.a), (CItem) e.o0);
 			break;
-		case RenderCallCodes.DEATH_EXPLODE_EFFECT:
-			this.target.spawnDeathExplodeEffect(unit(e.a), e.c == 1 ? null : new War3ID(e.b));
+		case RenderCallCodes.DEATH_EXPLODE_EFFECT: {
+			final War3ID buff = e.c == 1 ? null : new War3ID(e.b);
+			if (this.target instanceof ValueTarget) {
+				((ValueTarget) this.target).spawnDeathExplodeEffect(unit(e.a), buff, e.d, e.f0);
+				break;
+			}
+			this.target.spawnDeathExplodeEffect(unit(e.a), buff);
 			break;
+		}
 		case RenderCallCodes.GAIN_LEVEL_EFFECT:
 			this.target.spawnGainLevelEffect(unit(e.a));
 			break;
@@ -343,6 +400,11 @@ public final class RenderEventPlayer {
 			this.target.spawnTemporarySpellEffectOnPoint(e.f0, e.f1, e.f2, id(e.c), (CEffectType) e.o0, e.d);
 			break;
 		case RenderCallCodes.EFFECT_OVER_DESTRUCTABLE:
+			if (this.target instanceof ValueTarget) {
+				this.proxied.put(e.a, ((ValueTarget) this.target).createSpellEffectOverDestructable(unit(e.b),
+						destructable(e.c), id(e.d), e.f0, (int) e.f1));
+				break;
+			}
 			this.proxied.put(e.a, this.target.createSpellEffectOverDestructable(unit(e.b), destructable(e.c),
 					id(e.d), e.f0));
 			break;
@@ -362,6 +424,10 @@ public final class RenderEventPlayer {
 			this.target.unitPreferredSelectionReplacement(unit(e.a), unit(e.b));
 			break;
 		case RenderCallCodes.HERO_REVIVED:
+			if (this.target instanceof ValueTarget) {
+				((ValueTarget) this.target).heroRevived(unit(e.a), e.c == 1, e.b, e.f0, e.f1);
+				break;
+			}
 			this.target.heroRevived(unit(e.a), e.c == 1);
 			break;
 		case RenderCallCodes.HERO_DEATH:
@@ -426,10 +492,20 @@ public final class RenderEventPlayer {
 			this.target.setTerrainTypes((int[]) e.o0);
 			break;
 		case RenderCallCodes.TEXT_TAG_SPAWN_AMOUNT:
+			if (this.target instanceof ValueTarget) {
+				this.proxied.put(e.a, ((ValueTarget) this.target).spawnTextTag(unit(e.b), (TextTagConfigType) e.o0,
+						null, e.d, e.c == 1, e.f0, e.f1));
+				break;
+			}
 			this.proxied.put(e.a, this.target.spawnTextTag(unit(e.b), (TextTagConfigType) e.o0, e.d));
 			break;
 		case RenderCallCodes.TEXT_TAG_SPAWN_MESSAGE: {
 			final BufferingRenderController.TextTagMessage message = (BufferingRenderController.TextTagMessage) e.o0;
+			if (this.target instanceof ValueTarget) {
+				this.proxied.put(e.a, ((ValueTarget) this.target).spawnTextTag(unit(e.b), message.type,
+						message.message, 0, e.c == 1, e.f0, e.f1));
+				break;
+			}
 			this.proxied.put(e.a, this.target.spawnTextTag(unit(e.b), message.type, message.message));
 			break;
 		}

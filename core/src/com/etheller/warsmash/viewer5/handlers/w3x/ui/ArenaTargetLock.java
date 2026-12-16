@@ -13,19 +13,23 @@ final class ArenaTargetLock {
 	 */
 	static final float BREAK_RANGE_ACQUISITIONS = 2f;
 
-	/** What the lock asks of the game about its target. */
+	/**
+	 * What the lock asks of the game about its target, named by its handle and its serial: a handle is given again to
+	 * a later unit, which the lock must not take for its target.
+	 */
 	interface Targets {
 		/** Whether the hero can still attack the unit: alive, seen by the player and attackable. */
-		boolean attackable(int targetHandleId);
+		boolean attackable(int targetHandleId, int targetSerial);
 
 		/** How far the unit is from the hero. */
-		float distance(int targetHandleId);
+		float distance(int targetHandleId, int targetSerial);
 
 		/** The hero's acquisition range. */
 		float acquisitionRange();
 	}
 
 	private int target;
+	private int targetSerial;
 	private boolean steered;
 	private float closest;
 
@@ -34,12 +38,18 @@ final class ArenaTargetLock {
 		return this.target;
 	}
 
+	/** The serial of the locked unit, which tells it from a later unit with its handle. */
+	int targetSerial() {
+		return this.targetSerial;
+	}
+
 	/** The player sent the hero to attack this enemy: it becomes the locked target, the one before it or not. */
-	void attacked(final int targetHandleId) {
-		if (this.target != targetHandleId) {
+	void attacked(final int targetHandleId, final int targetSerial) {
+		if ((this.target != targetHandleId) || (this.targetSerial != targetSerial)) {
 			this.closest = Float.MAX_VALUE;
 		}
 		this.target = targetHandleId;
+		this.targetSerial = targetSerial;
 		this.steered = false;
 	}
 
@@ -71,7 +81,7 @@ final class ArenaTargetLock {
 
 	/** Lets go of a target that cannot be attacked any more; returns whether one is still locked. */
 	boolean check(final Targets targets) {
-		if ((this.target != 0) && (!targets.attackable(this.target) || !near(targets))) {
+		if ((this.target != 0) && (!targets.attackable(this.target, this.targetSerial) || !near(targets))) {
 			clear();
 		}
 		return this.target != 0;
@@ -80,11 +90,12 @@ final class ArenaTargetLock {
 	/** The hero died or the scheme was left. */
 	void clear() {
 		this.target = 0;
+		this.targetSerial = 0;
 		this.steered = false;
 	}
 
 	private boolean near(final Targets targets) {
-		final float distance = targets.distance(this.target);
+		final float distance = targets.distance(this.target, this.targetSerial);
 		final float range = targets.acquisitionRange();
 		this.closest = Math.min(this.closest, distance);
 		return distance <= Math.max(BREAK_RANGE_ACQUISITIONS * range, this.closest + range);

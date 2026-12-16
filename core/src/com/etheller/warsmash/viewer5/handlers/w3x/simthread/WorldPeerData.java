@@ -27,6 +27,8 @@ public final class WorldPeerData {
 		public final float requestedX;
 		public final float requestedY;
 		public final float flyHeight;
+		public final float facing;
+		public final boolean building;
 		public final int playerIndex;
 		/** -1 for the type's or the player's colour. */
 		public final int customTeamColor;
@@ -35,8 +37,8 @@ public final class WorldPeerData {
 		public final int creepLevel;
 
 		public Unit(final CUnit unit, final War3ID typeId, final float x, final float y, final float requestedX,
-				final float requestedY, final float flyHeight, final int playerIndex, final int customTeamColor,
-				final int playerColor, final int creepLevel) {
+				final float requestedY, final float flyHeight, final float facing, final boolean building,
+				final int playerIndex, final int customTeamColor, final int playerColor, final int creepLevel) {
 			this.unit = unit;
 			this.typeId = typeId;
 			this.x = x;
@@ -44,6 +46,8 @@ public final class WorldPeerData {
 			this.requestedX = requestedX;
 			this.requestedY = requestedY;
 			this.flyHeight = flyHeight;
+			this.facing = facing;
+			this.building = building;
 			this.playerIndex = playerIndex;
 			this.customTeamColor = customTeamColor;
 			this.playerColor = playerColor;
@@ -57,12 +61,25 @@ public final class WorldPeerData {
 		public final float x;
 		public final float y;
 		public final float flyHeight;
+		public final float facing;
+		public final boolean building;
+		/** What a script gave the unit, or null: copied with the rest, the unit may change again before it is played. */
+		public final Float scalingOverride;
+		public final Float walkSpeedOverride;
+		public final Float runSpeedOverride;
 
-		public TypeChange(final int playerColor, final float x, final float y, final float flyHeight) {
+		public TypeChange(final int playerColor, final float x, final float y, final float flyHeight,
+				final float facing, final boolean building, final Float scalingOverride,
+				final Float walkSpeedOverride, final Float runSpeedOverride) {
 			this.playerColor = playerColor;
 			this.x = x;
 			this.y = y;
 			this.flyHeight = flyHeight;
+			this.facing = facing;
+			this.building = building;
+			this.scalingOverride = scalingOverride;
+			this.walkSpeedOverride = walkSpeedOverride;
+			this.runSpeedOverride = runSpeedOverride;
 		}
 	}
 

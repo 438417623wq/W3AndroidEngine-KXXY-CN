@@ -191,6 +191,15 @@ public abstract class CUnitAttack {
 		return this.animationDamagePoint;
 	}
 
+	/** The point as the data and the setters name it, before the attack speed bonuses shorten it. */
+	public float getAnimationBackswingPointBase() {
+		return this.animationBackswingPointBase;
+	}
+
+	public float getAnimationDamagePointBase() {
+		return this.animationDamagePointBase;
+	}
+
 	public CAttackType getAttackType() {
 		return this.attackType;
 	}

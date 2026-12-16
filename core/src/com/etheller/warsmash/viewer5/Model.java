@@ -10,6 +10,10 @@ import java.util.concurrent.ExecutorService;
 import com.etheller.warsmash.viewer5.handlers.ModelHandler;
 
 public abstract class Model<HANDLER extends ModelHandler> extends HandlerResource<HANDLER> {
+	/** The wait before a failed reading of a model read before is tried again, doubled for each next failure. */
+	static final long RELOAD_RETRY_FIRST_NANOS = 1_000_000_000L;
+	static final long RELOAD_RETRY_MAX_NANOS = 30_000_000_000L;
+	private static final int RELOAD_RETRY_DOUBLINGS = 5;
 	public final Bounds bounds;
 	public List<ModelInstance> preloadedInstances;
 	private boolean pending;
@@ -36,6 +40,14 @@ public abstract class Model<HANDLER extends ModelHandler> extends HandlerResourc
 	private List<WeakReference<ModelInstance>> trackedInstances;
 	private boolean instanceMade;
 	private int pruneAt = 64;
+	/**
+	 * Read and built once before the viewer let it go (see {@link ModelViewer#evictModel}): its file is good, so a
+	 * reading of it that fails now failed for want of memory or a moment of the storage, and is tried again.
+	 */
+	boolean loadedBefore;
+	/** How many readings of the file again failed in a row, and from when the next may start. */
+	int failedReloads;
+	long reloadAtNanos;
 
 	public Model(final HANDLER handler, final ModelViewer viewer, final String extension, final PathSolver pathSolver,
 			final String fetchUrl) {
@@ -48,7 +60,7 @@ public abstract class Model<HANDLER extends ModelHandler> extends HandlerResourc
 
 	/** Asks for the model to be read and built ahead of the other pending models; ends when it is built. */
 	public void setUrgent(final boolean urgent) {
-		this.urgent = urgent && this.pending;
+		this.urgent = urgent && this.pending && (this.failedReloads == 0);
 	}
 
 	public boolean isUrgent() {
@@ -215,6 +227,40 @@ public abstract class Model<HANDLER extends ModelHandler> extends HandlerResourc
 
 	long getPreparedFileBytes() {
 		return this.preparedFileBytes;
+	}
+
+	/** Whether a reading of the file that failed leaves the model to be read again, see {@link #loadedBefore}. */
+	boolean loadsAgainAfterFailure() {
+		return !this.ok && this.loadedBefore && isUntouched();
+	}
+
+	/**
+	 * Leaves the model, whose reading failed, pending with its waiting instances, to be read from its file again after
+	 * a while, longer after each failed reading.
+	 */
+	void waitToLoadAgain(final long nowNanos) {
+		this.preparedFileBytes = 0;
+		this.built = false;
+		this.waitingLoaded = 0;
+		this.buildNanos = 0;
+		this.loaded = false;
+		this.urgent = false;
+		this.lazySource = this.fetchUrl;
+		final int doublings = Math.min(this.failedReloads++, RELOAD_RETRY_DOUBLINGS);
+		this.reloadAtNanos = nowNanos + Math.min(RELOAD_RETRY_MAX_NANOS, RELOAD_RETRY_FIRST_NANOS << doublings);
+	}
+
+	/** Whether a reading of the file failed and the next one is not due yet. */
+	boolean waitsToLoadAgain(final long nowNanos) {
+		return (this.failedReloads > 0) && (this.lazySource != null) && ((nowNanos - this.reloadAtNanos) < 0);
+	}
+
+	/**
+	 * Whether nothing of the file's contents went into the model yet, so that after a failed reading it can be read
+	 * again from the start; false for a model that does not know.
+	 */
+	protected boolean isUntouched() {
+		return false;
 	}
 
 	/** Whether the helper of a pending model is done, so that building it does not wait. */

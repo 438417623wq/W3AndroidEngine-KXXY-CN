@@ -225,16 +225,28 @@ public final class CAbilitySellUnits extends AbstractCAbility {
 						&& ((buyer.getFoodUsed() + unitType.getFoodUsed()) > buyer.getFoodCapLimit()))) {
 			return null;
 		}
-		if (unitType.isHero() && (buyer.getHeroTokens() > 0)) {
+		final boolean usedHeroToken = unitType.isHero() && (buyer.getHeroTokens() > 0);
+		if (usedHeroToken) {
 			buyer.setHeroTokens(buyer.getHeroTokens() - 1);
 		}
 		else if (!buyer.charge(unitType.getGoldCost(), unitType.getLumberCost())) {
 			return null;
 		}
-		sellState.chargeStock(1);
+		// Measured on 1.29: the stock is taken after the charge, so an order given again from the trigger of the
+		// resource change sells the last unit a second time.
+		final boolean stockTaken = sellState.chargeStock(1);
 		final CUnit soldUnit = game.createUnit(unitTypeId, playerIndex, caster.getX(), caster.getY(),
 				game.getGameplayConstants().getBuildingAngle());
 		if (soldUnit == null) {
+			if (usedHeroToken) {
+				buyer.setHeroTokens(buyer.getHeroTokens() + 1);
+			}
+			else {
+				buyer.refund(unitType.getGoldCost(), unitType.getLumberCost());
+			}
+			if (stockTaken) {
+				sellState.restoreStock(1);
+			}
 			return null;
 		}
 		buyer.setUnitFoodUsed(soldUnit, unitType.getFoodUsed());
@@ -250,6 +262,8 @@ public final class CAbilitySellUnits extends AbstractCAbility {
 		final CUnit buyingUnit = neutralBuildingData == null ? null
 				: neutralBuildingData.getPatron(playerIndex);
 		CShopEvents.fireSellEvents(game, caster, soldUnit, buyingUnit);
+		CUnit.alertCreepsToPurchase(game, caster, game.getGameplayConstants().getUnitSaleAggroRange(), soldUnit,
+				buyingUnit);
 		return null;
 	}
 

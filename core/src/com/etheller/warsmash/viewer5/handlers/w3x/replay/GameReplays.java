@@ -246,7 +246,13 @@ public final class GameReplays {
 			final boolean campaignGame) {
 		GraphicsSet mapGraphics = null;
 		try {
-			mapGraphics = War3MapViewer.mapGraphics(War3MapViewer.beginLoadingMap(base, mapFile).readMapInformation());
+			final War3Map map = War3MapViewer.beginLoadingMap(base, mapFile);
+			try {
+				mapGraphics = War3MapViewer.mapGraphics(map.readMapInformation());
+			}
+			finally {
+				map.close();
+			}
 		}
 		catch (final IOException | RuntimeException e) {
 			// the map check names a map that cannot be read

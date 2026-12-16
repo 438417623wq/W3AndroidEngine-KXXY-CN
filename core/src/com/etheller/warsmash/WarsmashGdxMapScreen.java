@@ -21,6 +21,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
@@ -150,6 +151,21 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 	private static final int RESUME_RESTORE_FRAMES = 180;
 	/** How long the app's return reads textures before the frame is drawn; the rest are read on helper threads. */
 	private static final long RESUME_RESTORE_NANOS = 150_000_000L;
+	/** How long a frame of the wait after the app's return uploads the textures the helpers have read. */
+	private static final long RESUME_UPLOAD_SLICE_NANOS = 50_000_000L;
+	/**
+	 * The longest the view waits for its textures after the app's return; the textures each end their reading (or its
+	 * failure) well before, this only keeps a game from staying behind the wait.
+	 */
+	private static final long RESUME_WAIT_LIMIT_NANOS = 30_000_000_000L;
+	/**
+	 * The app came back and textures it let go that the view drew last are not back yet: the view waits for them, and a
+	 * single player game stays paused, so that nothing goes on unseen and nothing is drawn without its textures.
+	 */
+	private boolean waitingForTextures;
+	private long resumedNanos;
+	private int texturesToWaitFor;
+	private BitmapFont resumingFont;
 	/** A texture not drawn for this many frames is let go when the system asks for memory. */
 	private static final int TRIM_IDLE_FRAMES = 600;
 	/**
@@ -765,6 +781,12 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		}
 		this.meleeUI.update(deltaTime);
 		PerfStats.end(PerfStats.Section.MELEE_UI);
+		if (this.waitingForTextures && !texturesBackAfterResume()) {
+			renderWaitingForTextures();
+			FrameLimiter.limit();
+			PerfStats.renderEnd();
+			return;
+		}
 		this.viewer.updateAndRender();
 
 		WarsmashGdxGame.leaveViewerState(this.viewer.webGL);
@@ -1504,14 +1526,78 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 			this.viewer.scriptUiState.setClientActive(true);
 		}
 		if ((this.viewer != null) && (Gdx.app.getType() == ApplicationType.Android)) {
+			this.resumedNanos = System.nanoTime();
 			final int restored = this.viewer.restoreTexturesUsedWithin(RESUME_RESTORE_FRAMES, RESUME_RESTORE_NANOS);
-			Gdx.app.log("Warsmash", "Textures read again on resume: " + restored);
+			this.waitingForTextures = this.viewer.isRestoringTextures();
+			this.texturesToWaitFor = this.viewer.restoringTextureCount();
+			Gdx.app.log("Warsmash", "Textures read again on resume: " + restored + ", "
+					+ this.viewer.restoringTextureCount() + " still on their way");
 		}
 		if ((this.viewer != null) && this.viewer.isGamePaused(War3MapViewer.PauseSource.BACKGROUND)) {
+			// the pause holds the steps until the textures are back; a parked thread would hold the frames too
 			this.viewer.unparkSimulation();
-			this.viewer.setGamePaused(War3MapViewer.PauseSource.BACKGROUND, false);
-			Gdx.app.log("Warsmash", "Game resumed at step " + gameStep());
+			if (!this.waitingForTextures) {
+				endBackgroundPause();
+			}
 		}
+	}
+
+	private void endBackgroundPause() {
+		if (this.viewer.isGamePaused(War3MapViewer.PauseSource.BACKGROUND)) {
+			this.viewer.setGamePaused(War3MapViewer.PauseSource.BACKGROUND, false);
+			Gdx.app.log("Warsmash", "Game resumed at step " + gameStep() + ", "
+					+ ((System.nanoTime() - this.resumedNanos) / 1_000_000L) + " ms after the return");
+		}
+	}
+
+	/**
+	 * A frame of the wait after the app's return: uploads what the helpers have read of the textures the view needs.
+	 *
+	 * @return whether they are all back, the wait over and a single player game going on again
+	 */
+	private boolean texturesBackAfterResume() {
+		final long end = System.nanoTime() + RESUME_UPLOAD_SLICE_NANOS;
+		while (this.viewer.hasDeferredTextures() && (System.nanoTime() < end) && this.viewer.finishReadyDeferredTexture()) {
+		}
+		final long waited = System.nanoTime() - this.resumedNanos;
+		if (this.viewer.isRestoringTextures()) {
+			if (waited < RESUME_WAIT_LIMIT_NANOS) {
+				return false;
+			}
+			Log.warn("Textures still not back " + (waited / 1_000_000L) + " ms after the return: "
+					+ this.viewer.restoringTextureCount());
+		}
+		this.waitingForTextures = false;
+		Gdx.app.log("Warsmash", "Textures back on resume after " + (waited / 1_000_000L) + " ms");
+		endBackgroundPause();
+		return true;
+	}
+
+	/** The wait's frame: the game's state goes on as when it is drawn (a network game's steps), its picture does not. */
+	private void renderWaitingForTextures() {
+		this.viewer.update();
+		WarsmashGdxGame.leaveViewerState(this.viewer.webGL);
+		Gdx.gl30.glClearColor(0, 0, 0, 1);
+		Gdx.gl30.glClear(GL30.GL_COLOR_BUFFER_BIT | GL30.GL_DEPTH_BUFFER_BIT);
+		final GameUI gameUI = this.viewer.getGameUI();
+		if (gameUI == null) {
+			return;
+		}
+		this.uiViewport.apply();
+		if (this.resumingFont == null) {
+			this.resumingFont = gameUI.generateFontPixels(Math.round(this.uiViewport.getWorldHeight() / 24));
+		}
+		final int back = this.texturesToWaitFor - this.viewer.restoringTextureCount();
+		final String text = gameUI.smashString("SMASH_RESUMING", "Resuming...") + " "
+				+ ((100 * Math.max(0, back)) / Math.max(1, this.texturesToWaitFor)) + " %";
+		this.glyphLayout.setText(this.resumingFont, text);
+		Gdx.gl30.glActiveTexture(GL30.GL_TEXTURE0);
+		this.batch.setColor(1, 1, 1, 1);
+		this.batch.setProjectionMatrix(this.uiCamera.combined);
+		this.batch.begin();
+		this.resumingFont.draw(this.batch, this.glyphLayout, this.uiCamera.position.x - (this.glyphLayout.width / 2),
+				this.uiCamera.position.y + (this.glyphLayout.height / 2));
+		this.batch.end();
 	}
 
 	/** Gives back the GPU memory of the textures the game has not drawn for a while; the system asked for memory. */

@@ -664,6 +664,37 @@ final class CUnitAggro {
 		});
 	}
 
+	/**
+	 * A purchase at a shop draws the idle Neutral Hostile units within the range of the shop, counted to their own edge,
+	 * onto the nearer of the bought unit and the buyer's unit.
+	 */
+	static void alertCreepsToPurchase(final CSimulation simulation, final float shopX, final float shopY,
+			final float range, final CUnit target, final CUnit buyer) {
+		if ((range <= 0) || (target == null)) {
+			return;
+		}
+		final List<CUnit> creeps = new ArrayList<>();
+		CUnit.callForHelpRect.set(shopX - range, shopY - range, range * 2, range * 2);
+		simulation.getWorldCollision().enumUnitsInRect(CUnit.callForHelpRect, (creep) -> {
+			if ((creep != target) && (creep != buyer) && simulation.isNeutralAggressive(creep.playerIndex) && !creep.isBuilding()
+					&& !creep.isDead() && !creep.isHidden()
+					&& ((creep.distance(shopX, shopY) - creep.unitType.getCollisionSize()) <= range)) {
+				creeps.add(creep);
+			}
+			return false;
+		});
+		for (final CUnit creep : creeps) {
+			creep.wakeUp(simulation);
+			CUnit mark = target;
+			if ((buyer != null) && !buyer.isDead() && !buyer.isHidden() && !buyer.isRemovedFromGame()
+					&& (target.isDead() || target.isHidden() || (creep.distance(buyer.getX(),
+							buyer.getY()) < creep.distance(target.getX(), target.getY())))) {
+				mark = buyer;
+			}
+			creep.answerAlert(simulation, mark);
+		}
+	}
+
 	static boolean answerAlert(final CUnit self, final CSimulation simulation, final CUnit target) {
 		if (self.isDead() || self.isHidden() || target.isDead() || target.isHidden() || target.isRemovedFromGame()
 				|| !(isIdleForAttack(self) || isReturningFromLostTarget(self))) {

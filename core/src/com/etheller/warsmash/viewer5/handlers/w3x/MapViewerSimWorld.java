@@ -162,10 +162,22 @@ final class MapViewerSimWorld implements BufferingRenderController.WorldFactory 
 	}
 
 	@Override
+	public int playerRace(final int playerIndex) {
+		return this.viewer.simulation.getPlayer(playerIndex).getRace().ordinal();
+	}
+
+	@Override
+	public EnumSet<SecondaryTag> requiredAnimationTags(final War3ID typeId) {
+		return requiredAnimationTags(this.viewer.allObjectData.getUnits().get(typeId));
+	}
+
+	@Override
 	public WorldPeerData.TypeChange typeChangeData(final CUnit unit) {
 		return new WorldPeerData.TypeChange(unit.getTeamColorOverride() != -1 ? unit.getTeamColorOverride()
 				: this.viewer.simulation.getPlayer(unit.getPlayerIndex()).getColor(), unit.getX(), unit.getY(),
-				unit.getFlyHeight());
+				unit.getFlyHeight(), unit.getFacing(), unit.isBuilding(), unit.getScalingOverride(),
+				unit.getAnimationWalkSpeedOverride(),
+				unit.getAnimationRunSpeedOverride());
 	}
 
 	/** The tags the render side puts on the listener of every unit of the type; the simulation's mirror starts from them. */

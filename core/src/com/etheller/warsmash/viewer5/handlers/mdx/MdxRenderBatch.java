@@ -117,7 +117,7 @@ public class MdxRenderBatch extends RenderBatch {
 					if (mappedTexture == null) {
 						mappedTexture = texture;
 					}
-					if ((mappedTexture != null) && mappedTexture.isPending()) {
+					if (BatchGroup.isPending(gl, mappedTexture)) {
 						continue;
 					}
 					viewer.webGL.bindTexture(mappedTexture, 0);

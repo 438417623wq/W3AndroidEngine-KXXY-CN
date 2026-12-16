@@ -591,6 +591,25 @@ public class CWorldCollision implements SavedAddedFields {
 		}
 	}
 
+	/**
+	 * As intersectsAnythingOtherThan for a flyer stepping away from the place it holds now (fromRectangle): the air units
+	 * it already overlaps there do not block it. Flyers created on one spot overlap each other, and every step of each
+	 * of them would otherwise stay blocked by the others, so none of them could ever fly off. A tick other than
+	 * NOT_A_TICK skips the units walking at that tick, as intersectsStandingUnitOtherThan does.
+	 */
+	public boolean intersectsAirUnitOtherThan(final Rectangle newPossibleRectangle, final Rectangle fromRectangle,
+			final CUnit sourceUnitToIgnore, final int gameTurnTick) {
+		this.anyUnitExceptTwoIntersector.walkingTick = gameTurnTick;
+		this.anyUnitExceptTwoIntersector.overlappedAt = fromRectangle;
+		try {
+			return intersectsAnythingOtherThan(newPossibleRectangle, sourceUnitToIgnore, null, MovementType.FLY, false);
+		}
+		finally {
+			this.anyUnitExceptTwoIntersector.walkingTick = NOT_A_TICK;
+			this.anyUnitExceptTwoIntersector.overlappedAt = null;
+		}
+	}
+
 	// Units the player ignoredControllerIndex controls (its own and those of players sharing control with it) are
 	// skipped: they step aside for a building that player places.
 	public boolean intersectsAnythingOtherThan(final Rectangle newPossibleRectangle, final CUnit sourceUnitToIgnore,
@@ -813,6 +832,7 @@ public class CWorldCollision implements SavedAddedFields {
 		private CSimulation simulation;
 		private int ignoredControllerIndex = -1;
 		private int walkingTick = NOT_A_TICK;
+		private Rectangle overlappedAt;
 		private PathingGrid footprintGrid;
 		private int footprintX;
 		private int footprintY;
@@ -860,6 +880,10 @@ public class CWorldCollision implements SavedAddedFields {
 				}
 			}
 			if ((intersectingObject == this.firstUnit) || (intersectingObject == this.secondUnit)) {
+				return false;
+			}
+			if ((this.overlappedAt != null) && (intersectingObject.getCollisionRectangle() != null)
+					&& intersectingObject.getCollisionRectangle().overlaps(this.overlappedAt)) {
 				return false;
 			}
 			if (this.footprintGrid == null) {

@@ -1,6 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks;
 
 import java.util.EnumSet;
+import java.util.List;
 
 import com.etheller.warsmash.viewer5.handlers.w3x.AnimationTokens.SecondaryTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
@@ -109,6 +110,14 @@ public class CUnitAttackMissile extends CUnitAttack {
 			runPostDamageListeners(cSimulation, source, target, damageDealt, settings);
 			attackListener.onHit(target, damage);
 		}
+	}
+
+	/** A missile's hit; a bounce passes along the targets its chain has already hit (null at its first target). */
+	public void doDamage(final CSimulation cSimulation, final CUnit source, final AbilityTarget target,
+			final float damage, final float x, final float y, final int bounceIndex,
+			final CUnitAttackListener attackListener, final CUnitAttackSettings settings,
+			final List<CWidget> chainTargets) {
+		doDamage(cSimulation, source, target, damage, x, y, bounceIndex, attackListener, settings);
 	}
 
 	public CUnitAttackSettings initialSettings() {

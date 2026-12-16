@@ -4,7 +4,8 @@ package com.etheller.warsmash.viewer5.handlers.w3x.ui;
  * What the Attack button of the Hero Arena console attacks, as the basic attack button of the touch MOBAs picks it:
  * the target the player already chose (the locked one, else an enemy selected alone) while the hero can still attack
  * it; else, inside one search circle of the same size for every hero, the closest enemy hero, and only when no hero is
- * in it the closest other enemy, a structure last. The pick gives an ordinary attack order, so a network game and a
+ * in it the closest other enemy, a structure after the other units and a destructable the attack can hit (a gate)
+ * last. The pick gives an ordinary attack order, so a network game and a
  * replay see only what a click could have given.
  */
 final class ArenaAttackPick {
@@ -27,6 +28,11 @@ final class ArenaAttackPick {
 		boolean hero(int index);
 
 		boolean structure(int index);
+
+		/** A destructable (a gate, a rock, a tree) the hero's attack can hit; it is taken only when no unit is near. */
+		default boolean destructable(final int index) {
+			return false;
+		}
 	}
 
 	private ArenaAttackPick() {
@@ -34,7 +40,12 @@ final class ArenaAttackPick {
 
 	/** The search radius for a hero of this attack range: the range and a few steps more. */
 	static float radius(final float attackRange) {
-		return Math.max(0, attackRange) + ACQUIRE_MARGIN;
+		return radius(attackRange, 1f);
+	}
+
+	/** @param reachScale the player's reach of the search past the attack range, as a factor of the usual margin */
+	static float radius(final float attackRange, final float reachScale) {
+		return Math.max(0, attackRange) + (ACQUIRE_MARGIN * reachScale);
 	}
 
 	/**
@@ -58,7 +69,8 @@ final class ArenaAttackPick {
 			if (distance > limit) {
 				continue;
 			}
-			final int rank = candidates.hero(i) ? 0 : candidates.structure(i) ? 2 : 1;
+			final int rank = candidates.destructable(i) ? 3
+					: candidates.hero(i) ? 0 : candidates.structure(i) ? 2 : 1;
 			// Equal distances keep the lower handle, so the same scene always gives the same pick.
 			if ((rank < bestRank) || ((rank == bestRank) && ((distance < bestDistance) || ((distance == bestDistance)
 					&& (candidates.handleId(i) < candidates.handleId(best)))))) {

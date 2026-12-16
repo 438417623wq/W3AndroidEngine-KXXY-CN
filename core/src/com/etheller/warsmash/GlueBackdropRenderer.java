@@ -22,6 +22,8 @@ import com.etheller.warsmash.util.GraphicsContext;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.StringBundle;
 import com.etheller.warsmash.util.WarsmashConstants;
+import com.etheller.warsmash.datasources.GraphicsSet;
+import com.etheller.warsmash.datasources.LayeredDataSource;
 import com.etheller.warsmash.viewer5.CanvasProvider;
 import com.etheller.warsmash.viewer5.FogSettings;
 import com.etheller.warsmash.viewer5.PathSolver;
@@ -346,11 +348,8 @@ public class GlueBackdropRenderer implements ApplicationListener, CanvasProvider
 			final FogSettings fog = layer.request.fog != null ? layer.request.fog
 					: this.menuFog != null ? FogSettings.parse(this.menuFog, layer.request.menuFogVersion) : null;
 			if (fog != null) {
-				layer.scene.fogSettings.style = fog.style;
-				layer.scene.fogSettings.color = fog.color;
-				layer.scene.fogSettings.density = fog.density;
-				layer.scene.fogSettings.start = fog.start;
-				layer.scene.fogSettings.end = fog.end;
+				layer.scene.fogSettings.takeSceneFog(fog,
+						LayeredDataSource.graphicsOf(this.dataSource) == GraphicsSet.REFORGED);
 			}
 			place(layer);
 		}

@@ -34,6 +34,8 @@ import com.etheller.warsmash.input.touch.SliderHost;
 import com.etheller.warsmash.input.touch.VirtualCursor;
 import com.etheller.warsmash.datasources.BorrowedDataSource;
 import com.etheller.warsmash.datasources.DataSource;
+import com.etheller.warsmash.datasources.GraphicsSet;
+import com.etheller.warsmash.datasources.LayeredDataSource;
 import com.etheller.warsmash.networking.uberserver.GamingNetworkConnectionImpl;
 import com.etheller.warsmash.parsers.fdf.GameUI;
 import com.etheller.warsmash.parsers.jass.Jass2.RootFrameListener;
@@ -480,11 +482,8 @@ public class WarsmashGdxMenuScreen implements InputProcessor, Screen, SingleMode
 			this.hasPlayedStandHack = false;
 		}
 		if (fogSettings != null) {
-			this.scene.fogSettings.style = fogSettings.style;
-			this.scene.fogSettings.color = fogSettings.color;
-			this.scene.fogSettings.density = fogSettings.density;
-			this.scene.fogSettings.start = fogSettings.start;
-			this.scene.fogSettings.end = fogSettings.end;
+			this.scene.fogSettings.takeSceneFog(fogSettings,
+					LayeredDataSource.graphicsOf(this.viewer.dataSource) == GraphicsSet.REFORGED);
 		}
 
 	}

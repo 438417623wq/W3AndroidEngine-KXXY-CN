@@ -6,6 +6,9 @@ import com.etheller.warsmash.viewer5.handlers.mdx.MdxModel;
 public final class PortraitCameraManager extends CameraManager {
 	public com.etheller.warsmash.viewer5.handlers.mdx.Camera modelCamera;
 	protected MdxComplexInstance modelInstance;
+	private final float[] rollTemp = new float[1];
+	private final com.badlogic.gdx.math.Vector3 rolledUp = new com.badlogic.gdx.math.Vector3();
+	private final com.badlogic.gdx.math.Vector3 rollAxis = new com.badlogic.gdx.math.Vector3();
 	private float fitRadius;
 	private MdxModel fitModel;
 
@@ -45,7 +48,22 @@ public final class PortraitCameraManager extends CameraManager {
 			this.camera.perspective(70, this.camera.getAspect(), 100, 5000);
 		}
 
-		this.camera.moveToAndFace(this.position, this.target, this.worldUp);
+		this.camera.moveToAndFace(this.position, this.target, rolledUp());
+	}
+
+	/** The up direction turned about the view axis by the roll the camera's track gives, which is none for most. */
+	private com.badlogic.gdx.math.Vector3 rolledUp() {
+		if (this.modelCamera == null) {
+			return this.worldUp;
+		}
+		this.modelCamera.getRotation(this.rollTemp, this.modelInstance.sequence, this.modelInstance.frame,
+				this.modelInstance.counter);
+		if (this.rollTemp[0] == 0f) {
+			return this.worldUp;
+		}
+		this.rolledUp.set(this.worldUp).rotateRad(this.rollAxis.set(this.target).sub(this.position).nor(),
+				this.rollTemp[0]);
+		return this.rolledUp;
 	}
 
 	public void setModelInstance(final MdxComplexInstance modelInstance, final MdxModel portraitModel) {
@@ -56,7 +74,7 @@ public final class PortraitCameraManager extends CameraManager {
 			this.modelCamera = null;
 		}
 		else if ((portraitModel != null) && (portraitModel.getCameras().size() > 0)) {
-			this.modelCamera = portraitModel.getCameras().get(0);
+			this.modelCamera = portraitModel.getPrimaryCamera();
 		}
 		else {
 			// A model with no camera of its own must not keep the previous unit's camera, and is seen whole from the

@@ -1,7 +1,6 @@
 package com.etheller.warsmash.android;
 
 import static com.etheller.warsmash.launcher.LauncherKeys.KEY_EDITION;
-import static com.etheller.warsmash.launcher.LauncherKeys.KEY_MUSIC;
 
 import java.io.File;
 
@@ -472,7 +471,7 @@ final class HomePage extends LauncherViews {
 		}
 	}
 
-	/** The tablet footer: which game art the data holds, the music box and the versions. */
+	/** The tablet footer: which game art the data holds and the versions. */
 	private void addFooter(final FrameLayout parent) {
 		final LinearLayout row = new LinearLayout(this.activity);
 		row.setOrientation(LinearLayout.HORIZONTAL);
@@ -483,26 +482,7 @@ final class HomePage extends LauncherViews {
 		final View gap = new View(this.activity);
 		row.addView(gap, new LinearLayout.LayoutParams(px(18), 1));
 		row.addView(indicator(getString(R.string.launcher_reforged), SkinCache.hasReforged(this.activity)));
-		onTap(row, false, v -> this.activity.optionsPage.showOptions(OptionsPage.TAB_GAME_DATA));
-		row.addView(new View(this.activity), new LinearLayout.LayoutParams(0, 1, 1));
-		final LinearLayout music = new LinearLayout(this.activity);
-		music.setGravity(Gravity.CENTER_VERTICAL);
-		music.addView(text(getString(R.string.launcher_music), 28, Color.rgb(0xE6, 0xE0, 0xD2)));
-		final LauncherKit.CheckDrawable check = new LauncherKit.CheckDrawable(this.activity.art);
-		check.setChecked(this.activity.preferences.getBoolean(KEY_MUSIC, true));
-		final View box = new View(this.activity);
-		box.setBackground(check);
-		final LinearLayout.LayoutParams boxParams = new LinearLayout.LayoutParams(px(52), px(52));
-		boxParams.leftMargin = px(12);
-		music.addView(box, boxParams);
-		music.setMinimumHeight(px(88));
-		onTap(music, false, v -> {
-			final boolean on = !this.activity.preferences.getBoolean(KEY_MUSIC, true);
-			this.activity.preferences.edit().putBoolean(KEY_MUSIC, on).apply();
-			check.setChecked(on);
-			this.activity.updateMusic();
-		});
-		row.addView(music);
+		onTap(row, false, v -> this.activity.optionsPage.showOptions(OptionsPage.TAB_DEV));
 		place(parent, row, 24, 1600, 592, 88);
 
 		final TextView version = text(buildLine() + dataVersion(), 24, LauncherKit.CAPTION);

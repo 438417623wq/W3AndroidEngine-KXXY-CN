@@ -3,11 +3,13 @@ package com.etheller.warsmash.viewer5.handlers.w3x;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
+import com.badlogic.gdx.Application.ApplicationType;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
@@ -21,6 +23,7 @@ import com.etheller.warsmash.util.RenderMathUtils;
 import com.etheller.warsmash.viewer5.ModelInstance;
 import com.etheller.warsmash.viewer5.RenderScaler;
 import com.etheller.warsmash.viewer5.Scene;
+import com.etheller.warsmash.viewer5.ShadowReceiver;
 import com.etheller.warsmash.viewer5.gl.Extensions;
 import com.etheller.warsmash.viewer5.gl.WebGL;
 import com.etheller.warsmash.viewer5.handlers.mdx.MdxComplexInstance;
@@ -74,6 +77,25 @@ public class DynamicShadowManager {
 	/** Pairs of the part of the reach and of the side distance, in units of FLAT_SIDE, of the places that are tried. */
 	private static final float[] FLAT_PROBES = { 0.5f, 0f, 1f, 0f, 0f, 1f, 0f, -1f, 0.5f, 1f, 0.5f, -1f };
 
+	/**
+	 * The side of the depth map the models read to be shadowed by each other, in texels; a phone's GPU writes and
+	 * reads a quarter of it, which the soft edges of the lookup hide.
+	 */
+	private static final int RECEIVE_SIZE = 2048;
+	private static final int RECEIVE_SIZE_MOBILE = 1024;
+	/** The ground the depth map covers reaches no further from the camera than this, in world units. */
+	private static final float RECEIVE_REACH = 6000f;
+	/** How far past the ground in view the map reaches to the sides, for the models that stand at its edge. */
+	private static final float RECEIVE_MARGIN = 192f;
+	/** The side of the map is a whole number of these, in world units. */
+	private static final float RECEIVE_SIDE_STEP = 512f;
+	/** How far below and above the ground in view the models that cast and take shadows are looked for. */
+	private static final float RECEIVE_BELOW = 768f;
+	private static final float RECEIVE_ABOVE = 1536f;
+	/** The depth a model is taken to be lit by, and how far it is moved off its surface, in texels of the map. */
+	private static final float RECEIVE_DEPTH_BIAS_TEXELS = 2f;
+	private static final float RECEIVE_NORMAL_BIAS_TEXELS = 1.25f;
+
 	private static final String COMPOSITE_VERTEX = "    attribute vec2 a_position;\r\n" + //
 			"    varying vec2 v_uv;\r\n" + //
 			"    void main() {\r\n" + //
@@ -111,12 +133,24 @@ public class DynamicShadowManager {
 			.compare(System.identityHashCode(a.model), System.identityHashCode(b.model));
 	private boolean modelShadows;
 	private boolean sceneShadows;
+	private boolean receiveShadows;
 	private int maskFramebuffer;
 	private int maskTexture;
 	private int maskWidth;
 	private int maskHeight;
 	private int quadBuffer;
 	private ShaderProgram compositeShader;
+	private final ShadowReceiver receiver = new ShadowReceiver();
+	private final List<MdxComplexInstance> drawnCasters = new ArrayList<>();
+	private final List<MdxComplexInstance> drawnScenery = new ArrayList<>();
+	private final Matrix4 receiveClip = new Matrix4();
+	private final Matrix4 inverseViewProjection = new Matrix4();
+	private final Vector3 nearPoint = new Vector3();
+	private final Vector3 farPoint = new Vector3();
+	private int receiveFramebuffer;
+	private int receiveTexture;
+	private int receiveSize = RECEIVE_SIZE;
+	private boolean receiveUnsupported;
 
 	private void disposeMask() {
 		final GL30 gl = Gdx.gl30;
@@ -204,6 +238,23 @@ public class DynamicShadowManager {
 		this.sceneShadows = sceneShadows;
 	}
 
+	/**
+	 * Whether the models also take the model shadows, of each other and of the scenery, on themselves; only while
+	 * the model shadows are on and the GPU has what it takes.
+	 */
+	public boolean isReceiving() {
+		return this.modelShadows && this.receiveShadows && !this.receiveUnsupported;
+	}
+
+	public void setReceiveShadows(final boolean receiveShadows) {
+		this.receiveShadows = receiveShadows;
+	}
+
+	/** The GPU could not make what the models need to take the shadows, which they then go without. */
+	public void receiveUnsupported() {
+		this.receiveUnsupported = true;
+	}
+
 	/** Whether scenery of this model, at this scale, is tall enough to cast a model shadow while scene shadows are on. */
 	public boolean castsSceneShadow(final MdxModel model, final float scale) {
 		if (!isSceneShadows()) {
@@ -262,8 +313,9 @@ public class DynamicShadowManager {
 		prepareShadowLight();
 		terrain.bindShadowHeights(this.caster, MdxShadowCaster.heightUnit());
 		this.caster.beginFrame();
-		drawCasters(webGL, this.casters, MAX_CASTERS, viewProjection, terrain, false);
-		drawCasters(webGL, this.sceneryCasters, MAX_SCENERY, viewProjection, terrain, true);
+		drawCasters(webGL, this.casters, MAX_CASTERS, viewProjection, terrain, false, this.drawnCasters);
+		drawCasters(webGL, this.sceneryCasters, MAX_SCENERY, viewProjection, terrain, true, this.drawnScenery);
+		renderReceiveMap(webGL, gl, scene, terrain);
 		gl.glActiveTexture(GL20.GL_TEXTURE0);
 		gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, RenderScaler.currentTarget());
 		gl.glEnable(GL20.GL_SCISSOR_TEST);
@@ -271,7 +323,8 @@ public class DynamicShadowManager {
 	}
 
 	private void drawCasters(final WebGL webGL, final List<MdxComplexInstance> list, final int limit,
-			final Matrix4 viewProjection, final Terrain terrain, final boolean scenery) {
+			final Matrix4 viewProjection, final Terrain terrain, final boolean scenery,
+			final List<MdxComplexInstance> drawn) {
 		this.selected.clear();
 		int count = 0;
 		for (int i = 0, n = list.size(); i < n; i++) {
@@ -296,6 +349,8 @@ public class DynamicShadowManager {
 		// The mask is a union, so the order does not matter: casters of one model are drawn together, which keeps
 		// its geometry bound.
 		this.selected.sort(BY_MODEL);
+		drawn.clear();
+		drawn.addAll(this.selected);
 		for (int i = 0, n = this.selected.size(); i < n; i++) {
 			final MdxComplexInstance instance = this.selected.get(i);
 			final float groundZ = terrain.getGroundHeight(instance.worldLocation.x, instance.worldLocation.y);
@@ -305,6 +360,218 @@ public class DynamicShadowManager {
 			this.caster.draw(webGL, instance, viewProjection, light, groundZ,
 					levelUnder(terrain, instance.worldLocation.x, instance.worldLocation.y, groundZ, light), scenery);
 		}
+	}
+
+	/**
+	 * Draws the shapes of the models that were drawn into the ground mask, as they stand, into a depth map seen from
+	 * the light that covers the ground in view, and gives the world scene what it reads of it: its models are then
+	 * darkened where another model is between them and the light.
+	 */
+	private void renderReceiveMap(final WebGL webGL, final GL30 gl, final Scene scene, final Terrain terrain) {
+		if (!isReceiving() || (this.drawnCasters.isEmpty() && this.drawnScenery.isEmpty())
+				|| !ensureReceiveMap(gl)) {
+			return;
+		}
+		if (!fitReceiveMap(scene.camera.viewProjectionMatrix, terrain)) {
+			return;
+		}
+		gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, this.receiveFramebuffer);
+		gl.glViewport(0, 0, this.receiveSize, this.receiveSize);
+		gl.glDisable(GL20.GL_SCISSOR_TEST);
+		MdxShadowCaster.prepareDepthState(gl);
+		gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+		// A slope facing away from the light holds its depth a little behind what the receivers read, and stays lit.
+		gl.glEnable(GL20.GL_POLYGON_OFFSET_FILL);
+		gl.glPolygonOffset(1.5f, 4f);
+		this.caster.beginFrame();
+		for (int i = 0, n = this.drawnCasters.size(); i < n; i++) {
+			this.caster.drawDepth(webGL, this.drawnCasters.get(i), this.receiveClip, false);
+		}
+		for (int i = 0, n = this.drawnScenery.size(); i < n; i++) {
+			this.caster.drawDepth(webGL, this.drawnScenery.get(i), this.receiveClip, true);
+		}
+		gl.glDisable(GL20.GL_POLYGON_OFFSET_FILL);
+		gl.glColorMask(true, true, true, true);
+		gl.glDepthFunc(GL20.GL_LEQUAL);
+		MdxShadowCaster.prepareState(gl);
+		gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, this.maskFramebuffer);
+		this.receiver.texture = this.receiveTexture;
+		this.receiver.strength = this.strength;
+		this.receiver.stamp++;
+		scene.shadowReceiver = this.receiver;
+	}
+
+	/**
+	 * Places the map: seen along the light, over the ground that the camera sees, with the depth from a little below
+	 * the lowest ground to above the tallest thing that casts.
+	 *
+	 * @return whether the camera sees ground to cover
+	 */
+	private boolean fitReceiveMap(final Matrix4 viewProjection, final Terrain terrain) {
+		final Vector3 toLight = this.viewHeap.set(this.shadowLight).nor();
+		final float lx = toLight.x;
+		final float ly = toLight.y;
+		final float lz = toLight.z;
+		float xx = -ly;
+		float xy = lx;
+		final float xLength = (float) Math.sqrt((xx * xx) + (xy * xy));
+		if (xLength > 0.0001f) {
+			xx /= xLength;
+			xy /= xLength;
+		}
+		else {
+			xx = 1f;
+			xy = 0f;
+		}
+		// The second axis of the map: the light crossed with the first, which has no z.
+		final float yx = -lz * xy;
+		final float yy = lz * xx;
+		final float yz = (lx * xy) - (ly * xx);
+		this.inverseViewProjection.set(viewProjection);
+		try {
+			this.inverseViewProjection.inv();
+		}
+		catch (final RuntimeException notInvertible) {
+			return false;
+		}
+		this.nearPoint.set(0f, 0f, -1f).prj(this.inverseViewProjection);
+		this.farPoint.set(0f, 0f, 1f).prj(this.inverseViewProjection);
+		final float centreT = ((this.farPoint.z - this.nearPoint.z) < -0.001f)
+				? -this.nearPoint.z / (this.farPoint.z - this.nearPoint.z)
+				: 1f;
+		final float centreX = this.nearPoint.x + ((this.farPoint.x - this.nearPoint.x) * centreT);
+		final float centreY = this.nearPoint.y + ((this.farPoint.y - this.nearPoint.y) * centreT);
+		final float groundZ = terrain.getGroundHeight(centreX, centreY);
+		float minX = Float.MAX_VALUE;
+		float maxX = -Float.MAX_VALUE;
+		float minY = Float.MAX_VALUE;
+		float maxY = -Float.MAX_VALUE;
+		float minL = Float.MAX_VALUE;
+		float maxL = -Float.MAX_VALUE;
+		for (int corner = 0; corner < 4; corner++) {
+			final float cx = (corner & 1) == 0 ? -1f : 1f;
+			final float cy = (corner & 2) == 0 ? -1f : 1f;
+			this.nearPoint.set(cx, cy, -1f).prj(this.inverseViewProjection);
+			this.farPoint.set(cx, cy, 1f).prj(this.inverseViewProjection);
+			final float dz = this.farPoint.z - this.nearPoint.z;
+			float t = dz < -0.001f ? (groundZ - this.nearPoint.z) / dz : 1f;
+			t = Math.max(0f, Math.min(1f, t));
+			float px = this.nearPoint.x + ((this.farPoint.x - this.nearPoint.x) * t);
+			float py = this.nearPoint.y + ((this.farPoint.y - this.nearPoint.y) * t);
+			float pz = this.nearPoint.z + (dz * t);
+			final float reachX = px - this.nearPoint.x;
+			final float reachY = py - this.nearPoint.y;
+			final float reach = (float) Math.sqrt((reachX * reachX) + (reachY * reachY));
+			if (reach > RECEIVE_REACH) {
+				final float scale = RECEIVE_REACH / reach;
+				px = this.nearPoint.x + (reachX * scale);
+				py = this.nearPoint.y + (reachY * scale);
+				pz = groundZ;
+			}
+			final float u = (px * xx) + (py * xy);
+			final float v = (px * yx) + (py * yy) + (pz * yz);
+			final float l = (px * lx) + (py * ly) + (pz * lz);
+			minX = Math.min(minX, u);
+			maxX = Math.max(maxX, u);
+			minY = Math.min(minY, v);
+			maxY = Math.max(maxY, v);
+			minL = Math.min(minL, l);
+			maxL = Math.max(maxL, l);
+		}
+		if ((maxX <= minX) || (maxY <= minY)) {
+			return false;
+		}
+		// A square map whose side moves in coarse steps and whose corner stays on the texels of the world: as the
+		// camera pans, the texels do not slide over the models, and the edges of the shadows do not crawl.
+		final float side = (float) Math.ceil(
+				(Math.max(maxX - minX, maxY - minY) + (2f * RECEIVE_MARGIN)) / RECEIVE_SIDE_STEP) * RECEIVE_SIDE_STEP;
+		final float texel = side / this.receiveSize;
+		minX = (float) Math.floor((((minX + maxX) - side) * 0.5f) / texel) * texel;
+		minY = (float) Math.floor((((minY + maxY) - side) * 0.5f) / texel) * texel;
+		minL -= RECEIVE_BELOW;
+		maxL += RECEIVE_ABOVE / Math.max(lz, 0.25f);
+		final float spanX = side;
+		final float spanY = side;
+		final float spanL = maxL - minL;
+		final Matrix4 map = this.receiver.worldToMap;
+		setRow(map, 0, xx / spanX, xy / spanX, 0f, -minX / spanX);
+		setRow(map, 1, yx / spanY, yy / spanY, yz / spanY, -minY / spanY);
+		setRow(map, 2, -lx / spanL, -ly / spanL, -lz / spanL, maxL / spanL);
+		setRow(map, 3, 0f, 0f, 0f, 1f);
+		final float[] m = map.val;
+		final float[] c = this.receiveClip.val;
+		for (int row = 0; row < 3; row++) {
+			for (int col = 0; col < 4; col++) {
+				final float value = m[(col * 4) + row] * 2f;
+				c[(col * 4) + row] = (col == 3) ? value - 1f : value;
+			}
+		}
+		c[3] = 0f;
+		c[7] = 0f;
+		c[11] = 0f;
+		c[15] = 1f;
+		this.receiver.size = this.receiveSize;
+		this.receiver.depthBias = (RECEIVE_DEPTH_BIAS_TEXELS * texel) / spanL;
+		this.receiver.normalBias = RECEIVE_NORMAL_BIAS_TEXELS * texel;
+		return true;
+	}
+
+	private static void setRow(final Matrix4 matrix, final int row, final float a, final float b, final float c,
+			final float d) {
+		matrix.val[row] = a;
+		matrix.val[4 + row] = b;
+		matrix.val[8 + row] = c;
+		matrix.val[12 + row] = d;
+	}
+
+	private boolean ensureReceiveMap(final GL30 gl) {
+		if (this.receiveFramebuffer != 0) {
+			return true;
+		}
+		if ((gl == null) || !createReceiveMap(gl)) {
+			this.receiveUnsupported = true;
+			return false;
+		}
+		return true;
+	}
+
+	private boolean createReceiveMap(final GL30 gl) {
+		this.receiveTexture = gl.glGenTexture();
+		gl.glBindTexture(GL20.GL_TEXTURE_2D, this.receiveTexture);
+		this.receiveSize = Gdx.app.getType() == ApplicationType.Android ? RECEIVE_SIZE_MOBILE : RECEIVE_SIZE;
+		// 16 bits hold the few thousand units of depth the map spans to well under a unit, at half the bandwidth.
+		gl.glTexImage2D(GL20.GL_TEXTURE_2D, 0, GL20.GL_DEPTH_COMPONENT16, this.receiveSize, this.receiveSize, 0,
+				GL20.GL_DEPTH_COMPONENT, GL20.GL_UNSIGNED_SHORT, null);
+		gl.glTexParameteri(GL20.GL_TEXTURE_2D, GL20.GL_TEXTURE_MIN_FILTER, GL20.GL_NEAREST);
+		gl.glTexParameteri(GL20.GL_TEXTURE_2D, GL20.GL_TEXTURE_MAG_FILTER, GL20.GL_NEAREST);
+		gl.glTexParameteri(GL20.GL_TEXTURE_2D, GL20.GL_TEXTURE_WRAP_S, GL20.GL_CLAMP_TO_EDGE);
+		gl.glTexParameteri(GL20.GL_TEXTURE_2D, GL20.GL_TEXTURE_WRAP_T, GL20.GL_CLAMP_TO_EDGE);
+		this.receiveFramebuffer = gl.glGenFramebuffer();
+		gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, this.receiveFramebuffer);
+		gl.glFramebufferTexture2D(GL20.GL_FRAMEBUFFER, GL20.GL_DEPTH_ATTACHMENT, GL20.GL_TEXTURE_2D,
+				this.receiveTexture, 0);
+		final IntBuffer none = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder()).asIntBuffer();
+		none.put(GL20.GL_NONE).flip();
+		gl.glDrawBuffers(1, none);
+		gl.glReadBuffer(GL20.GL_NONE);
+		final int status = gl.glCheckFramebufferStatus(GL20.GL_FRAMEBUFFER);
+		gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, RenderScaler.currentTarget());
+		if (status != GL20.GL_FRAMEBUFFER_COMPLETE) {
+			disposeReceiveMap();
+			return false;
+		}
+		return true;
+	}
+
+	private void disposeReceiveMap() {
+		final GL30 gl = Gdx.gl30;
+		if ((gl == null) || (this.receiveFramebuffer == 0)) {
+			return;
+		}
+		gl.glDeleteFramebuffer(this.receiveFramebuffer);
+		gl.glDeleteTexture(this.receiveTexture);
+		this.receiveFramebuffer = 0;
+		this.receiveTexture = 0;
 	}
 
 	/**
@@ -381,7 +648,26 @@ public class DynamicShadowManager {
 		if (this.modelShadows && GameOptions.get().isUnitShadows()) {
 			this.caster.prepare(webGL);
 			prepareComposite(webGL);
+			if (isReceiving()) {
+				ensureReceiveMap(Gdx.gl30);
+			}
 		}
+	}
+
+	/**
+	 * The mask of the model shadows on the ground this frame, in the picture's space, for the water to take them as
+	 * well; 0 when there is none.
+	 */
+	public int groundShadowMask() {
+		if ((this.maskFramebuffer == 0) || (this.casters.isEmpty() && this.sceneryCasters.isEmpty())) {
+			return 0;
+		}
+		return this.maskTexture;
+	}
+
+	/** How much of the light the model shadows on the ground take away. */
+	public float groundShadowStrength() {
+		return this.strength;
 	}
 
 	/** Lays the mask of {@link #renderUnitShadowMask} over what is drawn so far, the ground. */
@@ -416,6 +702,7 @@ public class DynamicShadowManager {
 			this.gl.glDeleteTexture(this.depthTexture);
 		}
 		disposeMask();
+		disposeReceiveMap();
 	}
 
 	/**

@@ -79,13 +79,16 @@ final class WorldNatives extends CommonNatives {
 					final Double r = arguments.get(4).visit(RealJassValueVisitor.getInstance());
 					final Double g = arguments.get(5).visit(RealJassValueVisitor.getInstance());
 					final Double b = arguments.get(6).visit(RealJassValueVisitor.getInstance());
-					final Color color = new Color(r.floatValue(), g.floatValue(), b.floatValue(), 1.0f);
+					// A channel is packed into one byte, so a value past 1 wraps around instead of staying at full.
+					final Color color = new Color(fogChannel(r.floatValue()), fogChannel(g.floatValue()),
+							fogChannel(b.floatValue()), 1.0f);
+					final int styleIndex = Integer.remainderUnsigned(fogStyle, 3);
 					render.post(RenderSide.WORLD, () -> {
 						war3MapViewer.worldScene.fogSettings.color = color;
-						war3MapViewer.worldScene.fogSettings.setDensityPerUnit(density.floatValue());
+						war3MapViewer.worldScene.fogSettings.density = density.floatValue();
 						war3MapViewer.worldScene.fogSettings.start = start.floatValue();
 						war3MapViewer.worldScene.fogSettings.end = end.floatValue();
-						war3MapViewer.worldScene.fogSettings.setStyleByIndex(fogStyle + 1);
+						war3MapViewer.worldScene.fogSettings.setStyleByIndex(styleIndex + 1);
 					});
 					return null;
 				});
@@ -161,7 +164,9 @@ final class WorldNatives extends CommonNatives {
 					final int green = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 					final int blue = arguments.get(2).visit(IntegerJassValueVisitor.getInstance());
 					final int alpha = arguments.get(3).visit(IntegerJassValueVisitor.getInstance());
-					final float[] color = { red / 255f, green / 255f, blue / 255f, alpha / 255f };
+					// Each value is stored as one byte of the packed colour, so it wraps past 255 like the fog colour.
+					final float[] color = { (red & 255) / 255f, (green & 255) / 255f, (blue & 255) / 255f,
+							(alpha & 255) / 255f };
 					render.post(RenderSide.WORLD, () -> war3MapViewer.setWaterBaseColor(color));
 					return null;
 				});
@@ -579,5 +584,9 @@ final class WorldNatives extends CommonNatives {
 			}
 		}
 		return score;
+	}
+
+	private static float fogChannel(final float value) {
+		return (((int) (value * 255f)) & 255) / 255f;
 	}
 }

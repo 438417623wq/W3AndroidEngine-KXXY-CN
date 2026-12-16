@@ -41,7 +41,7 @@ class ArenaHudWriterSchemeTest {
 		writer.setHero(() -> {
 			heroReads.incrementAndGet();
 			return null;
-		}, 0);
+		}, 0, 0);
 		writer.setSchemeOn(false);
 		writer.setOn(false);
 		final UiFrameState state = new UiFrameState();

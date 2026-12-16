@@ -1,6 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simthread;
 
 import java.lang.ref.WeakReference;
+import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -8,11 +9,13 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import com.badlogic.gdx.graphics.Color;
 import com.etheller.warsmash.util.War3ID;
+import com.etheller.warsmash.viewer5.handlers.w3x.AnimationTokens.SecondaryTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.TextTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CDestructable;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CItem;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitAnimationListener;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.CUnitAttackInstant;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.replacement.CUnitAttackSettings;
@@ -86,6 +89,41 @@ public final class BufferingRenderController implements SimulationRenderControll
 		/** Values the peer of a unit that changes type needs, copied from the simulation; null for none. */
 		default WorldPeerData.TypeChange typeChangeData(final CUnit unit) {
 			return null;
+		}
+
+		/** Race of the player as its ordinal, which the render side cannot look up; -1 when the factory does not know. */
+		default int playerRace(final int playerIndex) {
+			return -1;
+		}
+
+		/**
+		 * The animation tags every unit of the type has (its animation properties), for the tags a unit that upgrades
+		 * swaps; null when the factory does not know, and the render side swaps them.
+		 */
+		default EnumSet<SecondaryTag> requiredAnimationTags(final War3ID typeId) {
+			return null;
+		}
+	}
+
+	/**
+	 * Takes the tags of one type off a unit's animation and puts those of another on, as a unit that starts or cancels
+	 * an upgrade does; the animation starts again when that changed any.
+	 */
+	public static void swapAnimationTags(final CUnitAnimationListener listener, final EnumSet<SecondaryTag> off,
+			final EnumSet<SecondaryTag> on) {
+		boolean changed = false;
+		for (final SecondaryTag tag : off) {
+			if (listener.removeSecondaryTag(tag)) {
+				changed = true;
+			}
+		}
+		for (final SecondaryTag tag : on) {
+			if (listener.addSecondaryTag(tag)) {
+				changed = true;
+			}
+		}
+		if (changed) {
+			listener.forceResetCurrentAnimation();
 		}
 	}
 
@@ -311,6 +349,7 @@ public final class BufferingRenderController implements SimulationRenderControll
 	public void updateItemModel(final CItem item) {
 		final RenderEvent event = begin(RenderCallCodes.ITEM_UPDATE_MODEL);
 		event.a = handle(item);
+		event.b = raw(item == null ? null : item.getTypeId());
 		event.o0 = item;
 		emit();
 	}
@@ -382,6 +421,10 @@ public final class BufferingRenderController implements SimulationRenderControll
 		final RenderEvent event = begin(RenderCallCodes.CONSTRUCTION_SOUND);
 		event.a = handle(constructingUnit);
 		event.b = handle(constructedStructure);
+		if (constructedStructure != null) {
+			event.f0 = constructedStructure.getX();
+			event.f1 = constructedStructure.getY();
+		}
 		emit();
 	}
 
@@ -403,14 +446,12 @@ public final class BufferingRenderController implements SimulationRenderControll
 
 	@Override
 	public void spawnUnitConstructionFinishSound(final CUnit constructedStructure) {
-		begin(RenderCallCodes.CONSTRUCTION_FINISH_SOUND).a = handle(constructedStructure);
-		emit();
+		unitWithPlace(RenderCallCodes.CONSTRUCTION_FINISH_SOUND, constructedStructure);
 	}
 
 	@Override
 	public void spawnUnitUpgradeFinishSound(final CUnit constructedStructure) {
-		begin(RenderCallCodes.UPGRADE_FINISH_SOUND).a = handle(constructedStructure);
-		emit();
+		unitWithPlace(RenderCallCodes.UPGRADE_FINISH_SOUND, constructedStructure);
 	}
 
 	@Override
@@ -419,6 +460,8 @@ public final class BufferingRenderController implements SimulationRenderControll
 		event.a = handle(cUnit);
 		event.b = raw(explodesOnDeathBuffId);
 		event.c = explodesOnDeathBuffId == null ? 1 : 0;
+		event.d = owner(cUnit);
+		event.f0 = cUnit == null ? 0 : cUnit.getFacing();
 		emit();
 	}
 
@@ -430,8 +473,49 @@ public final class BufferingRenderController implements SimulationRenderControll
 
 	@Override
 	public void spawnUnitReadySound(final CUnit trainedUnit) {
-		begin(RenderCallCodes.UNIT_READY_SOUND).a = handle(trainedUnit);
+		final RenderEvent event = begin(RenderCallCodes.UNIT_READY_SOUND);
+		event.a = handle(trainedUnit);
+		event.c = owner(trainedUnit);
 		emit();
+	}
+
+	/** An event of a unit with the owner and place it has now, which the render side cannot read then. */
+	private void unitWithPlace(final int code, final CUnit unit) {
+		final RenderEvent event = begin(code);
+		event.a = handle(unit);
+		event.c = owner(unit);
+		if (unit != null) {
+			event.f0 = unit.getX();
+			event.f1 = unit.getY();
+		}
+		emit();
+	}
+
+	private static int owner(final CUnit unit) {
+		return unit == null ? -1 : unit.getPlayerIndex();
+	}
+
+	/** Where a unit's floating text starts when the unit has no peer (yet, or any more): the unit's place now. */
+	private static void textTagPlace(final RenderEvent event, final CUnit unit) {
+		if (unit != null) {
+			event.c = 1;
+			event.f0 = unit.getX();
+			event.f1 = unit.getY();
+		}
+	}
+
+	/**
+	 * Swaps the animation tags of a unit that starts or cancels an upgrade on the simulation's side, through the
+	 * unit's own listener, whose tags the render side follows; false when the factory does not know the tags.
+	 */
+	private boolean swapUpgradeTags(final CUnit unit, final War3ID from, final War3ID to) {
+		final EnumSet<SecondaryTag> off = this.factory.requiredAnimationTags(from);
+		final EnumSet<SecondaryTag> on = this.factory.requiredAnimationTags(to);
+		if ((off == null) || (on == null)) {
+			return false;
+		}
+		swapAnimationTags(unit.getUnitAnimationListener(), off, on);
+		return true;
 	}
 
 	@Override
@@ -452,6 +536,7 @@ public final class BufferingRenderController implements SimulationRenderControll
 		event.b = handle(unit);
 		event.d = displayAmount;
 		event.o0 = configType;
+		textTagPlace(event, unit);
 		emit();
 		return tag;
 	}
@@ -463,6 +548,7 @@ public final class BufferingRenderController implements SimulationRenderControll
 		event.a = tag.getProxyId();
 		event.b = handle(unit);
 		event.o0 = new TextTagMessage(configType, message);
+		textTagPlace(event, unit);
 		emit();
 		return tag;
 	}
@@ -559,6 +645,7 @@ public final class BufferingRenderController implements SimulationRenderControll
 		final RenderEvent event = begin(RenderCallCodes.UI_GET_ITEM_SOUND);
 		event.a = handle(cUnit);
 		event.b = handle(item);
+		event.c = owner(cUnit);
 		event.o0 = item;
 		emit();
 	}
@@ -568,6 +655,7 @@ public final class BufferingRenderController implements SimulationRenderControll
 		final RenderEvent event = begin(RenderCallCodes.UI_DROP_ITEM_SOUND);
 		event.a = handle(cUnit);
 		event.b = handle(item);
+		event.c = owner(cUnit);
 		event.o0 = item;
 		emit();
 	}
@@ -627,6 +715,11 @@ public final class BufferingRenderController implements SimulationRenderControll
 		final RenderEvent event = begin(RenderCallCodes.HERO_REVIVED);
 		event.a = handle(trainedUnit);
 		event.c = doEyecandy ? 1 : 0;
+		if (trainedUnit != null) {
+			event.b = this.factory.playerRace(trainedUnit.getPlayerIndex());
+			event.f0 = trainedUnit.getX();
+			event.f1 = trainedUnit.getY();
+		}
 		emit();
 	}
 
@@ -646,12 +739,17 @@ public final class BufferingRenderController implements SimulationRenderControll
 		event.c = handle(target);
 		event.d = raw(alias);
 		event.f0 = artAttachmentHeight;
+		// a player colour is a small whole number, which a float carries exactly
+		event.f1 = source == null ? -1 : this.factory.playerColor(source.getPlayerIndex());
 		emit();
 		return new ProxyRenderComponent(this, proxy);
 	}
 
 	@Override
 	public void unitUpgradingEvent(final CUnit unit, final War3ID upgradeIdType) {
+		if (swapUpgradeTags(unit, unit.getTypeId(), upgradeIdType)) {
+			return;
+		}
 		final RenderEvent event = begin(RenderCallCodes.UPGRADING);
 		event.a = handle(unit);
 		event.b = raw(upgradeIdType);
@@ -660,6 +758,9 @@ public final class BufferingRenderController implements SimulationRenderControll
 
 	@Override
 	public void unitCancelUpgradingEvent(final CUnit unit, final War3ID upgradeIdType) {
+		if (swapUpgradeTags(unit, upgradeIdType, unit.getTypeId())) {
+			return;
+		}
 		final RenderEvent event = begin(RenderCallCodes.UPGRADE_CANCELLED);
 		event.a = handle(unit);
 		event.b = raw(upgradeIdType);

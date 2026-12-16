@@ -33,6 +33,8 @@ public final class CustomContent {
 	public static final String[] FOLDERS = { "Maps/Melee", "Maps/Custom", "Campaigns", "Replays", "Saves" };
 	/** Where an imported map is put. */
 	public static final String IMPORT_FOLDER = "Maps/Custom";
+	/** Where maps downloaded from the map sites are kept: a folder of its own in the custom maps. */
+	public static final String DOWNLOAD_FOLDER = "Maps/Custom/Downloaded";
 	private static final int MAX_NAME = 120;
 
 	/** Why a map was not imported. */
@@ -309,6 +311,12 @@ public final class CustomContent {
 	 */
 	public static File importMap(final File root, final String displayName, final InputStream in, final long size)
 			throws ImportException {
+		return importMap(root, IMPORT_FOLDER, displayName, in, size);
+	}
+
+	/** Like {@link #importMap(File, String, InputStream, long)}, into another folder of the content folder. */
+	public static File importMap(final File root, final String into, final String displayName, final InputStream in,
+			final long size) throws ImportException {
 		final String name = mapFileName(displayName);
 		if (name == null) {
 			throw new ImportException(Problem.NOT_A_MAP_NAME, null);
@@ -316,7 +324,10 @@ public final class CustomContent {
 		if (!ensureStructure(root)) {
 			throw new ImportException(Problem.NO_FOLDER, null);
 		}
-		final File folder = new File(root, IMPORT_FOLDER);
+		final File folder = new File(root, into);
+		if (!folder.isDirectory() && !folder.mkdirs() && !folder.isDirectory()) {
+			throw new ImportException(Problem.NO_FOLDER, null);
+		}
 		final long free = folder.getUsableSpace();
 		if (!fits(size, free)) {
 			throw new ImportException(Problem.NO_SPACE, null, size, free);
@@ -392,6 +403,14 @@ public final class CustomContent {
 		}
 		catch (final IOException | RuntimeException e) {
 			throw new ImportException(Problem.NO_INFORMATION, e);
+		}
+		finally {
+			try {
+				map.close();
+			}
+			catch (final IOException e) {
+				LauncherLog.w("Unable to close " + file, e);
+			}
 		}
 	}
 }

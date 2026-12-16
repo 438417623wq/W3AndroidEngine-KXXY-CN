@@ -950,6 +950,10 @@ public class CommonTriggerExecutionScope extends TriggerExecutionScope implement
 			final Trigger trigger, final CWidget triggerWidget) {
 		final CommonTriggerExecutionScope scope = new CommonTriggerExecutionScope(trigger, TriggerExecutionScope.EMPTY);
 		scope.triggerWidget = triggerWidget;
+		// Measured on 1.29: GetTriggerUnit answers the unit of a widget event (TriggerRegisterDeathEvent on a unit).
+		if (triggerWidget instanceof CUnit) {
+			scope.triggeringUnit = (CUnit) triggerWidget;
+		}
 		scope.triggerEventId = triggerEventId;
 		return scope;
 	}

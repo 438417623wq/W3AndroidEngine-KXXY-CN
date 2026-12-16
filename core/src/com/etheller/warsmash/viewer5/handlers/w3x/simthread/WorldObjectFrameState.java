@@ -27,6 +27,8 @@ public final class WorldObjectFrameState {
 	public float[] z = new float[0];
 	public float[] speed = new float[0];
 	public int[] target = new int[0];
+	/** Projectiles: the creation serial of the unit chased (handles are reused), 0 otherwise. */
+	public int[] targetSerial = new int[0];
 	public float[] life = new float[0];
 	/** Projectiles: where the missile is headed when it chases a point. */
 	public float[] targetX = new float[0];
@@ -59,6 +61,7 @@ public final class WorldObjectFrameState {
 			z = Arrays.copyOf(z, capacity);
 			speed = Arrays.copyOf(speed, capacity);
 			target = Arrays.copyOf(target, capacity);
+			targetSerial = Arrays.copyOf(targetSerial, capacity);
 			life = Arrays.copyOf(life, capacity);
 			targetX = Arrays.copyOf(targetX, capacity);
 			targetY = Arrays.copyOf(targetY, capacity);
