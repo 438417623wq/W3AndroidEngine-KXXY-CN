@@ -670,6 +670,8 @@ final class MeleeUIInfoPanel {
 				.noneOf(AnimationTokens.SecondaryTag.class);
 		private EnumSet<AnimationTokens.SecondaryTag> secondaryTags;
 		private RenderWidget lastUnit;
+		/** The portrait model the unit's picture was made from: a unit that changes type shows the new one. */
+		private MdxModel shownModel;
 		// If animationTargetDuration is 0, it will play the whole animation.
 		private long portraitTargetDuration = 0;
 		private long portraitCurrentDuration = 0;
@@ -694,6 +696,14 @@ final class MeleeUIInfoPanel {
 
 		public void update(final float dt) {
 			this.portraitCurrentDuration += (dt * 1000);
+			if ((this.shownModel != null) && (this.lastUnit instanceof RenderUnit)) {
+				final MdxModel now = ((RenderUnit) this.lastUnit).getPortraitModel();
+				if ((now != null) && (now != this.shownModel)) {
+					final RenderUnit changed = (RenderUnit) this.lastUnit;
+					this.lastUnit = null;
+					setSelectedUnit(changed);
+				}
+			}
 			if (this.modelInstance != null) {
 				if (this.portraitTargetDuration != 0) {
 					if (this.portraitCurrentDuration < this.portraitTargetDuration) {
@@ -773,6 +783,7 @@ final class MeleeUIInfoPanel {
 				else {
 					this.secondaryTags = unit.getSecondaryAnimationTags();
 					final MdxModel portraitModel = unit.getPortraitModel();
+					this.shownModel = portraitModel;
 					if (portraitModel != null) {
 						if (this.modelInstance != null) {
 							this.portraitScene.removeInstance(this.modelInstance);
