@@ -138,9 +138,6 @@ final class HomePage extends LauncherViews {
 			addProfile(view);
 		}
 		if (home) {
-			if (features.enabled(KxFeatures.Item.ZIP_SHORTCUT)) {
-				this.kx.addImport(view);
-			}
 			if (!b.tablet) {
 				addEditionIcons(view, roc);
 			}

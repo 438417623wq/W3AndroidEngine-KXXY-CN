@@ -18,6 +18,7 @@ import com.etheller.warsmash.android.hall.HallManager;
 import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.lan.LanSessions;
 import com.etheller.warsmash.launcher.LauncherBoard;
+import com.etheller.warsmash.launcher.LauncherLanguage;
 
 /** Inline expandable section. Use the same design units, typeface and checkbox artwork as OptionsPage. */
 final class KxHub extends LauncherViews {
@@ -102,6 +103,7 @@ final class KxHub extends LauncherViews {
 
 	private String count(Section section, Group group) {
 		if (!model.enabled(section)) return model.chosen(section) ? "已暂停" : "已关闭";
+		if (group == Group.IMPORT || group == Group.RESUME) return "";
 		int all = 0, enabled = 0;
 		for (Item item : Item.values()) {
 			if (item.group.section != section || (group != null && group != item.group)) continue;
@@ -182,6 +184,8 @@ final class KxHub extends LauncherViews {
 			FrameLayout line = new FrameLayout(activity);
 			place(root, line, x, top, width, row);
 			StringBuilder summary = new StringBuilder();
+			if (group == Group.IMPORT) summary.append("导入 ZIP、选择文件夹");
+			if (group == Group.RESUME) summary.append(model.resumeMode().title);
 			for (Item item : Item.values()) if (item.group == group) {
 				if (summary.length() > 0) summary.append("、");
 				summary.append(item.title);
@@ -209,7 +213,32 @@ final class KxHub extends LauncherViews {
 					width / 2, row, v -> change(selected, item, v));
 		}
 		String hint = "关闭板块会保留勾选，重新开启即可恢复。";
-		if (detail == Group.APPEARANCE) hint = "返回首页后生效。";
+		if (detail == Group.APPEARANCE) {
+			String[] names = LauncherLanguage.names();
+			int current = LauncherLanguage.index(LauncherLanguage.current());
+			View language = button("启动器语言 · " + names[current] + "  ▾", row * .86f, font * .9f,
+					v -> activity.dialogs.showChoices(v, names, current, font, null, null,
+							i -> activity.optionsPage.chooseLauncherLanguage(LauncherLanguage.codes()[i])));
+			language.setEnabled(on);
+			place(root, language, x, top + row, width, row * .86f);
+			hint = "外观返回首页后生效。启动器语言不影响游戏语言。";
+		}
+		if (detail == Group.RESUME) {
+			KxResume current = model.resumeMode();
+			for (KxResume mode : KxResume.values()) {
+				float y = top + mode.ordinal() * row;
+				divider(x, y, width);
+				FrameLayout line = new FrameLayout(activity);
+				place(root, line, x, y, width, row);
+				label(line, mode.title, font, activity.art.gold(), 0, 0, width * .68f, row * .55f);
+				label(line, mode.description, font * .75f, ModernUiKit.TEXT_MUTED, 0, row * .5f, width, row * .45f);
+				if (mode == current) label(line, "已选用", font * .8f, activity.art.gold(), width * .75f, 0,
+						width * .25f, row * .55f).setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+				if (on) onTap(line, false, v -> { model.setResumeMode(mode); rebuild(false); });
+				else line.setAlpha(.48f);
+			}
+			hint = "下次进入对局生效。系统内存不足时仍会释放纹理。";
+		}
 		if (detail == Group.MAP_TEST) hint = "仅限带 loadfile 和 dialogauto 的地图直启，普通对局仍由玩家选择。";
 		if (detail == Group.IMPORT) {
 			View zip = button(getString(R.string.kx_import_zip), row * .86f, font * .9f, v -> activity.openGameData(true));

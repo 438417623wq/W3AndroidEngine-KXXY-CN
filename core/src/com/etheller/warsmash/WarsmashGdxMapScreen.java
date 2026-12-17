@@ -1569,10 +1569,15 @@ public class WarsmashGdxMapScreen implements InputProcessor, Screen, TouchTarget
 		}
 		if ((Gdx.app.getType() == ApplicationType.Android) && (this.viewer != null)
 				&& !this.screenManager.isDeviceAsleep()) {
-			// The system takes the apps that hold the most memory first; the textures are read again when the app
-			// comes back, the ones last drawn first.
-			final long freed = this.viewer.evictAllTextures();
-			Gdx.app.log("Warsmash", "Textures let go in the background: " + (freed >> 20) + " MB");
+			// Keep exactly the window resume() would otherwise have to prefetch. Still check for lost textures on return.
+			final WarsmashGdxMultiScreenGame.BackgroundTextures policy = this.screenManager.backgroundTextures();
+			final long freed;
+			switch (policy) {
+			case KEEP_ALL: freed = 0; break;
+			case KEEP_RECENT: freed = this.viewer.evictTexturesUnusedFor(RESUME_RESTORE_FRAMES); break;
+			default: freed = this.viewer.evictAllTextures();
+			}
+			Gdx.app.log("Warsmash", "Textures let go in the background: " + (freed >> 20) + " MB (" + policy + ")");
 		}
 	}
 

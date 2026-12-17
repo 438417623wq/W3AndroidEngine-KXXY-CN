@@ -303,10 +303,10 @@ final class OptionsPage extends LauncherViews {
 	}
 
 	/** The pages are made again in the chosen language, starting with this one. */
-	private void chooseLauncherLanguage(final String code) {
+	void chooseLauncherLanguage(final String code) {
 		this.activity.preferences.edit().putString(LauncherLanguage.KEY, code).apply();
 		LauncherLanguage.use(code);
-		showOptions(TAB_GENERAL);
+		showOptions(this.optionsTab);
 	}
 
 	/**

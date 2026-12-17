@@ -51,6 +51,7 @@ StringList {
     SMASH_PAUSES_REMAINING_ESES     "quedan %d pausas",
     SMASH_RESUMING                  "Resuming...",
     SMASH_RESUMING_ESES             "Reanudando...",
+    SMASH_RESUMING_ZHCN             "正在恢复…",
     SMASH_BUG_CAPTURED              "Bug %d captured (%s).",
     SMASH_BUG_CAPTURED_ESES         "Error %d capturado (%s).",
     SMASH_BUG_FAILED                "The moment could not be marked.",

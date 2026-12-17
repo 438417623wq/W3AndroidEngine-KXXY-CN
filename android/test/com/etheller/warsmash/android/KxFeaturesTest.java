@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import org.junit.Test;
+import com.etheller.warsmash.WarsmashGdxMultiScreenGame.BackgroundTextures;
 import com.etheller.warsmash.android.KxFeatures.Group;
 import com.etheller.warsmash.android.KxFeatures.Item;
 import com.etheller.warsmash.android.KxFeatures.Section;
@@ -16,6 +17,7 @@ import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.input.touch.RtsOverlayState;
 import com.etheller.warsmash.launcher.KxRuntime;
 import com.etheller.warsmash.launcher.LauncherBoard;
+import com.etheller.warsmash.launcher.LauncherLanguage;
 
 import android.content.SharedPreferences;
 
@@ -25,18 +27,20 @@ import com.etheller.warsmash.units.Element;
 import com.etheller.warsmash.util.StringBundle;
 
 public class KxFeaturesTest {
-	private final Map<String, Boolean> saved = new HashMap<>();
+	private final Map<String, Object> saved = new HashMap<>();
 
 	private SharedPreferences preferences() {
 		return (SharedPreferences) Proxy.newProxyInstance(getClass().getClassLoader(),
 				new Class<?>[] { SharedPreferences.class, SharedPreferences.Editor.class }, (proxy, method, args) -> {
 					switch (method.getName()) {
 					case "getBoolean":
-						return this.saved.getOrDefault(args[0], (Boolean) args[1]);
+					case "getString":
+						return this.saved.getOrDefault(args[0], args[1]);
 					case "edit":
 						return proxy;
 					case "putBoolean":
-						this.saved.put((String) args[0], (Boolean) args[1]);
+					case "putString":
+						this.saved.put((String) args[0], args[1]);
 						return proxy;
 					case "apply":
 						return null;
@@ -56,7 +60,8 @@ public class KxFeaturesTest {
 				assertTrue(ids.add(i.key));
 				count++;
 			}
-			assertTrue(count > 0 && count <= 8);
+			if (g == Group.IMPORT || g == Group.RESUME) assertEquals(0, count);
+			else assertTrue(count > 0 && count <= 8);
 		}
 		assertEquals(Item.values().length, ids.size());
 		for (Section section : Section.values()) {
@@ -66,17 +71,51 @@ public class KxFeaturesTest {
 
 	@Test public void launcherDefaultsAndIndependentSwitchesSurviveReopen() {
 		KxFeatures k = features();
-		for (Item item : new Item[] { Item.GOLD_THEME, Item.FULL_SCENE, Item.ZIP_SHORTCUT, Item.DIALOG_AUTO }) {
+		for (Item item : new Item[] { Item.GOLD_THEME, Item.FULL_SCENE, Item.DIALOG_AUTO }) {
 			assertEquals(Section.LAUNCHER, item.group.section);
 			assertTrue(k.enabled(item));
 		}
-		k.set(Item.ZIP_SHORTCUT, false);
+		k.set(Item.DIALOG_AUTO, false);
 		k.set(Section.LAUNCHER, false);
 		assertFalse(features().enabled(Item.FULL_SCENE));
 		assertTrue(features().enabled(Item.MAP_MANAGE));
 		k.set(Section.LAUNCHER, true);
-		assertFalse(features().enabled(Item.ZIP_SHORTCUT));
+		assertFalse(features().enabled(Item.DIALOG_AUTO));
 		assertTrue(features().enabled(Item.GOLD_THEME));
+	}
+
+	@Test public void chineseDefaultDoesNotReplaceAnExplicitLanguage() {
+		assertEquals("zhCN", features().launcherLanguage());
+		for (String code : LauncherLanguage.codes()) {
+			preferences().edit().putString(LauncherLanguage.KEY, code).apply();
+			assertEquals(code, features().launcherLanguage());
+		}
+		preferences().edit().putString(LauncherLanguage.KEY, "unknown").apply();
+		assertEquals("zhCN", features().launcherLanguage());
+	}
+
+	@Test public void resumeChoiceSurvivesReopeningAndParentSwitches() {
+		assertEquals(KxResume.SMART, features().resumeMode());
+		for (KxResume mode : KxResume.values()) {
+			features().setResumeMode(mode);
+			features().set(Section.LAUNCHER, false);
+			assertEquals(KxResume.UPSTREAM, features().resumeMode());
+			features().set(Section.LAUNCHER, true);
+			assertEquals(mode, features().resumeMode());
+		}
+	}
+
+	@Test public void memoryPressureOverridesFastResume() {
+		long threshold = 512L << 20, safe = threshold + (256L << 20);
+		for (KxResume mode : KxResume.values()) {
+			assertEquals(BackgroundTextures.RELEASE, mode.policy(true, false, safe, threshold));
+			assertEquals(BackgroundTextures.RELEASE, mode.policy(false, false, threshold, threshold));
+		}
+		assertEquals(BackgroundTextures.RELEASE, KxResume.UPSTREAM.policy(false, false, safe, threshold));
+		assertEquals(BackgroundTextures.RELEASE, KxResume.SMART.policy(false, true, safe, threshold));
+		assertEquals(BackgroundTextures.RELEASE, KxResume.SMART.policy(false, false, safe - 1, threshold));
+		assertEquals(BackgroundTextures.KEEP_RECENT, KxResume.SMART.policy(false, false, safe, threshold));
+		assertEquals(BackgroundTextures.KEEP_ALL, KxResume.FAST.policy(false, false, safe - 1, threshold));
 	}
 
 	@Test public void backdropUsesTheWholeScreenWithoutScalingButtonsOutOfBounds() {
@@ -177,6 +216,9 @@ public class KxFeaturesTest {
 
 	@Test public void compatibilityAndModsUseExistingKeysAndOnlyFilterLoadedCopy() {
 		KxFeatures k = features();
+		assertFalse(k.chosen(Section.CONTENT));
+		assertFalse(k.enabled(Item.ICONS));
+		assertFalse(k.enabled(Item.MANAGER));
 		assertFalse(k.enabled(Item.MODS));
 		assertFalse(k.enabled(Item.COMPAT));
 		MapExtensions.setCompatEnabled(preferences(), true);

@@ -3,10 +3,12 @@ package com.etheller.warsmash.android;
 import android.content.Context;
 import android.content.SharedPreferences;
 import com.etheller.warsmash.android.hall.HallManager;
+import com.etheller.warsmash.datasources.GameLanguage;
 import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.input.touch.PenButton;
 import com.etheller.warsmash.launcher.LauncherBoard;
 import com.etheller.warsmash.launcher.LauncherKeys;
+import com.etheller.warsmash.launcher.LauncherLanguage;
 import com.etheller.warsmash.launcher.ScenePlacement;
 import com.etheller.warsmash.launcher.KxRuntime;
 
@@ -35,7 +37,8 @@ public final class KxFeatures {
 		ROOM(Section.HALL, "大厅与房间"),
 		NETWORK(Section.HALL, "连接与测速"),
 		DOT(Section.HALL, "大厅悬浮球"),
-		APPEARANCE(Section.LAUNCHER, "启动器外观"),
+		APPEARANCE(Section.LAUNCHER, "启动器外观与语言"),
+		RESUME(Section.LAUNCHER, "后台恢复"),
 		IMPORT(Section.LAUNCHER, "游戏数据导入"),
 		MAP_TEST(Section.LAUNCHER, "地图测试");
 		final Section section;
@@ -98,7 +101,6 @@ public final class KxFeatures {
 		STATUS(Group.DOT, "显示房间状态"),
 		GOLD_THEME(Group.APPEARANCE, "深色鎏金主题"),
 		FULL_SCENE(Group.APPEARANCE, "全屏背景"),
-		ZIP_SHORTCUT(Group.IMPORT, "首页 ZIP 导入入口"),
 		DIALOG_AUTO(Group.MAP_TEST, "允许自动应答参数");
 		final Group group;
 		final String title, key;
@@ -114,6 +116,7 @@ public final class KxFeatures {
 	}
 
 	private static final String MASTER = "kx.enabled";
+	private static final String RESUME_MODE = "kx.resumeMode";
 	private final Context context;
 	private final SharedPreferences prefs, overlay;
 	private EngineSettings engine;
@@ -133,7 +136,18 @@ public final class KxFeatures {
 		return engine;
 	}
 	boolean master() { return prefs.getBoolean(MASTER, true); }
-	boolean chosen(Section section) { return prefs.getBoolean("kx.section." + section.name(), true); }
+	boolean chosen(Section section) { return prefs.getBoolean("kx.section." + section.name(), section != Section.CONTENT); }
+	String launcherLanguage() {
+		String code = GameLanguage.canonical(prefs.getString(LauncherLanguage.KEY, null));
+		return LauncherLanguage.index(code) >= 0 ? code : "zhCN";
+	}
+	KxResume resumeMode() {
+		if (!enabled(Section.LAUNCHER)) return KxResume.UPSTREAM;
+		String saved = prefs.getString(RESUME_MODE, null);
+		for (KxResume mode : KxResume.values()) if (mode.name().equals(saved)) return mode;
+		return KxResume.SMART;
+	}
+	void setResumeMode(KxResume mode) { prefs.edit().putString(RESUME_MODE, mode.name()).apply(); }
 	boolean enabled(Section section) { return master() && chosen(section); }
 	boolean enabled(Item item) { return enabled(item.group.section) && available(item) && chosen(item); }
 	boolean chosen(Item item) {

@@ -18,7 +18,6 @@ import android.os.Build;
 import com.etheller.interpreter.ast.util.JassLog;
 import com.etheller.warsmash.BuildInfo;
 import com.etheller.warsmash.launcher.BuildOrigin;
-import com.etheller.warsmash.launcher.LauncherKeys;
 import com.etheller.warsmash.launcher.LauncherLanguage;
 import com.etheller.warsmash.viewer5.handlers.w3x.replay.BugShot;
 
@@ -34,8 +33,7 @@ public class WarsmashApplication extends Application {
 		AndroidSessionLog.start(this);
 		JassLog.setFolder(CrashLogs.scriptLogFolder(this));
 		BugShot.setEncoder(WarsmashApplication::jpeg);
-		LauncherLanguage.use(getSharedPreferences(LauncherKeys.PREFERENCES, MODE_PRIVATE)
-				.getString(LauncherLanguage.KEY, LauncherLanguage.ENGLISH));
+		LauncherLanguage.use(new KxFeatures(this).launcherLanguage());
 		signer = signingCertificateSha256();
 		BuildInfo.setSigningCertificate(signer);
 		ProfileStorageAndroid.init(this);

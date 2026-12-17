@@ -30,6 +30,16 @@ public class WarsmashGdxMultiScreenGame extends Game implements CanvasProvider {
 	private GdxMoviePlayer moviePlayer;
 	private boolean closing;
 	private volatile boolean deviceAsleep;
+	public enum BackgroundTextures { RELEASE, KEEP_RECENT, KEEP_ALL }
+	private volatile BackgroundTextures backgroundTextures = BackgroundTextures.RELEASE;
+
+	public void setBackgroundTextures(final BackgroundTextures policy) {
+		this.backgroundTextures = policy;
+	}
+
+	BackgroundTextures backgroundTextures() {
+		return this.backgroundTextures;
+	}
 
 	/**
 	 * Whether the app left the screen because the device went to sleep, not because the player went to another app.

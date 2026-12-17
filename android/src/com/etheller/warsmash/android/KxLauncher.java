@@ -19,16 +19,6 @@ final class KxLauncher extends LauncherViews {
 		super(activity);
 	}
 
-	void addImport(final FrameLayout parent) {
-		final LauncherBoard b = this.activity.board;
-		final float w = b.tablet ? 320 : 196;
-		final TextView zip = ModernUiKit.menuButton(this.activity, getString(R.string.kx_import_zip),
-				b.body * this.activity.scale, this.activity.art.font(), px(b.tablet ? 14 : 10),
-				Math.max(2, px(2)), false, px(16), null);
-		onTap(zip, false, v -> this.activity.openGameData(true));
-		place(parent, zip, b.tablet ? b.chipX : b.width - w - 16, b.chipY + b.chipH + 20, w, b.buttonH);
-	}
-
 	TextView goldButton(final String label) {
 		final LauncherBoard b = this.activity.board;
 		final float radius = px(b.tablet ? 14 : 10);

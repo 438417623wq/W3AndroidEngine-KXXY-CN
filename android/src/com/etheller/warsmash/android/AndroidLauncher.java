@@ -164,6 +164,7 @@ public class AndroidLauncher extends AndroidApplication {
 	private GameAudioFocus audioFocus;
 	private Movies.Player moviePlayer;
 	private WarsmashGdxMultiScreenGame game;
+	private KxResume resumeMode = KxResume.UPSTREAM;
 	private final Handler loadWatch = new Handler(Looper.getMainLooper());
 	private final Handler barsWatch = new Handler(Looper.getMainLooper());
 	private final Runnable hideBars = this::hideSystemBars;
@@ -224,6 +225,7 @@ public class AndroidLauncher extends AndroidApplication {
 	protected void onCreate(final Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
 		final KxFeatures features = new KxFeatures(this);
+		this.resumeMode = features.resumeMode();
 		if (features.enabled(KxFeatures.Item.ICONS)) AndroidIconDecoder.install();
 		else com.etheller.warsmash.util.IconImageLoader.setRasterDecoder(null);
 		if (GlesSupport.redirect(this)) {
@@ -759,7 +761,9 @@ public class AndroidLauncher extends AndroidApplication {
 		// Told before the game screen pauses: a device that goes to sleep keeps what the game has drawn in memory.
 		final PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
 		if (this.game != null) {
-			this.game.setDeviceAsleep((power != null) && !power.isInteractive());
+			final boolean asleep = (power != null) && !power.isInteractive();
+			this.game.setDeviceAsleep(asleep);
+			if (!asleep) this.game.setBackgroundTextures(this.resumeMode.onPause(this));
 		}
 		super.onPause();
 		// The game cannot draw or step while the app is away; the session service keeps the connection, and the

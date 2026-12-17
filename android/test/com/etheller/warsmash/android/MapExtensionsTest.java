@@ -40,6 +40,7 @@ public class MapExtensionsTest {
 	}
 
 	@Test public void switchesAreOffUntilChosenAndSurviveReopeningIndependently() {
+		new KxFeatures(preferences(), preferences()).set(KxFeatures.Section.CONTENT, true);
 		assertFalse(MapExtensions.compatEnabled(preferences()));
 		assertFalse(MapExtensions.modsEnabled(preferences()));
 		MapExtensions.setCompatEnabled(preferences(), true);
@@ -66,6 +67,9 @@ public class MapExtensionsTest {
 		MapExtensions.applyMods(preferences(), ini);
 		assertFalse(CustomMods.isEnabled(ini));
 		MapExtensions.setModsEnabled(preferences(), true);
+		MapExtensions.applyMods(preferences(), ini);
+		assertFalse(CustomMods.isEnabled(ini));
+		new KxFeatures(preferences(), preferences()).set(KxFeatures.Section.CONTENT, true);
 		MapExtensions.applyMods(preferences(), ini);
 		assertTrue(CustomMods.isEnabled(ini));
 		MapExtensions.setModsEnabled(preferences(), false);

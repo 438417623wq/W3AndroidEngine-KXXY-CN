@@ -73,6 +73,15 @@ class LauncherLanguageTest {
 	}
 
 	@Test
+	void simplifiedChineseSetupHasBothImportChoices() throws IOException {
+		final Map<String, String> words = read(new File("../android/res/values-zh-rCN/strings.xml"));
+		assertEquals("未找到魔兽争霸 III", words.get("setup_absent_title"));
+		assertTrue(words.get("setup_absent_line").contains("冰封王座"));
+		assertEquals("导入文件", words.get("data_folder_import_file"));
+		assertEquals("选择文件夹", words.get("setup_choose_folder"));
+	}
+
+	@Test
 	void everyTranslationResolvesEveryTextWithItsPlaces() throws IOException {
 		final File res = new File("../android/res");
 		for (final String code : LauncherLanguage.codes()) {
