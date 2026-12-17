@@ -1,5 +1,7 @@
 package com.etheller.warsmash.input.touch;
 
+import com.etheller.warsmash.launcher.KxRuntime;
+
 /**
  * What the RTS scheme and its floating layer keep in common: the feel of the gestures, which native controls stay on
  * screen, and the custom key layout. The engine reads it from its rendering and input code, the Android overlay writes
@@ -116,6 +118,10 @@ public final class RtsOverlayState {
 	}
 
 	public float panSpeed() {
+		return KxRuntime.PAN.enabled() ? this.panSpeed : 1f;
+	}
+
+	public float savedPanSpeed() {
 		return this.panSpeed;
 	}
 
@@ -136,6 +142,10 @@ public final class RtsOverlayState {
 	 *         pulled back so more of the map is on screen, above it the eye moves in
 	 */
 	public float viewZoom() {
+		return KxRuntime.ZOOM.enabled() ? this.viewZoom : 1f;
+	}
+
+	public float savedViewZoom() {
 		return this.viewZoom;
 	}
 
@@ -145,7 +155,7 @@ public final class RtsOverlayState {
 
 	/** Multiplies the eye distance by this, used by a pinch: the camera follows while the fingers move. */
 	public void zoomBy(final float factor) {
-		setViewZoom(this.viewZoom * factor);
+		if (KxRuntime.ZOOM.enabled()) setViewZoom(this.viewZoom * factor);
 	}
 
 	/** Index into {@link #ASPECTS}: 0 fills the screen, the rest ask for black bars around a fixed shape. */
@@ -304,6 +314,10 @@ public final class RtsOverlayState {
 	}
 
 	public float rpgJoystickScale() {
+		return KxRuntime.STICK.enabled() ? this.rpgJoystickScale : DEFAULT_RPG_JOYSTICK_SCALE;
+	}
+
+	public float savedRpgJoystickScale() {
 		return this.rpgJoystickScale;
 	}
 
@@ -312,6 +326,10 @@ public final class RtsOverlayState {
 	}
 
 	public float rpgJoystickDeadzone() {
+		return KxRuntime.DEADZONE.enabled() ? this.rpgJoystickDeadzone : DEFAULT_RPG_JOYSTICK_DEADZONE;
+	}
+
+	public float savedRpgJoystickDeadzone() {
 		return this.rpgJoystickDeadzone;
 	}
 
@@ -409,6 +427,10 @@ public final class RtsOverlayState {
 	}
 
 	public boolean damageFloatText(final ControlScheme scheme) {
+		return KxRuntime.DAMAGE.enabled() ? profileFor(scheme).damageFloatText : false;
+	}
+
+	public boolean savedDamageFloatText(final ControlScheme scheme) {
 		return profileFor(scheme).damageFloatText;
 	}
 
@@ -425,6 +447,10 @@ public final class RtsOverlayState {
 	}
 
 	public boolean healthBars(final ControlScheme scheme) {
+		return KxRuntime.BARS.enabled() ? profileFor(scheme).healthBars : false;
+	}
+
+	public boolean savedHealthBars(final ControlScheme scheme) {
 		return profileFor(scheme).healthBars;
 	}
 

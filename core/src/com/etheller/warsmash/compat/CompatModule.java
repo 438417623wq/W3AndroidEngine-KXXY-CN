@@ -5,6 +5,7 @@ import java.util.List;
 import com.etheller.interpreter.ast.function.JassFunction;
 import com.etheller.interpreter.ast.util.JassProgram;
 import com.etheller.warsmash.util.Log;
+import com.etheller.warsmash.util.NativeGapSink;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.ui.WarsmashUI;
 
@@ -41,7 +42,9 @@ public final class CompatModule {
 	 */
 	public static void install(final JassProgram program, final War3MapViewer viewer, final WarsmashUI ui) {
 		if (!enabled()) {
-			Log.info("compat: off, the platform's calls have no code at all");
+			// Do not attribute this game's missing calls to the previous game's report.
+			NativeGapSink.set(null);
+			Log.info("compat: off, skipping map platform families");
 			return;
 		}
 		final String mapName = mapName(viewer);
@@ -58,6 +61,9 @@ public final class CompatModule {
 	 * profile and the report are the ones a run would use, so a test exercises the same answers a map gets.
 	 */
 	public static void registerNatives(final JassProgram program, final War3MapViewer viewer, final WarsmashUI ui) {
+		if (!enabled()) {
+			return;
+		}
 		final String mapName = mapName(viewer);
 		register(program, viewer, ui, profileFor(mapName), CompatReport.none());
 	}

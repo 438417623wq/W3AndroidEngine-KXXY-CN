@@ -154,7 +154,7 @@ final class AndroidLanEnv implements LanLauncherModel.Env {
 	public boolean lowLatency() {
 		final com.etheller.warsmash.android.hall.HallManager manager = com.etheller.warsmash.android.hall.HallManager
 				.get(this.context);
-		return manager.isLowLatency() && manager.isLowLatencyRecommended();
+		return KxFeatures.hall(this.context) && manager.isLowLatency() && manager.isLowLatencyRecommended();
 	}
 
 	@Override

@@ -1,5 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x;
 
+import com.etheller.warsmash.launcher.KxRuntime;
+
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
@@ -351,6 +353,7 @@ public class War3MapRenderController implements SimulationRenderController, Rend
 	@Override
 	public void spawnAttackSwingSound(final CUnit source, final String weaponSound,
 			final com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CWeaponType weaponType) {
+		if (!KxRuntime.SOUND.enabled()) return;
 		final RenderWidget peer = this.viewer.getRenderPeer(source);
 		if ((peer != null) && this.viewer.isSoundHeardAt(source.getX(), source.getY())) {
 			this.rpgAttackSounds.play(this.viewer.worldScene.audioContext, weaponSound, weaponType,

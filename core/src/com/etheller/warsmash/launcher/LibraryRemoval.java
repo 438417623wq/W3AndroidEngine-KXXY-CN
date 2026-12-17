@@ -19,7 +19,6 @@ import com.etheller.warsmash.viewer5.handlers.w3x.ui.mapsetup.MapListContainer;
 public final class LibraryRemoval {
 	public final String path;
 	public final long bytes;
-	public final boolean listOnly;
 	private final File source;
 	private final Path target;
 	private final List<Part> parts;
@@ -42,10 +41,9 @@ public final class LibraryRemoval {
 		}
 	}
 
-	private LibraryRemoval(final String path, final boolean listOnly, final File source, final Path target,
+	private LibraryRemoval(final String path, final File source, final Path target,
 			final List<Part> parts) {
 		this.path = path;
-		this.listOnly = listOnly;
 		this.source = source;
 		this.target = target;
 		this.parts = parts;
@@ -70,8 +68,8 @@ public final class LibraryRemoval {
 			catch (final IOException | RuntimeException e) {
 				LauncherLog.w("No independent file for " + path, e);
 			}
-			// Packaged, mixed-layer and read-only maps are removable from the library only.
-			result.add(new LibraryRemoval(path, !campaigns, null, null, new ArrayList<>()));
+			// Packaged, mixed-layer and read-only entries have no independently deletable target.
+			result.add(new LibraryRemoval(path, null, null, new ArrayList<>()));
 		}
 		return result;
 	}
@@ -144,7 +142,7 @@ public final class LibraryRemoval {
 				parts.add(part);
 			}
 		}
-		return new LibraryRemoval(path, false, source, target, parts);
+		return new LibraryRemoval(path, source, target, parts);
 	}
 
 	private static boolean safe(final File source, final Path target) throws IOException {
@@ -155,6 +153,8 @@ public final class LibraryRemoval {
 		}
 		return target.toFile().getCanonicalFile().toPath().equals(source.getCanonicalFile().toPath().resolve(root.relativize(target)));
 	}
+
+	public boolean canDelete() { return this.target != null; }
 
 	/** A changed target is left alone. No new files found after confirmation are ever removed. */
 	public boolean deleteFile() {

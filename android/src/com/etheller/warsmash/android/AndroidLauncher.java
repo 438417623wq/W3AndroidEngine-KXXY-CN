@@ -61,6 +61,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.campaign.CCampaignP
 import com.etheller.warsmash.WarsmashGdxMapScreen;
 import com.etheller.warsmash.WarsmashGdxMenuScreen;
 import com.etheller.warsmash.WarsmashGdxMultiScreenGame;
+import com.etheller.warsmash.compat.CompatModule;
 import com.etheller.warsmash.datasources.GraphicsSettings;
 import com.etheller.warsmash.input.touch.CapturedMouse;
 import com.etheller.warsmash.input.touch.ControlScheme;
@@ -222,7 +223,9 @@ public class AndroidLauncher extends AndroidApplication {
 	@Override
 	protected void onCreate(final Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
-		AndroidIconDecoder.install();
+		final KxFeatures features = new KxFeatures(this);
+		if (features.enabled(KxFeatures.Item.ICONS)) AndroidIconDecoder.install();
+		else com.etheller.warsmash.util.IconImageLoader.setRasterDecoder(null);
 		if (GlesSupport.redirect(this)) {
 			return;
 		}
@@ -266,7 +269,7 @@ public class AndroidLauncher extends AndroidApplication {
 		try {
 			EngineResources.ensureCurrent(this);
 			migrateIni(iniFile);
-			warsmashIni = loadWarsmashIni(iniFile);
+			warsmashIni = loadWarsmashIni(this, iniFile);
 		}
 		catch (final IOException e) {
 			Log.e(TAG, "Unable to read " + iniFile, e);
@@ -370,12 +373,29 @@ public class AndroidLauncher extends AndroidApplication {
 		GraphicsSettings.applyDefaultTextureSize(warsmashIni, defaultTextureSize(this));
 		GraphicsSettings.setDeviceMemoryMb(totalMemoryMb(this));
 		final Element touchSettings = warsmashIni.get("Touch");
-		final TouchInputRouter router = new TouchInputRouter(
-				TouchSettings.fromIni(touchSettings, getResources().getDisplayMetrics().density,
-						ControlScheme.TOUCH),
+		features.installRuntime();
+		final TouchSettings input = TouchSettings.fromIni(touchSettings, getResources().getDisplayMetrics().density, ControlScheme.TOUCH);
+		if (!features.enabled(KxFeatures.Section.INPUT)) {
+			input.penButton = com.etheller.warsmash.input.touch.PenButton.SHIFT;
+			input.touchStyle = com.etheller.warsmash.input.touch.TouchStyle.DOUBLE_TAP;
+		}
+		final TouchInputRouter router = new TouchInputRouter(input,
 				SystemClock::uptimeMillis, (touchSettings != null) && (touchSettings.getFieldValue("ShowTouchDebug") != 0));
 		CapturedMouse.setSensitivityStep(CapturedMouse.parseSensitivityStep(touchSettings == null ? null : touchSettings.getField("MouseSensitivity")));
 		router.setPenCapable(AndroidPointerSource.hasStylus());
+		final RtsOverlayState overlayState = RtsOverlayState.get();
+		final RtsOverlaySettings overlaySettings = new RtsOverlaySettings(this);
+		if (features.enabled(KxFeatures.Section.INPUT)) {
+			overlaySettings.loadInto(overlayState);
+			router.setScheme(features.resolve(overlaySettings.scheme(router.scheme())));
+		}
+		else {
+			overlayState.setAspect(0);
+			overlayState.setRenderScalePercent(100);
+			overlayState.setRightButton(false);
+			overlayState.setFeedback(null);
+			router.setScheme(features.resolve(router.scheme()));
+		}
 		TouchInputRouter.install(router);
 		this.pointerSource = new AndroidPointerSource(router,
 				AndroidPointerSource.touchMajorScale(getResources().getDisplayMetrics().widthPixels,
@@ -433,10 +453,13 @@ public class AndroidLauncher extends AndroidApplication {
 		else {
 			System.clearProperty("warsmash.dialogAuto");
 		}
+		// Snapshot the setting for this game. The same Android process can start another game later.
+		System.setProperty(CompatModule.MODE_PROPERTY, MapExtensions.compatEnabled(
+				getSharedPreferences(LauncherKeys.PREFERENCES, MODE_PRIVATE)) ? "on" : "off");
 		final WarsmashGdxMultiScreenGame game = new WarsmashGdxMultiScreenGame();
 		initialize(GlContextWatch.watch(game, () -> contextLost(game, warsmashIni, fileToLoad)), config);
 		keepSystemBarsHidden();
-		installRtsOverlay(router);
+		if (features.enabled(KxFeatures.Section.INPUT)) installRtsOverlay(router);
 		installHallOverlay();
 		this.initialized = true;
 		if (getIntent().getStringExtra(LaunchContract.EXTRA_REPLAY_FILE) != null) {
@@ -958,11 +981,9 @@ public class AndroidLauncher extends AndroidApplication {
 	 */
 	private void installRtsOverlay(final TouchInputRouter router) {
 		final RtsOverlaySettings overlaySettings = new RtsOverlaySettings(this);
-		overlaySettings.loadInto(RtsOverlayState.get());
 		// Every game starts on the left button, so a right click is never sent by surprise.
 		RtsOverlayState.get().setRightButton(false);
-		final ControlScheme scheme = overlaySettings.scheme(router.scheme());
-		router.setScheme(scheme);
+		final ControlScheme scheme = router.scheme();
 		final RtsOverlay overlay = new RtsOverlay(this, router, overlaySettings, new RtsOverlay.Listener() {
 			@Override
 			public void onSchemeChanged(final ControlScheme chosen) {
@@ -995,6 +1016,7 @@ public class AndroidLauncher extends AndroidApplication {
 		}
 		// Playing keeps the hall: the next game starts from the same virtual network.
 		manager.keepAlive();
+		if (!new KxFeatures(this).enabled(KxFeatures.Item.HALL_BALL)) return;
 		final com.etheller.warsmash.android.hall.HallOverlay overlay = new com.etheller.warsmash.android.hall.HallOverlay(
 				this);
 		this.hallOverlay = overlay;
@@ -1173,11 +1195,12 @@ public class AndroidLauncher extends AndroidApplication {
 		return super.dispatchGenericMotionEvent(event);
 	}
 
-	static DataTable loadWarsmashIni(final File iniFile) throws IOException {
+	static DataTable loadWarsmashIni(final Context context, final File iniFile) throws IOException {
 		final DataTable warsmashIni = new DataTable(StringBundle.EMPTY);
 		try (InputStream stream = new FileInputStream(iniFile)) {
 			warsmashIni.readTXT(stream, true);
 		}
+		MapExtensions.applyMods(context.getSharedPreferences(LauncherKeys.PREFERENCES, MODE_PRIVATE), warsmashIni);
 		CustomContent.apply(warsmashIni);
 		return warsmashIni;
 	}

@@ -73,11 +73,11 @@ class LibraryRemovalTest {
 		final List<LibraryRemoval> plans = maps("maps\\melee\\example.w3x", "Top.w3m", "Maps/Custom/Broken.w3x", "Maps/Packed.w3x");
 		assertEquals(4, plans.size());
 		for (final LibraryRemoval plan : plans.subList(0, 3)) {
-			assertFalse(plan.listOnly, plan.path);
+			assertTrue(plan.canDelete(), plan.path);
 			assertEquals(7, plan.bytes);
 			assertTrue(plan.deleteFile());
 		}
-		assertTrue(plans.get(3).listOnly);
+		assertFalse(plans.get(3).canDelete());
 		assertEquals(0, plans.get(3).bytes);
 		assertFalse(plans.get(3).deleteFile());
 		assertFalse(Files.exists(builtin) || Files.exists(top) || Files.exists(broken));
@@ -112,7 +112,7 @@ class LibraryRemovalTest {
 		final Path outside = write("player/Saves/keep.w3x");
 		for (final LibraryRemoval plan : maps("Maps/Custom/Protected.w3x", "Maps/Custom/NotAMap.w3m",
 				"Maps/../Saves/keep.w3x", outside.toString())) {
-			assertTrue(plan.listOnly);
+			assertFalse(plan.canDelete());
 			assertFalse(plan.deleteFile());
 		}
 		assertTrue(Files.exists(save) && Files.exists(note) && Files.exists(outside));
@@ -140,16 +140,24 @@ class LibraryRemovalTest {
 		assertTrue(Files.exists(other) && Files.exists(progress) && Files.exists(outside));
 	}
 
-	@Test void removedMapsStayFilteredAfterCacheReloadAndCanBeRestored() throws Exception {
-		final String path = "Maps/Example.W3X";
-		final MapListCache.Listing full = new MapListCache.Listing(List.of(new GameCatalog.MapEntry(path, 2, "Example", true)),
-				List.of(new MapListCache.Skipped("Maps/Custom/bad.w3m", MapListCache.Problem.UNREADABLE)));
+	@Test void deletedPathIsListedAgainWhenTheFileReturns() throws Exception {
+		final String path = "Maps/Custom/Example.W3X";
+		final Path map = write("player/" + path);
 		final java.io.File cache = this.temp.resolve("maps.txt").toFile();
-		MapListCache.write(cache, "v", full);
-		final Set<String> removed = Set.of(MapLibrary.pathKey("maps\\example.w3x"), MapLibrary.pathKey("Maps/Custom/BAD.w3m"));
-		final MapListCache.Listing filtered = MapListCache.visible(MapListCache.read(cache, "v"), removed);
-		assertTrue(filtered.maps.isEmpty() && filtered.skipped.isEmpty());
-		assertEquals(1, MapListCache.visible(MapListCache.read(cache, "v"), Set.of()).maps.size());
+		final MapsFolderDataSource source = new MapsFolderDataSource(this.temp.resolve("player"));
+		try {
+			// A damaged fixture is listed with its reason, including across cache reloads.
+			assertEquals(1, MapListCache.load(cache, ini(), source).skipped.size());
+			assertTrue(maps(path).get(0).deleteFile());
+			assertTrue(MapListCache.load(cache, ini(), source).skipped.isEmpty());
+			Files.writeString(map, "reimported");
+			assertEquals(1, MapListCache.load(cache, ini(), source).skipped.size());
+			assertEquals(1, MapListCache.load(cache, ini(), source).skipped.size());
+		}
+		finally { source.close(); }
+	}
+
+	@Test void campaignSearchMatchesNameOrFilename() {
 		assertTrue(MapLibrary.matches("|cffff0000自定义战役|r", "Chapter.w3n", "自定义"));
 		assertTrue(MapLibrary.matches("战役", "Chapter.w3n", "CHAPTER"));
 	}

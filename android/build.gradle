@@ -38,8 +38,8 @@ android {
         applicationId = "com.warsmash.KXXY"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5922
-        versionName = "0.5.922-stable"
+        versionCode = 5925
+        versionName = "0.5.925-stable"
         // The ABIs of the libGDX natives below; the project's own small library is built for the same ones.
         ndk {
             abiFilters "armeabi-v7a", "arm64-v8a", "x86_64"
@@ -144,6 +144,7 @@ tasks.register("copyAbilityBehaviors", Sync) {
     from("../core/assets/abilityBehaviors") { into "abilityBehaviors" }
     from("../core/assets/abilityBehaviors_compatibility") { into "abilityBehaviors_compatibility" }
     from("../core/assets/rpgAudio") { into "rpgAudio" }
+    from("../core/assets/rpgHud") { into "rpgHud" }
     from("../resources") { into "engineResources" }
     into "build/generated/engineAssets"
 }

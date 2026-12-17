@@ -2,6 +2,8 @@ package com.etheller.warsmash.compat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -13,6 +15,7 @@ import com.etheller.interpreter.ast.util.JassProgram;
 import com.etheller.interpreter.ast.value.JassValue;
 import com.etheller.interpreter.ast.value.IntegerJassValue;
 import com.etheller.interpreter.ast.value.visitor.StringJassValueVisitor;
+import com.etheller.warsmash.util.NativeGapSink;
 
 /** The board itself: what it lets a map declare, what it computes, and what a call without code answers. */
 class CompatModuleTest {
@@ -51,6 +54,41 @@ class CompatModuleTest {
 		CompatModule.registerNatives(this.program, null, null);
 		assertEquals("", call("EXExecuteScript", com.etheller.interpreter.ast.value.StringJassValue.of("x"))
 				.visit(StringJassValueVisitor.getInstance()));
+	}
+
+	@Test void switchingOffAndBackOnOnlyAffectsNewGames() {
+		final String previous = System.clearProperty(CompatModule.MODE_PROPERTY);
+		final List<String> families = List.of("BitAnd", "DzGetLocale", "EXGetUnitAbility", "X_RefreshCommandBar");
+		try {
+			CompatModule.registerNatives(this.program, null, null);
+			final CompatReport first = CompatReport.none();
+			NativeGapSink.set(first::missing);
+			System.setProperty(CompatModule.MODE_PROPERTY, "off");
+			final JassProgram disabled = new JassProgram();
+			CompatModule.install(disabled, null, null);
+			NativeGapSink.report("DzMissingWhileOff");
+			assertFalse(first.json().contains("DzMissingWhileOff"));
+			final JassProgram withoutReport = new JassProgram();
+			CompatModule.registerNatives(withoutReport, null, null);
+			System.setProperty(CompatModule.MODE_PROPERTY, "on");
+			final JassProgram restored = new JassProgram();
+			CompatModule.registerNatives(restored, null, null);
+			for (final String name : families) {
+				assertNotNull(this.program.jassNativeManager.getUndeclaredNative(name), name);
+				assertNull(disabled.jassNativeManager.getUndeclaredNative(name), name);
+				assertNull(withoutReport.jassNativeManager.getUndeclaredNative(name), name);
+				assertNotNull(restored.jassNativeManager.getUndeclaredNative(name), name);
+			}
+		}
+		finally {
+			NativeGapSink.set(null);
+			if (previous == null) {
+				System.clearProperty(CompatModule.MODE_PROPERTY);
+			}
+			else {
+				System.setProperty(CompatModule.MODE_PROPERTY, previous);
+			}
+		}
 	}
 
 	@Test void strictModeEndsAtTheFirstCallWithoutCode() {

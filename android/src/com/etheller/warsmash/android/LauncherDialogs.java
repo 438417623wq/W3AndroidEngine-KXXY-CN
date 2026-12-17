@@ -225,6 +225,17 @@ final class LauncherDialogs extends LauncherViews {
 		return box;
 	}
 
+	TextView showTransfer() {
+		final FrameLayout box = dialogBox(800, 260);
+		if (box == null) { return null; }
+		this.dialogLocked = true;
+		final TextView status = text(getString(R.string.map_library_working), this.activity.board.body,
+				this.activity.art.text());
+		status.setGravity(Gravity.CENTER);
+		place(box, status, 40, 40, 720, 180);
+		return status;
+	}
+
 	void showMessage(final CharSequence title, final String line) {
 		showQuestion(title, line, new CharSequence[] { glueLabel("OK", getString(R.string.game_ok)) },
 				new Runnable[] { null });

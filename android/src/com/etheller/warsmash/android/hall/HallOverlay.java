@@ -412,11 +412,12 @@ public final class HallOverlay extends FrameLayout {
 			return;
 		}
 		this.title.setText(state.invite().lobbyName());
+		this.status.setVisibility(com.etheller.warsmash.android.KxFeatures.status(getContext()) ? VISIBLE : GONE);
 		this.status.setText(statusText(state.status()) + "  ·  " + state.members().size() + " "
 				+ LauncherText.get("hall_members"));
 		this.status.setTextColor(statusColor(state.status()));
 		this.mode.setText(HallQualityText.mode(this.manager));
-		final String gameText = HallQualityText.game();
+		final String gameText = com.etheller.warsmash.android.KxFeatures.quality(getContext()) ? HallQualityText.game() : "";
 		this.gameQuality.setText(gameText);
 		this.gameQuality.setVisibility(gameText.isEmpty() ? GONE : VISIBLE);
 		this.memberBox.removeAllViews();
@@ -459,9 +460,9 @@ public final class HallOverlay extends FrameLayout {
 		latency.setTextColor(HallQualityText.color(member));
 		latency.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
 		latency.setPadding(px(6), 0, 0, 0);
-		row.addView(latency);
+		if (com.etheller.warsmash.android.KxFeatures.quality(getContext())) row.addView(latency);
 		container.addView(row);
-		if (!member.self()) {
+		if (!member.self() && com.etheller.warsmash.android.KxFeatures.quality(getContext())) {
 			final TextView detail = new TextView(getContext());
 			detail.setText(HallQualityText.detail(member));
 			detail.setTextColor(TEXT2);

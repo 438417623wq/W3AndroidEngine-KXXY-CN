@@ -232,6 +232,25 @@ class RpgShopTest {
         f.shop.pointerUp(7,row.cx(),row.cy(),false);
         assertNull(f.shop.holdInfo());
     }
+    @Test void compactGridPreservesOrderingAndRejectsHeldFingerOnResize() {
+        MeleeUIRpgShop shop=collector(21);
+        Rect first=item(shop,0);
+        assertTrue(shop.pointerDown(6,first.cx(),first.cy()));
+        shop.layout(800,480);
+        assertTrue(shop.pointerUp(6,item(shop,1).cx(),item(shop,1).cy(),false));
+        assertEquals("商品0",shop.selected().title);
+        assertEquals(9,shop.pageSize());
+        for(int i=0;i<21;i++) {
+            if(i>0 && i%9==0) tap(shop,rect(shop,"next"));
+            tap(shop,item(shop,i%9));
+            assertEquals("商品"+i,shop.selected().title);
+        }
+        shop.layout(1920,1080);
+        assertEquals(16,shop.pageSize());
+        assertEquals(1,TestObjects.get(shop,"page"));
+        assertEquals("商品20",shop.selected().title);
+        assertEquals("龙魂宝石…",MeleeUIRpgShop.compact("龙魂宝石进阶版",5));
+    }
     @Test void landscapeLayoutsKeepAllInteractiveAreasWithinPanel() {
         for(float[] size:List.of(new float[]{2400,1080},new float[]{1920,1080},new float[]{1024,768},new float[]{800,480})) {
             MeleeUIRpgShop shop=collector(12); shop.layout(size[0],size[1]);
@@ -244,7 +263,8 @@ class RpgShopTest {
             Rect grid=rect(shop,"grid");
             assertTrue(grid.y>=rect(shop,"status").y+rect(shop,"status").h-0.01f,"Grid never covers the status strip");
             assertTrue(grid.y+grid.h<=p.y+p.h+0.01f,"Grid stays inside the panel");
-            for(int i=0;i<MeleeUIRpgShop.PAGE_SIZE;i++) {
+            assertEquals(size[1] < 560 ? 9 : 16, shop.pageSize());
+            for(int i=0;i<shop.pageSize();i++) {
                 Rect cell=item(shop,i);
                 assertTrue(cell.w>0 && cell.h>0 && cell.y>=grid.y-0.01f && cell.y+cell.h<=grid.y+grid.h+0.01f,
                         "cell "+i+" stays inside the grid");

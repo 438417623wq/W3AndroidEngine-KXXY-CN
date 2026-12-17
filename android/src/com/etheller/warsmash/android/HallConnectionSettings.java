@@ -116,7 +116,7 @@ final class HallConnectionSettings extends LauncherViews {
 		final LauncherKit.GlueButton test = button(LauncherText.get("hall_measure_nodes"), buttonHeight,
 				tablet ? 32 : 22, null);
 		test.setOnClickListener(v -> testNodes(box, nodes, results, test));
-		place(box, test, width - edge - (tablet ? 520 : 370), bottom, tablet ? 520 : 370, buttonHeight);
+		if (new KxFeatures(this.activity).enabled(KxFeatures.Item.BENCHMARK)) place(box, test, width - edge - (tablet ? 520 : 370), bottom, tablet ? 520 : 370, buttonHeight);
 		if (this.manager.state().status() == com.etheller.warsmash.lan.hall.HallStatus.FAILED) {
 			final LauncherKit.GlueButton retry = button(LauncherText.get("hall_retry"), buttonHeight,
 					tablet ? 30 : 20, v -> {

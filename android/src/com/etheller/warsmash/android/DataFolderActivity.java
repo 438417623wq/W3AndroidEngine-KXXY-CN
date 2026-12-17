@@ -1676,7 +1676,7 @@ public class DataFolderActivity extends Activity {
 			final File iniFile = SkinCache.iniFile(this);
 			if (this.appHasData && iniFile.isFile()) {
 				try {
-					final DataTable ini = AndroidLauncher.loadWarsmashIni(iniFile);
+					final DataTable ini = AndroidLauncher.loadWarsmashIni(this, iniFile);
 					final SkinCache cache = SkinCache.forConfiguration(this, ini, SkinChoice
 							.resolve(launcherPreferences().getString(LauncherKeys.KEY_SKIN, null),
 									SkinCache.hasReforged(this)));

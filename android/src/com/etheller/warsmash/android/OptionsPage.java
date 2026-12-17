@@ -67,6 +67,11 @@ final class OptionsPage extends LauncherViews {
 
 
 	int optionsTab = TAB_GRAPHICS;
+	private final KxHub hub;
+
+	boolean backFromHub() {
+		return this.optionsTab == TAB_GAME_DATA && this.hub.back();
+	}
 	/** The campaigns the Debugging tab lists, handed over by the read that asked for the page to be shown again. */
 	private List<GameCatalog.UnlockEntry> unlockEntries;
 	private boolean makingReport;
@@ -80,6 +85,7 @@ final class OptionsPage extends LauncherViews {
 	OptionsPage(final LauncherActivity activity) {
 		super(activity);
 		this.hotkeys = new HotkeyEditorPage(activity, this);
+		this.hub = new KxHub(activity, this::showModManagerDialog);
 	}
 
 	void showOptions(final int tab) {
@@ -115,7 +121,7 @@ final class OptionsPage extends LauncherViews {
 			touchRows(rows, engine);
 			break;
 		case TAB_GAME_DATA:
-			gameDataRows(rows);
+			gameDataRows(rows, scroll, fullH - top - (2 * b.pageFrame));
 			break;
 		case TAB_ABOUT:
 			aboutRows(rows);
@@ -299,7 +305,7 @@ final class OptionsPage extends LauncherViews {
 						getString(R.string.options_scheme_rts),
 						getString(R.string.options_scheme_rpg), getString(R.string.options_scheme_auto_lr),
 						getString(R.string.options_scheme_custom) },
-				null, engine.controlScheme(ControlScheme.TOUCH).ordinal(),
+				new KxFeatures(this.activity).choices(), engine.controlScheme(ControlScheme.TOUCH).ordinal(),
 				choice -> {
 					engine.setControlScheme(ControlScheme.values()[choice]);
 					// The in-game ball remembers its own choice; it must agree with the options or it would win.
@@ -311,7 +317,7 @@ final class OptionsPage extends LauncherViews {
 					com.etheller.warsmash.lan.LanSessions.onControlSchemeChanged(ControlScheme.values()[choice]);
 					// The hotkey editor below the rows belongs to the keyboard and mouse scheme only.
 					showOptions(TAB_TOUCH);
-				}, null, null, schemeTips);
+				}, "请先在开心小元的悬浮球与按键中启用此方案", null, schemeTips);
 		holdTip(rows, R.string.options_control_scheme, getString(R.string.options_control_scheme_tip));
 		if (engine.controlScheme(ControlScheme.TOUCH) == ControlScheme.RPG) {
 			final RtsOverlayState rpgState = RtsOverlayState.get();
@@ -506,7 +512,7 @@ final class OptionsPage extends LauncherViews {
 		}, shown);
 	}
 
-	private void gameDataRows(final LinearLayout rows) {
+	private void gameDataRows(final LinearLayout rows, final ScrollView scroll, final float viewport) {
 		// A package made from an old game's MPQ files has no Reforged extraction and no menu recordings to report.
 		final DataManifest manifest = this.activity.homePage.installedGame() ? null
 				: DataManifest.read(new File(this.activity.homePage.dataFolder()));
@@ -581,7 +587,7 @@ final class OptionsPage extends LauncherViews {
 		place(row, button(getString(R.string.options_recheck), buttonH, b.tablet ? 36 : 26, v -> recheck()),
 				b.labelX + buttonW + (b.tablet ? 32 : 24), (b.rowH - buttonH) / 2, buttonW, buttonH);
 		customContentRows(rows, buttonW, buttonH);
-		modRows(rows, buttonW, buttonH);
+		this.hub.attach(rows, scroll, viewport);
 		profileStorageRows(rows);
 	}
 
@@ -644,54 +650,6 @@ final class OptionsPage extends LauncherViews {
 					v -> this.activity.customContent.clear()),
 					b.labelX + chooseW + (b.tablet ? 32 : 24), (b.rowH - buttonH) / 2, buttonW, buttonH);
 		}
-	}
-
-	/** Scheme B: master toggle, concise status line, Import button, and Manage Mods modal trigger. */
-	private void modRows(final LinearLayout rows, final float buttonW, final float buttonH) {
-		final LauncherBoard b = this.activity.board;
-		final boolean enabled = this.activity.customContent.modsEnabled();
-		final List<CustomMods.ModEntry> entries = this.activity.customContent.listMods();
-		int activeCount = 0;
-		int standardCount = 0;
-		int overrideCount = 0;
-		for (final CustomMods.ModEntry entry : entries) {
-			if (entry.enabled) {
-				activeCount++;
-				if (entry.overrideMap) {
-					overrideCount++;
-				}
-				else {
-					standardCount++;
-				}
-			}
-		}
-		askedCheckRow(rows, getString(R.string.options_mods_enable), enabled, on -> {
-			this.activity.customContent.setModsEnabled(on);
-			showOptions(TAB_GAME_DATA);
-			return true;
-		}, getString(R.string.options_mods_enable_tip));
-		final String status;
-		if (!enabled) {
-			status = getString(R.string.options_mods_status_off);
-		}
-		else if (entries.isEmpty()) {
-			status = getString(R.string.options_mods_status_empty);
-		}
-		else {
-			status = getString(R.string.options_mods_status_active, activeCount, entries.size(), standardCount,
-					overrideCount);
-		}
-		infoRow(rows, R.string.options_mods_status, status, false);
-		final FrameLayout row = row(rows);
-		final float importW = buttonW * 1.45f;
-		final float manageW = buttonW * 1.15f;
-		place(row, button(getString(R.string.options_mods_import), buttonH, b.tablet ? 30 : 21,
-				v -> this.activity.customContent.chooseMod()),
-				b.labelX, (b.rowH - buttonH) / 2, importW, buttonH);
-		final LauncherKit.GlueButton manageBtn = button(
-				getString(R.string.options_mods_manage, activeCount, entries.size()), buttonH, b.tablet ? 30 : 21,
-				v -> showModManagerDialog());
-		place(row, manageBtn, b.labelX + importW + (b.tablet ? 32 : 24), (b.rowH - buttonH) / 2, manageW, buttonH);
 	}
 
 	/** Modal dialog for enabling/disabling individual .mpq / .mix packs, switching P10/P42 tier, ordering, and deletion. */

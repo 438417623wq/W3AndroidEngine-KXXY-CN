@@ -25,7 +25,7 @@
 | `core/src/com/etheller/warsmash/units/DataTable.java`、`StandardObjectData.java`、`viewer5/.../CUnitData.java`、`rendersim/ability/AbilityDataUI.java` | SLK 公式缓存、重复表头和 rawcode 索引的兼容读取 | 数据加载适配，保留在解析热点 |
 | `core/src/com/etheller/warsmash/util/ArgbImage.java`、`ImageUtils.java` | Android 无 AWT 时读取 TGA 贴图 | 资源加载适配 |
 | `core/src/mpq/MPQArchive.java` | 读取表位于头部之前的 MPQ 偏移 | 地图容器格式适配 |
-| `android/.../AndroidLauncher.java`、`android/build.gradle` | 自动跑图对话框参数及本轮构建版本号 | 跑图支撑 |
+| `android/.../OptionsPage.java`、`MapExtensions.java`、`AndroidLauncher.java` | 分别保存地图兼容与外置模组开关，进入游戏时读取，保留自动跑图参数 | 安卓设置与接线 |
 | `tools/mapcompat/` | 地图脚本还原、包检查和源图台账 | 离线工具 |
 | `core/test/.../compat/`、`parsers/jass/`、`units/`、`mpq/`、`simulation/` | 模块、桥接、数据表、MPQ 和地图 native 的回归覆盖 | 验证 |
 
@@ -75,12 +75,14 @@
 运行时开关：
 
 ```
--Dwarsmash.compat=off       不注册任何平台调用（等于一台没有平台的机器）
+-Dwarsmash.compat=off       跳过 bits、dz、ex、x 四个家族和本局报告，保留宿主帧、输入与数据读取功能
 -Dwarsmash.compat=strict    第一个没有实现的调用直接抛错
 -Dwarsmash.compat.profile=  按 id 指定 profile，忽略地图名
 ```
 
-Android 端由启动器透传（`--es dialogauto` 等同批加的机制），桌面端直接加 JVM 参数。
+Android 从 0.5.923 起，在「选项设置 → 游戏数据 → 自定义内容」下方分别提供「地图兼容 (Compat)」和「外置模组资源包」。两项均默认关闭，首次升级也需要手动开启。启动器独立保存两项选择，下一次进入游戏时读取。需要平台扩展的跑图测试请先开启地图兼容。桌面端仍使用 JVM 参数，默认开启兼容。
+
+旧版导入资源包时会自动写入 `[Mods] Enabled=1`。Android 加载配置时只在内存中用手动开关覆盖此字段，保留已选资源包、顺序与覆写优先级。导入资源包不会改变总开关。
 
 ## 加东西的三种场景
 
@@ -117,7 +119,7 @@ Android 端由启动器透传（`--es dialogauto` 等同批加的机制），桌
 
 ## 报告
 
-每次加载地图都会写 `compat-report.json`（Android 在应用 files 目录，桌面在 `Gdx.files.local`，
+开启地图兼容后，加载地图会写 `compat-report.json`（Android 在应用 files 目录，桌面在 `Gdx.files.local`，
 取不到时落系统临时目录；路径会在日志里打一行 `compat report: ...`）。
 
 ```json

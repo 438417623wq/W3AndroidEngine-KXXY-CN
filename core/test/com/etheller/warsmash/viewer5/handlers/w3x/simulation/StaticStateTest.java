@@ -274,6 +274,8 @@ class StaticStateTest {
 			"core.util.PerfStats#simThreadSeen",
 			// The platform's raster icon decoder: one process-wide strategy reference, installed before a game starts.
 			"core.util.IconImageLoader#rasterDecoder",
+			// Immutable published copy of player preferences, refreshed before each Android launch. No map references.
+			"core.launcher.KxRuntime#active",
 			// Process-wide caches bounded by their key space or their size: the build info, the CASC mounts and parsed
 			// aliases, the data folder listings (one per data folder), the shared field names and values of object data
 			// (cleared past a size).

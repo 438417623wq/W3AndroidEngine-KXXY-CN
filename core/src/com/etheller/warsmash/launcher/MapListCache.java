@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.zip.CRC32;
 
 import com.etheller.warsmash.datasources.DataSource;
@@ -44,17 +43,7 @@ public final class MapListCache {
 	private static final String SKIPPED = "!";
 
 	/** Where the launcher and the engine keep the list; set by the platform before either reads it. */
-	private static volatile Shared shared;
-
-	private static final class Shared {
-		final File file;
-		final Function<DataTable, Set<String>> removed;
-
-		Shared(final File file, final Function<DataTable, Set<String>> removed) {
-			this.file = file;
-			this.removed = removed;
-		}
-	}
+	private static volatile File shared;
 
 	/** Why a map of the player's own folders is not in the list. */
 	public enum Problem {
@@ -90,32 +79,12 @@ public final class MapListCache {
 	}
 
 	public static void setShared(final File file) {
-		setShared(file, ini -> Collections.emptySet());
-	}
-
-	public static void setShared(final File file, final Function<DataTable, Set<String>> removed) {
-		shared = new Shared(file, removed);
-	}
-
-	public static Set<String> removed(final DataTable ini) {
-		final Shared current = shared;
-		return current == null || ini == null ? Collections.emptySet() : current.removed.apply(ini);
-	}
-
-	/** Keep the cache complete so importing a removed map can restore it without a rescan. */
-	static Listing visible(final Listing listing, final Set<String> removed) {
-		if (removed.isEmpty()) { return listing; }
-		final List<GameCatalog.MapEntry> maps = new ArrayList<>(listing.maps);
-		final List<Skipped> skipped = new ArrayList<>(listing.skipped);
-		maps.removeIf(map -> removed.contains(MapLibrary.pathKey(map.path)));
-		skipped.removeIf(map -> removed.contains(MapLibrary.pathKey(map.path)));
-		return new Listing(maps, skipped);
+		shared = file;
 	}
 
 	/** The file the launcher and the engine share, or null when the platform did not name one. */
 	public static File shared() {
-		final Shared current = shared;
-		return current == null ? null : current.file;
+		return shared;
 	}
 
 	/** Cached entry with file size and mtime for incremental reuse across single-map additions/removals. */
@@ -144,7 +113,7 @@ public final class MapListCache {
 			listing = scan(data, reusable);
 			write(file, header, listing, data);
 		}
-		return visible(listing, removed(ini));
+		return listing;
 	}
 
 	static String header(final String dataKey, final DataTable ini) {

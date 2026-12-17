@@ -56,6 +56,7 @@ abstract class LibraryPanel<T> extends LauncherViews {
 
 	private final State state;
 	private final boolean campaigns;
+	private final boolean allowStars, allowSearch, allowManage;
 	private final String scope, favoritesKey;
 	private final float width, rowH;
 	private final Set<String> favorites;
@@ -79,6 +80,13 @@ abstract class LibraryPanel<T> extends LauncherViews {
 		super(activity);
 		this.state = state;
 		this.campaigns = campaigns;
+		final KxFeatures features = new KxFeatures(activity);
+		this.allowStars = features.enabled(campaigns ? KxFeatures.Item.CAM_STAR : KxFeatures.Item.MAP_STAR);
+		this.allowSearch = features.enabled(campaigns ? KxFeatures.Item.CAM_SEARCH : KxFeatures.Item.MAP_SEARCH);
+		this.allowManage = features.enabled(campaigns ? KxFeatures.Item.CAM_MANAGE : KxFeatures.Item.MAP_MANAGE);
+		if (!this.allowStars) state.favoritesOnly = false;
+		if (!this.allowSearch) state.query = "";
+		if (!this.allowManage) state.leavePage();
 		this.chosen = chosen;
 		this.favoritesKey = campaigns ? "campaignLibraryFavoritesV1" : "mapLibraryFavoritesV1";
 		final File root = activity.customContent.folder();
@@ -92,18 +100,20 @@ abstract class LibraryPanel<T> extends LauncherViews {
 		this.width = width;
 		this.rowH = rowH;
 		final float gap = 6;
-		final float tabW = (width - (2 * gap)) / 3;
+		final int tabs = (this.allowStars ? 2 : 0) + (this.allowSearch ? 1 : 0);
+		final float tabW = (width - ((tabs - 1) * gap)) / Math.max(1, tabs);
+		final float actionY = inset + (tabs == 0 ? 0 : rowH + gap);
 		this.all = control(getString(R.string.map_library_all), v -> switchTab(false));
 		this.starred = control(getString(R.string.map_library_favorites), v -> switchTab(true));
 		this.search = control(getString(R.string.map_library_search), v -> showSearch());
-		place(panel, this.all, inset, inset, tabW, rowH);
-		place(panel, this.starred, inset + tabW + gap, inset, tabW, rowH);
-		place(panel, this.search, inset + (2 * (tabW + gap)), inset, tabW, rowH);
+		if (this.allowStars) place(panel, this.all, inset, inset, tabW, rowH);
+		if (this.allowStars) place(panel, this.starred, inset + tabW + gap, inset, tabW, rowH);
+		if (this.allowSearch) place(panel, this.search, inset + (this.allowStars ? 2 * (tabW + gap) : 0), inset, tabW, rowH);
 		this.actions = new FrameLayout(this.activity);
-		place(panel, this.actions, inset, inset + rowH + gap, width, rowH);
+		place(panel, this.actions, inset, actionY, width, rowH);
 		this.summary = text("", this.activity.board.tablet ? 24 : 20, this.activity.art.text2());
 		final float noteH = rowH * 0.4f;
-		final float noteY = inset + (2 * rowH) + (2 * gap);
+		final float noteY = actionY + rowH + gap;
 		place(panel, this.summary, inset, noteY, width, noteH);
 		final float listY = noteY + noteH;
 		final float listH = height - inset - listY;
@@ -191,8 +201,9 @@ abstract class LibraryPanel<T> extends LauncherViews {
 				: this.state.favoritesOnly ? (this.campaigns ? R.string.campaign_library_no_favorites : R.string.map_library_no_favorites)
 				: (this.campaigns ? R.string.campaign_custom_none : R.string.game_no_maps)));
 		this.actions.removeAllViews();
-		final String[] labels = this.state.managing
-				? new String[] { getString(this.state.selection.all() ? R.string.library_clear_selection : R.string.map_library_select_all), getString(R.string.map_library_delete),
+		final String[] labels = !this.allowManage ? new String[] { getString(this.campaigns ? R.string.campaign_import : R.string.game_import_map) } : this.state.managing
+				? new String[] { getString(this.state.selection.all() ? R.string.library_clear_selection : R.string.map_library_select_all),
+						getString(R.string.library_export), getString(R.string.map_library_delete),
 						getString(R.string.map_library_done) }
 				: new String[] { getString(this.campaigns ? R.string.campaign_import : R.string.game_import_map), getString(R.string.map_library_manage) };
 		final float gap = 6;
@@ -201,7 +212,7 @@ abstract class LibraryPanel<T> extends LauncherViews {
 			final int at = i;
 			final TextView button = control(labels[i], v -> action(at));
 			button.setEnabled(!this.state.busy && (!this.state.managing || (i == 0 ? this.visibleCount > 0
-					: i != 1 || !this.state.selected.isEmpty())));
+					: i == 3 || !this.state.selected.isEmpty())));
 			if (this.campaigns && !this.state.managing && i == 0) {
 				button.setOnLongClickListener(v -> { showHint(v, getString(R.string.campaign_import_tip)); return true; });
 			}
@@ -228,6 +239,9 @@ abstract class LibraryPanel<T> extends LauncherViews {
 			updateControls();
 		}
 		else if (at == 1) {
+			this.activity.customContent.chooseExport(this.state.selected, this.campaigns);
+		}
+		else if (at == 2) {
 			askDelete();
 		}
 		else {
@@ -298,23 +312,28 @@ abstract class LibraryPanel<T> extends LauncherViews {
 				return;
 			}
 			long bytes = 0;
-			int hidden = 0;
+			int available = 0;
 			final StringBuilder names = new StringBuilder();
 			for (int i = 0; i < plans.size(); i++) {
 				final LibraryRemoval plan = plans.get(i);
-				if (plan.listOnly) { hidden++; }
+				if (!plan.canDelete()) { continue; }
+				available++;
 				bytes += plan.bytes;
-				if (i < 3) {
+				if (available <= 3) {
 					names.append('\n').append(MapSections.fileName(plan.path));
-					if (plan.listOnly) { names.append(getString(R.string.library_list_only)); }
 				}
 			}
-			if (plans.size() > 3) { names.append(" …"); }
+			if (available == 0) {
+				this.activity.dialogs.showMessage(getString(R.string.map_library_manage), getString(R.string.library_cannot_delete));
+				return;
+			}
+			if (available > 3) { names.append(" …"); }
 			final String size = Formatter.formatShortFileSize(this.activity, bytes);
 			final String warning = this.campaigns ? getString(R.string.campaign_library_warning)
-					: getString(R.string.library_map_warning, plans.size() - hidden, hidden);
+					: getString(R.string.library_map_warning);
+			if (available < plans.size()) { names.append('\n').append(getString(R.string.library_locked, plans.size() - available)); }
 			this.activity.dialogs.showQuestion(getString(this.campaigns ? R.string.campaign_library_question
-					: R.string.map_library_delete_question, plans.size(), size), warning + names,
+					: R.string.map_library_delete_question, available, size), warning + names,
 					new CharSequence[] { getString(R.string.game_no), getString(R.string.map_library_delete) },
 					new Runnable[] { null, () -> {
 						if (!this.state.busy && generation == this.activity.generation) { delete(plans); }
@@ -333,15 +352,11 @@ abstract class LibraryPanel<T> extends LauncherViews {
 	private void delete(final List<LibraryRemoval> plans) {
 		this.state.busy = true;
 		updateControls();
-		final SharedPreferences prefs = this.activity.preferences;
-		final String removedKey = GameCatalog.removedKey(this.activity.ini);
 		new Thread(() -> {
 			final Set<String> deleted = new HashSet<>();
-			final Set<String> hidden = new HashSet<>();
 			final Set<File> changed = new HashSet<>();
 			for (final LibraryRemoval plan : plans) {
-				if (plan.listOnly) { hidden.add(plan.path); }
-				else if (plan.deleteFile()) {
+				if (plan.deleteFile()) {
 					deleted.add(plan.path);
 					if (!this.campaigns) { changed.add(plan.indexRoot()); }
 				}
@@ -350,23 +365,15 @@ abstract class LibraryPanel<T> extends LauncherViews {
 				FolderDataSource.dropIndex(root);
 				FolderDataSource.dropIndex(new File(root, "Maps"));
 			}
-			if (!this.campaigns && (!deleted.isEmpty() || !hidden.isEmpty())) {
-				// Also suppress a lower-priority built-in with the same logical path after removing an override.
-				final Set<String> removed = new HashSet<>(prefs.getStringSet(removedKey, Collections.emptySet()));
-				for (final String path : hidden) { removed.add(MapLibrary.pathKey(path)); }
-				for (final String path : deleted) { removed.add(MapLibrary.pathKey(path)); }
-				if (!prefs.edit().putStringSet(removedKey, removed).commit()) { hidden.clear(); }
-			}
-			this.activity.runOnUiThread(() -> finish(plans.size(), deleted, hidden));
+			this.activity.runOnUiThread(() -> finish(plans.size(), deleted));
 		}, "LibraryDelete").start();
 	}
 
-	private void finish(final int count, final Set<String> deleted, final Set<String> hidden) {
+	private void finish(final int count, final Set<String> deleted) {
 		this.state.busy = false;
 		final SharedPreferences prefs = this.activity.preferences;
 		final Set<String> saved = new HashSet<>(prefs.getStringSet(this.favoritesKey, Collections.emptySet()));
 		final int files = deleted.size();
-		deleted.addAll(hidden);
 		final SharedPreferences.Editor edit = prefs.edit();
 		final String current = prefs.getString(this.campaigns ? KEY_CUSTOM_CAMPAIGN : KEY_MAP, "");
 		for (final String path : deleted) {
@@ -389,7 +396,7 @@ abstract class LibraryPanel<T> extends LauncherViews {
 			refreshCurrentPage();
 			this.activity.dialogs.showMessage(getString(R.string.map_library_manage), this.campaigns
 					? getString(R.string.campaign_library_deleted, files, count - files)
-					: getString(R.string.library_map_deleted, files, hidden.size(), count - deleted.size()));
+					: getString(R.string.library_map_deleted, files, count - files));
 		}
 	}
 
@@ -413,7 +420,7 @@ abstract class LibraryPanel<T> extends LauncherViews {
 			final FrameLayout row = recycled instanceof FrameLayout ? (FrameLayout) recycled : new FrameLayout(activity);
 			row.removeAllViews();
 			row.setLayoutParams(new android.widget.AbsListView.LayoutParams(MATCH, px(rowH)));
-			final float actionW = rowH;
+			final float actionW = allowStars || state.managing ? rowH : 0;
 			final View content = row(line, width - actionW, rowH);
 			place(row, content, 0, 0, width - actionW, rowH);
 			onTap(content, false, v -> {
@@ -421,7 +428,7 @@ abstract class LibraryPanel<T> extends LauncherViews {
 				if (state.managing) { toggleSelection(path); }
 				else { open(line); }
 			});
-			content.setOnLongClickListener(v -> {
+			if (allowManage) content.setOnLongClickListener(v -> {
 				if (!state.busy) { state.managing = true; toggleSelection(path); }
 				return true;
 			});
@@ -441,7 +448,7 @@ abstract class LibraryPanel<T> extends LauncherViews {
 				activity.preferences.edit().putStringSet(favoritesKey, new HashSet<>(favorites)).apply();
 				refresh();
 			});
-			place(row, star, width - actionW, 0, actionW, rowH);
+			if (actionW > 0) place(row, star, width - actionW, 0, actionW, rowH);
 			markRow(row, state.managing ? state.selected.contains(path) : path.equals(chosen));
 			return row;
 		}

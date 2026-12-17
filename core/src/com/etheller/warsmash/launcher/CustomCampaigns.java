@@ -124,6 +124,7 @@ public final class CustomCampaigns {
 			Files.copy(in, partial.toPath(), StandardCopyOption.REPLACE_EXISTING);
 			check(partial);
 			final File campaign = new File(folder, name);
+			if (campaign.isDirectory()) { throw new CustomContent.ImportException(CustomContent.Problem.IO, null); }
 			Files.move(partial.toPath(), campaign.toPath(), StandardCopyOption.REPLACE_EXISTING);
 			return campaign;
 		}

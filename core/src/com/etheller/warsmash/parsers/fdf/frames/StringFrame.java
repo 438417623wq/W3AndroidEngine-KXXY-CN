@@ -1,5 +1,7 @@
 package com.etheller.warsmash.parsers.fdf.frames;
 
+import com.etheller.warsmash.launcher.KxRuntime;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -392,7 +394,10 @@ public class StringFrame extends AbstractRenderableFrame {
 		}
 
 		void setColor(final Color color) {
-			// A color code changes the next glyph, not the legal word/line boundaries.
+			if (!KxRuntime.COLOR_WRAP.enabled()) {
+				endWord();
+				endRun();
+			}
 			this.color = color;
 		}
 
@@ -413,14 +418,18 @@ public class StringFrame extends AbstractRenderableFrame {
 			}
 		}
 
+		private boolean exceedsLine(String text) {
+			final float end = this.pen.nextX(text.charAt(0)) + measure(text);
+			return KxRuntime.EXACT_WRAP.enabled() ? end > this.wrapWidth : end >= this.wrapWidth;
+		}
+
 		private void endWord() {
 			if (this.word.length() == 0) {
 				return;
 			}
 			final String wordString = this.word.toString();
 			this.word.setLength(0);
-			if ((this.wrapWidth > 0) && this.pen.isLineStarted()
-					&& ((this.pen.nextX(wordString.charAt(0)) + measure(wordString)) > this.wrapWidth)) {
+			if ((this.wrapWidth > 0) && this.pen.isLineStarted() && exceedsLine(wordString)) {
 				endRun();
 				newLine();
 			}

@@ -19,7 +19,6 @@ import com.etheller.warsmash.parsers.fdf.frames.SimpleFrame;
 import com.etheller.warsmash.parsers.fdf.frames.ListBoxFrame.ListBoxSelelectionListener;
 import com.etheller.warsmash.launcher.GameCatalog;
 import com.etheller.warsmash.launcher.MapListCache;
-import com.etheller.warsmash.launcher.MapLibrary;
 import com.etheller.warsmash.launcher.MapSections;
 import com.etheller.warsmash.parsers.w3x.War3Map;
 import com.etheller.warsmash.units.DataTable;
@@ -96,9 +95,7 @@ public class MapListContainer {
 
 	private List<AbstractListItemProperty> openedMaps() {
 		final List<AbstractListItemProperty> items = new ArrayList<>();
-		final Set<String> removed = MapListCache.removed(this.ini);
 		for (final String file : listedMaps(this.dataSource)) {
-			if (removed.contains(MapLibrary.pathKey(file))) { continue; }
 			try {
 				items.add(AbstractListItemProperty.createFromType(file, ListItemEnum.ITEM_MAP, this.rootFrame,
 						this.dataSource));

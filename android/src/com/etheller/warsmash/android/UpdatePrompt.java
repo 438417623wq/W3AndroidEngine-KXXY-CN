@@ -202,7 +202,8 @@ final class UpdatePrompt {
 			final String chosen = this.activity.getSharedPreferences(LauncherKeys.PREFERENCES, Context.MODE_PRIVATE)
 					.getString(LauncherKeys.KEY_SKIN, null);
 			final String skin = SkinChoice.resolve(chosen, SkinCache.hasReforged(this.activity));
-			final SkinCache cache = SkinCache.forConfiguration(this.activity, AndroidLauncher.loadWarsmashIni(ini), skin);
+			final SkinCache cache = SkinCache.forConfiguration(this.activity,
+					AndroidLauncher.loadWarsmashIni(this.activity, ini), skin);
 			return (cache != null) && cache.isCurrent() ? new SkinCache.Art(cache) : null;
 		}
 		catch (final IOException | RuntimeException e) {

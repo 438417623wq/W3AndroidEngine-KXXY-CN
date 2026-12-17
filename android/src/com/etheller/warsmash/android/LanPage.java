@@ -139,12 +139,13 @@ final class LanPage extends LauncherViews {
 		final boolean t = b.tablet;
 		final float gap = t ? 16 : 8;
 		// On the phone the four buttons share the width of their column.
-		final float w = t ? 300 : (columnW - (3 * gap)) / 4;
+		final int tabCount = KxFeatures.hall(this.activity) ? 4 : 3;
+		final float w = t ? 300 : (columnW - ((tabCount - 1) * gap)) / tabCount;
 		final boolean net = this.activity.lan().networkAvailable();
 		final String[] labels = { LauncherText.get("lan_tab_join"), LauncherText.get("lan_tab_host"),
 			LauncherText.get("lan_tab_ip"), LauncherText.get("hall_tab") };
 		final boolean hallShown = this.activity.hallPage.isShown();
-		for (int i = 0; i < labels.length; i++) {
+		for (int i = 0; i < tabCount; i++) {
 			final int tab = i;
 			final LauncherKit.GlueButton button = button(labels[i], 96, t ? 32 : 22, v -> {
 				if (tab == 0) {

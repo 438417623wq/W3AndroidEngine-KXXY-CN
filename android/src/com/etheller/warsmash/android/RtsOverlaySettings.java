@@ -16,7 +16,7 @@ import com.etheller.warsmash.input.touch.RtsOverlayState;
  * versioned JSON of {@link RtsKeyLayout}.
  */
 final class RtsOverlaySettings {
-	private static final String NAME = "rts_overlay";
+	static final String NAME = "rts_overlay";
 	private static final String KEY_SCHEME = "scheme";
 	private static final String KEY_BALL_X = "ballX";
 	private static final String KEY_BALL_Y = "ballY";
@@ -56,20 +56,20 @@ final class RtsOverlaySettings {
 	private static final String KEY_RPG_JOY_SCALE = "rpgJoystickScale";
 	private static final String KEY_RPG_JOY_DEADZONE = "rpgJoystickDeadzone";
 	private static final String KEY_RPG_FOLLOW_HOLD = "rpgFollowHoldSec";
-	private static final String KEY_RPG_AUTO_ATTACK = "rpgAutoAttack";
-	private static final String KEY_RPG_AUTO_CHASE = "rpgAutoChase";
-	private static final String KEY_RPG_RANGE_INDICATORS = "rpgRangeIndicators";
-	private static final String KEY_RPG_QUICK_CAST = "rpgQuickCast";
-	private static final String KEY_RPG_COMPACT_STATS = "rpgCompactStats";
+	static final String KEY_RPG_AUTO_ATTACK = "rpgAutoAttack";
+	static final String KEY_RPG_AUTO_CHASE = "rpgAutoChase";
+	static final String KEY_RPG_RANGE_INDICATORS = "rpgRangeIndicators";
+	static final String KEY_RPG_QUICK_CAST = "rpgQuickCast";
+	static final String KEY_RPG_COMPACT_STATS = "rpgCompactStats";
 	private static final String KEY_RPG_HIDE_MULTIBOARD = "rpgMultiboardHidden";
 	private static final String KEY_RPG_BAG_COLLAPSED = "rpgBagCollapsed";
 	private static final String KEY_RPG_HIDE_SKILLS = "rpgSkillsHidden";
-	private static final String KEY_RPG_DEFAULT_CAM_LOCK = "rpgDefaultCamLock";
+	static final String KEY_RPG_DEFAULT_CAM_LOCK = "rpgDefaultCamLock";
 	private static final String KEY_RPG_DAMAGE_FLOAT = "rpgDamageFloatText";
 	private static final String KEY_RPG_HEALTH_BARS = "rpgHealthBars";
 	private static final String KEY_RPG_HEALTH_BAR_COLOR_PREFIX = "rpgHealthBarColor";
 	private static final String KEY_RPG_MINIMAP_ENEMIES = "rpgMinimapEnemies";
-	private static final String KEY_RPG_PRECISE_ATTACK = "rpgPreciseAttack";
+	static final String KEY_RPG_PRECISE_ATTACK = "rpgPreciseAttack";
 	private static final String KEY_RPG_ZOOM_PRESETS = "rpgZoomPresets";
 	private static final String KEY_RPG_COMMANDS = "rpgCustomCommands";
 	private static final String KEY_RPG_LAYOUT = "rpgHudLayout";
@@ -117,9 +117,9 @@ final class RtsOverlaySettings {
 
 	/** Reads the saved feel and layout into the state the engine renders from. */
 	void loadInto(final RtsOverlayState state) {
-		state.setPanSpeed(this.prefs.getFloat(KEY_PAN, state.panSpeed()));
+		state.setPanSpeed(this.prefs.getFloat(KEY_PAN, state.savedPanSpeed()));
 		state.setBoxHoldMs(this.prefs.getLong(KEY_BOX, state.boxHoldMs()));
-		state.setViewZoom(this.prefs.getFloat(KEY_VIEW_ZOOM, state.viewZoom()));
+		state.setViewZoom(this.prefs.getFloat(KEY_VIEW_ZOOM, state.savedViewZoom()));
 		state.setAspect(this.prefs.getInt(KEY_ASPECT, state.aspect()));
 		state.setRenderScalePercent(this.prefs.getInt(KEY_RENDER_SCALE, state.renderScalePercent()));
 		state.setHapticLevel(this.prefs.getInt(KEY_HAPTIC, state.hapticLevel()));
@@ -231,15 +231,15 @@ final class RtsOverlaySettings {
 	}
 
 	void saveFrom(final RtsOverlayState state) {
-		final SharedPreferences.Editor edit = this.prefs.edit().putFloat(KEY_PAN, state.panSpeed()).putLong(KEY_BOX, state.boxHoldMs())
-				.putFloat(KEY_VIEW_ZOOM, state.viewZoom()).putInt(KEY_ASPECT, state.aspect())
+		final SharedPreferences.Editor edit = this.prefs.edit().putFloat(KEY_PAN, state.savedPanSpeed()).putLong(KEY_BOX, state.boxHoldMs())
+				.putFloat(KEY_VIEW_ZOOM, state.savedViewZoom()).putInt(KEY_ASPECT, state.aspect())
 				.putInt(KEY_RENDER_SCALE, state.renderScalePercent()).putInt(KEY_HAPTIC, state.hapticLevel())
 				.putBoolean(KEY_GROUP_BAR, state.groupBarVisible(ControlScheme.RTS))
 				.putBoolean(KEY_SHIFT, state.shiftVisible(ControlScheme.RTS))
 				.putBoolean(KEY_LAYER, state.keyLayerVisible(ControlScheme.RTS))
 				.putString(KEY_BOOK, state.book(ControlScheme.RTS).toJson())
-				.putBoolean(KEY_RTS_HEALTH_BARS, state.healthBars(ControlScheme.RTS))
-				.putBoolean(KEY_RTS_DAMAGE_FLOAT, state.damageFloatText(ControlScheme.RTS))
+				.putBoolean(KEY_RTS_HEALTH_BARS, state.savedHealthBars(ControlScheme.RTS))
+				.putBoolean(KEY_RTS_DAMAGE_FLOAT, state.savedDamageFloatText(ControlScheme.RTS))
 				.putBoolean(KEY_RPG_GROUP_BAR, state.groupBarVisible(ControlScheme.RPG))
 				.putBoolean(KEY_RPG_SHIFT, state.shiftVisible(ControlScheme.RPG))
 				.putBoolean(KEY_RPG_LAYER, state.keyLayerVisible(ControlScheme.RPG))
@@ -248,16 +248,16 @@ final class RtsOverlaySettings {
 				.putBoolean(KEY_CUSTOM_SHIFT, state.shiftVisible(ControlScheme.CUSTOM))
 				.putBoolean(KEY_CUSTOM_LAYER, state.keyLayerVisible(ControlScheme.CUSTOM))
 				.putString(KEY_CUSTOM_BOOK, state.book(ControlScheme.CUSTOM).toJson())
-				.putBoolean(KEY_CUSTOM_HEALTH_BARS, state.healthBars(ControlScheme.CUSTOM))
-				.putBoolean(KEY_CUSTOM_DAMAGE_FLOAT, state.damageFloatText(ControlScheme.CUSTOM))
+				.putBoolean(KEY_CUSTOM_HEALTH_BARS, state.savedHealthBars(ControlScheme.CUSTOM))
+				.putBoolean(KEY_CUSTOM_DAMAGE_FLOAT, state.savedDamageFloatText(ControlScheme.CUSTOM))
 				.putBoolean(KEY_AUTOLR_GROUP_BAR, state.groupBarVisible(ControlScheme.AUTO_LR))
 				.putBoolean(KEY_AUTOLR_SHIFT, state.shiftVisible(ControlScheme.AUTO_LR))
 				.putBoolean(KEY_AUTOLR_LAYER, state.keyLayerVisible(ControlScheme.AUTO_LR))
 				.putString(KEY_AUTOLR_BOOK, state.book(ControlScheme.AUTO_LR).toJson())
-				.putBoolean(KEY_AUTOLR_HEALTH_BARS, state.healthBars(ControlScheme.AUTO_LR))
-				.putBoolean(KEY_AUTOLR_DAMAGE_FLOAT, state.damageFloatText(ControlScheme.AUTO_LR))
-				.putFloat(KEY_RPG_JOY_SCALE, state.rpgJoystickScale())
-				.putFloat(KEY_RPG_JOY_DEADZONE, state.rpgJoystickDeadzone())
+				.putBoolean(KEY_AUTOLR_HEALTH_BARS, state.savedHealthBars(ControlScheme.AUTO_LR))
+				.putBoolean(KEY_AUTOLR_DAMAGE_FLOAT, state.savedDamageFloatText(ControlScheme.AUTO_LR))
+				.putFloat(KEY_RPG_JOY_SCALE, state.savedRpgJoystickScale())
+				.putFloat(KEY_RPG_JOY_DEADZONE, state.savedRpgJoystickDeadzone())
 				.putFloat(KEY_RPG_FOLLOW_HOLD, state.rpgFollowHoldSec())
 				.putBoolean(KEY_RPG_AUTO_ATTACK, state.rpgAutoAttack())
 				.putBoolean(KEY_RPG_AUTO_CHASE, state.rpgAutoChase())
@@ -268,8 +268,8 @@ final class RtsOverlaySettings {
 				.putBoolean(KEY_RPG_BAG_COLLAPSED, state.rpgInventoryCollapsed())
 				.putBoolean(KEY_RPG_HIDE_SKILLS, state.rpgSkillsHidden())
 				.putBoolean(KEY_RPG_DEFAULT_CAM_LOCK, state.rpgDefaultCameraLocked())
-				.putBoolean(KEY_RPG_DAMAGE_FLOAT, state.damageFloatText(ControlScheme.RPG))
-				.putBoolean(KEY_RPG_HEALTH_BARS, state.healthBars(ControlScheme.RPG))
+				.putBoolean(KEY_RPG_DAMAGE_FLOAT, state.savedDamageFloatText(ControlScheme.RPG))
+				.putBoolean(KEY_RPG_HEALTH_BARS, state.savedHealthBars(ControlScheme.RPG))
 				.putBoolean(KEY_RPG_MINIMAP_ENEMIES, state.rpgMinimapEnemies())
 				.putBoolean(KEY_RPG_PRECISE_ATTACK, state.rpgPreciseAttack())
 				.putString(KEY_RPG_ZOOM_PRESETS, state.rpgZoomPresetsCsv())

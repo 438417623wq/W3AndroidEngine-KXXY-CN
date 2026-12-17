@@ -434,8 +434,10 @@
     <string name="options_custom_none">未設定</string>
     <string name="options_custom_choose">選擇自訂內容資料夾</string>
     <string name="options_custom_clear">停止使用</string>
+    <string name="options_map_compat">地圖相容性 (Compat)</string>
+    <string name="options_map_compat_tip">地圖相容性預設關閉。若自訂地圖無法啟動，或技能、介面異常，可開啟後重新載入地圖。</string>
     <string name="options_mods_enable">外掛模組資源包 (MPQ / MIX)</string>
-    <string name="options_mods_enable_tip">掛載 Mods 資料夾中的 .mpq、.mix 或 .asi 外掛資源包，支援地圖模型包、戰役與遊戲資源覆蓋。下次進入遊戲生效。</string>
+    <string name="options_mods_enable_tip">預設關閉。開啟後會載入已勾選的 .mpq、.mix 和 .asi 資源包。匯入資源包不會自動開啟此選項。</string>
     <string name="options_mods_status">模組狀態</string>
     <string name="options_mods_status_off">已關閉（純淨原版模式）</string>
     <string name="options_mods_status_empty">Mods 資料夾中尚無 .mpq / .mix / .asi 資源包</string>
@@ -452,8 +454,9 @@
     <string name="options_mods_empty">尚無外掛資源包。請點擊下方「匯入資源包」，或將 .mpq / .mix / .asi 檔案放入 Mods 資料夾。</string>
     <string name="mod_import_title">匯入外掛資源包</string>
     <string name="mod_import_replace_question">已存在名為 %1$s 的資源包，是否覆蓋？</string>
-    <string name="mod_import_done">已匯入並啟用 %1$s。</string>
-    <string name="mod_import_done_override">已匯入並啟用 %1$s（已自動識別為覆寫地圖優先級）。</string>
+    <string name="mod_import_done">已匯入 %1$s。</string>
+    <string name="mod_import_done_override">已匯入 %1$s（覆寫地圖優先級）。</string>
+    <string name="mod_import_master_off">外掛模組資源包已關閉，手動開啟後才會載入。</string>
     <string name="mod_import_not_mod">%1$s 不是 .mpq、.mix 或 .asi 資源包檔案。</string>
     <string name="mod_import_unreadable">無法將 %1$s 讀取為有效的 MPQ / MIX 資源包。</string>
     <string name="custom_folder_unusable">無法將此位置作為內容資料夾。請選擇裝置儲存空間中的資料夾。</string>
@@ -964,10 +967,11 @@
     <string name="map_library_no_favorites">還沒有收藏地圖，點擊地圖右側的 ☆ 即可收藏。</string>
     <string name="library_clear_selection">取消全選</string>
     <string name="library_selected">已選擇 %1$d / %2$d</string>
-    <string name="library_map_warning">永久刪除 %1$d 個地圖檔案或資料夾，另有 %2$d 張僅從清單移除。保留存檔和錄影。</string>
-    <string name="library_list_only">（僅移除）</string>
+    <string name="library_map_warning">將永久刪除所選地圖檔案或資料夾。保留存檔和錄影。</string>
+    <string name="library_cannot_delete">所選檔案唯讀、位於資源包內或無法存取，無法刪除。</string>
+    <string name="library_locked">另有 %1$d 個檔案無法刪除。</string>
     <string name="library_preview_failed">無法核對所選檔案，請重試。</string>
-    <string name="library_map_deleted">已刪除 %1$d 張，僅移除 %2$d 張，失敗 %3$d 張。</string>
+    <string name="library_map_deleted">已刪除 %1$d 張，失敗 %2$d 張。</string>
     <string name="campaign_library_search_hint">戰役名稱或檔案名稱</string>
     <string name="campaign_library_count">共 %1$d 個戰役</string>
     <string name="campaign_library_results">%1$d 個戰役 · %2$s</string>
@@ -981,4 +985,14 @@
     <string name="map_library_unfavorite">取消收藏 %1$s</string>
     <string name="map_library_delete_question">刪除 %1$d 張地圖（%2$s）？</string>
     <string name="mod_import_asi_unreadable">%1$s 中沒有可讀取的 MPQ 資源，或資源包已損壞。僅支援包含資源的 ASI 包，無法在 Android 上執行 Windows ASI 外掛。</string>
+    <string name="library_export">匯出</string>
+    <string name="library_export_result">已匯出 %1$d 個，失敗 %2$d 個。</string>
+    <string name="library_export_error">無法匯出 %1$s。請檢查目錄權限和剩餘空間。暫不支援資料夾形式的地圖。</string>
+    <string name="library_conflicts">有 %1$d 個檔案重名</string>
+    <string name="library_skip">略過重名</string>
+    <string name="library_replace">全部覆蓋</string>
+    <string name="library_invalid">無法匯入 %1$s，請選擇 .w3x、.w3m 地圖或 .w3n 戰役。</string>
+    <string name="library_import_progress">正在匯入 %1$d / %2$d</string>
+    <string name="library_import_title">匯入結果</string>
+    <string name="library_import_result">匯入地圖 %1$d 張，戰役 %2$d 個。略過 %3$d 個，失敗 %4$d 個。</string>
 </resources>

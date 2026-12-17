@@ -333,6 +333,7 @@ public final class CustomContent {
 			}
 			check(partial);
 			final File map = new File(folder, name);
+			if (map.isDirectory()) { throw new ImportException(Problem.IO, null); }
 			Files.move(partial.toPath(), map.toPath(), StandardCopyOption.REPLACE_EXISTING);
 			return map;
 		}
@@ -396,6 +397,14 @@ public final class CustomContent {
 		}
 		catch (final IOException | RuntimeException e) {
 			throw new ImportException(Problem.NO_INFORMATION, e);
+		}
+		finally {
+			try {
+				map.close();
+			}
+			catch (final IOException e) {
+				LauncherLog.w("Could not close imported map " + file, e);
+			}
 		}
 	}
 }

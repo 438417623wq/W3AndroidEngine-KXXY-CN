@@ -217,7 +217,7 @@ final class HallPage extends LauncherViews {
 
 	private void refreshActive(final HallState state) {
 		final boolean canEnter = RoomActions.canEnterLan(state);
-		final boolean canForward = invitationToForward(state) != null;
+		final boolean canForward = new KxFeatures(this.activity).enabled(KxFeatures.Item.INVITE) && invitationToForward(state) != null;
 		this.enterButton.setEnabled(canEnter);
 		this.copyButton.setEnabled(canForward);
 		this.shareButton.setEnabled(canForward);
@@ -229,7 +229,7 @@ final class HallPage extends LauncherViews {
 		this.noteLine.setTextColor(YELLOW);
 		this.noteLine.setVisibility(note.isEmpty() ? View.GONE : View.VISIBLE);
 		this.modeLine.setText(HallQualityText.mode(this.manager));
-		final String game = HallQualityText.game();
+		final String game = KxFeatures.quality(this.activity) ? HallQualityText.game() : "";
 		this.gameLine.setText(game);
 		this.gameLine.setVisibility(game.isEmpty() ? View.GONE : View.VISIBLE);
 		fillMembers(state, this.activity.board.tablet);
@@ -541,12 +541,12 @@ final class HallPage extends LauncherViews {
 			texts.setOrientation(LinearLayout.VERTICAL);
 			final String name = member.name() + (member.self() ? "  (" + LauncherText.get("hall_you") + ")" : "");
 			texts.addView(text(name, t ? 30 : 20, this.activity.art.text()));
-			texts.addView(lines(HallQualityText.detail(member), t ? 23 : 15, this.activity.art.text2(), 3));
+			if (KxFeatures.quality(this.activity)) texts.addView(lines(HallQualityText.detail(member), t ? 23 : 15, this.activity.art.text2(), 3));
 			final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
 					ViewGroup.LayoutParams.WRAP_CONTENT, 1);
 			params.leftMargin = px(t ? 20 : 10);
 			row.addView(texts, params);
-			final String latency = HallQualityText.latency(member);
+			final String latency = KxFeatures.quality(this.activity) ? HallQualityText.latency(member) : "";
 			if (!latency.isEmpty()) {
 				final TextView ping = text(latency, t ? 25 : 17, HallQualityText.color(member));
 				ping.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);

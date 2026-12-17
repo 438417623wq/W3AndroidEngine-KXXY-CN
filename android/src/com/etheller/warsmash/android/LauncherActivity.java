@@ -272,6 +272,7 @@ public class LauncherActivity extends AndroidApplication {
 	@Override
 	protected void onCreate(final Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
+		this.customContent.restoreExport(savedInstanceState);
 		// The hall page asks for the application context, which an activity has only after super.onCreate; built with
 		// the other pages' field initializers it was made before the base context was attached and crashed startup.
 		this.hallPage = new HallPage(this);
@@ -294,7 +295,7 @@ public class LauncherActivity extends AndroidApplication {
 		DataPackage.restoreInterrupted(new File(EngineResources.appFolder(this), "data"));
 		final File iniFile = SkinCache.iniFile(this);
 		try {
-			this.ini = iniFile.isFile() ? AndroidLauncher.loadWarsmashIni(iniFile) : null;
+			this.ini = iniFile.isFile() ? AndroidLauncher.loadWarsmashIni(this, iniFile) : null;
 			LauncherLanguage.useData(this.ini);
 		}
 		catch (final IOException e) {
@@ -755,6 +756,9 @@ public class LauncherActivity extends AndroidApplication {
 			// A lobby is left with its own button, which asks a host once more.
 			this.lobbyPage.leave();
 		}
+		else if (this.shown == PAGE_OPTIONS && this.optionsPage.backFromHub()) {
+			return;
+		}
 		else if ((this.shown == PAGE_OPTIONS) || (this.shown == PAGE_CUSTOM_CAMPAIGNS) || (this.shown == PAGE_CAMPAIGN)
 				|| (this.shown == PAGE_LAN)
 				|| (this.shown == PAGE_CUSTOM) || (this.shown == PAGE_LOAD) || (this.shown == PAGE_PROFILE)
@@ -889,7 +893,7 @@ public class LauncherActivity extends AndroidApplication {
 			return;
 		}
 		final boolean inHall = com.etheller.warsmash.android.hall.HallManager.get(this).state().active();
-		this.hallBall.setVisibility(inHall && (kind == PAGE_LAN) ? View.VISIBLE : View.GONE);
+		this.hallBall.setVisibility(new KxFeatures(this).enabled(KxFeatures.Item.HALL_BALL) && inHall && (kind == PAGE_LAN) ? View.VISIBLE : View.GONE);
 	}
 
 	/** Asks the renderer for a layer's scene; the view's still gives way when the scene is drawn. */
@@ -1131,20 +1135,33 @@ public class LauncherActivity extends AndroidApplication {
 	}
 
 	@Override
+	protected void onSaveInstanceState(final Bundle outState) {
+		super.onSaveInstanceState(outState);
+		this.customContent.saveExport(outState);
+	}
+
+	@Override
 	protected void onActivityResult(final int requestCode, final int resultCode, final Intent data) {
 		super.onActivityResult(requestCode, resultCode, data);
 		if (requestCode == HallPage.REQUEST_VPN) {
 			this.hallPage.onVpnResult(resultCode == RESULT_OK);
 			return;
 		}
-		if ((resultCode != RESULT_OK) || (data == null) || (data.getData() == null)) {
+		if (requestCode == CustomContentActions.REQUEST_EXPORT) {
+			this.customContent.exportChosen(resultCode == RESULT_OK && data != null ? data.getData() : null);
 			return;
 		}
-		if (requestCode == CustomContentActions.REQUEST_FOLDER) {
-			this.customContent.folderChosen(data);
+		if ((resultCode != RESULT_OK) || (data == null)) {
+			return;
 		}
-		else if (requestCode == CustomContentActions.REQUEST_MAP) {
-			this.customContent.mapChosen(data.getData());
+		if (requestCode == CustomContentActions.REQUEST_MAP) {
+			this.customContent.mapsChosen(data);
+		}
+		else if (data.getData() == null) {
+			return;
+		}
+		else if (requestCode == CustomContentActions.REQUEST_FOLDER) {
+			this.customContent.folderChosen(data);
 		}
 		else if (requestCode == CustomContentActions.REQUEST_MOD) {
 			this.customContent.modChosen(data.getData());
@@ -1168,7 +1185,7 @@ public class LauncherActivity extends AndroidApplication {
 		}
 		final File iniFile = SkinCache.iniFile(this);
 		try {
-			this.ini = AndroidLauncher.loadWarsmashIni(iniFile);
+			this.ini = AndroidLauncher.loadWarsmashIni(this, iniFile);
 			LauncherLanguage.useData(this.ini);
 		}
 		catch (final IOException e) {

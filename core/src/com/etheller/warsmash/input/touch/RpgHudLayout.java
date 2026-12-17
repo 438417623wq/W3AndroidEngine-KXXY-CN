@@ -472,8 +472,8 @@ public final class RpgHudLayout {
 	public void npcGeometry(final float width, final float height, final float[] out) {
 		final ModuleConfig cfg = module(MOD_NPC);
 		final float s = Math.min(width, height);
-		out[2] = Math.min(width, s * 0.21f * cfg.scale);
-		out[3] = Math.min(height, s * 0.064f * cfg.scale);
+		out[2] = Math.min(width, s * 0.252f * cfg.scale);
+		out[3] = Math.min(height, s * 0.074f * cfg.scale);
 		out[0] = clamp(width * (0.605f + cfg.dx), 0, width - out[2]);
 		out[1] = clamp(height * (0.545f + cfg.dy), 0, height - out[3]);
 	}
@@ -778,8 +778,8 @@ public final class RpgHudLayout {
 	public void recallGeometry(final float width, final float height, final float[] out) {
 		final ModuleConfig cfg = module(MOD_RECALL);
 		final float s = Math.min(width, height);
-		out[2] = s * 0.075f * cfg.scale * cfg.widthScale;
-		out[3] = s * 0.095f * cfg.scale * cfg.heightScale;
+		out[2] = s * 0.086f * cfg.scale * cfg.widthScale;
+		out[3] = s * 0.105f * cfg.scale * cfg.heightScale;
 		out[0] = clamp(width * 0.375f + Math.min(width * 0.30f, s * 0.66f) * 0.5f
 				+ s * 0.012f + cfg.dx * width, 0f, Math.max(0f, width - out[2]));
 		out[1] = clamp(s * 0.035f + cfg.dy * height, 0f, Math.max(0f, height - out[3]));

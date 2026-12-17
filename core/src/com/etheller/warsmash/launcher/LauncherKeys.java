@@ -12,6 +12,9 @@ public final class LauncherKeys {
 	/** The skin the launcher showed last, for a game started without the launcher (desktop). */
 	public static final String KEY_SKIN_SHOWN = "skinShown";
 	public static final String KEY_ANIMATED = "animatedBackground";
+	/** Android opt-ins. Older versions enabled mods automatically on import. */
+	public static final String KEY_MAP_COMPAT = "mapCompatEnabled";
+	public static final String KEY_EXTERNAL_MODS = "externalModsEnabled";
 	/** Whether the launcher looks for a newer engine release when it starts (on by default), and the one skipped. */
 	public static final String KEY_UPDATE_CHECK = "updateCheck";
 	public static final String KEY_UPDATE_SKIPPED = "updateSkipped";

@@ -1,5 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
+import com.etheller.warsmash.launcher.KxRuntime;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -251,6 +253,8 @@ final class MeleeUIRpg {
 
 	// Owned rendering resources (created lazily, released on dispose()).
 	private Texture atlasTexture;
+	private Texture emblems;
+	private final RpgRecallMenu recallMenu = new RpgRecallMenu();
 	TextureRegion pixel;
 	TextureRegion disc;
 	private TextureRegion ring;
@@ -701,6 +705,10 @@ final class MeleeUIRpg {
 			this.roundShader = null;
 			this.roundShaderFailed = false;
 		}
+		if (this.emblems != null) {
+			this.emblems.dispose();
+			this.emblems = null;
+		}
 		if (this.atlasTexture != null) {
 			this.atlasTexture.dispose();
 			this.atlasTexture = null;
@@ -715,6 +723,7 @@ final class MeleeUIRpg {
 	}
 
 	private void cancelAllPointers() {
+		this.recallMenu.reset();
 		this.recallPointer = Integer.MIN_VALUE;
 		this.recallCapturedPointers.clear();
 		this.recallGestureHero = null;
@@ -1034,7 +1043,8 @@ final class MeleeUIRpg {
 			this.customCmdRects.get(i).set(cx - (bw * 0.5f), cy - (bh * 0.5f), bw, bh);
 		}
 
-		this.shop.layout(w, h);
+		this.shop.layout(w, h, layout);
+		this.recallMenu.layout(w, h);
 		// Sync real War3 minimap onto ① rectangle when active and visible.
 		if (showsMinimap()) {
 			final boolean moved = !this.minimapPlaced
@@ -1170,7 +1180,7 @@ final class MeleeUIRpg {
 		}
 
 		final CUnit unit = controlledUnit();
-		this.shop.update(unit, deltaTime);
+		if (KxRuntime.SHOP.enabled()) this.shop.update(unit, deltaTime);
 		updateLearningState(unit);
 		if (this.learningOwner != null) {
 			final LearningState ls = this.learningStates.get(this.learningOwner);
@@ -1210,7 +1220,7 @@ final class MeleeUIRpg {
 		final long now = System.nanoTime();
 		trackPendingOrders(unit, now);
 		if (!this.shop.isOpen()) {
-			updateHeldAttack(unit, now);
+			if (KxRuntime.HOLD.enabled()) updateHeldAttack(unit, now);
 		}
 		updateJoystickMovement(unit, now);
 		updateAutoAttack(unit);
@@ -1420,8 +1430,12 @@ final class MeleeUIRpg {
 		if (this.lootPointer != Integer.MIN_VALUE) {
 			this.lootCancelled = true;
 		}
+		if (this.recallMenu.visible()) {
+			this.recallMenu.down(pointerId, x, y);
+			return true;
+		}
 		if (this.shop.pointerDown(pointerId, x, y)) return true;
-		if (layout.module(RpgHudLayout.MOD_RECALL).visible && this.recallRect.contains(x, y)) {
+		if (hidesConsole() && layout.module(RpgHudLayout.MOD_RECALL).visible && this.recallRect.contains(x, y)) {
 			this.recallCapturedPointers.add(pointerId);
 			if (this.recallPointer == Integer.MIN_VALUE) {
 				this.recallPointer = pointerId;
@@ -1462,7 +1476,7 @@ final class MeleeUIRpg {
 			return false;
 		}
 
-		if (layout.module(RpgHudLayout.MOD_PICKUP).visible && layout.module(RpgHudLayout.MOD_LOOT_DRAWER).visible
+		if (KxRuntime.LOOT.enabled() && layout.module(RpgHudLayout.MOD_PICKUP).visible && layout.module(RpgHudLayout.MOD_LOOT_DRAWER).visible
 				&& this.lootListBtn.contains(x, y)) {
 			this.lootDrawerOpen = !this.lootDrawerOpen;
 			hapticTap();
@@ -1675,7 +1689,7 @@ final class MeleeUIRpg {
 		}
 
 		// 【新增·修复】Item Pickup & Loot List.
-		if (layout.module(RpgHudLayout.MOD_PICKUP).visible) {
+		if (KxRuntime.LOOT.enabled() && layout.module(RpgHudLayout.MOD_PICKUP).visible) {
 			if (this.pickupBtn.contains(x, y, 1.12f)) {
 				beginLootGesture(pointerId, x, y, LOOT_PICKUP);
 				return true;
@@ -1683,7 +1697,7 @@ final class MeleeUIRpg {
 		}
 
 		// Contextual NPC / Shop / Waygate interact button.
-		if (layout.module(RpgHudLayout.MOD_NPC).visible && (this.nearbyShopOrGate != null)
+		if (KxRuntime.SHOP.enabled() && layout.module(RpgHudLayout.MOD_NPC).visible && !this.shop.isOpen() && (this.nearbyShopOrGate != null)
 				&& this.npcInteractBtn.contains(x, y)) {
 			interactWithNearbyShopOrGate();
 			hapticTap();
@@ -1805,6 +1819,7 @@ final class MeleeUIRpg {
 	}
 
 	boolean pointerMoved(final int pointerId, final float screenX, final float screenYDown) {
+		if (this.recallMenu.moved(pointerId, screenX, this.layoutHeight - screenYDown)) return true;
 		if (this.recallCapturedPointers.contains(pointerId)) {
 			if (pointerId == this.recallPointer) this.recallDragged |= Math.hypot(screenX - this.recallDownX,
 					this.layoutHeight - screenYDown - this.recallDownY) > this.unit * 0.024f;
@@ -1866,6 +1881,15 @@ final class MeleeUIRpg {
 	}
 
 	boolean pointerUp(final int pointerId, final float screenX, final float screenYDown, final boolean cancel) {
+		if (this.recallMenu.owns(pointerId)) {
+			final int choice = this.recallMenu.up(pointerId, screenX, this.layoutHeight - screenYDown, cancel);
+			if (choice == RpgRecallMenu.CANCEL || !validRecallMenu()) this.recallMenu.dismiss();
+			else if (choice >= 0) {
+				showToast(this.recallMenu.save(recallPreferences(), choice));
+				hapticTap();
+			}
+			return true;
+		}
 		if (pointerId != this.recallPointer && this.recallCapturedPointers.remove(pointerId)) return true;
 		if (pointerId == this.recallPointer) {
 			this.recallCapturedPointers.remove(pointerId);
@@ -3324,35 +3348,24 @@ final class MeleeUIRpg {
 		return Gdx.app.getPreferences("warsmash-recall-points");
 	}
 
+	private boolean validRecallMenu() {
+		return this.recallMenu.visible() && isActive() && RpgControlAdapter.inputAllowed(this.ui)
+				&& !this.ui.war3MapViewer.isReplayPlayback() && this.recallMenu.hero == controlledUnit()
+				&& CRpgRecall.eligible(this.recallMenu.hero, this.ui.war3MapViewer.getLocalPlayerIndex())
+				&& this.recallMenu.matches(recallKey());
+	}
+
 	private void showRecallSettings() {
 		final CUnit hero = controlledUnit();
 		final int player = this.ui.war3MapViewer.getLocalPlayerIndex();
+		if (this.ui.war3MapViewer.isReplayPlayback()) return;
 		if (!CRpgRecall.eligible(hero, player)) {
 			showToast("请选择存活且可操作的己方英雄"); return;
 		}
-		final String key = recallKey();
-		final float x = hero.getX(), y = hero.getY();
-		Gdx.input.getTextInput(new Input.TextInputListener() {
-			@Override public void input(final String text) {
-				Gdx.app.postRunnable(() -> {
-					if (!isActive() || !key.equals(recallKey())) return;
-					final Preferences prefs = recallPreferences();
-					switch (text.trim()) {
-					case "1":
-						prefs.putFloat(key + ":x", x).putFloat(key + ":y", y).putBoolean(key + ":manual", true);
-						showToast("已保存此地图回城点"); break;
-					case "2":
-						prefs.remove(key + ":x"); prefs.remove(key + ":y"); prefs.remove(key + ":manual");
-						prefs.remove(key + ":chat"); showToast("已恢复自动识别主基地"); break;
-					case "3":
-						prefs.putBoolean(key + ":chat", true); showToast("回城改用地图 hg 指令"); break;
-					default: showToast("请输入 1、2 或 3"); return;
-					}
-					prefs.flush();
-				});
-			}
-			@Override public void canceled() { }
-		}, "回城设置：1 当前点 / 2 自动 / 3 hg", "", "输入 1、2 或 3");
+		final boolean restricted = this.ui.war3MapViewer.isNetworkGame();
+		this.shop.cancelPointers();
+		this.recallMenu.open(recallPreferences(), recallKey(), hero, hero.getX(), hero.getY(), restricted);
+		hapticTap();
 	}
 
 	private void recallHero() {
@@ -3367,7 +3380,8 @@ final class MeleeUIRpg {
 		final Preferences prefs = recallPreferences();
 		final String key = recallKey();
 		if (this.ui.war3MapViewer.isNetworkGame() || prefs.getBoolean(key + ":chat", false)) {
-			if (this.ui.chat != null) this.ui.chat.sendQuickText("hg");
+			if (this.ui.chat == null) { showToast("当前无法发送 hg 指令"); return; }
+			this.ui.chat.sendQuickText("hg");
 			showToast("已发送 hg，回城效果遵循地图规则");
 			this.recallLastAt = now; return;
 		}
@@ -3415,24 +3429,39 @@ final class MeleeUIRpg {
 		}
 	}
 
+	void emblem(final SpriteBatch batch, final int index, final float cx, final float cy, final float size, final float alpha) {
+		if (this.emblems == null) {
+			this.emblems = new Texture(Gdx.files.internal("rpgHud/jade.png"), true);
+			this.emblems.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
+		}
+		batch.setColor(1, 1, 1, alpha);
+		batch.draw(this.emblems, cx - size / 2, cy - size / 2, size, size, index * 192, 0, 192, 192, false, false);
+		batch.setColor(Color.WHITE);
+	}
+
 	private void renderRecall(final SpriteBatch batch, final RpgHudLayout layout) {
 		if (!layout.module(RpgHudLayout.MOD_RECALL).visible) return;
 		final Rect r = this.recallRect;
 		final boolean enabled = CRpgRecall.eligible(
 				controlledUnit(), this.ui.war3MapViewer.getLocalPlayerIndex()) && !this.ui.war3MapViewer.isReplayPlayback();
 		final float a = layout.module(RpgHudLayout.MOD_RECALL).alpha * (enabled ? 1f : 0.4f);
-		final float radius = Math.min(r.w, r.h) * 0.48f;
-		final float cy = r.y + r.h - radius;
-		drawCircle(batch, this.disc, r.cx(), cy, radius, 0.035f, 0.15f, 0.25f, 0.95f * a);
-		drawCircle(batch, this.ring, r.cx(), cy, radius, 0.95f, 0.75f, 0.30f, a);
-		drawCircle(batch, this.ring, r.cx(), cy - radius * 0.25f, radius * 0.72f, 0.20f, 0.72f, 1f, a);
-		final float sz = radius * 1.15f, left = r.cx() - sz * 0.5f, bottom = cy - sz * 0.22f;
-		drawRect(batch, left, bottom, sz, sz * 0.58f, 0.98f, 0.83f, 0.45f, a);
-		for (int i = 0; i < 3; i++) drawRect(batch, left + i * sz * 0.39f, bottom + sz * 0.5f,
-				sz * 0.22f, sz * 0.25f, 1f, 0.9f, 0.62f, a);
-		drawRect(batch, r.cx() - sz * 0.13f, bottom, sz * 0.26f, sz * 0.36f, 0.03f, 0.15f, 0.24f, a);
-		drawCenteredText(batch, "回城", r.cx(), r.y + this.unit * 0.009f,
-				this.unit * 0.015f, r.w, 0.85f, 0.95f, 1f, a);
+		final float radius = Math.min(r.w * .47f, r.h * .415f);
+		final float cx = r.cx(), cy = r.y + r.h - 1.06f * radius;
+		final boolean held = this.recallPointer != Integer.MIN_VALUE && !this.recallDragged;
+		final float progress = held ? Math.min(1f, (System.nanoTime() - this.recallDownAt) / 800_000_000f) : 0;
+		drawCircle(batch, this.disc, cx, cy, radius * 1.05f, 0, .07f, .11f, .77f * a);
+		emblem(batch, 0, cx, cy, radius * (held ? 1.85f : 2f), a);
+		for (int i = 0; i < progress * 48; i++) {
+			final double angle = i * Math.PI / 24;
+			drawCircle(batch, this.disc, cx + radius * (float)Math.sin(angle), cy + radius * (float)Math.cos(angle),
+					radius * .075f, .49f, 1f, .93f, a);
+		}
+		final float labelY = cy - radius * 1.06f;
+		fillRoundRect(batch, cx - radius * .77f, labelY - radius * .28f, radius * 1.54f, radius * .56f,
+				radius * .13f, .04f, .13f, .19f, a);
+		strokeRoundRect(batch, cx - radius * .77f, labelY - radius * .28f, radius * 1.54f, radius * .56f,
+				radius * .13f, Math.max(1, radius * .036f), .9f, .74f, .45f, a);
+		drawCenteredText(batch, progress >= 1 ? "设置" : "回城", cx, labelY, radius * .36f, radius * 1.4f, 1, .94f, .79f, a);
 		if (this.recallFlash > 0f) {
 			final CUnit hero = controlledUnit();
 			if (hero != null) drawGroundRing(batch, hero.getX(), hero.getY(), 90f + (0.4f - this.recallFlash) * 240f,
@@ -3832,7 +3861,7 @@ final class MeleeUIRpg {
 				if (layout.module(RpgHudLayout.MOD_INVENTORY).visible) {
 					renderInventoryAndBagSwitch(batch, layout.module(RpgHudLayout.MOD_INVENTORY).alpha);
 				}
-				if (layout.module(RpgHudLayout.MOD_PICKUP).visible) {
+				if (KxRuntime.LOOT.enabled() && layout.module(RpgHudLayout.MOD_PICKUP).visible) {
 					renderPickupControls(batch, layout.module(RpgHudLayout.MOD_PICKUP).alpha);
 				}
 				if (!isCustomScheme() && !skillsHidden && layout.module(RpgHudLayout.MOD_STOP).visible) {
@@ -3841,7 +3870,7 @@ final class MeleeUIRpg {
 				if (!isCustomScheme() && !skillsHidden && layout.module(RpgHudLayout.MOD_HOLD).visible) {
 					renderOrderButton(batch, this.holdCircle, "守H", layout.module(RpgHudLayout.MOD_HOLD).alpha);
 				}
-				if (layout.module(RpgHudLayout.MOD_NPC).visible) {
+				if (KxRuntime.SHOP.enabled() && layout.module(RpgHudLayout.MOD_NPC).visible) {
 					renderNearbyNpcButton(batch, layout.module(RpgHudLayout.MOD_NPC).alpha);
 				}
 				if (layout.module(RpgHudLayout.MOD_CLASSIC_STATS).visible) {
@@ -3884,10 +3913,14 @@ final class MeleeUIRpg {
 				renderDragFeedback(batch);
 			}
 			this.shop.render(batch);
+			if (this.recallMenu.visible()) {
+				if (validRecallMenu()) this.recallMenu.render(this, batch, this.layoutWidth, this.layoutHeight);
+				else this.recallMenu.dismiss();
+			}
 			if ((this.toastMessage != null) && (this.toastTimer > 0f)) {
 				renderToast(batch);
 			}
-			if (fullHud) {
+			if (fullHud && !this.recallMenu.visible()) {
 				renderSkillInfo(batch);
 			}
 		}
@@ -4621,15 +4654,24 @@ final class MeleeUIRpg {
 	}
 
 	private void renderNearbyNpcButton(final SpriteBatch batch, final float a) {
-		if (this.nearbyShopOrGate == null) {
-			return;
+		final CUnit target = this.nearbyShopOrGate;
+		if (target == null || this.shop.isOpen()) return;
+		final Rect r = this.npcInteractBtn;
+		final float h = r.h;
+		final int count = this.shop.nearbyCount();
+		final String kind = MeleeUIRpgShop.kind(target);
+		final boolean gate = "传送门".equals(kind), many = !gate && count > 1;
+		drawPanel(batch, r, .045f, .22f, .24f, .97f * a, .88f, .73f, .44f, a);
+		emblem(batch, gate ? 3 : "NPC".equals(kind) ? 2 : 1, r.x + h * .5f, r.cy(), h * .74f, a);
+		final float left = r.x + h * .92f, right = r.x + r.w - h * (many ? 1.06f : .5f);
+		drawCenteredText(batch, many ? "附近交互" : gate ? "前往传送门" : "NPC".equals(kind) ? "NPC 交互" : "打开" + kind,
+				(left + right) / 2, r.cy(), h * .29f, right - left, .99f, .95f, .81f, a);
+		if (many) {
+			final float bx = r.x + r.w - h * .72f;
+			drawCircle(batch, this.disc, bx, r.cy(), h * .22f, .97f, .81f, .51f, a);
+			drawCenteredText(batch, count > 99 ? "99+" : Integer.toString(count), bx, r.cy(), h * .24f, h * .36f, .09f, .14f, .15f, a);
 		}
-		drawPanel(batch, this.npcInteractBtn, 0.06f, 0.18f, 0.28f, 0.92f * a, TINT_TEAL[0], TINT_TEAL[1], TINT_TEAL[2],
-				0.95f * a);
-		final String name = this.nearbyShopOrGate.getName();
-		final String label = this.shop.nearbyCount() > 0 ? "附近交互 · " + this.shop.nearbyCount()
-				: "交互·" + ((name != null && name.length() > 6) ? name.substring(0, 6) : name);
-		drawRectText(batch, this.npcInteractBtn, label, this.unit * 0.0165f, this.unit * 0.008f, 0.85f, 0.96f, 1f, a);
+		drawChevron(batch, r.x + r.w - h * .26f, r.cy(), h * .16f, true, .48f, .98f, .86f, a);
 	}
 
 	private void renderJoystick(final SpriteBatch batch, final float a) {
@@ -6064,6 +6106,7 @@ final class MeleeUIRpg {
 
 	private void scanNearbyLoot(final CUnit unit) {
 		this.nearbyLoot.clear();
+		if (!KxRuntime.LOOT.enabled()) return;
 		if ((unit == null) || (this.ui.war3MapViewer == null) || (this.ui.war3MapViewer.simulation == null)) {
 			return;
 		}
@@ -6620,7 +6663,7 @@ final class MeleeUIRpg {
 		batch.setShader(prev);
 	}
 
-	private void drawRect(final SpriteBatch batch, final float x, final float y, final float w, final float h,
+	void drawRect(final SpriteBatch batch, final float x, final float y, final float w, final float h,
 			final float r, final float g, final float b, final float a) {
 		batch.setColor(r, g, b, a);
 		batch.draw(this.pixel, x, y, w, h);
@@ -6878,6 +6921,10 @@ final class MeleeUIRpg {
 	float shopFontCapHeight() { return this.fontCapHeight; }
 
 	boolean closeShop() {
+		if (this.recallMenu.visible()) {
+			this.recallMenu.dismiss();
+			return true;
+		}
 		if (!isActive() || !this.shop.isOpen()) return false;
 		this.shop.close();
 		return true;

@@ -1,5 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
+import com.etheller.warsmash.launcher.KxRuntime;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -69,6 +71,17 @@ final class MeleeUIRpgShop implements CommandButtonListener {
     private CUnit npc;
     private CUnit buyer;
     private int page, npcPage, selectedIndex;
+    private int pageSize = PAGE_SIZE;
+    private boolean horizontal;
+    int pageSize() { return this.pageSize; }
+
+    static String kind(final CUnit target) {
+        if (target.getFirstAbilityOfType(CAbilityWayGate.class) != null) return "传送门";
+        if (target.getFirstAbilityOfType(CAbilitySellItems.class) != null) return "商店";
+        if (target.getFirstAbilityOfType(CAbilitySellUnits.class) != null) return "招募";
+        if (target.getFirstAbilityOfType(CAbilityShopPurhaseItem.class) != null) return "收购";
+        return "NPC";
+    }
     private float scanDelay, refreshDelay, unit;
     private float holdSeconds, holdX, holdY;
     private boolean held;
@@ -206,8 +219,8 @@ final class MeleeUIRpgShop implements CommandButtonListener {
 
     /** The row under the resting finger, or null when it names no product or NPC. */
     private boolean holdTarget() {
-        if ((this.pressed >= 0) && (this.pressed < PAGE_SIZE)) {
-            return (this.page * PAGE_SIZE + this.pressed) < this.entries.size();
+        if ((this.pressed >= 0) && (this.pressed < this.pageSize)) {
+            return (this.page * this.pageSize + this.pressed) < this.entries.size();
         }
         if (this.pressed >= 100) {
             return (this.npcPage * NPC_PAGE_SIZE + this.pressed - 100) < this.nearby.size();
@@ -226,8 +239,8 @@ final class MeleeUIRpgShop implements CommandButtonListener {
      */
     MeleeUIRpg.SkillInfo holdInfo() {
         if (!holding()) return null;
-        if ((this.pressed >= 0) && (this.pressed < PAGE_SIZE)) {
-            final int index = this.page * PAGE_SIZE + this.pressed;
+        if ((this.pressed >= 0) && (this.pressed < this.pageSize)) {
+            final int index = this.page * this.pageSize + this.pressed;
             if (index >= this.entries.size()) return null;
             final Entry entry = this.entries.get(index);
             if ((this.pressedKey != null) && !entry.key.equals(this.pressedKey)) return null;
@@ -304,6 +317,7 @@ final class MeleeUIRpgShop implements CommandButtonListener {
     }
 
     boolean open(final CUnit target, final CUnit driven) {
+        if (!KxRuntime.SHOP.enabled()) return false;
         this.buyer = driven;
         this.seller = this.hud.inventoryOwnerUnit();
         if ((driven == null) || driven.isDead() || !visible(target)) return false;
@@ -450,14 +464,14 @@ final class MeleeUIRpgShop implements CommandButtonListener {
     void finishRefresh(final String selectedKey) {
         this.entries.clear();
         this.entries.addAll(this.slots.values());
-        this.page = Math.min(this.page, lastPage(this.entries.size(), PAGE_SIZE));
+        this.page = Math.min(this.page, lastPage(this.entries.size(), this.pageSize));
         int match = -1;
         for (int i = 0; i < this.entries.size(); i++) {
             if (this.entries.get(i).key.equals(selectedKey)) { match = i; break; }
         }
-        this.selectedIndex = match >= 0 ? match : Math.min(this.page * PAGE_SIZE, this.entries.size() - 1);
+        this.selectedIndex = match >= 0 ? match : Math.min(this.page * this.pageSize, this.entries.size() - 1);
         if (match < 0) clearHold();
-        else this.page = match / PAGE_SIZE;
+        else this.page = match / this.pageSize;
     }
 
     static int lastPage(final int size, final int pageSize) { return Math.max(0, (size - 1) / pageSize); }
@@ -591,40 +605,65 @@ final class MeleeUIRpgShop implements CommandButtonListener {
     }
 
     void layout(final float width, final float height) {
-        final RpgHudLayout layout = RtsOverlayState.get().rpgLayout();
+        layout(width, height, RtsOverlayState.get().rpgLayout());
+    }
+
+    void layout(final float width, final float height, final RpgHudLayout layout) {
         layout.shopGeometry(width, height, this.geometry);
         this.unit = Math.min(width, height) * (this.geometry[3] / (height * 0.65f));
         this.alpha = layout.module(RpgHudLayout.MOD_SHOP).alpha;
         final float s = this.unit;
         final float x = this.geometry[0], w = this.geometry[2];
         this.panel.set(x, this.geometry[1], w, this.geometry[3]);
-        final float pad = s * 0.012f, header = s * 0.068f;
-        final float leftW = Math.min(w * 0.22f, s * 0.22f);
+        final float pad = s * .010f, header = s * .075f;
         final float top = this.panel.y + this.panel.h - header;
         this.close.set(x + w - header, top, header, header);
-        this.back.set(x + pad, top + pad * 0.5f, s * 0.10f, header - pad);
-        this.npcList.set(x, this.panel.y, leftW, top - this.panel.y);
-        this.npcPrevious.set(x + pad, this.panel.y + pad, (leftW - pad * 3) * 0.5f, s * 0.055f);
-        this.npcNext.set(this.npcPrevious.x + this.npcPrevious.w + pad, this.npcPrevious.y,
-                this.npcPrevious.w, this.npcPrevious.h);
-        final float rowH = Math.min(s * 0.103f, (this.npcList.h - s * 0.13f) / NPC_PAGE_SIZE);
-        for (int i = 0; i < NPC_PAGE_SIZE; i++) this.npcRects[i].set(x + pad, top - s * 0.05f - (i + 1) * rowH,
-                leftW - 2 * pad, rowH - pad * 0.6f);
+        this.back.set(x + pad, top + pad, s * .105f, header - 2 * pad);
+        // The threshold follows usable panel space, including the player's chosen scale.
+        this.horizontal = w < 530 || this.panel.h < 365;
+        final int cols = this.horizontal ? 3 : 4;
+        if (this.pageSize != cols * cols) {
+            // A resize during a tap must never purchase the item now under that finger.
+            this.pointer = Integer.MIN_VALUE;
+            this.pressed = NONE;
+            this.armedKey = null;
+            clearHold();
+            this.pageSize = cols * cols;
+            this.page = Math.max(0, this.selectedIndex) / this.pageSize;
+        }
+        final float leftW = this.horizontal ? 0 : Math.min(w * .22f, s * .22f);
+        final float strip = this.horizontal ? s * .085f : 0;
+        if (this.horizontal) {
+            final float arrow = s * .062f;
+            this.npcList.set(x, top - strip, w, strip);
+            this.npcPrevious.set(x + pad, top - strip + pad, arrow, strip - pad);
+            this.npcNext.set(x + w - pad - arrow, this.npcPrevious.y, arrow, strip - pad);
+            final float stride = (w - 2 * arrow - 3 * pad) / NPC_PAGE_SIZE;
+            for (int i = 0; i < NPC_PAGE_SIZE; i++) this.npcRects[i].set(x + 2 * pad + arrow + i * stride,
+                    this.npcPrevious.y, stride - pad, strip - pad);
+        }
+        else {
+            this.npcList.set(x, this.panel.y, leftW, top - this.panel.y);
+            this.npcPrevious.set(x + pad, this.panel.y + pad, (leftW - pad * 3) / 2, s * .06f);
+            this.npcNext.set(this.npcPrevious.x + this.npcPrevious.w + pad, this.npcPrevious.y,
+                    this.npcPrevious.w, this.npcPrevious.h);
+            final float rowH = (this.npcList.h - s * .13f) / NPC_PAGE_SIZE;
+            for (int i = 0; i < NPC_PAGE_SIZE; i++) this.npcRects[i].set(x + pad, top - s * .05f - (i + 1) * rowH,
+                    leftW - 2 * pad, rowH - pad);
+        }
         final float gx = x + leftW + pad, gw = w - leftW - 2 * pad;
-        final float navH = s * 0.055f;
-        this.next.set(x + w - pad - s * 0.065f, top - navH, s * 0.065f, navH - pad * 0.4f);
-        this.previous.set(this.next.x - s * 0.07f, this.next.y, this.next.w, this.next.h);
-        this.buyTab.set(gx, this.next.y, s * 0.09f, this.next.h);
-        this.sellTab.set(gx + s * 0.095f, this.next.y, s * 0.09f, this.next.h);
-        // There is no action button any more, so the rows run down to a two-line status strip.
-        final float statusH = s * 0.058f;
-        this.status.set(gx, this.panel.y + pad, gw, statusH);
-        this.pawnButton.set(gx + gw - s * 0.17f, this.status.y, s * 0.17f, statusH);
-        final float gridBottom = this.status.y + this.status.h;
-        this.grid.set(gx, gridBottom, gw, Math.max(s * 0.10f, top - navH - (s * 0.012f) - gridBottom));
-        final float cellW = (gw - 3 * pad) / 4, cellH = Math.max(s * 0.050f, (this.grid.h - 3 * pad) / 4);
-        for (int i = 0; i < PAGE_SIZE; i++) this.itemRects[i].set(gx + (i % 4) * (cellW + pad),
-                this.grid.y + this.grid.h - (i / 4 + 1) * cellH - (i / 4) * pad, cellW, cellH);
+        final float navH = s * .062f, navY = top - strip - navH;
+        this.next.set(x + w - pad - s * .11f, navY, s * .11f, navH - pad * .5f);
+        this.previous.set(this.next.x - s * .075f, navY, s * .065f, this.next.h);
+        this.buyTab.set(gx, navY, s * .103f, this.next.h);
+        this.sellTab.set(gx + s * .113f, navY, s * .103f, this.next.h);
+        this.status.set(gx, this.panel.y + pad, gw, s * .062f);
+        this.pawnButton.set(gx + gw - s * .17f, this.status.y, s * .17f, this.status.h);
+        final float bottom = this.status.y + this.status.h;
+        this.grid.set(gx, bottom, gw, navY - pad - bottom);
+        final float cellW = (gw + pad) / cols - pad, cellH = (this.grid.h + pad) / cols - pad;
+        for (int i = 0; i < this.pageSize; i++) this.itemRects[i].set(gx + (i % cols) * (cellW + pad),
+                this.grid.y + this.grid.h - cellH - (i / cols) * (cellH + pad), cellW, cellH);
     }
 
     private int hit(final float x, final float y) {
@@ -638,7 +677,7 @@ final class MeleeUIRpgShop implements CommandButtonListener {
         if (this.npcPrevious.contains(x, y)) return NPC_PREVIOUS;
         if (this.npcNext.contains(x, y)) return NPC_NEXT;
         for (int i = 0; i < NPC_PAGE_SIZE; i++) if (this.npcRects[i].contains(x, y)) return 100 + i;
-        for (int i = 0; i < PAGE_SIZE; i++) if (this.itemRects[i].contains(x, y)) return i;
+        for (int i = 0; i < this.pageSize; i++) if (this.itemRects[i].contains(x, y)) return i;
         return NONE;
     }
 
@@ -659,8 +698,8 @@ final class MeleeUIRpgShop implements CommandButtonListener {
         final Entry e = selected();
         this.pressedKey = e == null ? null : e.key;
         this.pressedOrder = e == null ? 0 : e.order;
-        if ((this.pressed >= 0) && (this.pressed < PAGE_SIZE)) {
-            final int index = this.page * PAGE_SIZE + this.pressed;
+        if ((this.pressed >= 0) && (this.pressed < this.pageSize)) {
+            final int index = this.page * this.pageSize + this.pressed;
             final Entry cell = index < this.entries.size() ? this.entries.get(index) : null;
             this.pressedKey = cell == null ? null : cell.key;
             this.pressedOrder = cell == null ? 0 : cell.order;
@@ -700,8 +739,9 @@ final class MeleeUIRpgShop implements CommandButtonListener {
         // A finger that rested long enough to read the card did not mean to order anything.
         if (wasHeld) return true;
         if (this.dragged) {
-            if (this.npcList.contains(this.downX, this.downY) && Math.abs(y - this.downY) > this.unit * 0.04f)
-                changeNpcPage(y > this.downY ? 1 : -1);
+            final float swipe = this.horizontal ? this.downX - x : y - this.downY;
+            if (this.npcList.contains(this.downX, this.downY) && Math.abs(swipe) > this.unit * .04f)
+                changeNpcPage(swipe > 0 ? 1 : -1);
             else if (this.grid.contains(this.downX, this.downY) && Math.abs(x - this.downX) > this.unit * 0.06f)
                 changePage(x < this.downX ? 1 : -1);
             return true;
@@ -725,8 +765,8 @@ final class MeleeUIRpgShop implements CommandButtonListener {
         default:
             if ((this.pressed >= 100) && (this.pressedNpc != null) && this.nearby.contains(this.pressedNpc))
                 selectNpc(this.pressedNpc);
-            else if ((this.pressed >= 0) && (this.pressed < PAGE_SIZE) && (this.npc == this.pressedNpc)) {
-                final int index = this.page * PAGE_SIZE + this.pressed;
+            else if ((this.pressed >= 0) && (this.pressed < this.pageSize) && (this.npc == this.pressedNpc)) {
+                final int index = this.page * this.pageSize + this.pressed;
                 if ((index < this.entries.size()) && this.entries.get(index).key.equals(this.pressedKey)) {
                     this.selectedIndex = index;
                     // One tap on a product is the whole purchase: no separate button to press afterwards.
@@ -750,8 +790,8 @@ final class MeleeUIRpgShop implements CommandButtonListener {
     }
 
     private void changePage(final int delta) {
-        this.page = Math.max(0, Math.min(lastPage(this.entries.size(), PAGE_SIZE), this.page + delta));
-        this.selectedIndex = this.page * PAGE_SIZE;
+        this.page = Math.max(0, Math.min(lastPage(this.entries.size(), this.pageSize), this.page + delta));
+        this.selectedIndex = this.page * this.pageSize;
         clearHold();
     }
 
@@ -764,44 +804,51 @@ final class MeleeUIRpgShop implements CommandButtonListener {
         if (!this.open) return;
         final float s = this.unit, pad = s * 0.012f, titleY = this.close.cy();
         panel(batch, this.panel, false, false);
-        label(batch, this.menus.isEmpty() ? "附近交互" : "返回", this.panel.x + s * 0.08f, titleY,
-                s * 0.020f, s * 0.15f, 1f, 0.91f, 0.65f);
-        label(batch, "金 " + this.ui.localPlayer.getGold() + "  木 " + this.ui.localPlayer.getLumber(),
-                this.close.x - s * 0.20f, titleY, s * 0.018f, s * 0.38f, 1f, 0.86f, 0.48f);
-        // The action button is gone, so the header states how the rows respond instead.
-        label(batch, this.selling ? "点选物品 · 按出售成交" : "点按购买 · 长按看介绍", this.panel.x + this.panel.w * 0.33f, titleY, s * 0.014f,
-                s * 0.24f, 0.62f, 0.72f, 0.80f);
-        this.hud.drawRectText(batch, this.close, "×", s * 0.029f, pad, 0.80f, 0.88f, 0.94f, this.alpha);
-        label(batch, "附近 " + nearbyCount(), this.npcList.cx(), this.npcList.y + this.npcList.h - s * 0.025f,
-                s * 0.016f, this.npcList.w - 2 * pad, 0.65f, 0.76f, 0.83f);
+        final float left = this.panel.x + pad;
+        final float titleStart = left + s * (this.menus.isEmpty() ? .072f : .12f);
+        if (this.menus.isEmpty()) this.hud.emblem(batch, "NPC".equals(kind(this.npc)) ? 2 : 1,
+                left + .033f * s, titleY, s * .056f, this.alpha);
+        else nav(batch, this.back, "返回", true);
+        final float end = this.close.x - s * .36f;
+        label(batch, compact(plain(this.npc.getName()), 12), (titleStart + end) / 2, titleY,
+                s * .025f, end - titleStart, 1, .9f, .65f);
+        label(batch, "金 " + this.ui.localPlayer.getGold() + "    木 " + this.ui.localPlayer.getLumber(),
+                this.close.x - s * .18f, titleY, s * .021f, s * .34f, 1, .84f, .46f);
+        this.hud.drawRectText(batch, this.close, "×", s * .034f, pad, .96f, .87f, .7f, this.alpha);
+        this.hud.drawRect(batch, left, this.close.y, this.panel.w - 2 * pad, Math.max(1, s * .0015f),
+                .82f, .67f, .36f, .75f * this.alpha);
+        if (!this.horizontal) label(batch, "附近  ·  " + nearbyCount(), this.npcList.cx(),
+                this.npcList.y + this.npcList.h - s * .025f, s * .017f, this.npcList.w - 2 * pad, .65f, .79f, .83f);
         for (int i = 0; i < NPC_PAGE_SIZE; i++) {
             final int index = this.npcPage * NPC_PAGE_SIZE + i;
             if (index >= this.nearby.size()) break;
             final CUnit c = this.nearby.get(index);
             final Rect r = this.npcRects[i];
             panel(batch, r, c == this.npc, true);
-            label(batch, plain(c.getName()), r.cx(), r.y + r.h * 0.65f, s * 0.018f, r.w - pad,
-                    0.83f, 0.96f, 1f);
-            label(batch, !inRange(c) ? "距离过远" : c.getFirstAbilityOfType(CAbilitySellItems.class) != null
-                    ? "商店" : c.getFirstAbilityOfType(CAbilitySellUnits.class) != null ? "招募"
-                    : c.getFirstAbilityOfType(CAbilityShopPurhaseItem.class) != null ? "收购" : "NPC",
-                    r.cx(), r.y + r.h * 0.26f, s * 0.014f, r.w - pad, 0.60f, 0.73f, 0.81f);
+            final String type = kind(c);
+            final float size = this.horizontal ? 0 : s * .051f;
+            if (size > 0) this.hud.emblem(batch, "NPC".equals(type) ? 2 : 1, r.x + pad + size / 2, r.cy(), size, this.alpha);
+            final boolean near = inRange(c);
+            label(batch, compact(plain(c.getName()), this.horizontal ? 7 : 5), r.cx() + size / 2, r.y + r.h * .68f,
+                    s * .0185f, r.w - size - pad * 1.5f, .92f, .98f, 1);
+            label(batch, near ? type : "距离过远", r.cx() + size / 2, r.y + r.h * .292f, s * .015f,
+                    r.w - size - pad * 1.5f, near ? .62f : 1, near ? .83f : .65f, near ? .84f : .56f);
         }
         if (this.nearby.size() > NPC_PAGE_SIZE) {
-            nav(batch, this.npcPrevious, "上页", this.npcPage > 0);
-            nav(batch, this.npcNext, "下页", this.npcPage < lastPage(this.nearby.size(), NPC_PAGE_SIZE));
+            nav(batch, this.npcPrevious, this.horizontal ? "‹" : "上页", this.npcPage > 0);
+            nav(batch, this.npcNext, this.horizontal ? "›" : "下页", this.npcPage < lastPage(this.nearby.size(), NPC_PAGE_SIZE));
         }
         nav(batch, this.buyTab, "购买", !this.selling);
         nav(batch, this.sellTab, "出售", this.selling);
-        label(batch, plain(this.npc.getName()), (this.sellTab.x + this.sellTab.w + this.previous.x) * 0.5f,
+        label(batch, this.selling ? "点选物品 · 确认出售" : "点按购买 · 长按看介绍", (this.sellTab.x + this.sellTab.w + this.previous.x) * 0.5f,
                 this.next.cy(), s * 0.018f, Math.max(1, this.previous.x - this.sellTab.x - this.sellTab.w - pad), 0.84f, 0.91f, 0.96f);
-        if (this.entries.size() > PAGE_SIZE) {
+        if (this.entries.size() > this.pageSize) {
             nav(batch, this.previous, "‹", this.page > 0);
-            nav(batch, this.next, (this.page + 1) + "/" + (lastPage(this.entries.size(), PAGE_SIZE) + 1) + " ›",
-                    this.page < lastPage(this.entries.size(), PAGE_SIZE));
+            nav(batch, this.next, (this.page + 1) + "/" + (lastPage(this.entries.size(), this.pageSize) + 1) + " ›",
+                    this.page < lastPage(this.entries.size(), this.pageSize));
         }
-        for (int i = 0; i < PAGE_SIZE; i++) {
-            final int index = this.page * PAGE_SIZE + i;
+        for (int i = 0; i < this.pageSize; i++) {
+            final int index = this.page * this.pageSize + i;
             if (index >= this.entries.size()) break;
             final Entry e = this.entries.get(index);
             final Rect r = this.itemRects[i];
@@ -810,29 +857,30 @@ final class MeleeUIRpgShop implements CommandButtonListener {
                     && (this.ui.localPlayer.getLumber() >= e.lumber);
             final boolean sellable = !this.selling || pawnError(e) == null;
             panel(batch, r, index == this.selectedIndex, false);
-            // Icon tile on top, name and price under it: four columns leave no room for a side-by-side row.
-            final float iconSize = Math.min(r.h * 0.62f, r.w * 0.64f);
+            final float iconSize = Math.min(r.h * .70f, r.w * .35f);
+            final float iconX = r.x + pad * .72f, iconY = r.cy() - iconSize / 2;
+            final float textX = iconX + iconSize + pad * .55f, textW = r.x + r.w - textX - pad * .55f;
+            this.hud.drawRect(batch, iconX - 1, iconY - 1, iconSize + 2, iconSize + 2, .77f, .62f, .37f, .7f * this.alpha);
+            this.hud.drawRect(batch, iconX, iconY, iconSize, iconSize, .04f, .09f, .13f, this.alpha);
             if (e.icon != null) {
-                batch.setColor(1f, 1f, 1f, (soldOut || !sellable ? 0.30f : 1f) * this.alpha);
-                batch.draw(e.icon, r.cx() - iconSize * 0.5f, r.y + r.h * 0.34f, iconSize, iconSize);
-                batch.setColor(1f, 1f, 1f, 1f);
+                batch.setColor(1, 1, 1, (soldOut || !sellable ? .32f : 1) * this.alpha);
+                batch.draw(e.icon, iconX, iconY, iconSize, iconSize);
+                batch.setColor(1, 1, 1, 1);
             }
-            label(batch, e.title, r.cx(), r.y + r.h * 0.235f, s * 0.0155f, r.w - pad,
-                    soldOut ? 0.62f : 0.96f, soldOut ? 0.66f : 0.93f, soldOut ? 0.71f : 0.79f);
-            final String price = this.selling ? !sellable ? "不可出售" : "回收 " + e.gold + " 金" + (e.lumber != 0 ? " " + e.lumber + " 木" : "")
-                    : e.menu ? "进入" : soldOut ? "售罄" : e.gold > 0 ? e.gold + " 金"
-                    : e.lumber > 0 ? e.lumber + " 木" : e.order == 0 ? "查看" : "免费";
+            else this.hud.emblem(batch, e.menu ? 1 : 2, iconX + iconSize / 2, r.cy(), iconSize * .88f, this.alpha);
+            label(batch, compact(e.title, this.horizontal ? 7 : 5), textX + textW / 2, r.y + r.h * .685f,
+                    s * (this.horizontal ? .020f : .0175f), textW, soldOut ? .64f : 1, soldOut ? .69f : .94f, soldOut ? .72f : .81f);
+            final String cost = (e.gold > 0 ? e.gold + "金" : "") + (e.lumber > 0 ? " " + e.lumber + "木" : "");
+            final String price = this.selling ? !sellable ? "不可出售" : cost.isEmpty() ? "0金" : cost
+                    : e.menu ? "进入 ›" : soldOut ? "售罄" : !affordable ? (this.ui.localPlayer.getGold() < e.gold ? e.gold + " 缺金" : e.lumber + " 缺木")
+                    : !cost.isEmpty() ? cost : e.order == 0 ? "查看" : "免费";
             final boolean lit = this.selling ? sellable : !soldOut && (e.menu || affordable);
-            label(batch, price, r.cx(), r.y + r.h * 0.085f, s * 0.0135f, r.w - pad,
-                    lit ? 0.94f : 0.56f, lit ? 0.76f : 0.61f, lit ? 0.36f : 0.70f);
-            // A submenu points on to more goods; a stack size is worth a badge of its own.
-            if (e.menu) {
-                label(batch, "›", r.x + r.w - (pad * 0.8f), r.y + r.h - (s * 0.014f), s * 0.020f, s * 0.020f,
-                        0.90f, 0.78f, 0.45f);
-            }
-            else if (e.stock > 1) {
-                label(batch, "×" + e.stock, r.x + r.w - (pad * 2.2f), r.y + r.h - (s * 0.014f),
-                        s * 0.0125f, s * 0.045f, 0.80f, 0.87f, 0.64f);
+            label(batch, price, textX + textW / 2, r.y + r.h * .315f, s * (this.horizontal ? .018f : .0155f),
+                    textW, 1, lit ? .82f : .56f, lit ? .42f : .49f);
+            if (e.stock > 1 && !e.menu) {
+                this.hud.drawRect(batch, iconX, iconY, iconSize, iconSize * .37f, .01f, .05f, .07f, .85f * this.alpha);
+                label(batch, "×" + e.stock, iconX + iconSize / 2, iconY + iconSize * .185f,
+                        s * .013f, iconSize, .99f, .91f, .68f);
             }
         }
         // No action button and no description block: one tap orders, a resting finger explains.
@@ -845,7 +893,7 @@ final class MeleeUIRpgShop implements CommandButtonListener {
             label(batch, this.seller == null ? "请选择携带物品的单位" : "出售：" + plain(this.seller.getName()) + " · 按整件出售",
                     this.status.x + textW * 0.5f, this.status.y + this.status.h * 0.26f,
                     s * 0.014f, textW, 0.65f, 0.76f, 0.83f);
-            nav(batch, this.pawnButton, "出售", e != null && e.key.equals(this.armedKey) && pawnError(e) == null);
+            nav(batch, this.pawnButton, "确认出售", e != null && e.key.equals(this.armedKey) && pawnError(e) == null);
             return;
         }
         final CUnit recipient = COrderRpgShop.recipient(game(), this.npc, this.ui.localPlayer.getId(), ability(e), this.buyer);
@@ -868,15 +916,27 @@ final class MeleeUIRpgShop implements CommandButtonListener {
                 0.65f, 0.76f, 0.83f);
     }
 
+    static String compact(final String text, final int max) {
+        final String line = text.replace((char)10, ' ').replace((char)13, ' ');
+        return line.codePointCount(0, line.length()) <= max ? line : line.substring(0, line.offsetByCodePoints(0, max - 1)) + "…";
+    }
+
     private void panel(final SpriteBatch batch, final Rect r, final boolean selected, final boolean teal) {
-        this.hud.drawPanel(batch, r, selected ? (teal ? 0.07f : 0.20f) : 0.045f,
-                selected ? (teal ? 0.23f : 0.15f) : 0.08f, selected ? (teal ? 0.28f : 0.075f) : 0.13f,
-                0.97f * this.alpha, teal && selected ? 0.29f : 0.80f, teal && selected ? 0.83f : 0.65f,
-                teal && selected ? 0.86f : 0.33f, (selected || (r == this.panel) ? 0.95f : 0.42f) * this.alpha);
+        if (r == this.panel) {
+            this.hud.drawPanel(batch, r, .04f, .105f, .15f, .99f * this.alpha, .89f, .72f, .42f, this.alpha);
+            return;
+        }
+        final boolean gold = selected && (r == this.buyTab || r == this.sellTab || r == this.pawnButton);
+        this.hud.drawPanel(batch, r, gold ? .25f : .075f, selected ? (gold ? .21f : .29f) : .17f,
+                selected ? (gold ? .13f : .30f) : .225f, .97f * this.alpha, gold ? .98f : .32f,
+                selected ? (gold ? .77f : .95f) : .45f, gold ? .38f : selected ? .84f : .52f,
+                (selected ? 1 : .55f) * this.alpha);
+        if (teal && selected) this.hud.drawRect(batch, r.x + r.w * .07f, r.y, r.w * .86f,
+                Math.max(1, this.unit * .0025f), gold ? 1 : .44f, gold ? .82f : .98f, gold ? .44f : .87f, this.alpha);
     }
 
     private void nav(final SpriteBatch batch, final Rect r, final String title, final boolean enabled) {
-        panel(batch, r, false, true);
+        panel(batch, r, enabled && (r == this.buyTab || r == this.sellTab || r == this.pawnButton), true);
         this.hud.drawRectText(batch, r, title, this.unit * 0.016f, this.unit * 0.003f,
                 0.77f, 0.87f, 0.94f, (enabled ? 1f : 0.4f) * this.alpha);
     }

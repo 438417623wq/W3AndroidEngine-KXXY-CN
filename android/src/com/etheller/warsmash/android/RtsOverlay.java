@@ -121,6 +121,7 @@ final class RtsOverlay extends FrameLayout {
 	private final float density;
 
 	private final BallView ball;
+	private final KxFeatures features;
 	private final FrameLayout panelHolder;
 	private RpgLayoutEditorView rpgLayoutEditor;
 	private final LinearLayout panelCard;
@@ -175,6 +176,7 @@ final class RtsOverlay extends FrameLayout {
 			final Listener listener) {
 		super(context);
 		this.router = router;
+		this.features = new KxFeatures(context);
 		this.settings = settings;
 		this.haptics = new RtsHaptics(context);
 		this.listener = listener;
@@ -183,7 +185,7 @@ final class RtsOverlay extends FrameLayout {
 		setClipToPadding(false);
 		this.ballX = settings.ballX(0.93f);
 		this.ballY = settings.ballY(0.40f);
-		this.collapsed = settings.collapsed();
+		this.collapsed = features.enabled(KxFeatures.Item.TUCK) && settings.collapsed();
 		this.ballTuck = this.collapsed ? 1f : 0f;
 		// The gesture runs on the render thread; the shake must be asked for on the view's own thread.
 		state.setFeedback(() -> post(this::haptic));
@@ -197,6 +199,7 @@ final class RtsOverlay extends FrameLayout {
 		addView(this.keyLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
 		this.ball = new BallView(context);
+		this.ball.setVisibility(features.enabled(KxFeatures.Item.BALL) ? VISIBLE : GONE);
 		this.ball.setOnTouchListener((view, event) -> {
 			handleBallTouch(event);
 			return true;
@@ -392,7 +395,7 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	private void haptic() {
-		this.haptics.tap(this.state.hapticLevel());
+		if (features.enabled(KxFeatures.Item.HAPTIC)) this.haptics.tap(this.state.hapticLevel());
 	}
 
 	@Override
@@ -581,7 +584,7 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	private void updateKeyLayerVisibility() {
-		final boolean visible = supportsEnhancedOverlay() && this.state.keyLayerVisible(this.scheme);
+		final boolean visible = features.enabled(KxFeatures.Item.KEYS) && supportsEnhancedOverlay() && this.state.keyLayerVisible(this.scheme);
 		this.keyLayer.setVisibility(visible || this.editing ? VISIBLE : GONE);
 	}
 
@@ -593,6 +596,8 @@ final class RtsOverlay extends FrameLayout {
 			return;
 		}
 		for (final RtsKeyBinding binding : activeLayout().keys()) {
+			if (!this.editing && this.scheme == ControlScheme.RTS && RtsKeyBinding.isGroupAction(binding.action)
+					&& !features.enabled(KxFeatures.Item.GROUP_KEYS)) continue;
 			final RtsKeyView view = new RtsKeyView(getContext(), binding);
 			view.setOverlay(this);
 			view.setEditing(this.editing);
@@ -750,22 +755,22 @@ final class RtsOverlay extends FrameLayout {
 		case LONG_PRESS:
 			// The key goes out only once the ring closes, so a finger passing over the button sends nothing.
 			view.armLongPress(binding.holdMs, this.router.bindToCurrentMode(() -> tap(binding)));
-			this.haptics.tap(this.state.hapticLevel());
+			if (features.enabled(KxFeatures.Item.HAPTIC)) this.haptics.tap(this.state.hapticLevel());
 			break;
 		case LATCH:
 			// A locking button acts on the press alone: lifting the finger must not let the key go.
 			final boolean locked = !this.latchedKeys.contains(binding);
 			toggleLatch(binding);
 			if (locked) {
-				this.haptics.latchOn(this.state.hapticLevel());
+				if (features.enabled(KxFeatures.Item.HAPTIC)) this.haptics.latchOn(this.state.hapticLevel());
 			}
 			else {
-				this.haptics.latchOff(this.state.hapticLevel());
+				if (features.enabled(KxFeatures.Item.HAPTIC)) this.haptics.latchOff(this.state.hapticLevel());
 			}
 			break;
 		default:
 			tap(binding);
-			this.haptics.tap(this.state.hapticLevel());
+			if (features.enabled(KxFeatures.Item.HAPTIC)) this.haptics.tap(this.state.hapticLevel());
 			break;
 		}
 	}
@@ -1253,6 +1258,10 @@ final class RtsOverlay extends FrameLayout {
 	private static final int MAX_SIZE_DP = 101;
 
 	private void enterEditMode() {
+		if (!features.enabled(KxFeatures.Item.EDITOR) || !features.enabled(KxFeatures.Item.KEYS)) {
+			hint("请先在开心小元中开启虚拟按键层和按键编辑器");
+			return;
+		}
 		this.editing = true;
 		this.selectedKey = null;
 		closePanel();
@@ -1277,7 +1286,7 @@ final class RtsOverlay extends FrameLayout {
 		this.editing = false;
 		this.toolbar.setVisibility(GONE);
 		this.grid.setVisibility(GONE);
-		this.ball.setVisibility(VISIBLE);
+		this.ball.setVisibility(features.enabled(KxFeatures.Item.BALL) ? VISIBLE : GONE);
 		syncBallRing();
 		this.editor.unbind();
 		for (final RtsKeyView view : this.keyViews) {
@@ -1288,6 +1297,7 @@ final class RtsOverlay extends FrameLayout {
 			this.selectedKey = null;
 		}
 		saveLayout();
+		if (this.scheme == ControlScheme.RTS && !features.enabled(KxFeatures.Item.GROUP_KEYS)) syncKeys();
 		updateKeyLayerVisibility();
 		positionBall();
 	}
@@ -1448,6 +1458,7 @@ final class RtsOverlay extends FrameLayout {
 	private void handleBallTouch(final MotionEvent event) {
 		switch (event.getActionMasked()) {
 		case MotionEvent.ACTION_DOWN:
+			haptic();
 			this.ballDownRawX = event.getRawX();
 			this.ballDownRawY = event.getRawY();
 			this.ballStartX = this.ballX;
@@ -1528,6 +1539,10 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	private void snapBall() {
+		if (!features.enabled(KxFeatures.Item.TUCK)) {
+			this.settings.setBall(this.ballX, this.ballY);
+			return;
+		}
 		final float target = this.ballX < 0.5f ? 0.06f : 0.94f;
 		final ValueAnimator animator = ValueAnimator.ofFloat(this.ballX, target);
 		animator.setDuration(160);
@@ -1542,7 +1557,7 @@ final class RtsOverlay extends FrameLayout {
 
 	private void scheduleCollapse() {
 		removeCallbacks(this.collapseRunnable);
-		if (!this.panelOpen && !this.editing) {
+		if (features.enabled(KxFeatures.Item.TUCK) && !this.panelOpen && !this.editing) {
 			postDelayed(this.collapseRunnable, COLLAPSE_DELAY_MS);
 		}
 	}
@@ -1686,7 +1701,7 @@ final class RtsOverlay extends FrameLayout {
 		final float size = px(BALL_DP + (BALL_MARGIN_DP * 2));
 		final float ballLeft = ballCenterX() - (size / 2f);
 		final float ballTop = (this.ballY * screenHeight()) - (size / 2f);
-		if ((x >= (ballLeft - px(6))) && (x <= (ballLeft + size + px(6))) && (y >= (ballTop - px(6)))
+		if (this.ball.getVisibility() == VISIBLE && (x >= (ballLeft - px(6))) && (x <= (ballLeft + size + px(6))) && (y >= (ballTop - px(6)))
 				&& (y <= (ballTop + size + px(6)))) {
 			return true;
 		}
@@ -1956,22 +1971,22 @@ final class RtsOverlay extends FrameLayout {
 		else if (this.rpgPanelTab == 1) {
 			if (this.scheme.isRpgLike()) {
 				addGroup(group("镜头与轮盘调节（滑块合并）", "settings", false,
-						compactSliderRow("视野缩放", RtsOverlayState.MIN_VIEW_ZOOM, RtsOverlayState.MAX_VIEW_ZOOM,
+						!features.enabled(KxFeatures.Item.ZOOM) ? null : compactSliderRow("视野缩放", RtsOverlayState.MIN_VIEW_ZOOM, RtsOverlayState.MAX_VIEW_ZOOM,
 								this.state.viewZoom(), 1f, "%.2f×", value -> {
 									this.state.setViewZoom(value);
 									scheduleSave();
 								}),
-						compactSliderRow("滑屏速度", RtsOverlayState.MIN_PAN_SPEED, RtsOverlayState.MAX_PAN_SPEED,
+						!features.enabled(KxFeatures.Item.PAN) ? null : compactSliderRow("滑屏速度", RtsOverlayState.MIN_PAN_SPEED, RtsOverlayState.MAX_PAN_SPEED,
 								this.state.panSpeed(), 1f, "%.2f×", value -> {
 									this.state.setPanSpeed(value);
 									scheduleSave();
 								}),
-						compactSliderRow("轮盘底座大小", RtsOverlayState.MIN_RPG_JOYSTICK_SCALE, RtsOverlayState.MAX_RPG_JOYSTICK_SCALE,
+						!features.enabled(KxFeatures.Item.STICK) ? null : compactSliderRow("轮盘底座大小", RtsOverlayState.MIN_RPG_JOYSTICK_SCALE, RtsOverlayState.MAX_RPG_JOYSTICK_SCALE,
 								this.state.rpgJoystickScale(), RtsOverlayState.DEFAULT_RPG_JOYSTICK_SCALE, "%.2f", value -> {
 									this.state.setRpgJoystickScale(value);
 									scheduleSave();
 								}),
-						compactSliderRow("轮盘死区", RtsOverlayState.MIN_RPG_JOYSTICK_DEADZONE, RtsOverlayState.MAX_RPG_JOYSTICK_DEADZONE,
+						!features.enabled(KxFeatures.Item.DEADZONE) ? null : compactSliderRow("轮盘死区", RtsOverlayState.MIN_RPG_JOYSTICK_DEADZONE, RtsOverlayState.MAX_RPG_JOYSTICK_DEADZONE,
 								this.state.rpgJoystickDeadzone(), RtsOverlayState.DEFAULT_RPG_JOYSTICK_DEADZONE, "%.2f",
 								value -> {
 									this.state.setRpgJoystickDeadzone(value);
@@ -1995,12 +2010,12 @@ final class RtsOverlay extends FrameLayout {
 			}
 			else {
 				addGroup(group("视野与滑屏调节（全模式通用）", "settings", false,
-						compactSliderRow("视野缩放", RtsOverlayState.MIN_VIEW_ZOOM, RtsOverlayState.MAX_VIEW_ZOOM,
+						!features.enabled(KxFeatures.Item.ZOOM) ? null : compactSliderRow("视野缩放", RtsOverlayState.MIN_VIEW_ZOOM, RtsOverlayState.MAX_VIEW_ZOOM,
 								this.state.viewZoom(), 1f, "%.2f×", value -> {
 									this.state.setViewZoom(value);
 									scheduleSave();
 								}),
-						compactSliderRow("滑屏速度", RtsOverlayState.MIN_PAN_SPEED, RtsOverlayState.MAX_PAN_SPEED,
+						!features.enabled(KxFeatures.Item.PAN) ? null : compactSliderRow("滑屏速度", RtsOverlayState.MIN_PAN_SPEED, RtsOverlayState.MAX_PAN_SPEED,
 								this.state.panSpeed(), 1f, "%.2f×", value -> {
 									this.state.setPanSpeed(value);
 									scheduleSave();
@@ -2095,7 +2110,7 @@ final class RtsOverlay extends FrameLayout {
 			}
 			else {
 				addGroup(group(schemeShortName(this.scheme) + "辅助选项", "keyboard", false,
-						toggleRow("显示辅助按键层", this.state.keyLayerVisible(this.scheme), value -> {
+						!features.enabled(KxFeatures.Item.KEYS) ? null : toggleRow("显示辅助按键层", this.state.keyLayerVisible(this.scheme), value -> {
 							this.state.setKeyLayerVisible(this.scheme, value);
 							updateKeyLayerVisibility();
 							scheduleSave();
@@ -2116,15 +2131,15 @@ final class RtsOverlay extends FrameLayout {
 			if (supportsEnhancedOverlay()) {
 				final ControlScheme current = this.scheme;
 				addGroup(group("血条板块（" + schemeShortName(current) + " 独立）", "image", false,
-						toggleRow("全部单位血条", this.state.healthBars(current), value -> {
+						!features.enabled(KxFeatures.Item.BARS) ? null : toggleRow("全部单位血条", this.state.healthBars(current), value -> {
 							this.state.setHealthBars(current, value);
 							scheduleSave();
 						}),
-						toggleRow("伤害飘字", this.state.damageFloatText(current), value -> {
+						!features.enabled(KxFeatures.Item.DAMAGE) ? null : toggleRow("伤害飘字", this.state.damageFloatText(current), value -> {
 							this.state.setDamageFloatText(current, value);
 							scheduleSave();
 						}),
-						primaryButton("血条颜色设置 · 实时预览", v -> showRpgHealthBarColors())), false);
+						!features.enabled(KxFeatures.Item.BARS) ? null : primaryButton("血条颜色设置 · 实时预览", v -> showRpgHealthBarColors())), false);
 			}
 			addGroup(group("画面与震动（全模式通用）", "image", false,
 					choicesRow("画面比例", RtsOverlayState.ASPECT_NAMES,
@@ -2132,7 +2147,7 @@ final class RtsOverlay extends FrameLayout {
 								this.state.setAspect(choice);
 								scheduleSave();
 							}),
-					choicesRow("悬浮球震动", new String[] { "关", "轻", "中", "强" },
+					!features.enabled(KxFeatures.Item.HAPTIC) ? null : choicesRow("悬浮球震动", new String[] { "关", "轻", "中", "强" },
 							this.state.hapticLevel(), choice -> {
 								this.state.setHapticLevel(choice);
 								this.haptics.tap(choice);
@@ -2148,14 +2163,14 @@ final class RtsOverlay extends FrameLayout {
 		addGroup(group(schemeShortName(current) + " 自定义按键层（独立）", "keyboard", false,
 				includeMouseRow ? mouseRow() : null,
 				this.lockBox,
-				toggleRow("显示按键层", this.state.keyLayerVisible(current), value -> {
+				!features.enabled(KxFeatures.Item.KEYS) ? null : toggleRow("显示按键层", this.state.keyLayerVisible(current), value -> {
 					this.state.setKeyLayerVisible(current, value);
 					updateKeyLayerVisibility();
 					scheduleSave();
 				}),
 				layoutRow(),
 				primaryButton("✎ 编辑按键布局", v -> enterEditMode())), false);
-		addGroup(group("方案导入导出（" + schemeShortName(current) + " 独立）", "up", true, exportRow(),
+		if (features.enabled(KxFeatures.Item.TRANSFER)) addGroup(group("方案导入导出（" + schemeShortName(current) + " 独立）", "up", true, exportRow(),
 				note("导出的文件在 Download/Warsmash/rts，也会复制到剪贴板")), false);
 	}
 
@@ -2210,7 +2225,11 @@ final class RtsOverlay extends FrameLayout {
 				sub.setEllipsize(TextUtils.TruncateAt.END);
 				card.addView(title);
 				card.addView(sub);
-				card.setOnClickListener(v -> chooseScheme(sc));
+				if (features.permits(sc)) card.setOnClickListener(v -> chooseScheme(sc));
+				else {
+					card.setAlpha(.48f);
+					sub.setText("开心小元中已关闭");
+				}
 				final LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
 				if (col > 0) {
 					clp.leftMargin = px(5);
@@ -2311,6 +2330,10 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	private void enterRpgLayoutEditor() {
+		if (!features.enabled(this.scheme == ControlScheme.CUSTOM ? KxFeatures.Item.LOL_EDITOR : KxFeatures.Item.EDITOR)) {
+			hint("请先在开心小元中开启布局编辑器");
+			return;
+		}
 		if (this.rpgLayoutEditor != null) {
 			return;
 		}
@@ -2339,13 +2362,13 @@ final class RtsOverlay extends FrameLayout {
 		if (this.rpgLayoutEditor != null) {
 			removeView(this.rpgLayoutEditor);
 			this.rpgLayoutEditor = null;
-			this.ball.setVisibility(VISIBLE);
+			this.ball.setVisibility(features.enabled(KxFeatures.Item.BALL) ? VISIBLE : GONE);
 			scheduleCollapse();
 		}
 	}
 
 	private void chooseScheme(final ControlScheme target) {
-		if (target == this.scheme) {
+		if (!features.permits(target) || target == this.scheme) {
 			return;
 		}
 		releaseAll();
@@ -2363,9 +2386,9 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	private void resetTuning() {
-		this.state.setPanSpeed(1f);
+		if (features.enabled(KxFeatures.Item.PAN)) this.state.setPanSpeed(1f);
 		this.state.setBoxHoldMs(260);
-		this.state.setViewZoom(1f);
+		if (features.enabled(KxFeatures.Item.ZOOM)) this.state.setViewZoom(1f);
 		scheduleSave();
 		buildPanel();
 		openPanelLayout();

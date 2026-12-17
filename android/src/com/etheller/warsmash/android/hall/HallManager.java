@@ -234,6 +234,7 @@ public final class HallManager implements HallTunnelLink.Listener {
 	}
 
 	private synchronized void begin(final HallInvite invite, final String networkSecret) {
+		if (!com.etheller.warsmash.android.KxFeatures.hall(this.context)) return;
 		if (this.starting) {
 			return;
 		}
@@ -331,6 +332,7 @@ public final class HallManager implements HallTunnelLink.Listener {
 
 	/** Brings back the hall of the last run, if there was one. */
 	public synchronized void restore() {
+		if (!com.etheller.warsmash.android.KxFeatures.hall(this.context)) return;
 		if (this.starting) {
 			return;
 		}

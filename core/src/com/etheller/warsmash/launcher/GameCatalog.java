@@ -826,7 +826,6 @@ public class GameCatalog {
 					listing = MapListCache.scan(source, MapListCache.readReusable(this.mapList, header));
 					MapListCache.write(this.mapList, header, listing, source);
 				}
-				listing = MapListCache.visible(listing, MapListCache.removed(this.ini));
 				this.mapsHeader = header;
 				this.maps = listing.maps;
 				this.skipped = listing.skipped;
@@ -1059,6 +1058,13 @@ public class GameCatalog {
 			final Consumer<List<LibraryRemoval>> done) {
 		run(() -> LibraryRemoval.preview(this.ini, campaigns ? null : data(), paths, campaigns), done,
 				() -> done.accept(null));
+	}
+
+	/** Read the selected files on the catalog thread so archive streams stay valid for the whole copy. */
+	public void exportFiles(final List<String> paths, final boolean campaigns, final LibraryExport.Destination destination,
+			final Consumer<List<String>> done) {
+		run(() -> LibraryExport.copy(CustomContent.folder(this.ini), campaigns ? null : data(), paths, campaigns,
+				destination), done, () -> done.accept(null));
 	}
 
 	/** The maps of the player's own folders left out of the list by the last answer of maps(), with the reason. */
