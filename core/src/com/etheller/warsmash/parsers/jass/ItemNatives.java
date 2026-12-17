@@ -497,7 +497,7 @@ final class ItemNatives extends CommonNatives {
 					final CItem whichItem = inGame(arguments.get(0).visit(ObjectJassValueVisitor.getInstance()));
 					final int charges = arguments.get(1).visit(IntegerJassValueVisitor.getInstance());
 					if (whichItem != null) {
-						whichItem.setCharges(charges);
+						whichItem.setCharges(Math.max(0, charges));
 					}
 					return null;
 				});

@@ -10,16 +10,20 @@ import com.etheller.warsmash.util.WarsmashConstants;
 import com.etheller.warsmash.viewer5.Camera;
 import com.etheller.warsmash.viewer5.ModelViewer;
 import com.etheller.warsmash.viewer5.Scene;
+import com.etheller.warsmash.viewer5.ShadowReceiver;
 import com.etheller.warsmash.viewer5.Texture;
 import com.etheller.warsmash.viewer5.gl.DataTexture;
 import com.etheller.warsmash.viewer5.gl.DrawState;
 import com.etheller.warsmash.viewer5.gl.WebGL;
 import com.etheller.warsmash.viewer5.handlers.w3x.DynamicShadowManager;
+import com.etheller.warsmash.viewer5.handlers.w3x.HdEnvironmentMaps;
 import com.etheller.warsmash.viewer5.handlers.w3x.W3xSceneLightManager;
 
 public class BatchGroup extends GenericGroup {
 	private static final int GROUND_SHADOW_MAP_UNIT = 12;
 	private static final int GROUND_FOG_OF_WAR_MAP_UNIT = 13;
+	/** Below the limit of 16 texture units a phone guarantees, and not one the model shaders read otherwise. */
+	private static final int RECEIVER_MAP_UNIT = 11;
 	// Environment-map lighting of HD materials: overall strength, and the share kept at night when the DNC sun
 	// colour is black (the Reforged DNC lights carry no ambient). Tunable without a rebuild for screenshot matching.
 	private static final float HD_IBL_STRENGTH = Float.parseFloat(System.getProperty("warsmash.hdIblStrength", "1.0"));
@@ -110,8 +114,9 @@ public class BatchGroup extends GenericGroup {
 		final WebGL webGL = viewer.webGL;
 		final SkinningType skinningType = this.skinningType;
 		final boolean hd = this.hd;
-		final ShaderProgram shader;
+		ShaderProgram shader;
 		final W3xSceneLightManager lightManager = (W3xSceneLightManager) scene.getLightManager();
+		com.badlogic.gdx.graphics.Texture environmentMapOverride = null;
 
 		if (hd) {
 			shader = instance.groundShading != null ? handler.shaders.groundHd : handler.shaders.hd;
@@ -136,10 +141,21 @@ public class BatchGroup extends GenericGroup {
 			}
 		}
 
+		// An HD model drawn as part of the ground takes the shadows as well; a Classic one is lit like the ground.
+		final ShadowReceiver receiver = ((instance.groundShading == null) || hd)
+				&& !DynamicShadowManager.IS_SHADOW_MAPPING ? scene.shadowReceiver : null;
+		if (receiver != null) {
+			shader = handler.receivingShader(webGL, hd, skinningType == SkinningType.ExtendedVertexGroups,
+					instance.groundShading != null);
+		}
+
 		webGL.useShaderProgram(shader);
 		final MdxLocations locations = MdxLocations.of(shader);
 
 		shader.setUniformMatrix(hd ? locations.vp : locations.mvp, mvp);
+		if (receiver != null) {
+			bindReceiver(gl, shader, locations, receiver);
+		}
 
 		final GroundShading groundShading = instance.groundShading;
 		final DataTexture lightsTexture = groundShading != null ? lightManager.getTerrainLightsTexture()
@@ -168,13 +184,15 @@ public class BatchGroup extends GenericGroup {
 			shader.setUniformi(locations.ormMap, 2);
 			shader.setUniformi(locations.emissiveMap, 3);
 			shader.setUniformi(locations.teamColorMap, 4);
-			shader.setUniformi(locations.environmentMap, 5);
-			scene.fogSettings.uploadUniforms(shader, locations.fogColor, locations.fogParams, locations.fogHeight);
+			shader.setUniformi(locations.environmentMap, HdEnvironmentMaps.UNIT);
+			environmentMapOverride = lightManager.getEnvironmentMap();
+			scene.fogSettings.uploadUniforms(shader, locations.fogColor, locations.fogParams, locations.fogHeight,
+					locations.fogOrigin);
 			shader.setUniformf(locations.iblParams, HD_IBL_STRENGTH * lightManager.getHdIblScale(), HD_NIGHT_AMBIENT,
 					lightManager.getHdSpecularScale());
 			shader.setUniform4fv(locations.vertexColor, instance.vertexColor, 0, instance.vertexColor.length);
 			shader.setUniformf(locations.unlit, scene.unlit ? 1f : 0f);
-			if (shader == handler.shaders.groundHd) {
+			if (groundShading != null) {
 				groundShading.bindGroundShading(shader, GROUND_SHADOW_MAP_UNIT, GROUND_FOG_OF_WAR_MAP_UNIT);
 			}
 			else {
@@ -201,6 +219,7 @@ public class BatchGroup extends GenericGroup {
 
 			float lastUnshaded = -1f;
 			float lastUnfogged = -1f;
+			Layer lastGlowLayer = null;
 			for (final int index : getObjectArray()) {
 				final Batch batch = batches.get(index);
 				final Geoset geoset = batch.geoset;
@@ -226,6 +245,18 @@ public class BatchGroup extends GenericGroup {
 					if (unfogged != lastUnfogged) {
 						shader.setUniformf(locations.unfogged, unfogged);
 						lastUnfogged = unfogged;
+					}
+					// The six layers of a material hold the same values; a model that changes them over time is read per draw.
+					if (diffuseLayer.hdAnimated) {
+						bindGlow(shader, locations, instance, diffuseLayer);
+						lastGlowLayer = null;
+					}
+					else if (diffuseLayer != lastGlowLayer) {
+						shader.setUniformf(locations.emissiveParams, diffuseLayer.emissiveGain,
+								diffuseLayer.fresnelOpacity, diffuseLayer.fresnelTeamColor);
+						shader.setUniformf(locations.fresnelColor, diffuseLayer.fresnelColor[0],
+								diffuseLayer.fresnelColor[1], diffuseLayer.fresnelColor[2]);
+						lastGlowLayer = diffuseLayer;
 					}
 
 					final int diffuseId = instance.layerTextures[diffuseLayer.index];
@@ -287,7 +318,8 @@ public class BatchGroup extends GenericGroup {
 						teamColorTexture = textures.get(teamColorId);
 					}
 
-					if (isPending(diffuseTexture) || isPending(normalsTexture) || isPending(ormTexture)) {
+					// Not short-circuited: each of the three that was let go is asked for at once.
+					if (isPending(gl, diffuseTexture) | isPending(gl, normalsTexture) | isPending(gl, ormTexture)) {
 						continue;
 					}
 					webGL.bindTexture(diffuseTexture, 0);
@@ -307,7 +339,13 @@ public class BatchGroup extends GenericGroup {
 					// emissive map emits nothing and a missing environment map reflects nothing.
 					webGL.bindTexture(isFallback(emissiveTexture) ? null : emissiveTexture, 3);
 					webGL.bindTexture(teamColorTexture, 4);
-					webGL.bindTexture(isFallback(environmentMapTexture) ? null : environmentMapTexture, 5);
+					if (environmentMapOverride != null) {
+						gl.glActiveTexture(GL20.GL_TEXTURE0 + HdEnvironmentMaps.UNIT);
+						environmentMapOverride.bind();
+					}
+					else {
+						webGL.bindTexture(isFallback(environmentMapTexture) ? null : environmentMapTexture, 5);
+					}
 
 					if (instance.vertexColor[3] < 1.0f) {
 						diffuseLayer.bindBlended(shader, locations.filterMode);
@@ -356,7 +394,8 @@ public class BatchGroup extends GenericGroup {
 					shader.setUniformf(locations.layerAlpha, layerAlpha);
 					shader.setUniformi(locations.unshaded, layer.unshaded != 0 ? 1 : 0);
 					shader.setUniformi(locations.unfogged, layer.unfogged != 0 ? 1 : 0);
-					scene.fogSettings.uploadUniforms(shader, locations.fogColor, locations.fogParams, locations.fogHeight);
+					scene.fogSettings.uploadUniforms(shader, locations.fogColor, locations.fogParams, locations.fogHeight,
+							locations.fogOrigin);
 
 					shader.setUniform2fv(locations.uvTrans, uvAnim, 0, 2);
 					shader.setUniform2fv(locations.uvRot, uvAnim, 2, 2);
@@ -390,7 +429,7 @@ public class BatchGroup extends GenericGroup {
 						texture = textureLookup;
 					}
 
-					if (isPending(texture)) {
+					if (isPending(gl, texture)) {
 						continue;
 					}
 					PerfStats.count(PerfStats.Count.BATCH_DRAWS, 1);
@@ -410,13 +449,55 @@ public class BatchGroup extends GenericGroup {
 
 	}
 
+	private static void bindReceiver(final GL20 gl, final ShaderProgram shader, final MdxLocations locations,
+			final ShadowReceiver receiver) {
+		gl.glActiveTexture(GL20.GL_TEXTURE0 + RECEIVER_MAP_UNIT);
+		gl.glBindTexture(GL20.GL_TEXTURE_2D, receiver.texture);
+		gl.glActiveTexture(GL20.GL_TEXTURE0);
+		if (locations.receiveStamp != receiver.stamp) {
+			locations.receiveStamp = receiver.stamp;
+			shader.setUniformi(locations.receiveMap, RECEIVER_MAP_UNIT);
+			shader.setUniformMatrix(locations.receiveVP, receiver.worldToMap);
+			shader.setUniformf(locations.receiveParams, receiver.strength, receiver.depthBias, receiver.size,
+					1f / receiver.size);
+			shader.setUniformf(locations.receiveNormalBias, receiver.normalBias);
+		}
+	}
+
 	private static boolean isFallback(final Texture texture) {
 		return (texture != null) && texture.isFallback();
 	}
 
-	/** A texture still waiting for its upload draws as nothing rather than as black. */
-	private static boolean isPending(final Texture texture) {
-		return (texture != null) && texture.isPending();
+	/**
+	 * A texture still waiting for its upload draws as nothing rather than as black. One that was let go is read again
+	 * when it is drawn, and a draw skipped here never reaches the bind that asks for it, so it is asked for here. A
+	 * texture read at once binds itself on the active unit, which here may hold the group's lights or bones; unit 0 is
+	 * bound again before any draw.
+	 */
+	static boolean isPending(final GL20 gl, final Texture texture) {
+		if ((texture == null) || !texture.isPending()) {
+			return false;
+		}
+		gl.glActiveTexture(GL20.GL_TEXTURE0);
+		texture.markDrawn();
+		return texture.isPending();
+	}
+
+	private static void bindGlow(final ShaderProgram shader, final MdxLocations locations,
+			final MdxComplexInstance instance, final Layer layer) {
+		final float[] scalar = new float[1];
+		final float[] color = new float[3];
+		final long[] team = new long[1];
+		final int sequence = instance.sequence;
+		final int frame = instance.frame;
+		final int counter = instance.counter;
+		layer.getEmissiveGain(scalar, sequence, frame, counter);
+		final float gain = scalar[0];
+		layer.getFresnelOpacity(scalar, sequence, frame, counter);
+		layer.getFresnelColor(color, sequence, frame, counter);
+		shader.setUniformf(locations.emissiveParams, gain, scalar[0],
+				layer.getFresnelTeamColor(team, sequence, frame, counter));
+		shader.setUniformf(locations.fresnelColor, color[0], color[1], color[2]);
 	}
 
 	/**

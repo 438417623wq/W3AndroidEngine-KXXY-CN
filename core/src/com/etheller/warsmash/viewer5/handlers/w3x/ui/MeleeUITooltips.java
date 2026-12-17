@@ -388,7 +388,8 @@ final class MeleeUITooltips {
 
 	/** The Hero Arena scheme's locked target gets its mark on the bar it was just given. */
 	private void markArenaLock(final RenderUnit unit, final UIFrame top, final UIFrame bottom, final UIFrame shown) {
-		if ((unit != this.ui.arenaLockedUnit()) || !shown.isVisible() || this.lockMarked) {
+		if ((unit != this.ui.arenaLockedUnit()) || !shown.isVisible() || this.lockMarked
+				|| !this.ui.arenaSettings().on(com.etheller.warsmash.input.touch.ArenaSetting.TARGET_MARKER)) {
 			return;
 		}
 		if (this.lockMarker == null) {

@@ -49,6 +49,10 @@ public class ArithmeticJassValueVisitor implements JassValueVisitor<JassValue> {
 
 	@Override
 	public JassValue accept(final RealJassValue value) {
+		if (this.rightHand == null) {
+			// The original compares a real with null as with 0.0.
+			return this.sign.apply(value, (RealJassValue) RealJassValue.ZERO);
+		}
 		return this.rightHand.visit(ArithmeticLeftHandRealJassValueVisitor.INSTANCE.reset(value, this.sign));
 	}
 

@@ -880,7 +880,28 @@ final class MeleeUIInfoPanel {
 		 * sequence yet, without the camera's animation.
 		 */
 		private void showNewModel() {
+			// shown by showWhenTexturesReady, which may ask for textures and so runs only where the frame is drawn
+			this.modelInstance.hide();
 			update(0);
+		}
+
+		/**
+		 * Render thread, before the frame is drawn: drawn before all its textures are there, a portrait shows only the
+		 * parts that are, which can fill the box with one colour.
+		 */
+		void showWhenTexturesReady() {
+			if (this.modelInstance == null) {
+				return;
+			}
+			final boolean ready = !this.modelInstance.hasPendingTexture();
+			if (ready != this.modelInstance.shown()) {
+				if (ready) {
+					this.modelInstance.show();
+				}
+				else {
+					this.modelInstance.hide();
+				}
+			}
 		}
 	}
 
@@ -1442,6 +1463,10 @@ final class MeleeUIInfoPanel {
 
 	/** The unit portrait's place in the console, in interface coordinates. */
 	Rectangle portraitBounds(final Rectangle out) {
+		final Rectangle arena = this.ui.arenaHudPortraitBounds(out);
+		if (arena != null) {
+			return arena;
+		}
 		final Rectangle moved = this.ui.originFrames.scriptPortraitBounds();
 		return moved != null ? out.set(moved) : defaultPortraitBounds(out);
 	}

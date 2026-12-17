@@ -68,6 +68,10 @@ final class MeleeUIControlGroups {
 	private final List<CUnit> heroBarUnits = new ArrayList<>();
 	// Calibration: the original's default count is not measured; three is the usual hero limit of a player.
 	private int reservedLocalHeroButtons = 3;
+
+	int reservedLocalHeroButtons() {
+		return this.reservedLocalHeroButtons;
+	}
 	private int lastHeroBarPressed = -1;
 	private int idleWorkerCycle;
 	private long idleWorkerPressMillis;
@@ -565,7 +569,7 @@ final class MeleeUIControlGroups {
 		final List<RenderWidget> selection = Arrays.asList(renderUnit);
 		this.ui.input.selectWidgets(selection);
 		this.ui.war3MapViewer.doSelectUnit(selection);
-		this.ui.arenaHeroButtonPressed(hero);
+		this.ui.arenaHeroButtonPressed(hero.getHandleId());
 		if (doublePress) {
 			this.ui.cameraManager.jumpTo(hero.getX(), hero.getY());
 		}

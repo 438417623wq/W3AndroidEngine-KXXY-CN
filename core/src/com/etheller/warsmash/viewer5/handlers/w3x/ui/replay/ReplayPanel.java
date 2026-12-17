@@ -133,7 +133,8 @@ public final class ReplayPanel implements CommandCardCommandListener {
 	private boolean seeking;
 	private int shownSecond = -1;
 	private float autoCameraTime;
-	private final Map<Integer, Float> lastLife = new HashMap<>();
+	// by handle and creation serial: a reused handle is another unit, not a loss of life
+	private final Map<Long, Float> lastLife = new HashMap<>();
 
 	/**
 	 * @param commandCard   the command card's buttons: the panel covers the card, its buttons take the bottom row's
@@ -757,6 +758,10 @@ public final class ReplayPanel implements CommandCardCommandListener {
 		}
 	}
 
+	private static long unitKey(final int handle, final int serial) {
+		return ((long) handle << 32) | (serial & 0xFFFFFFFFL);
+	}
+
 	/**
 	 * Auto Camera: every few seconds the camera pans to where the shown player's units (or anyone's, with all players
 	 * shown) lost the most life since the last look, if that is away from where it looks.
@@ -780,7 +785,7 @@ public final class ReplayPanel implements CommandCardCommandListener {
 			for (int row = 0; row < units.count; row++) {
 				final int flags = units.flags[row];
 				final float life = (flags & UnitFrameState.DEAD) != 0 ? 0 : units.life[row];
-				final Float before = this.lastLife.put(units.handle[row], life);
+				final Float before = this.lastLife.put(unitKey(units.handle[row], units.serial[row]), life);
 				if ((before == null) || (life >= before) || ((flags & UnitFrameState.HIDDEN) != 0)) {
 					continue;
 				}
@@ -796,15 +801,15 @@ public final class ReplayPanel implements CommandCardCommandListener {
 				loss[1] += units.y[row] * damage;
 				loss[2] += damage;
 			}
-			this.lastLife.keySet().removeIf((handle) -> {
-				final int row = units.indexOf(handle);
+			this.lastLife.keySet().removeIf((key) -> {
+				final int row = units.indexOf((int) (key >>> 32), (int) key.longValue());
 				return (row < 0) || ((units.flags[row] & UnitFrameState.DEAD) != 0);
 			});
 		}
 		else {
 			for (final CUnit unit : this.viewer.simulation.getUnits()) {
 				final float life = unit.isDead() ? 0 : unit.getLife();
-				final Float before = this.lastLife.put(unit.getHandleId(), life);
+				final Float before = this.lastLife.put(unitKey(unit.getHandleId(), unit.getCreationSerial()), life);
 				if ((before == null) || (life >= before) || unit.isHidden()) {
 					continue;
 				}
@@ -819,9 +824,9 @@ public final class ReplayPanel implements CommandCardCommandListener {
 				loss[1] += unit.getY() * damage;
 				loss[2] += damage;
 			}
-			this.lastLife.keySet().removeIf((handle) -> {
-				final CUnit unit = this.viewer.simulation.getUnit(handle);
-				return (unit == null) || unit.isDead();
+			this.lastLife.keySet().removeIf((key) -> {
+				final CUnit unit = this.viewer.simulation.getUnit((int) (key >>> 32));
+				return (unit == null) || (unit.getCreationSerial() != (int) key.longValue()) || unit.isDead();
 			});
 		}
 		final float sumX = loss[0];

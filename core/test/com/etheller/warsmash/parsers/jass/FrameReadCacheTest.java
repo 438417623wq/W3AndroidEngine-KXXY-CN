@@ -126,4 +126,16 @@ class FrameReadCacheTest {
 		assertNotNull(this.cache.lookup(this.c));
 		assertEquals(List.of(this.a, this.b), this.cache.lookup(this.root).children);
 	}
+
+	@Test
+	void aForgottenFrameLeavesNoCopyAndNoNameLookup() {
+		read(this.root);
+		this.cache.putNamed("A", 0, 1, this.a);
+		this.cache.putNamed("B", 0, 1, this.b);
+		this.cache.forget(this.a);
+		assertNull(this.cache.lookup(this.a));
+		assertNull(this.cache.named("A", 0, 1));
+		assertNotNull(this.cache.named("B", 0, 1));
+		assertNotNull(this.cache.lookup(this.b));
+	}
 }

@@ -201,11 +201,15 @@ abstract class LibraryPanel<T> extends LauncherViews {
 				: this.state.favoritesOnly ? (this.campaigns ? R.string.campaign_library_no_favorites : R.string.map_library_no_favorites)
 				: (this.campaigns ? R.string.campaign_custom_none : R.string.game_no_maps)));
 		this.actions.removeAllViews();
-		final String[] labels = !this.allowManage ? new String[] { getString(this.campaigns ? R.string.campaign_import : R.string.game_import_map) } : this.state.managing
+		String[] labels = !this.allowManage ? new String[] { getString(this.campaigns ? R.string.campaign_import : R.string.game_import_map) } : this.state.managing
 				? new String[] { getString(this.state.selection.all() ? R.string.library_clear_selection : R.string.map_library_select_all),
 						getString(R.string.library_export), getString(R.string.map_library_delete),
 						getString(R.string.map_library_done) }
 				: new String[] { getString(this.campaigns ? R.string.campaign_import : R.string.game_import_map), getString(R.string.map_library_manage) };
+		if (!this.campaigns && !this.state.managing) {
+			labels = java.util.Arrays.copyOf(labels, labels.length + 1);
+			labels[labels.length - 1] = getString(R.string.game_get_maps);
+		}
 		final float gap = 6;
 		final float actionW = (this.width - ((labels.length - 1) * gap)) / labels.length;
 		for (int i = 0; i < labels.length; i++) {
@@ -228,6 +232,9 @@ abstract class LibraryPanel<T> extends LauncherViews {
 		if (!this.state.managing) {
 			if (at == 0) {
 				this.activity.customContent.chooseMap();
+			}
+			else if (!this.campaigns && at == (this.allowManage ? 2 : 1)) {
+				this.activity.mapsPage.open();
 			}
 			else {
 				this.state.managing = true;

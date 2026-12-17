@@ -441,7 +441,8 @@ class SavedObjectGraphTest {
 		TestObjects.set(simulation, "activeTimers", active);
 		simulation.restoreTimerQueueStates();
 		loaded.pause(simulation);
-		assertTrue(active.isEmpty(), "A paused timer from an old save must leave the active queue");
+		assertTrue(((com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimerQueue)
+				TestObjects.get(simulation, "timerQueue")).isEmpty(), "A paused timer from an old save must leave the active queue");
 	}
 
 	@Test

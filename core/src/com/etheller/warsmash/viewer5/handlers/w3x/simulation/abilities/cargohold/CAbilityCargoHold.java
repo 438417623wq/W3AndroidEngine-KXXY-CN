@@ -284,6 +284,14 @@ public class CAbilityCargoHold extends AbstractGenericNoIconAbility {
 		return this.cargoUnits.size();
 	}
 
+	/**
+	 * The passenger a timed unload puts down next: the hold takes the last of its places that is taken, so the unit
+	 * that went in last comes off first.
+	 */
+	public int getNextDropIndex() {
+		return this.cargoUnits.size() - 1;
+	}
+
 	public void setCargoCapacity(final int cargoCapacity) {
 		this.cargoCapacity = cargoCapacity;
 	}

@@ -4,12 +4,12 @@ import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderDestructable;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderWidget;
-import com.etheller.warsmash.viewer5.handlers.w3x.simthread.Extrapolator;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.PresentationClock;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.SimFrame;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.UnitFrameState;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.WorldObjectFrameState;
 import com.etheller.warsmash.util.War3ID;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CDestructable;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CAllianceType;
@@ -61,7 +61,9 @@ final class UnitFrameView {
 			return false;
 		}
 		this.units = frame.units;
-		this.row = this.units.indexOf(unit.getSimulationUnit().getHandleId());
+		// the handle may still name the unit that had it before, while the peer of the new one waits for its frame
+		final CUnit simulationUnit = unit.getSimulationUnit();
+		this.row = this.units.indexOf(simulationUnit.getHandleId(), simulationUnit.getCreationSerial());
 		return this.row >= 0;
 	}
 
@@ -94,7 +96,8 @@ final class UnitFrameView {
 			return false;
 		}
 		this.trees = frame.trees;
-		this.row = Extrapolator.rowOf(this.trees, destructable.getSimulationDestructable().getHandleId(), -1);
+		final CDestructable simulationDestructable = destructable.getSimulationDestructable();
+		this.row = this.trees.indexOf(simulationDestructable.getHandleId(), simulationDestructable.getCreationSerial());
 		return this.row >= 0;
 	}
 

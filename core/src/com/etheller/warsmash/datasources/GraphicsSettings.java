@@ -33,6 +33,17 @@ public final class GraphicsSettings {
 	public static final String KEY_UNIT_SHADOWS = "UnitShadows";
 	/** The part of the screen's resolution the world is drawn at, in percent; the interface is always at full size. */
 	public static final String KEY_RENDER_SCALE = "RenderScale";
+	/** On (1) draws the HD and DE graphics through the half float target, with the exposure, tone curve and glow; off by default. */
+	public static final String KEY_HDR = "Hdr";
+	/**
+	 * How much the world drawn below the full size is sharpened as it is stretched: "Off", "Low", "Medium" or "High";
+	 * without a value Medium on a phone or tablet and Off on a computer, see {@link #sharpening(String, boolean)}.
+	 */
+	public static final String KEY_SHARPENING = "Sharpening";
+	/** The sharpening levels, in the order the launchers list them. */
+	public static final String[] SHARPENING_LEVELS = { "Off", "Low", "Medium", "High" };
+	public static final int SHARPENING_OFF = 0;
+	public static final int SHARPENING_MEDIUM = 2;
 	/** The render scales offered, in the order the launchers list them. */
 	public static final int[] RENDER_SCALES = { 100, 85, 70, 50 };
 	public static final int MIN_RENDER_SCALE = 50;
@@ -288,6 +299,15 @@ public final class GraphicsSettings {
 		return compressionWanted(ini, mobile);
 	}
 
+	/**
+	 * Whether the models take the model shadows of each other and of the scenery on themselves while the player never
+	 * chose: on a computer, and off on a phone or tablet, where the second pass of the shadow casters costs a dense
+	 * forest scene up to a sixth of its frame.
+	 */
+	public static boolean receiveShadowsDefault(final boolean mobile) {
+		return !mobile;
+	}
+
 	/** Whether units cast the shape of their models onto the ground, rather than a round blob. */
 	public static boolean modelUnitShadows(final DataTable ini, final GraphicsSet graphics, final boolean mobile) {
 		final Element section = ini == null ? null : ini.get(SECTION);
@@ -305,6 +325,53 @@ public final class GraphicsSettings {
 	public static int renderScalePercent(final DataTable ini) {
 		final Element section = ini == null ? null : ini.get(SECTION);
 		return renderScalePercent(section == null ? "" : section.getField(KEY_RENDER_SCALE));
+	}
+
+	/** Whether the HD and DE graphics draw the world through the half float target; off unless the configuration turns it on. */
+	public static boolean hdr(final DataTable ini) {
+		final Element section = ini == null ? null : ini.get(SECTION);
+		return hdr(section == null ? "" : section.getField(KEY_HDR));
+	}
+
+	/** Whether a stored [Graphics] Hdr value turns the half float world target on. */
+	public static boolean hdr(final String stored) {
+		final String value = stored.trim();
+		return value.equals("1") || value.equalsIgnoreCase("true") || value.equalsIgnoreCase("on");
+	}
+
+	/** The sharpening level of the configuration, see {@link #sharpening(String, boolean)}. */
+	public static int sharpening(final DataTable ini, final boolean mobile) {
+		final Element section = ini == null ? null : ini.get(SECTION);
+		return sharpening(section == null ? "" : section.getField(KEY_SHARPENING), mobile);
+	}
+
+	/**
+	 * The sharpening level a stored value names, an index in {@link #SHARPENING_LEVELS}. A phone's screen is drawn
+	 * below its size by default far more often, and is held close enough that the softness shows, so it sharpens when
+	 * the player never chose; a computer keeps the stretched picture as it was.
+	 */
+	public static int sharpening(final String stored, final boolean mobile) {
+		final String value = stored == null ? "" : stored.trim();
+		for (int i = 0; i < SHARPENING_LEVELS.length; i++) {
+			if (SHARPENING_LEVELS[i].equalsIgnoreCase(value) || Integer.toString(i).equals(value)) {
+				return i;
+			}
+		}
+		return mobile ? SHARPENING_MEDIUM : SHARPENING_OFF;
+	}
+
+	/** The strength of the sharpen at a level, from 0 (none) to 1. */
+	public static float sharpenStrength(final int level) {
+		switch (level) {
+		case 1:
+			return 0.3f;
+		case 2:
+			return 0.6f;
+		case 3:
+			return 1f;
+		default:
+			return 0f;
+		}
 	}
 
 	/** The render scale a stored value names, in percent: 100 for none or something unreadable. */

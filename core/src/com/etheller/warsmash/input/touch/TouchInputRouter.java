@@ -20,8 +20,9 @@ public final class TouchInputRouter {
 	private static volatile TouchInputRouter installed;
 	private static volatile Interceptor interceptor;
 	private int shiftPointerId = -1;
-	private static final long ARENA_TAP_MILLIS = 350;
 	private int arenaBarPointerId = -1;
+	private int arenaHudPointerId = -1;
+	private int itemPickupPointerId = -1;
 	private int arenaBarSlot = -1;
 	private long arenaBarDownMillis;
 	private boolean stickGiven;
@@ -54,6 +55,7 @@ public final class TouchInputRouter {
 	private volatile float hudScale;
 	private volatile TouchLayout touchLayout;
 	private volatile long boxHoldMs;
+	private volatile ArenaSettings arena;
 
 	/**
 	 * @param clock the time base of the events, for example Android uptime
@@ -66,6 +68,9 @@ public final class TouchInputRouter {
 		this.touchLayout = settings.touchLayout;
 		this.boxHoldMs = settings.boxHoldMs;
 		this.requested = newSession(settings.controlScheme, settings.touchStyle, settings.penButton);
+		this.arena = settings.arena;
+		this.ring.setDeadZone(settings.arena.stickDeadZone());
+		this.ring.setTapMaxMs(settings.arena.stickTapMs());
 		TouchHudLayout.install(settings.hudLayout);
 		this.palmFilter = new PalmFilter(settings.palmTouchMajorPx, settings.penFingerPolicy, settings.palmRejection);
 		this.clock = clock;
@@ -110,7 +115,8 @@ public final class TouchInputRouter {
 
 	/** A pending mode change cannot keep the old arena HUD or its camera/order hooks alive. */
 	public static boolean isHeroArenaActive() {
-		return false;
+		final TouchInputRouter router = installed;
+		return router != null && router.arenaActive();
 	}
 
 	private boolean arenaActive() {
@@ -136,9 +142,9 @@ public final class TouchInputRouter {
 				|| ((scheme == ControlScheme.TOUCH) && shiftShownFor(router.touchLayout));
 	}
 
-	/** Native layouts keep Shift; custom overlay schemes manage their own visibility. */
+	/** Hero Arena has its own controls in the space used by Shift. */
 	public static boolean shiftShownFor(final TouchLayout layout) {
-		return true;
+		return layout != TouchLayout.HERO_ARENA;
 	}
 
 	/** Whether the touch debug log is on, which also writes the orders the player gives. */
@@ -275,8 +281,9 @@ public final class TouchInputRouter {
 	}
 
 	/** A finger on the bar's hero that lifts soon, on the same hero, is a tap; a long rest only showed the tip. */
-	static boolean isArenaTap(final boolean lifted, final int downSlot, final int upSlot, final long heldMillis) {
-		return lifted && (downSlot >= 0) && (downSlot == upSlot) && (heldMillis < ARENA_TAP_MILLIS);
+	static boolean isArenaTap(final boolean lifted, final int downSlot, final int upSlot, final long heldMillis,
+			final long tapMillis) {
+		return lifted && (downSlot >= 0) && (downSlot == upSlot) && (heldMillis < tapMillis);
 	}
 
 	/** Lets go of a finger that the ring or the bar of the Hero Arena scheme holds. */
@@ -291,6 +298,20 @@ public final class TouchInputRouter {
 			}
 		}
 		this.arenaBarSlot = -1;
+		if (this.arenaHudPointerId != -1) {
+			final int pointer = this.arenaHudPointerId;
+			this.arenaHudPointerId = -1;
+			if (target != null) {
+				target.touchArenaHud(PointerEvent.Action.CANCEL, pointer, 0, 0, 0);
+			}
+		}
+		if (this.itemPickupPointerId != -1) {
+			final int pointer = this.itemPickupPointerId;
+			this.itemPickupPointerId = -1;
+			if (target != null) {
+				target.touchItemPickup(PointerEvent.Action.CANCEL, pointer, 0, 0);
+			}
+		}
 		this.arenaBarDownMillis = 0;
 	}
 
@@ -316,6 +337,23 @@ public final class TouchInputRouter {
 		return router == null ? 1 : router.hudScale;
 	}
 
+	/** The Hero Arena settings; the game screens read them where they act, so a change is live. */
+	public ArenaSettings arenaSettings() {
+		return this.arena;
+	}
+
+	public void setArenaSettings(final ArenaSettings settings) {
+		this.arena = settings;
+		this.ring.setDeadZone(settings.stickDeadZone());
+		this.ring.setTapMaxMs(settings.stickTapMs());
+	}
+
+	/** The installed router's Hero Arena settings, the scheme's own behaviour when there is none. */
+	public static ArenaSettings installedArenaSettings() {
+		final TouchInputRouter router = installed;
+		return router == null ? ArenaSettings.DEFAULTS : router.arena;
+	}
+
 	public synchronized void setBoxHoldMs(final long boxHoldMs) {
 		final long next = Math.max(1, boxHoldMs);
 		if (this.boxHoldMs != next) {
@@ -329,6 +367,17 @@ public final class TouchInputRouter {
 	/** A mouse or touchpad moved: the cursor is the system's again, not where the pen or finger last was. */
 	public static void mouseUsed() {
 		VirtualCursor.useSystemCursor();
+		VirtualCursor.setFingerInput(false);
+	}
+
+	/**
+	 * A mouse button held on the on-screen Shift holds it like a finger would; a finger already holding it keeps it.
+	 */
+	public static void mouseShift(final boolean held) {
+		final TouchInputRouter router = installed;
+		if ((router != null) && (router.shiftPointerId == -1)) {
+			VirtualModifiers.setShiftHeld(held);
+		}
 	}
 
 	private static TouchTarget currentTarget() {
@@ -551,6 +600,26 @@ public final class TouchInputRouter {
 	 * finger on a hero of the bar only shows its tip. Neither reaches gesture recognition, so no order or selection
 	 * comes of them and the other fingers go on as usual.
 	 */
+	private boolean handleItemPickupPointer(final PointerEvent event, final InputProcessor processor) {
+		final TouchTarget target = TouchTarget.of(processor);
+		if (target == null) {
+			return false;
+		}
+		if (event.pointerId == this.itemPickupPointerId) {
+			if ((event.action == PointerEvent.Action.UP) || (event.action == PointerEvent.Action.CANCEL)) {
+				this.itemPickupPointerId = -1;
+			}
+			target.touchItemPickup(event.action, event.pointerId, event.x, event.y);
+			return true;
+		}
+		if ((event.action == PointerEvent.Action.DOWN) && (this.itemPickupPointerId == -1)
+				&& target.touchItemPickup(PointerEvent.Action.DOWN, event.pointerId, event.x, event.y)) {
+			this.itemPickupPointerId = event.pointerId;
+			return true;
+		}
+		return false;
+	}
+
 	private boolean handleArenaPointer(final PointerEvent event, final InputProcessor processor) {
 		if (!arenaActive()) {
 			return false;
@@ -572,6 +641,16 @@ public final class TouchInputRouter {
 			}
 			return true;
 		}
+		if (event.pointerId == this.arenaHudPointerId) {
+			final TouchTarget target = TouchTarget.of(processor);
+			if (ended) {
+				this.arenaHudPointerId = -1;
+			}
+			if (target != null) {
+				target.touchArenaHud(event.action, event.pointerId, event.x, event.y, event.timeMillis);
+			}
+			return true;
+		}
 		if (event.pointerId == this.arenaBarPointerId) {
 			if (ended) {
 				this.arenaBarPointerId = -1;
@@ -580,7 +659,7 @@ public final class TouchInputRouter {
 					target.touchArenaHold(-1);
 					if (isArenaTap(event.action == PointerEvent.Action.UP, this.arenaBarSlot,
 							target.touchArenaSlotAt(Math.round(event.x), Math.round(event.y)),
-							event.timeMillis - this.arenaBarDownMillis)) {
+							event.timeMillis - this.arenaBarDownMillis, this.arena.buttonTapMs())) {
 						target.touchArenaTap(this.arenaBarSlot);
 					}
 				}
@@ -604,6 +683,11 @@ public final class TouchInputRouter {
 				}
 				return true;
 			}
+		}
+		if ((this.arenaHudPointerId == -1)
+				&& target.touchArenaHud(PointerEvent.Action.DOWN, event.pointerId, event.x, event.y, event.timeMillis)) {
+			this.arenaHudPointerId = event.pointerId;
+			return true;
 		}
 		final int slot = target.touchArenaSlotAt(Math.round(event.x), Math.round(event.y));
 		if ((slot >= 0) && (this.arenaBarPointerId == -1)) {
@@ -812,7 +896,7 @@ public final class TouchInputRouter {
 			else if ((event.action == PointerEvent.Action.UP) || (event.action == PointerEvent.Action.CANCEL)) {
 				this.recognizerPointers.remove(event.pointerId);
 			}
-			if (handleArenaPointer(event, processor) || handleShiftPointer(event, processor)) {
+			if (handleArenaPointer(event, processor) || handleShiftPointer(event, processor) || handleItemPickupPointer(event, processor)) {
 				break;
 			}
 			if (this.debugLog && (event.action != PointerEvent.Action.MOVE)) {

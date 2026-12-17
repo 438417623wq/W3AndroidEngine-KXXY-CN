@@ -822,9 +822,7 @@ public class GameCatalog {
 			if ((this.maps == null) || !header.equals(this.mapsHeader)) {
 				MapListCache.Listing listing = MapListCache.read(this.mapList, header);
 				if (listing == null) {
-					final DataSource source = data();
-					listing = MapListCache.scan(source, MapListCache.readReusable(this.mapList, header));
-					MapListCache.write(this.mapList, header, listing, source);
+					listing = MapListCache.refresh(this.mapList, header, this.dataKey, this.ini, data());
 				}
 				this.mapsHeader = header;
 				this.maps = listing.maps;
@@ -1164,7 +1162,7 @@ public class GameCatalog {
 				details.size = size[0] + " x " + size[1];
 				details.tileset = tilesetName(info.getTileset());
 				details.melee = info.hasFlag(War3MapW3iFlags.MELEE_MAP);
-				details.issue = MapIssue.of(map);
+				details.issue = MapIssue.of(map, data);
 				details.fixedSettings = info.hasFlag(War3MapW3iFlags.FIXED_PLAYER_SETTINGS_FOR_CUSTOM_FORCES);
 				details.customForces = info.hasFlag(War3MapW3iFlags.USE_CUSTOM_FORCES);
 				for (final Force force : info.getForces()) {
@@ -1328,8 +1326,15 @@ public class GameCatalog {
 	public void problemReport(final ProblemReport.Request request, final File folder,
 			final java.time.ZoneId zone, final Consumer<ProblemReport.Result> done) {
 		run(() -> {
-			if (request.replay == null) {
+			final boolean latest = request.replay == null;
+			File[] marks = null;
+			if (latest) {
 				request.replay = latestReplay();
+				marks = latestMarks(request.replay);
+				if (marks[1] != null) {
+					// The newest game was not recorded: the replay is of an earlier one.
+					request.replay = null;
+				}
 			}
 			request.facts.put("Language", GameLanguage.effective(this.ini));
 			final Element touch = this.ini == null ? null : this.ini.get("Touch");
@@ -1337,14 +1342,19 @@ public class GameCatalog {
 				request.facts.put("Control scheme", touch.getField("ControlScheme").isEmpty() ? "default"
 						: touch.getField("ControlScheme"));
 				request.facts.put("Touch layout", TouchLayout
-						.parse(touch.getField("TouchLayout"), TouchLayout.CLASSIC,
+						.parse(touch.getField("TouchLayout"), TouchLayout.DEFAULT,
 								"On".equalsIgnoreCase(touch.getField("ExperimentalControls")))
 						.iniValue);
 			}
 			if (request.replay != null) {
 				describeReplay(request);
 			}
-			final File[] marks = latestMarks(request.replay);
+			else if ((marks != null) && (marks[1] != null)) {
+				describeUnrecordedGame(request, marks[1]);
+			}
+			if (marks == null) {
+				marks = latestMarks(request.replay);
+			}
 			request.marks = marks[0];
 			request.unrecordedMarks = marks[1];
 			final File shot = new File(replayFolder(), BugShot.FILE);
@@ -1408,19 +1418,59 @@ public class GameCatalog {
 				+ (header.isOfficialBuild() ? ", official build" : ""));
 		facts.put("Replay state", (replay.isComplete() ? "complete" : "cut off") + ", "
 				+ (GameReplays.isThisEngine(header) ? "recorded by this build" : "recorded by another build"));
-		final String mapPath = header.getMapPath();
-		final String mapName = mapPath.replace('\\', '/').substring(mapPath.replace('\\', '/').lastIndexOf('/') + 1);
-		facts.put("Map", mapName);
-		// A map of the player's own is named by its file alone: its folder may name the player.
-		facts.put("Map path", new File(mapPath).isAbsolute() || mapPath.startsWith("/") ? mapName : mapPath);
-		facts.put("Map hash", String.format(Locale.ROOT, "CRC32 %08x, %d bytes", header.getMapChecksum(),
-				header.getMapSize()));
+		describeMap(request, header.getMapPath(), header.getMapChecksum(), header.getMapSize());
 		facts.put("Game data hash", String.format(Locale.ROOT, "%08x", header.getDataChecksum()));
 		facts.put("Campaign game", header.isCampaignGame() ? "yes" : "no");
 		final int seconds = (int) (replay.getLastTick() * WarsmashConstants.SIMULATION_STEP_TIME);
 		facts.put("Game length", String.format(Locale.ROOT, "%d:%02d:%02d (%d steps)", seconds / 3600,
 				(seconds / 60) % 60, seconds % 60, replay.getLastTick()));
-		request.map = mapFile(header.getMapPath());
+	}
+
+	/** A game that was not recorded is described by its marks file: the map it names, and no replay. */
+	private void describeUnrecordedGame(final ProblemReport.Request request, final File marks) {
+		request.facts.put("Replay", "not recorded (the marked game was not recorded)");
+		String mapPath = null;
+		try (java.io.BufferedReader in = java.nio.file.Files.newBufferedReader(marks.toPath(),
+				java.nio.charset.StandardCharsets.UTF_8)) {
+			String line;
+			while ((line = in.readLine()) != null) {
+				if (line.startsWith("map=")) {
+					mapPath = line.substring(4).trim();
+					break;
+				}
+			}
+		}
+		catch (final IOException | RuntimeException e) {
+			request.facts.put("Replay state", "the marks cannot be read: " + e.getMessage());
+		}
+		if ((mapPath == null) || mapPath.isEmpty()) {
+			return;
+		}
+		long crc = -1;
+		long size = -1;
+		try {
+			final long[] checksum = GameReplays.mapChecksum(data(), mapPath);
+			crc = checksum[0];
+			size = checksum[1];
+		}
+		catch (final IOException | RuntimeException e) {
+			// the map is not readable here: the report names it without a hash
+		}
+		describeMap(request, mapPath, (int) crc, size);
+		if (crc < 0) {
+			request.facts.put("Map hash", "unknown");
+		}
+	}
+
+	private void describeMap(final ProblemReport.Request request, final String mapPath, final int checksum,
+			final long size) {
+		final Map<String, String> facts = request.facts;
+		final String mapName = mapPath.replace('\\', '/').substring(mapPath.replace('\\', '/').lastIndexOf('/') + 1);
+		facts.put("Map", mapName);
+		// A map of the player's own is named by its file alone: its folder may name the player.
+		facts.put("Map path", new File(mapPath).isAbsolute() || mapPath.startsWith("/") ? mapName : mapPath);
+		facts.put("Map hash", String.format(Locale.ROOT, "CRC32 %08x, %d bytes", checksum, size));
+		request.map = mapFile(mapPath);
 	}
 
 	/** The map as a file of its own (the player's own map), or null for a map of the game data. */
@@ -1466,7 +1516,12 @@ public class GameCatalog {
 	private Boolean isMelee(final String path) {
 		try {
 			final War3Map map = War3MapViewer.beginLoadingMap(data(), path);
-			return map.readMapInformation().hasFlag(War3MapW3iFlags.MELEE_MAP);
+			try {
+				return map.readMapInformation().hasFlag(War3MapW3iFlags.MELEE_MAP);
+			}
+			finally {
+				map.close();
+			}
 		}
 		catch (final IOException | RuntimeException e) {
 			return null;

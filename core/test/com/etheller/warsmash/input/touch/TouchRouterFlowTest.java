@@ -572,6 +572,25 @@ class TouchRouterFlowTest {
 	}
 
 	@Test
+	void anIniOfTheLongPressSchemeWithoutALayoutStartsOnTheDefaultLayout(@org.junit.jupiter.api.io.TempDir final java.io.File folder)
+			throws java.io.IOException {
+		final java.io.File ini = new java.io.File(folder, "warsmash.ini");
+		java.nio.file.Files.write(ini.toPath(),
+				"[Touch]\nTouchScheme=TapHold\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		final com.etheller.warsmash.launcher.EngineSettings engine = new com.etheller.warsmash.launcher.EngineSettings(
+				folder, "p", ini);
+		assertEquals(TouchLayout.DOUBLE_TAP, engine.touchLayout());
+		final com.etheller.warsmash.units.DataTable table = new com.etheller.warsmash.units.DataTable(
+				com.etheller.warsmash.util.StringBundle.EMPTY);
+		try (java.io.InputStream stream = new java.io.FileInputStream(ini)) {
+			table.readTXT(stream, true);
+		}
+		final TouchLayout layout = TouchSettings.fromIni(table.get("Touch"), 1f, ControlScheme.TOUCH).touchLayout;
+		assertEquals(TouchLayout.DOUBLE_TAP, layout);
+		assertTrue(layout.doubleTapOrders() && !layout.longPressOrders());
+	}
+
+	@Test
 	void theChoicesOfTheOptionsPageReachTheSettingsTheGameStartsWith(@org.junit.jupiter.api.io.TempDir final java.io.File folder)
 			throws java.io.IOException {
 		final java.io.File ini = new java.io.File(folder, "warsmash.ini");

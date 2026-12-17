@@ -34,13 +34,14 @@ public class W3xScenePortraitLightManager implements SceneLightManager, W3xScene
 	 * not burn out. The packages' environment lit them softer.
 	 */
 	private final float[] hdTone = { 0.25f, 1f, 0.7f, 0f };
+	private HdEnvironmentMaps environmentMaps;
 	private float hdIblScale = 1f;
 	private float hdSpecularScale = 1f;
 	public final List<SceneLightInstance> lights;
 	private FloatBuffer lightDataCopyHeap;
 	private final DataTexture unitLightsTexture;
 	private int unitLightCount;
-	private Supplier<SceneLightInstance> lightOverride;
+	private Supplier<List<? extends SceneLightInstance>> lightOverride;
 
 	public W3xScenePortraitLightManager(GL20 gl) {
 		this.lights = new ArrayList<>();
@@ -69,6 +70,16 @@ public class W3xScenePortraitLightManager implements SceneLightManager, W3xScene
 		return lights;
 	}
 
+	/** Gives the portraits the map the editor data names for them. */
+	public void setEnvironmentMaps(final HdEnvironmentMaps maps) {
+		this.environmentMaps = maps;
+	}
+
+	@Override
+	public com.badlogic.gdx.graphics.Texture getEnvironmentMap() {
+		return this.environmentMaps == null ? null : this.environmentMaps.texture(0f);
+	}
+
 	@Override
 	public float[] getHdTone() {
 		return this.hdIblScale < 1f ? this.hdTone : null;
@@ -84,8 +95,8 @@ public class W3xScenePortraitLightManager implements SceneLightManager, W3xScene
 		return this.hdSpecularScale;
 	}
 
-	/** A light that replaces the ones of the portrait while it is there (SetPortraitLight); the supplier may give null. */
-	public void setLightOverride(final Supplier<SceneLightInstance> lightOverride) {
+	/** The lights that replace the ones of the portrait while they are there (SetPortraitLight); the supplier may give null. */
+	public void setLightOverride(final Supplier<List<? extends SceneLightInstance>> lightOverride) {
 		this.lightOverride = lightOverride;
 	}
 
@@ -106,7 +117,11 @@ public class W3xScenePortraitLightManager implements SceneLightManager, W3xScene
 
 	@Override
 	public void update() {
-		final int numberOfLights = this.lights.size() + 1;
+		final List<? extends SceneLightInstance> override = this.lightOverride == null ? null
+				: this.lightOverride.get();
+		final List<? extends SceneLightInstance> bound = (override == null) || override.isEmpty() ? this.lights
+				: override;
+		final int numberOfLights = bound.size() + 1;
 		final int bytesNeeded = numberOfLights * 4 * 16;
 		if (bytesNeeded > (this.lightDataCopyHeap.capacity() * 4)) {
 			this.lightDataCopyHeap = ByteBuffer.allocateDirect(bytesNeeded).order(ByteOrder.nativeOrder())
@@ -117,18 +132,10 @@ public class W3xScenePortraitLightManager implements SceneLightManager, W3xScene
 		this.unitLightCount = 0;
 		this.lightDataCopyHeap.clear();
 		int offset = 0;
-		final SceneLightInstance override = this.lightOverride == null ? null : this.lightOverride.get();
-		if (override != null) {
-			override.bind(offset, this.lightDataCopyHeap);
+		for (final SceneLightInstance light : bound) {
+			light.bind(offset, this.lightDataCopyHeap);
 			offset += 16;
 			this.unitLightCount++;
-		}
-		else {
-			for (final SceneLightInstance light : this.lights) {
-				light.bind(offset, this.lightDataCopyHeap);
-				offset += 16;
-				this.unitLightCount++;
-			}
 		}
 		this.lightDataCopyHeap.limit(offset);
 		this.unitLightsTexture.bindAndUpdateIfChanged(this.lightDataCopyHeap, 4, this.unitLightCount);

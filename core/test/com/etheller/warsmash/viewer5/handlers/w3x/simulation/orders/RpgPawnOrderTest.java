@@ -33,6 +33,7 @@ class RpgPawnOrderTest {
     }
     static CUnitType type(){
         CUnitType t=TestObjects.allocate(CUnitType.class);
+        TestObjects.set(t, "defenseType", com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CDefenseType.NORMAL);
         TestObjects.set(t,"classifications",EnumSet.noneOf(CUnitClassification.class));
         TestObjects.set(t,"targetedAs",EnumSet.noneOf(com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CTargetType.class));
         TestObjects.set(t,"requirements",List.of());TestObjects.set(t,"dependencyOr",List.of());return t;

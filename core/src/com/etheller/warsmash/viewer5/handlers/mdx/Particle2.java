@@ -88,8 +88,8 @@ public class Particle2 extends EmittedObject<MdxComplexInstance, ParticleEmitter
 		velocity.set(RenderMathUtils.VEC3_UNIT_Z);
 		rotationHeap.transform(velocity);
 
-		// Apply speed
-		velocity.scl(speed + RenderMathUtils.randomInRange(-variation, variation));
+		// Apply speed: the variation is a share of the speed, and only ever adds to it.
+		velocity.scl(speed * (1 + (variation * RenderMathUtils.randomInRange(0, 1))));
 
 		// Apply the parent's scale
 		if (emitterObject.modelSpace == 0) {

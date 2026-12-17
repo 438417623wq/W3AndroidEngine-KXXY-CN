@@ -68,6 +68,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.projectile.C
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.projectile.CJassProjectile;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.projectile.CProjectile;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.projectile.CPseudoProjectile;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.projectile.CSpellArtProjectile;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimerDamagePoint;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.timers.CTimerFacing;
@@ -146,6 +147,7 @@ final class SimulationTypeCodes {
 		add(CCollisionProjectile.class, "CollisionProjectile");
 		add(CJassProjectile.class, "JassProjectile");
 		add(CPseudoProjectile.class, "PseudoProjectile");
+		add(CSpellArtProjectile.class, "SpellArtProjectile");
 
 		add(CTimer.class, "Timer");
 		add(CTimerJassBase.class, "TimerJassBase");

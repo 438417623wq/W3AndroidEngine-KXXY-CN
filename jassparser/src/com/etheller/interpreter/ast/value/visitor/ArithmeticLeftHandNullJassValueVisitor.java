@@ -26,17 +26,18 @@ public class ArithmeticLeftHandNullJassValueVisitor implements JassValueVisitor<
 
 	@Override
 	public JassValue accept(final BooleanJassValue value) {
-		throw new UnsupportedOperationException("Invalid binary operation: null and boolean");
+		// The original takes a null on the left as the zero of the other side's type, as it does on the right.
+		return this.sign.apply(BooleanJassValue.FALSE, value);
 	}
 
 	@Override
 	public JassValue accept(final IntegerJassValue value) {
-		throw new UnsupportedOperationException("Invalid binary operation: null and integer");
+		return this.sign.apply(IntegerJassValue.ZERO, value);
 	}
 
 	@Override
 	public JassValue accept(final RealJassValue value) {
-		throw new UnsupportedOperationException("Invalid binary operation: null and real");
+		return this.sign.apply((RealJassValue) RealJassValue.ZERO, value);
 	}
 
 	@Override
@@ -46,7 +47,7 @@ public class ArithmeticLeftHandNullJassValueVisitor implements JassValueVisitor<
 
 	@Override
 	public JassValue accept(final CodeJassValue value) {
-		throw new UnsupportedOperationException("Invalid binary operation: null and code");
+		return this.sign.apply((CodeJassValue) null, value);
 	}
 
 	@Override

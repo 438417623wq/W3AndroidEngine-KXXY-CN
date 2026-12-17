@@ -391,7 +391,7 @@ class RpgShopTest {
     }
     static class Card extends RenderUnit {
         int order=900; String name="商品";
-        private Card(){super(null,0,0,0,0,null,null,null,0,0,0,0);}
+        private Card(){super(null,0,0,0,0,0,false,0,null,null,null,0,0,0,0);}
         @Override public void populateCommandCard(CSimulation g,GameUI ui,CommandButtonListener listener,AbilityDataUI data,int menu,boolean multi,int player){entry(listener,0,order,name);}
     }
     static class Fixture {

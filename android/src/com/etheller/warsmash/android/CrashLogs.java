@@ -232,7 +232,10 @@ final class CrashLogs {
 					+ ", renderScale=" + engine.graphics(GraphicsSettings.KEY_RENDER_SCALE, "")
 					+ ", frameCap=" + engine.number(LauncherOptions.KEY_FRAME_CAP, 0)
 					+ ", particles=" + engine.number("particles", 2)
-					+ ", unitShadows=" + engine.flag("unitShadows", true);
+					+ ", unitShadows=" + engine.flag("unitShadows", true)
+					+ ", unitShadowMode=" + engine.number("unitShadowMode", -1)
+					+ ", shadowsOnModels=" + engine.flag(LauncherOptions.KEY_RECEIVE_SHADOWS,
+							GraphicsSettings.receiveShadowsDefault(true));
 		}
 		catch (final RuntimeException e) {
 			return null;

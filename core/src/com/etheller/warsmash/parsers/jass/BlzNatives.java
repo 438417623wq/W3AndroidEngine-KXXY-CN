@@ -497,6 +497,17 @@ final class BlzNatives {
 			final CUnit unit = object(arguments, 0);
 			return RealJassValue.of((unit == null) || unit.isRemovedFromGame() ? 0 : unit.getFlyHeight());
 		});
+		add("BlzGetUnitMovementType", (arguments, globalScope, triggerScope) -> {
+			final CUnit unit = object(arguments, 0);
+			return IntegerJassValue.of((unit == null) || unit.isRemovedFromGame() ? 0 : unit.getScriptMovementType());
+		});
+		add("BlzSetUnitMovementType", (arguments, globalScope, triggerScope) -> {
+			final CUnit unit = object(arguments, 0);
+			if ((unit != null) && !unit.isRemovedFromGame()) {
+				unit.setScriptMovementType(integer(arguments, 1));
+			}
+			return null;
+		});
 		add("BlzDeleteHeroAbility", (arguments, globalScope, triggerScope) -> {
 			final CUnit unit = object(arguments, 0);
 			if ((unit == null) || unit.isRemovedFromGame()) {
@@ -529,6 +540,7 @@ final class BlzNatives {
 			final War3ID tech = new War3ID(integer(arguments, 1));
 			if ((player != null) && (this.simulation.getUpgradeData().getType(tech) != null)) {
 				player.decTechResearched(this.simulation, tech, integer(arguments, 2));
+				this.simulation.flushRequirementUpdates();
 			}
 			return null;
 		});

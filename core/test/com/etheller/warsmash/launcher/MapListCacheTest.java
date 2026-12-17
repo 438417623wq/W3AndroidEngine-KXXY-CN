@@ -144,4 +144,53 @@ class MapListCacheTest {
 		assertTrue(maps(ini(second), second, list).isEmpty());
 		assertNotEquals(header, Files.readAllLines(list.toPath()).get(0));
 	}
+
+	@Test
+	void aMapWhoseFileIsAsKeptIsNotOpenedAgain() throws Exception {
+		final File data = new File(this.temp, "war3.w3mod");
+		final File a = new File(data, "Maps/Download/a.w3x");
+		touch(a, 1_000_000);
+		touch(new File(data, "Maps/Download/b.w3x"), 2_000_000);
+		final GameCatalog.MapEntry entry = new GameCatalog.MapEntry("Maps\\Download\\a.w3x", 2, "Kept", false,
+				MapIssue.NONE);
+		final java.util.Map<String, String> stamps = new java.util.HashMap<>();
+		stamps.put(entry.path, a.length() + ":" + a.lastModified() + "@x");
+		final MapListCache.Listing kept = new MapListCache.Listing(java.util.Collections.singletonList(entry),
+				new java.util.ArrayList<>(), stamps);
+		final FolderDataSource source = new FolderDataSource(data.toPath());
+
+		// The file b is not a map and is left out; a is not opened (it would be left out, too) but taken from the list.
+		final MapListCache.Listing again = MapListCache.scan(source, kept, "x");
+		assertEquals(1, again.maps.size());
+		assertEquals("Kept", again.maps.get(0).name);
+		assertEquals(2, again.stamps.size());
+
+		assertTrue(MapListCache.scan(source, kept, "y").maps.isEmpty());
+		assertTrue(a.setLastModified(1_500_000));
+		assertTrue(MapListCache.scan(source, kept, "x").maps.isEmpty());
+	}
+
+	@Test
+	void theStampsOfTheMapFilesAreKeptWithTheList() throws Exception {
+		final File list = new File(this.temp, "cache/maps.txt");
+		final GameCatalog.MapEntry entry = new GameCatalog.MapEntry("Maps/Download/a.w3x", 2, "Kept", true,
+				MapIssue.NONE);
+		final java.util.Map<String, String> stamps = new java.util.HashMap<>();
+		stamps.put(entry.path, "3:1000000@x");
+		stamps.put("Maps/Custom/bad.w3x", "5:7@x");
+		final java.util.List<MapListCache.Skipped> skipped = new java.util.ArrayList<>();
+		skipped.add(new MapListCache.Skipped("Maps/Custom/bad.w3x", MapListCache.Problem.UNREADABLE));
+		MapListCache.write(list, "header", "identity",
+				new MapListCache.Listing(java.util.Collections.singletonList(entry), skipped, stamps));
+
+		final MapListCache.Listing whole = MapListCache.read(list, "header");
+		assertEquals(1, whole.maps.size());
+		assertEquals(stamps, whole.stamps);
+		assertEquals(1, whole.skipped.size());
+		assertEquals(MapListCache.Problem.UNREADABLE, whole.skipped.get(0).problem);
+		// Another fingerprint in the header, but the same data: the list is used in part.
+		assertEquals(null, MapListCache.read(list, "other header"));
+		assertEquals(stamps, MapListCache.previous(list, "identity").stamps);
+		assertEquals(null, MapListCache.previous(list, "other identity"));
+	}
 }

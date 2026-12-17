@@ -12,12 +12,7 @@ class LauncherOptionsHeroBarsTest {
 	File temp;
 
 	private static LauncherOptions.Row heroBars() {
-		for (final LauncherOptions.Row row : LauncherOptions.GAMEPLAY) {
-			if ("newHeroBars".equals(row.key)) {
-				return row;
-			}
-		}
-		throw new AssertionError("no hero bars row");
+		return LauncherOptions.HERO_BARS;
 	}
 
 	@Test

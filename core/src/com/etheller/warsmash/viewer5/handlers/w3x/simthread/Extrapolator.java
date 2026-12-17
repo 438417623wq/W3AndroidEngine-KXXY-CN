@@ -220,7 +220,8 @@ public final class Extrapolator {
 			float tx = b.targetX[rowBefore];
 			float ty = b.targetY[rowBefore];
 			if (b.target[rowBefore] != 0) {
-				final int unitRow = rowOf(before.units, b.target[rowBefore], pose.hintTarget);
+				final int unitRow = rowOf(before.units, b.target[rowBefore], b.targetSerial[rowBefore],
+						pose.hintTarget);
 				pose.hintTarget = unitRow;
 				if (unitRow >= 0) {
 					tx = before.units.x[unitRow];

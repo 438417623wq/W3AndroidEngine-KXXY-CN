@@ -92,7 +92,7 @@ public class CBehaviorDrop implements CRangedBehavior {
 	 */
 	private CBehavior unloadAtShore(final CSimulation game, final CAbilityCargoHold cargoData) {
 		if (this.unit.getMovementType() == MovementType.FLOAT) {
-			final float[] spot = cargoData.findDropSpot(game, this.unit, cargoData.getUnit(0), this.unit.getX(),
+			final float[] spot = cargoData.findDropSpot(game, this.unit, cargoData.getUnit(cargoData.getNextDropIndex()), this.unit.getX(),
 					this.unit.getY());
 			if (spot != null) {
 				this.shoreSpot = spot;
@@ -157,7 +157,7 @@ public class CBehaviorDrop implements CRangedBehavior {
 		if ((cargoData == null) || cargoData.isEmpty()) {
 			return null;
 		}
-		final CUnit passenger = cargoData.getUnit(0);
+		final CUnit passenger = cargoData.getUnit(cargoData.getNextDropIndex());
 		final double distance = StrictMath.hypot(this.target.x - x, this.target.y - y);
 		if (isFlying() && (distance > FLYING_DROP_RANGE)) {
 			return null;
@@ -269,7 +269,7 @@ public class CBehaviorDrop implements CRangedBehavior {
 		if (spot == null) {
 			return false;
 		}
-		final CUnit dropped = cargoData.dropUnitByIndex(simulation, this.unit, 0, spot[0], spot[1]);
+		final CUnit dropped = cargoData.dropUnitByIndex(simulation, this.unit, cargoData.getNextDropIndex(), spot[0], spot[1]);
 		if ((this.shoreSpot == null) && (StrictMath.hypot(dropped.getX() - this.target.x,
 				dropped.getY() - this.target.y) > cargoData.getDropRadius())) {
 			dropped.order(simulation, OrderIds.move, new AbilityPointTarget(this.target.x, this.target.y));

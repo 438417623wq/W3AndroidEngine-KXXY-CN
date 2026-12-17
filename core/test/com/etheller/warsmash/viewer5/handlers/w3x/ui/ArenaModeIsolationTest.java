@@ -20,7 +20,7 @@ import com.etheller.warsmash.viewer5.handlers.w3x.replay.ReplayPlayback;
 
 class ArenaModeIsolationTest {
 	@Test
-	void retiredArenaControlsStayDisabledInEveryScheme() {
+	void arenaControlsOnlyActivateInNativeArenaLayout() {
 		final Input previousInput = Gdx.input;
 		final TouchInputRouter previousRouter = TouchInputRouter.installedRouter();
 		final InputAdapter screen = new InputAdapter();
@@ -36,7 +36,8 @@ class ArenaModeIsolationTest {
 					TouchInputRouter.install(router);
 					router.setTouchLayout(layout);
 					router.drain();
-					assertFalse(ui.arenaSchemeOn(), scheme + " / " + layout);
+					assertEquals(scheme == ControlScheme.TOUCH && layout == TouchLayout.HERO_ARENA,
+							ui.arenaSchemeOn(), scheme + " / " + layout);
 					router.setScheme(ControlScheme.RPG);
 					assertFalse(ui.arenaSchemeOn(), "Stop before the next drain, too");
 				}
@@ -59,7 +60,7 @@ class ArenaModeIsolationTest {
 		final MeleeUI ui = TestObjects.allocate(MeleeUI.class);
 		TestObjects.set(ui, "rpgAdapter", new RpgControlAdapter(ui));
 		final ArenaTargetLock lock = new ArenaTargetLock();
-		lock.attacked(42);
+		lock.attacked(42, 1);
 		TestObjects.set(ui, "arenaLock", lock);
 		TestObjects.set(ui, "arenaHeldSlot", 3);
 		ui.arenaFollow = true;

@@ -10,6 +10,7 @@ import com.etheller.warsmash.viewer5.SceneLightInstance;
 import com.etheller.warsmash.viewer5.SceneLightManager;
 import com.etheller.warsmash.viewer5.gl.DataTexture;
 import com.etheller.warsmash.viewer5.handlers.mdx.LightInstance;
+import com.etheller.warsmash.viewer5.handlers.mdx.MdxComplexInstance;
 
 public class W3xSceneWorldLightManager implements SceneLightManager, W3xSceneLightManager {
 	/**
@@ -74,26 +75,19 @@ public class W3xSceneWorldLightManager implements SceneLightManager, W3xSceneLig
 
 	@Override
 	public void update() {
-		final int numberOfLights = this.lights.size() + 1;
-		final int bytesNeeded = numberOfLights * 4 * 16;
+		final int numberOfLights = this.lights.size() + Math.max(dayNightLightCount(this.viewer.dncUnit),
+				dayNightLightCount(this.viewer.dncTerrain));
+		final int bytesNeeded = (numberOfLights + 1) * 4 * 16;
 		if (bytesNeeded > (this.lightDataCopyHeap.capacity() * 4)) {
 			this.lightDataCopyHeap = ByteBuffer.allocateDirect(bytesNeeded).order(ByteOrder.nativeOrder())
 					.asFloatBuffer();
-			this.unitLightsTexture.reserve(4, numberOfLights);
-			this.terrainLightsTexture.reserve(4, numberOfLights);
+			this.unitLightsTexture.reserve(4, numberOfLights + 1);
+			this.terrainLightsTexture.reserve(4, numberOfLights + 1);
 		}
 
-		this.unitLightCount = 0;
 		this.lightDataCopyHeap.clear();
-		int offset = 0;
-		if (this.viewer.dncUnit != null) {
-			if (!this.viewer.dncUnit.getLights().isEmpty()) {
-				this.viewer.dncUnit.getLights().get(0).bind(0, this.lightDataCopyHeap);
-				adjustPackageLight(this.lightDataCopyHeap, false);
-				offset += 16;
-				this.unitLightCount++;
-			}
-		}
+		int offset = bindDayNight(this.viewer.dncUnit, false, 0);
+		this.unitLightCount = offset / 16;
 		for (final LightInstance light : this.lights) {
 			light.bind(offset, this.lightDataCopyHeap);
 			offset += 16;
@@ -102,17 +96,9 @@ public class W3xSceneWorldLightManager implements SceneLightManager, W3xSceneLig
 		this.lightDataCopyHeap.limit(offset);
 		this.unitLightsTexture.bindAndUpdateIfChanged(this.lightDataCopyHeap, 4, this.unitLightCount);
 
-		this.terrainLightCount = 0;
 		this.lightDataCopyHeap.clear();
-		offset = 0;
-		if (this.viewer.dncTerrain != null) {
-			if (!this.viewer.dncTerrain.getLights().isEmpty()) {
-				this.viewer.dncTerrain.getLights().get(0).bind(0, this.lightDataCopyHeap);
-				adjustPackageLight(this.lightDataCopyHeap, true);
-				offset += 16;
-				this.terrainLightCount++;
-			}
-		}
+		offset = bindDayNight(this.viewer.dncTerrain, true, 0);
+		this.terrainLightCount = offset / 16;
 		for (final LightInstance light : this.lights) {
 			light.bind(offset, this.lightDataCopyHeap);
 			offset += 16;
@@ -122,42 +108,77 @@ public class W3xSceneWorldLightManager implements SceneLightManager, W3xSceneLig
 		this.terrainLightsTexture.bindAndUpdateIfChanged(this.lightDataCopyHeap, 4, this.terrainLightCount);
 	}
 
-	private void adjustPackageLight(final FloatBuffer light, final boolean terrain) {
+	/**
+	 * The lights of a day and night model the scene is lit by: the Classic files light by their first light alone,
+	 * while the package models of a campaign carry a rim light after the key light that belongs to the picture.
+	 */
+	private int dayNightLightCount(final MdxComplexInstance dayNight) {
+		if (dayNight == null) {
+			return 0;
+		}
+		final int count = dayNight.getLights().size();
+		return this.viewer.isPackageInterface() ? count : Math.min(count, 1);
+	}
+
+	/** Binds the lights of a day and night model from the offset on; the key light gets the package adjustment. */
+	private int bindDayNight(final MdxComplexInstance dayNight, final boolean terrain, final int start) {
+		int offset = start;
+		final int count = dayNightLightCount(dayNight);
+		for (int i = 0; i < count; i++) {
+			dayNight.getLights().get(i).bind(offset, this.lightDataCopyHeap);
+			if (i == 0) {
+				adjustPackageLight(offset, terrain);
+			}
+			offset += 16;
+		}
+		return offset;
+	}
+
+	private void adjustPackageLight(final int base, final boolean terrain) {
 		if (!this.viewer.isPackageInterface()) {
 			return;
 		}
-		if ((light.get(12) + light.get(13) + light.get(14)) * light.get(15) > 0.01f) {
+		final FloatBuffer light = this.lightDataCopyHeap;
+		if ((light.get(base + 12) + light.get(base + 13) + light.get(base + 14))
+				* light.get(base + 15) > 0.01f) {
 			return;
 		}
-		final float red = light.get(8);
-		final float green = light.get(9);
-		final float blue = light.get(10);
+		final float red = light.get(base + 8);
+		final float green = light.get(base + 9);
+		final float blue = light.get(base + 10);
 		final float grey = (0.299f * red) + (0.587f * green) + (0.114f * blue);
 		final boolean hd = this.viewer.isHdGraphics();
 		if (hd) {
 			final float maxStrength = 1f + ((HD_NIGHT_MAX_STRENGTH - 1f) * this.viewer.dynamicShadowManager.getNight());
-			if ((light.get(11) * grey) > maxStrength) {
-				light.put(11, maxStrength / grey);
+			if ((light.get(base + 11) * grey) > maxStrength) {
+				light.put(base + 11, maxStrength / grey);
 			}
 		}
-		final float strength = light.get(11) * grey;
+		final float strength = light.get(base + 11) * grey;
 		final float night = 1f - Math.min(1f, strength);
 		final float saturation = HD_NIGHT_SATURATION + ((1f - HD_NIGHT_SATURATION) * (1f - night));
-		light.put(8, grey + ((red - grey) * saturation));
-		light.put(9, grey + ((green - grey) * saturation));
-		light.put(10, grey + ((blue - grey) * saturation));
+		light.put(base + 8, grey + ((red - grey) * saturation));
+		light.put(base + 9, grey + ((green - grey) * saturation));
+		light.put(base + 10, grey + ((blue - grey) * saturation));
 		if (grey > 0.001f) {
 			final float scale = 1f / grey;
-			light.put(12, light.get(8) * scale);
-			light.put(13, light.get(9) * scale);
-			light.put(14, light.get(10) * scale);
+			light.put(base + 12, light.get(base + 8) * scale);
+			light.put(base + 13, light.get(base + 9) * scale);
+			light.put(base + 14, light.get(base + 10) * scale);
 			if (terrain) {
-				light.put(15, (hd ? HD_TERRAIN_NIGHT_FILL : DE_TERRAIN_NIGHT_FILL) * night);
+				light.put(base + 15, (hd ? HD_TERRAIN_NIGHT_FILL : DE_TERRAIN_NIGHT_FILL) * night);
 			}
 			else {
-				light.put(15, HD_UNIT_DAY_FILL + ((HD_UNIT_NIGHT_FILL - HD_UNIT_DAY_FILL) * night));
+				light.put(base + 15,
+						HD_UNIT_DAY_FILL + ((HD_UNIT_NIGHT_FILL - HD_UNIT_DAY_FILL) * night));
 			}
 		}
+	}
+
+	@Override
+	public com.badlogic.gdx.graphics.Texture getEnvironmentMap() {
+		final HdEnvironmentMaps maps = this.viewer.environmentMaps;
+		return maps == null ? null : maps.texture(this.viewer.dynamicShadowManager.getNight());
 	}
 
 	@Override

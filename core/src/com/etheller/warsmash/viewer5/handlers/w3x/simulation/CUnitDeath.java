@@ -73,6 +73,9 @@ final class CUnitDeath {
 		}
 
 		if (result.isReincarnating()) {
+			// Measured on 1.29: a reincarnating unit fires its widget death event (TriggerRegisterDeathEvent), but not the
+			// unit or player unit death events.
+			self.fireDeathEvents(simulation);
 			return;
 		}
 
@@ -238,6 +241,7 @@ final class CUnitDeath {
 		self.death.corpse = false;
 		self.death.boneCorpse = false;
 		self.death.freshCorpse = false;
+		self.death.lastingCorpse = false;
 		self.death.deathTurnTick = 0;
 		self.death.explodesOnDeath = false;
 		self.death.explodesOnDeathBuffId = null;
@@ -259,6 +263,15 @@ final class CUnitDeath {
 	 * no death events, bounty or experience (CreateCorpse, Create Corpse, Exhume Corpses).
 	 */
 	static void becomeCorpse(final CUnit self, final CSimulation game) {
+		becomeCorpse(self, game, false, false);
+	}
+
+	/**
+	 * @param flesh   starts at the flesh decay, as a unit's corpse after its death animation (CreateCorpse, measured
+	 *                on 1.29: gone after the flesh and the bone decay), else at the bone decay
+	 * @param lasting never decays (the Graveyard's corpses, measured on 1.29)
+	 */
+	static void becomeCorpse(final CUnit self, final CSimulation game, final boolean flesh, final boolean lasting) {
 		self.beginBehavior(game, null, true);
 		self.orders.orderQueue.clear();
 		self.killPathingInstance();
@@ -272,7 +285,9 @@ final class CUnitDeath {
 		}
 		self.life = 0;
 		self.death.corpse = true;
-		self.death.boneCorpse = true;
+		self.death.boneCorpse = !flesh;
+		self.death.freshCorpse = flesh && self.isRaisable() && !self.unitType.isHero();
+		self.death.lastingCorpse = lasting;
 		self.death.deathTurnTick = game.getGameTurnTick();
 		game.getWorldCollision().addUnit(self);
 		self.stateNotifier.lifeChanged();

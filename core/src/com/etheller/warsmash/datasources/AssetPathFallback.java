@@ -2,6 +2,8 @@ package com.etheller.warsmash.datasources;
 
 import java.util.Locale;
 
+import com.etheller.warsmash.util.DataSourceFileHandle;
+
 /**
  * Finds an asset that a data source does not have under the path it was asked for.
  * <p>
@@ -45,6 +47,17 @@ public final class AssetPathFallback {
 				final String packaged = graphicsPackage + "\\" + candidate;
 				if (dataSource.has(packaged)) {
 					return packaged;
+				}
+			}
+		}
+		if (DataSourceFileHandle.isSoundPath(normalized)) {
+			// The speech of the creeps (the Stonemaul ogres' "What" lines) is in the language folder of the HD and DE
+			// packages only; the Classic data of the same install has none.
+			final String locale = GameLanguage.inGame().toLowerCase(Locale.US);
+			for (final String graphicsPackage : GRAPHICS_PACKAGES) {
+				final String localized = graphicsPackage + "\\_locales\\" + locale + ".w3mod\\" + normalized;
+				if (dataSource.has(localized)) {
+					return localized;
 				}
 			}
 		}

@@ -57,6 +57,12 @@ public abstract class RawOpenGLTextureResource extends Texture {
 	private boolean stubSrgb;
 	/** Textures this small give nothing back when let go. */
 	private static final int STUB_SIZE = 32;
+	/** Frames before a texture whose reading again failed is read again, doubled up to this many times. */
+	private static final int RELOAD_RETRY_FIRST_FRAMES = 60;
+	private static final int RELOAD_RETRY_DOUBLINGS = 5;
+	/** Readings again that failed in a row, and the frame from which the next may start. */
+	private int failedReloads;
+	private int reloadAtFrame;
 
 	public RawOpenGLTextureResource(final ModelViewer viewer, final String extension, final PathSolver pathSolver,
 			final String fetchUrl, final ResourceHandler handler) {
@@ -79,6 +85,12 @@ public abstract class RawOpenGLTextureResource extends Texture {
 
 	@Override
 	protected void error(final Exception e) {
+		if (this.reloading) {
+			// decoded before it was let go: the file is good, and the stand-in would stay for the rest of the game
+			Log.error("Texture could not be decoded again: " + this.fetchUrl, e);
+			reloadFailed();
+			return;
+		}
 		recordDecodeFailure(this.fetchUrl, e);
 		Log.error("Texture could not be decoded: " + this.fetchUrl, e);
 		showFallback();
@@ -130,7 +142,7 @@ public abstract class RawOpenGLTextureResource extends Texture {
 	@Override
 	public void markDrawn() {
 		this.lastUsedFrame = this.viewer.frame;
-		if (this.evicted) {
+		if (this.evicted && ((this.failedReloads == 0) || ((this.viewer.frame - this.reloadAtFrame) >= 0))) {
 			this.evicted = false;
 			this.reloading = true;
 			this.viewer.reloadTexture(this);
@@ -187,6 +199,14 @@ public abstract class RawOpenGLTextureResource extends Texture {
 		return this.evicted;
 	}
 
+	/**
+	 * Whether a texture asked for again is back: its levels are uploaded, or its reading failed and it stays as it was
+	 * drawn while let go until it is read again later.
+	 */
+	final boolean isBack() {
+		return this.disposed || (!this.evicted && !this.reloading) || (this.failedReloads > 0);
+	}
+
 	/** Reads a texture that was let go again now, in place of when it is drawn next. */
 	final void restore() {
 		restore(false);
@@ -203,7 +223,7 @@ public abstract class RawOpenGLTextureResource extends Texture {
 		this.viewer.reloadTexture(this, defer);
 		// Letting go without a kept stub marked the texture pending, which only a queued load clears; one read at once is
 		// ready now and is not left drawn as nothing.
-		if (!this.reloading || (defer && (this.stub != null))) {
+		if ((!this.reloading && !this.evicted) || (defer && (this.stub != null))) {
 			setPending(false);
 		}
 	}
@@ -224,11 +244,20 @@ public abstract class RawOpenGLTextureResource extends Texture {
 		this.stubSrgb = sRGBFix;
 	}
 
-	/** The file of a texture that was let go could not be read again: it stays empty, as a missing file does. */
+	/**
+	 * The file of a texture that was let go could not be read or decoded again: it was good before, so the memory or
+	 * the storage failed it. It stays let go, drawn as then, and is read again when drawn after a while, longer after
+	 * each failed reading.
+	 */
 	final void reloadFailed() {
-		DataErrors.record(DataErrors.BAD_TEXTURE, this.fetchUrl + " (could not be read again)");
+		if (this.failedReloads == 0) {
+			DataErrors.record(DataErrors.BAD_TEXTURE, this.fetchUrl + " (could not be read again)");
+		}
 		this.reloading = false;
-		setPending(false);
+		this.evicted = true;
+		final int doublings = Math.min(this.failedReloads++, RELOAD_RETRY_DOUBLINGS);
+		this.reloadAtFrame = this.viewer.frame + (RELOAD_RETRY_FIRST_FRAMES << doublings);
+		setPending(this.stub == null);
 	}
 
 	@Override
@@ -438,6 +467,9 @@ public abstract class RawOpenGLTextureResource extends Texture {
 	private void countUpload(final long bytes) {
 		this.viewer.addTextureBytes(bytes - this.uploadedBytes);
 		this.uploadedBytes = bytes;
+		if (this.reloading) {
+			this.failedReloads = 0;
+		}
 		this.reloading = false;
 		this.lastUsedFrame = this.viewer.frame;
 	}

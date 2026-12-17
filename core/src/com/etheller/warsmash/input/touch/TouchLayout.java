@@ -87,6 +87,9 @@ public enum TouchLayout {
 	}
 
 	/** The layout the file names; an experimental one is read as Smart while the experimental controls are off. */
+	/** The layout a player who never chose one has: the one the Options show selected. */
+	public static final TouchLayout DEFAULT = DOUBLE_TAP;
+
 	public static TouchLayout parse(final String value, final TouchLayout fallback) {
 		return parse(value, fallback, false);
 	}

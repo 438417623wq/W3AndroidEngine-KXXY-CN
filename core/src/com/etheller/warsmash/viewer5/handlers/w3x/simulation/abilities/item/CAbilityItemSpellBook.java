@@ -66,8 +66,10 @@ public class CAbilityItemSpellBook extends AbstractCAbilityItemInstantUse implem
 		super.innerCheckCanUse(game, unit, playerIndex, orderId, receiver);
 	}
 
+	// Measured on 1.29: a book disabled for its player (SetPlayerAbilityAvailable) is hidden, but its spells stay on the
+	// unit and work, so they belong to the book being on the unit, not to it being enabled.
 	@Override
-	public void onAdd(final CSimulation game, final CUnit unit) {
+	public void onAddDisabled(final CSimulation game, final CUnit unit) {
 		final List<War3ID> pool = new ArrayList<>(this.spellList);
 		final int spellCount = Math.min(pool.size(),
 				this.minimumSpells + ((this.maximumSpells > this.minimumSpells)
@@ -89,7 +91,7 @@ public class CAbilityItemSpellBook extends AbstractCAbilityItemInstantUse implem
 	}
 
 	@Override
-	public void onRemove(final CSimulation game, final CUnit unit) {
+	public void onRemoveDisabled(final CSimulation game, final CUnit unit) {
 		for (final CAbility spell : this.spells) {
 			unit.remove(game, spell);
 		}

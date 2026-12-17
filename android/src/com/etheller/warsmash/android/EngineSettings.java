@@ -16,4 +16,9 @@ final class EngineSettings extends com.etheller.warsmash.launcher.EngineSettings
 		super(Profiles.saves(context), GameCatalog.currentProfile(context), SkinCache.iniFile(context));
 		this.context = context;
 	}
+
+	@Override
+	public boolean mobile() {
+		return true;
+	}
 }

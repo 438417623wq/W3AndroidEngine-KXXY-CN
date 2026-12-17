@@ -96,6 +96,18 @@ class AndroidStringKeepTest {
 
 		final Set<String> names = new TreeSet<>();
 		optionNames(names);
+		for (final LauncherOptions.Tab tab : LauncherOptions.Tab.values()) {
+			names.add(tab.label);
+		}
+		for (final ArenaOptions group : ArenaOptions.values()) {
+			names.add(group.label);
+			names.add(group.tip());
+		}
+		for (final com.etheller.warsmash.input.touch.ArenaSetting setting : com.etheller.warsmash.input.touch.ArenaSetting
+				.values()) {
+			names.add(setting.label());
+			names.add(ArenaOptions.unit(setting));
+		}
 		names.addAll(literals(read(root.resolve("core/src/com/etheller/warsmash/launcher/lan/LanText.java")),
 				"\\bt\\(\"([a-z0-9_]+)\""));
 		final String editor = read(root.resolve("android/src/com/etheller/warsmash/android/HotkeyEditorPage.java"));

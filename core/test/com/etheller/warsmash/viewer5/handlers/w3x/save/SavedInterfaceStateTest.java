@@ -111,6 +111,7 @@ class SavedInterfaceStateTest {
 		assertTrue(loaded.occlusion);
 		assertTrue(loaded.worldFogBoundary);
 		assertTrue(loaded.waterDeforms);
+		assertFalse(loaded.fogDensityPerUnit);
 	}
 }
 

@@ -21,7 +21,6 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CTargetType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.projectile.CEffect;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.projectile.CProjectile;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.data.CUnitData;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.mine.CAbilityEntangledMine;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.mine.CAbilityOverlayedMine;
@@ -398,7 +397,7 @@ public final class SimFrameWriter implements CSimulation.StepEndListener {
 		if (game.isNeutralAggressive(owner)) {
 			flags |= UnitFrameState.CREEP;
 		}
-		if (unit.isBuilding() && (unit.getAbilityByRawcode(CUnitData.ALARM_ABILITY_ID) != null)) {
+		if (unit.isAlarmActive()) {
 			flags |= UnitFrameState.ALARM;
 		}
 		if (unit.isHideMinimapIcon()) {
@@ -576,6 +575,7 @@ public final class SimFrameWriter implements CSimulation.StepEndListener {
 			state.speed[row] = projectile.getSpeed();
 			final AbilityTarget target = projectile.getTarget();
 			state.target[row] = target instanceof CWidget ? ((CWidget) target).getHandleId() : 0;
+			state.targetSerial[row] = target instanceof CWidget ? ((CWidget) target).getCreationSerial() : 0;
 			state.life[row] = 1f;
 			state.targetX[row] = projectile.getTargetX();
 			state.targetY[row] = projectile.getTargetY();
@@ -612,6 +612,7 @@ public final class SimFrameWriter implements CSimulation.StepEndListener {
 		tf = s.z[a]; s.z[a] = s.z[b]; s.z[b] = tf;
 		tf = s.speed[a]; s.speed[a] = s.speed[b]; s.speed[b] = tf;
 		ti = s.target[a]; s.target[a] = s.target[b]; s.target[b] = ti;
+		ti = s.targetSerial[a]; s.targetSerial[a] = s.targetSerial[b]; s.targetSerial[b] = ti;
 		tf = s.life[a]; s.life[a] = s.life[b]; s.life[b] = tf;
 		ti = s.flags[a]; s.flags[a] = s.flags[b]; s.flags[b] = ti;
 		tf = s.targetX[a]; s.targetX[a] = s.targetX[b]; s.targetX[b] = tf;

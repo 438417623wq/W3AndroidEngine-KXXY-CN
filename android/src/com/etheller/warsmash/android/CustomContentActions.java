@@ -133,7 +133,7 @@ final class CustomContentActions {
 		}
 		new EngineSettings(this.activity).setCustomFolder(folder);
 		this.activity.reloadContent();
-		this.activity.optionsPage.showOptions(OptionsPage.TAB_GAME_DATA);
+		this.activity.optionsPage.showOptions(OptionsPage.TAB_DEV);
 	}
 
 	/** The player answered the storage permission asked for a content folder (Android 6 to 10). */
@@ -159,7 +159,7 @@ final class CustomContentActions {
 		new EngineSettings(this.activity).setCustomFolder(null);
 		this.activity.preferences.edit().remove(KEY_TREE).apply();
 		this.activity.reloadContent();
-		this.activity.optionsPage.showOptions(OptionsPage.TAB_GAME_DATA);
+		this.activity.optionsPage.showOptions(OptionsPage.TAB_DEV);
 	}
 
 	/** How many maps the player has imported into the content folder. */
@@ -397,7 +397,7 @@ final class CustomContentActions {
 					engine.setModsOverrideMap(overrides);
 					if (!gone) {
 						this.activity.reloadContent();
-						this.activity.optionsPage.showOptions(OptionsPage.TAB_GAME_DATA);
+						this.activity.optionsPage.showOptions(OptionsPage.TAB_DEV);
 					}
 				}
 				if (!gone) {

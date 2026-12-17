@@ -235,6 +235,8 @@ final class LauncherDialogs extends LauncherViews {
 		place(box, status, 40, 40, 720, 180);
 		return status;
 	}
+	/** The buttons of the question shown last, in the order of its labels. */
+	final java.util.List<LauncherKit.GlueButton> questionButtons = new java.util.ArrayList<>();
 
 	void showMessage(final CharSequence title, final String line) {
 		showQuestion(title, line, new CharSequence[] { glueLabel("OK", getString(R.string.game_ok)) },
@@ -299,14 +301,17 @@ final class LauncherDialogs extends LauncherViews {
 				(w - (2 * inset) - ((labels.length - 1) * gap)) / labels.length);
 		final float rowW = (labels.length * buttonW) + ((labels.length - 1) * gap);
 		final float buttonY = h - inset - b.buttonH;
+		this.questionButtons.clear();
 		for (int i = 0; i < labels.length; i++) {
 			final Runnable action = actions[i];
-			place(box, button(labels[i], b.buttonH, b.buttonText, v -> {
+			final LauncherKit.GlueButton made = button(labels[i], b.buttonH, b.buttonText, v -> {
 				closeDialog();
 				if (action != null) {
 					action.run();
 				}
-			}), ((w - rowW) / 2) + (i * (buttonW + gap)), buttonY, buttonW, b.buttonH);
+			});
+			this.questionButtons.add(made);
+			place(box, made, ((w - rowW) / 2) + (i * (buttonW + gap)), buttonY, buttonW, b.buttonH);
 		}
 	}
 

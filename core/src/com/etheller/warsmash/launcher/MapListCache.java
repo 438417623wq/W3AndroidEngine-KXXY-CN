@@ -38,9 +38,12 @@ public final class MapListCache {
 	// 4: maps that cannot be read in the player's own folders are kept with their reason.
 	// 5: every map also holds the issue that keeps it from being played.
 	// 6: a map whose script calls functions the game data lacks is held back too; the campaigns' maps are left out.
-	private static final int FORMAT = 6;
+	// 7: every map also holds the size and time of its file, so only added or changed maps are opened again.
+	private static final int FORMAT = 7;
 	private static final int MAP_FOLDER_DEPTH = 8;
 	private static final String SKIPPED = "!";
+	/** Starts the second line of a kept list, which says what the list was made for. */
+	private static final String IDENTITY = "=";
 
 	/** Where the launcher and the engine keep the list; set by the platform before either reads it. */
 	private static volatile File shared;
@@ -68,10 +71,17 @@ public final class MapListCache {
 	public static final class Listing {
 		public final List<GameCatalog.MapEntry> maps;
 		public final List<Skipped> skipped;
+		/** What each map's file looked like when it was read, by path; a map without one is always read again. */
+		final Map<String, String> stamps;
 
 		Listing(final List<GameCatalog.MapEntry> maps, final List<Skipped> skipped) {
+			this(maps, skipped, new HashMap<>());
+		}
+
+		Listing(final List<GameCatalog.MapEntry> maps, final List<Skipped> skipped, final Map<String, String> stamps) {
 			this.maps = maps;
 			this.skipped = skipped;
+			this.stamps = stamps;
 		}
 	}
 
@@ -87,33 +97,35 @@ public final class MapListCache {
 		return shared;
 	}
 
-	/** Cached entry with file size and mtime for incremental reuse across single-map additions/removals. */
-	static final class CachedEntry {
-		final GameCatalog.MapEntry entry;
-		final long size;
-		final long modified;
-
-		CachedEntry(final GameCatalog.MapEntry entry, final long size, final long modified) {
-			this.entry = entry;
-			this.size = size;
-			this.modified = modified;
-		}
-	}
-
 	/**
 	 * The list for the game data, read from the file while it is for the same data and map files, else made by
-	 * opening only added/changed maps (reusing unchanged on-disk entries) and kept again.
+	 * opening the maps and kept again.
 	 */
 	public static Listing load(final File file, final DataTable ini, final DataSource data) {
 		final String header = header(GameCatalog.dataKey(ini), ini);
 		GameLanguage.useInGame(ini);
 		Listing listing = read(file, header);
 		if (listing == null) {
-			final Map<String, CachedEntry> reusable = readReusable(file, header);
-			listing = scan(data, reusable);
-			write(file, header, listing, data);
+			listing = refresh(file, header, GameCatalog.dataKey(ini), ini, data);
 		}
 		return listing;
+	}
+
+	/**
+	 * Makes the list again after the map files changed: a map whose file is as it was when the kept list was made is
+	 * not opened, only the maps added or replaced are. The list is kept again.
+	 */
+	public static Listing refresh(final File file, final String header, final String dataKey, final DataTable ini,
+			final DataSource data) {
+		final String identity = identity(dataKey, ini);
+		final Listing listing = scan(data, previous(file, identity), archiveStamp(ini));
+		write(file, header, identity, listing);
+		return listing;
+	}
+
+	/** What a kept list must have been made for to be used in part: the format, the data sources and the language. */
+	static String identity(final String dataKey, final DataTable ini) {
+		return FORMAT + "|" + dataKey + "|" + GameLanguage.effective(ini);
 	}
 
 	static String header(final String dataKey, final DataTable ini) {
@@ -147,17 +159,45 @@ public final class MapListCache {
 				addMapFacts(facts, new File(root, "Maps"), "/Maps", 1, true);
 			}
 			else {
-				// A directory's own time changes with any file added beside the maps, so only a file source counts.
-				if (root.isFile()) {
-					addFileFacts(facts, root, "");
-				}
-				// A CASC storage is updated through its build information.
-				addFileFacts(facts, new File(root, ".build.info"), ".build.info");
+				addArchiveFacts(facts, root);
 			}
 		}
+		return checksum(facts);
+	}
+
+	private static String checksum(final StringBuilder facts) {
 		final CRC32 crc = new CRC32();
 		crc.update(facts.toString().getBytes(StandardCharsets.UTF_8));
 		return Long.toHexString(crc.getValue()) + "-" + facts.length();
+	}
+
+	private static void addArchiveFacts(final StringBuilder facts, final File root) {
+		// A directory's own time changes with any file added beside the maps, so only a file source counts.
+		if (root.isFile()) {
+			addFileFacts(facts, root, "");
+		}
+		// A CASC storage is updated through its build information.
+		addFileFacts(facts, new File(root, ".build.info"), ".build.info");
+	}
+
+	/**
+	 * Tells when the game data other than the map folders changed: a map is read again then, since what its script
+	 * calls is checked against that data.
+	 */
+	static String archiveStamp(final DataTable ini) {
+		final Element sources = ini.get("DataSources");
+		final StringBuilder facts = new StringBuilder();
+		for (int i = 0; (sources != null) && (i < sources.size()); i++) {
+			final String id = String.format(Locale.ROOT, "%02d", i);
+			final String path = sources.getField("Path" + id);
+			final String type = sources.getField("Type" + id);
+			if ((path == null) || path.isEmpty() || "Folder".equals(type) || CustomContent.SOURCE_TYPE.equals(type)) {
+				continue;
+			}
+			facts.append('#').append(i).append('\n');
+			addArchiveFacts(facts, new File(path));
+		}
+		return checksum(facts);
 	}
 
 	private static void addFileFacts(final StringBuilder facts, final File file, final String name) {
@@ -196,98 +236,72 @@ public final class MapListCache {
 	}
 
 	static Listing read(final File file, final String header) {
+		return read(file, header, false);
+	}
+
+	/** The kept list made for what the header says, or, with the line of what it was made for, for the same data. */
+	private static Listing read(final File file, final String expected, final boolean byIdentity) {
 		if ((file == null) || !file.isFile()) {
 			return null;
 		}
 		try {
 			final List<String> lines = Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
-			if (lines.isEmpty() || !lines.get(0).equals(header)) {
+			final boolean hasIdentity = (lines.size() > 1) && lines.get(1).startsWith(IDENTITY);
+			if (lines.isEmpty() || (byIdentity ? !(hasIdentity && lines.get(1).equals(IDENTITY + expected))
+					: !lines.get(0).equals(expected))) {
 				return null;
 			}
 			final List<GameCatalog.MapEntry> entries = new ArrayList<>();
 			final List<Skipped> skipped = new ArrayList<>();
-			for (int i = 1; i < lines.size(); i++) {
+			final Map<String, String> stamps = new HashMap<>();
+			for (int i = hasIdentity ? 2 : 1; i < lines.size(); i++) {
 				final String[] parts = lines.get(i).split("\t", -1);
-				if ((parts.length == 3) && SKIPPED.equals(parts[0])) {
+				if (((parts.length == 3) || (parts.length == 4)) && SKIPPED.equals(parts[0])) {
 					skipped.add(new Skipped(parts[1], Problem.valueOf(parts[2])));
+					if (parts.length == 4) {
+						stamps.put(parts[1], parts[3]);
+					}
 				}
-				else if ((parts.length == 5) || (parts.length == 7)) {
+				else if ((parts.length == 5) || (parts.length == 6)) {
 					entries.add(new GameCatalog.MapEntry(parts[0], Integer.parseInt(parts[1]), parts[2],
 							"1".equals(parts[3]), MapIssue.valueOf(parts[4])));
+					if (parts.length == 6) {
+						stamps.put(parts[0], parts[5]);
+					}
 				}
 			}
-			return new Listing(entries, skipped);
+			return new Listing(entries, skipped, stamps);
 		}
 		catch (final IOException | RuntimeException e) {
 			return null;
 		}
 	}
 
-	/**
-	 * Reads previously cached on-disk entries from the same game data & language so adding or removing a single map
-	 * only opens the changed file instead of rescanning every map archive.
-	 */
-	static Map<String, CachedEntry> readReusable(final File file, final String expectedHeader) {
-		if ((file == null) || !file.isFile() || (expectedHeader == null)) {
-			return Collections.emptyMap();
-		}
-		final String[] expected = expectedHeader.split("\\|", -1);
-		if (expected.length < 3) {
-			return Collections.emptyMap();
-		}
-		try {
-			final List<String> lines = Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
-			if (lines.isEmpty()) {
-				return Collections.emptyMap();
-			}
-			final String[] actual = lines.get(0).split("\\|", -1);
-			if ((actual.length != expected.length) || !actual[0].equals(expected[0]) || !actual[1].equals(expected[1])) {
-				return Collections.emptyMap();
-			}
-			if ((expected.length >= 4) && !actual[3].equals(expected[3])) {
-				return Collections.emptyMap();
-			}
-			final Map<String, CachedEntry> out = new HashMap<>();
-			for (int i = 1; i < lines.size(); i++) {
-				final String[] parts = lines.get(i).split("\t", -1);
-				if (parts.length == 7) {
-					final long size = Long.parseLong(parts[5]);
-					final long modified = Long.parseLong(parts[6]);
-					if ((size > 0L) && (modified > 0L)) {
-						final GameCatalog.MapEntry entry = new GameCatalog.MapEntry(parts[0],
-								Integer.parseInt(parts[1]), parts[2], "1".equals(parts[3]), MapIssue.valueOf(parts[4]));
-						out.put(parts[0].replace('\\', '/').toLowerCase(Locale.ROOT),
-								new CachedEntry(entry, size, modified));
-					}
-				}
-			}
-			return out;
-		}
-		catch (final IOException | RuntimeException e) {
-			return Collections.emptyMap();
-		}
+	static Listing previous(final File file, final String identity) {
+		return read(file, identity, true);
 	}
 
 	static void write(final File file, final String header, final Listing listing) {
-		write(file, header, listing, null);
+		write(file, header, null, listing);
 	}
 
-	static void write(final File file, final String header, final Listing listing, final DataSource data) {
+	static void write(final File file, final String header, final String identity, final Listing listing) {
 		if (file == null) {
 			return;
 		}
 		final StringBuilder text = new StringBuilder().append(header).append('\n');
+		if (identity != null) {
+			text.append(IDENTITY).append(identity).append('\n');
+		}
 		for (final GameCatalog.MapEntry entry : listing.maps) {
-			final File onDisk = (data == null) ? null : data.fileOnDisk(entry.path);
-			final long size = (onDisk != null) && onDisk.isFile() ? onDisk.length() : 0L;
-			final long modified = (onDisk != null) && onDisk.isFile() ? onDisk.lastModified() : 0L;
 			text.append(entry.path).append('\t').append(entry.players).append('\t')
 					.append(entry.name.replace('\t', ' ').replace('\n', ' ')).append('\t')
-					.append(entry.melee ? '1' : '0').append('\t').append(entry.issue.name())
-					.append('\t').append(size).append('\t').append(modified).append('\n');
+					.append(entry.melee ? '1' : '0').append('\t').append(entry.issue.name());
+			appendStamp(text, listing, entry.path);
 		}
 		for (final Skipped skip : listing.skipped) {
-			text.append(SKIPPED).append('\t').append(skip.path).append('\t').append(skip.problem.name()).append('\n');
+			text.append(SKIPPED).append('\t').append(skip.path).append('\t').append(skip.problem.name());
+			appendStamp(text, listing, skip.path);
 		}
 		// Written beside the file first, since the launcher and a game can write the list at the same time.
 		final File partial = new File(file.getAbsoluteFile().getParentFile(),
@@ -303,6 +317,14 @@ public final class MapListCache {
 		}
 	}
 
+	private static void appendStamp(final StringBuilder text, final Listing listing, final String path) {
+		final String stamp = listing.stamps.get(path);
+		if (stamp != null) {
+			text.append('\t').append(stamp);
+		}
+		text.append('\n');
+	}
+
 	/** Whether a map lies in the folders of the player's own content, whose unreadable maps are reported. */
 	static boolean isOwnMap(final String path) {
 		final String lower = path.replace('/', '\\').toLowerCase(Locale.ROOT);
@@ -311,12 +333,27 @@ public final class MapListCache {
 
 	/** Opens the maps of the data as the engine's list does, ordered by players, then by name. */
 	static Listing scan(final DataSource data) {
-		return scan(data, Collections.emptyMap());
+		return scan(data, null, "");
 	}
 
-	static Listing scan(final DataSource data, final Map<String, CachedEntry> reusable) {
+	/**
+	 * As {@link #scan(DataSource)}, but a map whose file is as {@code kept} found it is taken from there and not
+	 * opened. A map is opened only to read its information, from its file and not from a copy in memory, and closed.
+	 */
+	static Listing scan(final DataSource data, final Listing kept, final String archiveStamp) {
 		final List<GameCatalog.MapEntry> entries = new ArrayList<>();
 		final List<Skipped> skipped = new ArrayList<>();
+		final Map<String, String> stamps = new HashMap<>();
+		final Map<String, GameCatalog.MapEntry> keptEntries = new HashMap<>();
+		final Map<String, Skipped> keptSkipped = new HashMap<>();
+		if (kept != null) {
+			for (final GameCatalog.MapEntry entry : kept.maps) {
+				keptEntries.put(entry.path, entry);
+			}
+			for (final Skipped skip : kept.skipped) {
+				keptSkipped.put(skip.path, skip);
+			}
+		}
 		final Set<String> seen = new HashSet<>();
 		final Set<String> campaignMaps = DataContentCheck.campaignMapFiles(data);
 		for (final String path : MapListContainer.listedMaps(data)) {
@@ -324,19 +361,21 @@ public final class MapListCache {
 				continue;
 			}
 			// Several data sources can list the same file, also spelled with other case or separators.
-			final String normalized = path.replace('\\', '/').toLowerCase(Locale.ROOT);
-			if (!seen.add(normalized)) {
+			if (!seen.add(path.replace('\\', '/').toLowerCase(Locale.ROOT))) {
 				continue;
 			}
-			if ((reusable != null) && !reusable.isEmpty()) {
-				final CachedEntry prev = reusable.get(normalized);
-				if (prev != null) {
-					final File onDisk = data.fileOnDisk(path);
-					if ((onDisk != null) && onDisk.isFile() && (onDisk.length() == prev.size)
-							&& (onDisk.lastModified() == prev.modified)) {
-						entries.add(prev.entry);
-						continue;
-					}
+			final String stamp = stampOf(data, path, archiveStamp);
+			stamps.put(path, stamp);
+			if ((kept != null) && stamp.equals(kept.stamps.get(path))) {
+				final GameCatalog.MapEntry entry = keptEntries.get(path);
+				if (entry != null) {
+					entries.add(entry);
+					continue;
+				}
+				final Skipped skip = keptSkipped.get(path);
+				if (skip != null) {
+					skipped.add(skip);
+					continue;
 				}
 			}
 			Problem problem = Problem.UNREADABLE;
@@ -348,7 +387,7 @@ public final class MapListCache {
 				final WTS wts = Warcraft3MapObjectData.loadWTS(map);
 				entries.add(new GameCatalog.MapEntry(path, info.getPlayers().size(),
 						GameCatalog.trigStr(wts, info.getName()), info.hasFlag(War3MapW3iFlags.MELEE_MAP),
-						MapIssue.of(map)));
+						MapIssue.of(map, data)));
 			}
 			catch (final IOException | RuntimeException e) {
 				// The engine's list leaves out a map it cannot read, too.
@@ -358,18 +397,29 @@ public final class MapListCache {
 				}
 			}
 			finally {
-				if (map != null) {
-					try {
-						map.close();
-					}
-					catch (final IOException ignored) {
-					}
-				}
+				closeQuietly(map);
 			}
 		}
 		Collections.sort(entries, (a, b) -> a.players == b.players ? a.name.compareTo(b.name)
 				: Integer.compare(a.players, b.players));
 		Collections.sort(skipped, (a, b) -> a.path.compareToIgnoreCase(b.path));
-		return new Listing(entries, skipped);
+		return new Listing(entries, skipped, stamps);
+	}
+
+	/** What the map's file looks like now; a map that is not a file of its own is as the data other than folders is. */
+	private static String stampOf(final DataSource data, final String path, final String archiveStamp) {
+		final File file = data.fileOnDisk(path);
+		return ((file != null) && file.isFile() ? file.length() + ":" + file.lastModified() : "-") + "@" + archiveStamp;
+	}
+
+	private static void closeQuietly(final War3Map map) {
+		if (map != null) {
+			try {
+				map.close();
+			}
+			catch (final IOException | RuntimeException e) {
+				LauncherLog.w("Unable to close a map of the list", e);
+			}
+		}
 	}
 }

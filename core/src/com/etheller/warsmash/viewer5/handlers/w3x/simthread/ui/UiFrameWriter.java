@@ -74,16 +74,17 @@ public final class UiFrameWriter {
 	private volatile int localPlayerIndex;
 	private volatile int viewingPlayerIndex = -1;
 
-	private volatile int[] selection = new int[0];
+	/** The inputs name units by {@link #unitKey}: a handle is given again to a later unit, which they must not name. */
+	private volatile long[] selection = new long[0];
 	private volatile int activeInput;
 	private volatile int subMenuOrderId;
 	private volatile int exitMenuOrderId;
 	private volatile boolean targeting;
-	private volatile int hoveredUnit;
+	private volatile long hoveredUnit;
 	private volatile int hoveredPanelTip = -1;
 	private volatile int reservedHeroButtons = 3;
 	private volatile ArenaHudModel.Source arenaSource;
-	private volatile int[][] controlGroupMembers = new int[UiFrameState.CONTROL_GROUPS][0];
+	private volatile long[][] controlGroupMembers = new long[UiFrameState.CONTROL_GROUPS][0];
 
 	/** Render thread: counts the changes of the inputs above; the simulation side writes again when it moved on. */
 	private volatile int inputVersion;
@@ -139,15 +140,30 @@ public final class UiFrameWriter {
 		this.viewingPlayerIndex = viewingPlayerIndex;
 	}
 
+	/** A unit as the render side names it to the writer: its handle with its serial. */
+	public static long unitKey(final int handle, final int serial) {
+		return ((long) handle << 32) | (serial & 0xFFFFFFFFL);
+	}
+
+	private static int handleOf(final long key) {
+		return (int) (key >>> 32);
+	}
+
+	/** The unit of a key, null when its handle names no unit now or a later one. */
+	private static CUnit unitOf(final CSimulation game, final long key) {
+		final CUnit unit = game.getUnit(handleOf(key));
+		return (unit != null) && (unit.getCreationSerial() == (int) key) ? unit : null;
+	}
+
 	/**
 	 * Sets the selection the next steps describe.
 	 *
-	 * @param handles      handles of the selected units, in selection order
+	 * @param units        the selected units by {@link #unitKey}, in selection order
 	 * @param count        how many of them
 	 * @param activeHandle the active (sub group leader) unit, 0 to take the first
 	 */
-	public void setSelection(final int[] handles, final int count, final int activeHandle) {
-		this.selection = Arrays.copyOf(handles, Math.min(count, UiFrameState.MAX_SELECTED));
+	public void setSelection(final long[] units, final int count, final int activeHandle) {
+		this.selection = Arrays.copyOf(units, Math.min(count, UiFrameState.MAX_SELECTED));
 		this.activeInput = activeHandle;
 	}
 
@@ -165,9 +181,9 @@ public final class UiFrameWriter {
 		this.targeting = targeting;
 	}
 
-	/** The widget under the pointer (a unit, an item or a tree), 0 for none. */
-	public void setHoveredUnit(final int handle) {
-		this.hoveredUnit = handle;
+	/** The widget under the pointer (a unit, an item or a tree) by {@link #unitKey}, 0 for none. */
+	public void setHoveredUnit(final long widget) {
+		this.hoveredUnit = widget;
 	}
 
 	/** The console part the pointer is over (a {@link TooltipModelBuilder} constant), -1 for none. */
@@ -181,14 +197,14 @@ public final class UiFrameWriter {
 	}
 
 	/**
-	 * The members of every control group, as handles in the order they joined it. The frame carries the first unit,
-	 * the size and the unit the group is shown by.
+	 * The members of every control group, by {@link #unitKey} in the order they joined it. The frame carries the first
+	 * unit, the size and the unit the group is shown by.
 	 */
-	public void setControlGroups(final int[][] memberHandles) {
-		final int[][] copy = new int[UiFrameState.CONTROL_GROUPS][];
+	public void setControlGroups(final long[][] members) {
+		final long[][] copy = new long[UiFrameState.CONTROL_GROUPS][];
 		for (int i = 0; i < copy.length; i++) {
-			copy[i] = (memberHandles != null) && (i < memberHandles.length) && (memberHandles[i] != null)
-					? memberHandles[i].clone() : new int[0];
+			copy[i] = (members != null) && (i < members.length) && (members[i] != null) ? members[i].clone()
+					: new long[0];
 		}
 		this.controlGroupMembers = copy;
 	}
@@ -227,7 +243,7 @@ public final class UiFrameWriter {
 		this.writtenInputVersion = this.inputVersion;
 		final int local = this.localPlayerIndex;
 		final CPlayer localPlayer = (local >= 0) && (local < game.getPlayers().size()) ? game.getPlayer(local) : null;
-		final int[] selected = this.selection;
+		final long[] selected = this.selection;
 		if (localPlayer != null) {
 			writePlayers(game, ui, local);
 			this.itemPreview.setup(game.getUnitData(), game.getUpgradeData(), this.templates);
@@ -311,17 +327,18 @@ public final class UiFrameWriter {
 		ui.playersWritten = true;
 	}
 
-	private void writeSelection(final CSimulation game, final UiFrameState ui, final int[] selected, final int local) {
+	private void writeSelection(final CSimulation game, final UiFrameState ui, final long[] selected, final int local) {
 		ui.flags.clear();
 		int count = 0;
 		CUnit active = null;
 		int activeHandle = 0;
 		final int wantedActive = this.activeInput;
-		for (final int handle : selected) {
-			final CUnit unit = game.getUnit(handle);
+		for (final long key : selected) {
+			final CUnit unit = unitOf(game, key);
 			if (unit == null) {
 				continue;
 			}
+			final int handle = handleOf(key);
 			ui.selected[count] = handle;
 			fillSelected(ui.selectedDetails[count], unit);
 			count++;
@@ -446,14 +463,14 @@ public final class UiFrameWriter {
 	}
 
 	private void writeControlGroups(final CSimulation game, final UiFrameState ui) {
-		final int[][] members = this.controlGroupMembers;
+		final long[][] members = this.controlGroupMembers;
 		for (int group = 0; group < UiFrameState.CONTROL_GROUPS; group++) {
-			final int[] handles = members[group];
-			ui.controlGroupFirst[group] = handles.length == 0 ? 0 : handles[0];
-			ui.controlGroupSize[group] = handles.length;
+			final long[] keys = members[group];
+			ui.controlGroupFirst[group] = keys.length == 0 ? 0 : handleOf(keys[0]);
+			ui.controlGroupSize[group] = keys.length;
 			CUnit best = null;
-			for (final int handle : handles) {
-				final CUnit unit = game.getUnit(handle);
+			for (final long key : keys) {
+				final CUnit unit = unitOf(game, key);
 				if ((unit == null) || unit.isDead()) {
 					continue;
 				}
@@ -504,12 +521,14 @@ public final class UiFrameWriter {
 			final CPlayer localPlayer) {
 		ui.hoverTip = null;
 		ui.hoverTipNameOnly = null;
-		final int handle = this.hoveredUnit;
-		ui.hoverHandle = handle;
-		if (handle == 0) {
+		final long key = this.hoveredUnit;
+		final int handle = handleOf(key);
+		final CWidget found = handle == 0 ? null : game.getWidget(handle);
+		final CWidget widget = (found != null) && (found.getCreationSerial() == (int) key) ? found : null;
+		ui.hoverHandle = widget == null ? 0 : handle;
+		if (widget == null) {
 			return;
 		}
-		final CWidget widget = game.getWidget(handle);
 		if (widget instanceof CUnit) {
 			final CUnit unit = (CUnit) widget;
 			fillDetails(game, unit, ui.hovered, local);
@@ -561,6 +580,7 @@ public final class UiFrameWriter {
 	public void fillDetails(final CSimulation game, final CUnit unit, final UnitDetailsModel d, final int local) {
 		d.clearKeepingBuffs();
 		d.unitHandle = unit.getHandleId();
+		d.unitSerial = unit.getCreationSerial();
 		d.typeId = unit.getTypeId().getValue();
 		d.playerIndex = unit.getPlayerIndex();
 		d.x = unit.getX();

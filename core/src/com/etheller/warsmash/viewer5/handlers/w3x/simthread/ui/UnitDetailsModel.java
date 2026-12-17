@@ -26,6 +26,8 @@ public final class UnitDetailsModel {
 
 	/** 0 when the model is unused. */
 	public int unitHandle;
+	/** Which unit of the handle it is, since a handle is given again to a later unit. */
+	public int unitSerial;
 	public int typeId;
 	/** The hero's own name, else the unit type's name. */
 	public String name;
@@ -139,6 +141,7 @@ public final class UnitDetailsModel {
 
 	public void clear() {
 		unitHandle = 0;
+		unitSerial = 0;
 		typeId = 0;
 		name = null;
 		typeName = null;
@@ -233,6 +236,7 @@ public final class UnitDetailsModel {
 
 	public void copyFrom(final UnitDetailsModel other) {
 		unitHandle = other.unitHandle;
+		unitSerial = other.unitSerial;
 		typeId = other.typeId;
 		name = other.name;
 		typeName = other.typeName;

@@ -71,7 +71,8 @@ final class MapViewerLoading {
 		viewer.simulationMiscData = viewer.dataSource.graphicsIndependent() == viewer.dataSource ? viewer.miscData
 				: readMiscData(viewer.dataSource.graphicsIndependent(), worldEditStrings);
 		viewer.misc = viewer.miscData.get("Misc");
-		final Element zFogElement = viewer.miscData.get("DefaultZFog");
+		// What ResetTerrainFog returns a map without fog of its own to: the editor's default terrain fog.
+		final Element zFogElement = viewer.miscData.get("TerrainZFog");
 		if (zFogElement != null) {
 			viewer.defaultFogSettings = FogSettings.parse(zFogElement, viewer.getGameData().getGameVersion());
 		}

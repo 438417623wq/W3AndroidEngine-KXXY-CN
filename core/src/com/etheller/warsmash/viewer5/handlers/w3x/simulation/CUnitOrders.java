@@ -28,6 +28,8 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.util.BooleanAbility
  * Issuing orders to a unit: the order queue, starting behaviors and ordering by id.
  */
 final class CUnitOrders {
+	private static final int MAX_PENDING_ORDERS = 500;
+
 	private CUnitOrders() {
 	}
 
@@ -42,7 +44,7 @@ final class CUnitOrders {
 					: -1;
 			if (self.orders.currentBehavior == null) {
 				self.acquisition.firstIdleAcquireScanTick = game.getGameTurnTick()
-						+ CUnitAcquisition.firstIdleAcquireScanDelay(self);
+						+ CUnitAcquisition.firstIdleAcquireScanDelay(game);
 				self.acquisition.nextIdleAcquireScanTick = self.acquisition.firstIdleAcquireScanTick;
 			} else {
 				self.acquisition.nextIdleAcquireScanTick = game.getGameTurnTick();
@@ -168,6 +170,12 @@ final class CUnitOrders {
 				&& (self.orders.lastStartedOrder.getOrderId() == OrderIds.smart)) {
 			// I skip your spammed move orders, TODO this will probably break some repeat
 			// attack order or something later
+			return;
+		}
+		if (queue && (order != null) && (self.orders.orderQueue.size() > MAX_PENDING_ORDERS)
+				&& (self.orders.currentBehavior != self.stopBehavior)
+				&& (self.orders.currentBehavior != self.holdPositionBehavior)) {
+			// A unit holding more than this many pending orders refuses another one.
 			return;
 		}
 		if (!queue && (!self.orders.acceptingOrders

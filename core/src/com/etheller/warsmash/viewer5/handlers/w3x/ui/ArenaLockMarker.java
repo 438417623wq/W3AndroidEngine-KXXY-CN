@@ -22,10 +22,18 @@ final class ArenaLockMarker extends AbstractRenderableFrame {
 	/** The outline's gap to the bar and its line, in the bars' units. */
 	private static final float GAP = 2;
 	private static final float LINE = 3;
+	/** The target cursor's cell in the Human cursor sheet of 8 by 4. */
+	static final String CURSOR_PATH = "UI\\Cursor\\HumanCursor.dds";
+	private static final int CURSOR_COLUMN = 1;
+	private static final int CURSOR_ROW = 2;
 	private static final long PULSE_MS = 1000;
 	private static final float PULSE_LOW = 0.35f;
 
 	private Texture white;
+	private Texture cursor;
+	private float cursorX;
+	private float cursorY;
+	private float cursorHalf;
 	private AbstractRenderableFrame top;
 	private AbstractRenderableFrame bottom;
 	private UIFrame shown;
@@ -43,10 +51,26 @@ final class ArenaLockMarker extends AbstractRenderableFrame {
 	 * @param shown the frame the bar is shown with: the outline is drawn only while it is
 	 */
 	void mark(final AbstractRenderableFrame top, final AbstractRenderableFrame bottom, final UIFrame shown) {
+		this.cursor = null;
 		this.top = top;
 		this.bottom = bottom;
 		this.shown = shown;
 		setVisible(true);
+	}
+
+	/**
+	 * Marks the target with the game's target cursor instead of the outline: its picture is one cell of the cursor sheet,
+	 * drawn over the middle of the unit.
+	 *
+	 * @param half half the side of the drawn cursor, in the interface's units
+	 */
+	void markCursor(final AbstractRenderableFrame top, final AbstractRenderableFrame bottom, final UIFrame shown,
+			final Texture cursorSheet, final float centerX, final float centerY, final float half) {
+		mark(top, bottom, shown);
+		this.cursor = cursorSheet;
+		this.cursorX = centerX;
+		this.cursorY = centerY;
+		this.cursorHalf = half;
 	}
 
 	/** The outline's outer edge: round the upper bar's top and sides and the lower bar's bottom, a gap and a line out. */
@@ -77,6 +101,13 @@ final class ArenaLockMarker extends AbstractRenderableFrame {
 			pixmap.dispose();
 		}
 		if ((this.top == null) || !this.shown.isVisible() || !this.top.isVisible()) {
+			return;
+		}
+		if (this.cursor != null) {
+			batch.setColor(1f, 1f, 1f, 1f);
+			batch.draw(this.cursor, this.cursorX - this.cursorHalf, this.cursorY - this.cursorHalf,
+					2 * this.cursorHalf, 2 * this.cursorHalf, CURSOR_COLUMN / 8f, (CURSOR_ROW + 1) / 4f,
+					(CURSOR_COLUMN + 1) / 8f, CURSOR_ROW / 4f);
 			return;
 		}
 		final Rectangle box = outline(this.top.getRenderBounds(), this.bottom.getRenderBounds(), this.box);

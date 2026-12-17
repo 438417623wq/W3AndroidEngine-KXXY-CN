@@ -90,10 +90,6 @@ final class HotkeyEditorPage extends LauncherViews {
 			this.prefetched.clear();
 		}
 		this.editor = null;
-		final FrameLayout title = this.options.row(rows);
-		final TextView name = text(getString(R.string.controls_hotkeys), b.body, this.activity.art.gold());
-		name.setGravity(Gravity.CENTER_VERTICAL);
-		place(title, name, b.labelX, 0, b.contentW - (2 * b.pageFrame) - b.labelX, b.rowH);
 		this.holder = new LinearLayout(this.activity);
 		this.holder.setOrientation(LinearLayout.VERTICAL);
 		rows.addView(this.holder, new LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -119,27 +115,28 @@ final class HotkeyEditorPage extends LauncherViews {
 	}
 
 	private void fill() {
-		final LauncherBoard b = this.activity.board;
 		if (this.hotkeys == null) {
-			final FrameLayout row = this.options.row(this.holder);
-			final TextView note = text(getString(this.unreadable ? R.string.game_unreadable : R.string.game_loading_list),
-					b.body, this.unreadable ? ERROR : this.activity.art.text2());
-			note.setGravity(Gravity.CENTER_VERTICAL);
-			place(row, note, b.labelX, 0, b.contentW - (2 * b.pageFrame) - b.labelX, b.rowH);
+			final OptionRow row = this.options.group(this.holder, getString(R.string.controls_hotkeys), null);
+			row.info(getString(this.unreadable ? R.string.game_unreadable : R.string.game_loading_list),
+					false, this.unreadable ? ERROR : this.activity.art.text2());
+			row.done();
 			load();
 			return;
 		}
 		final KeyEditor keys = editor();
-		this.options.radioRow(this.holder, R.string.controls_layout,
-				new String[] { getString(R.string.controls_classic), getString(R.string.controls_grid) }, null,
-				keys.keys().grid() ? 1 : 0, choice -> {
-					keys.setGrid(choice == 1, engineStore());
-					this.capturing = null;
-					build();
-				}, null, null, new String[] { getString(R.string.controls_classic_tip),
-					getString(R.string.controls_grid_tip) });
-		this.options.holdTip(this.holder, R.string.controls_layout, getString(R.string.controls_layout_tip));
-		resetRow(keys);
+		// The layout and the reset are one group of the settings, as every other group is.
+		final OptionRow group = this.options.group(this.holder, getString(R.string.controls_hotkeys),
+				getString(R.string.controls_layout_tip));
+		group.caption(getString(R.string.controls_layout).replaceAll(":\\s*$", ""))
+				.radio(new String[] { getString(R.string.controls_classic), getString(R.string.controls_grid) }, null,
+						keys.keys().grid() ? 1 : 0, choice -> {
+							keys.setGrid(choice == 1, engineStore());
+							this.capturing = null;
+							build();
+						}, null, new String[] { getString(R.string.controls_classic_tip),
+							getString(R.string.controls_grid_tip) });
+		resetCell(group, keys);
+		group.done();
 
 		final List<HotkeyCatalog.Race> races = this.hotkeys.races;
 		this.race = Math.max(0, Math.min(races.size() - 1, this.race));
@@ -268,12 +265,9 @@ final class HotkeyEditorPage extends LauncherViews {
 		}
 	}
 
-	private void resetRow(final KeyEditor keys) {
+	private void resetCell(final OptionRow group, final KeyEditor keys) {
 		final LauncherBoard b = this.activity.board;
-		final FrameLayout row = this.options.row(this.holder);
-		final float buttonW = b.tablet ? 640 : 400;
-		final float buttonH = b.tablet ? 112 : 80;
-		final LauncherKit.GlueButton reset = button(getString(R.string.controls_reset), buttonH, b.tablet ? 36 : 26,
+		group.button(getString(R.string.controls_reset), b.tablet ? 480 : 330, keys.anyChanged(),
 				v -> this.activity.dialogs.showQuestion(getString(R.string.controls_reset_ask),
 						getString(R.string.controls_reset_line),
 						new CharSequence[] { glueLabel("NO", getString(R.string.game_no)),
@@ -288,8 +282,6 @@ final class HotkeyEditorPage extends LauncherViews {
 								build();
 							}
 						} }, this.activity.art.bitmap(SkinArt.QUESTION)));
-		reset.setEnabled(keys.anyChanged());
-		place(row, reset, b.labelX, (b.rowH - buttonH) / 2, buttonW, buttonH);
 	}
 
 	private FrameLayout frame(final float height) {
@@ -327,7 +319,7 @@ final class HotkeyEditorPage extends LauncherViews {
 	private void unitGrid(final HotkeyCatalog.Race race) {
 		final LauncherBoard b = this.activity.board;
 		final float tileW = b.tablet ? 260 : 150;
-		final float tileH = b.tablet ? 250 : 128;
+		final float tileH = b.tablet ? 280 : 160;
 		final float icon = b.tablet ? 150 : 72;
 		final float usable = b.contentW - (2 * b.pageFrame) - (2 * b.labelX);
 		final int columns = Math.max(1, (int) (usable / tileW));
@@ -343,8 +335,17 @@ final class HotkeyEditorPage extends LauncherViews {
 			markRow(tile, i == this.unit);
 			place(tile, picture(unit.icon), (pitch - icon) / 2, tileH * 0.06f, icon, icon);
 			final TextView name = text(unit.name, b.small, i == this.unit ? this.activity.art.gold() : this.activity.art.text());
-			name.setGravity(Gravity.CENTER);
-			place(tile, name, 4, (tileH * 0.06f) + icon + (tileH * 0.04f), pitch - 8, b.small * 1.6f);
+			name.setGravity(Gravity.CENTER_HORIZONTAL);
+			// A long name takes a second line, smaller if a word is still too wide, rather than ending in an ellipsis.
+			final float nameRoom = pitch - 8;
+			name.setSingleLine(false);
+			name.setMaxLines(2);
+			name.setEllipsize(null);
+			if (longestWord(name, unit.name) > nameRoom) {
+				name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+						name.getTextSize() * nameRoom / longestWord(name, unit.name));
+			}
+			place(tile, name, 4, (tileH * 0.06f) + icon + (tileH * 0.04f), nameRoom, b.small * 2.8f);
 			onTap(tile, false, v -> {
 				if (index != this.unit) {
 					this.unit = index;
@@ -357,6 +358,15 @@ final class HotkeyEditorPage extends LauncherViews {
 			tile.setContentDescription(unit.name);
 			place(row, tile, b.labelX + ((i % columns) * pitch), 0, pitch, tileH);
 		}
+	}
+
+	/** The width in design pixels of the longest word of a name, at the size its view is drawn at. */
+	private float longestWord(final TextView view, final String name) {
+		float widest = 0;
+		for (final String word : name.split(" ")) {
+			widest = Math.max(widest, view.getPaint().measureText(word) / this.activity.scale);
+		}
+		return widest;
 	}
 
 	private View picture(final String path) {

@@ -30,7 +30,7 @@ public final class LanSession {
 	private final CopyOnWriteArrayList<LanClient.Listener> listeners = new CopyOnWriteArrayList<LanClient.Listener>();
 	private LanLoop hostLoop;
 	private LanLoop clientLoop;
-	private LanHost host;
+	private volatile LanHost host;
 	private volatile LanClient client;
 	private LanFaultInjector faults;
 	private final LanNetwork network;

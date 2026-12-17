@@ -1,5 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.mdx;
 
+import java.util.Locale;
+
 import com.etheller.warsmash.viewer5.handlers.EmitterObject;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.hiveworkshop.rms.parsers.mdlx.AnimationMap;
@@ -19,13 +21,16 @@ public class ParticleEmitterObject extends GenericObject implements EmitterObjec
 
 		// While the game goes on, the particle model is read and built a few units a frame like an attachment's;
 		// the emitter emits once it is built.
-		final boolean deferBefore = model.viewer.setDeferModelLoads(model.viewer.isDeferModelTextures());
-		try {
-			this.internalModel = War3MapViewer.loadModelMdx(model.viewer.dataSource, model.viewer, emitter.getPath(),
-					model.pathSolver, model.solverParams);
-		}
-		finally {
-			model.viewer.setDeferModelLoads(deferBefore);
+		final String path = emitter.getPath();
+		if (!Attachment.isAbsentModel(model, War3MapViewer.mdx(path.toLowerCase(Locale.ROOT)))) {
+			final boolean deferBefore = model.viewer.setDeferModelLoads(model.viewer.isDeferModelTextures());
+			try {
+				this.internalModel = War3MapViewer.loadModelMdx(model.viewer.dataSource, model.viewer, path,
+						model.pathSolver, model.solverParams);
+			}
+			finally {
+				model.viewer.setDeferModelLoads(deferBefore);
+			}
 		}
 		this.speed = emitter.getSpeed();
 		this.latitude = emitter.getLatitude();

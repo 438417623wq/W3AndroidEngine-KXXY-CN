@@ -334,12 +334,25 @@ final class MenuMapStart {
 		viewer.setTextureBudget(memoryTier.textureBudget());
 		logStartFacts(memoryTier, viewer, gameGraphics(mapFilename));
 		viewer.setRenderScale(GraphicsSettings.renderScale(this.menu.warsmashIni));
+		viewer.setHdrWanted(GraphicsSettings.hdr(this.menu.warsmashIni));
+		final int sharpening = GraphicsSettings.sharpening(this.menu.warsmashIni,
+				Gdx.app.getType() == ApplicationType.Android);
+		viewer.setSharpen(GraphicsSettings.sharpenStrength(sharpening));
+		Gdx.app.log("Warsmash", "Sharpening: " + GraphicsSettings.SHARPENING_LEVELS[sharpening] + " (render scale "
+				+ GraphicsSettings.renderScalePercent(this.menu.warsmashIni) + " %)");
 		final int shadowMode = GameOptions.get().getUnitShadowMode();
 		viewer.getDynamicShadowManager().setModelShadows(shadowMode >= 0
 				? shadowMode == GameOptions.UNIT_SHADOWS_FULL
 				: GraphicsSettings.modelUnitShadows(this.menu.warsmashIni, gameGraphics(mapFilename),
 						Gdx.app.getType() == ApplicationType.Android));
 		viewer.getDynamicShadowManager().setSceneShadows(gameGraphics(mapFilename) != GraphicsSet.CLASSIC);
+		viewer.getDynamicShadowManager().setReceiveShadows(GameOptions.get().isReceiveShadows());
+		GameOptions.get().noteStartedUnitShadows(!GameOptions.get().isUnitShadows() ? GameOptions.UNIT_SHADOWS_OFF
+				: viewer.getDynamicShadowManager().isModelShadows() ? GameOptions.UNIT_SHADOWS_FULL
+						: GameOptions.UNIT_SHADOWS_BLOB);
+		Gdx.app.log("Warsmash", "Unit shadows: " + (!GameOptions.get().isUnitShadows() ? "off"
+				: !viewer.getDynamicShadowManager().isModelShadows() ? "blob"
+						: viewer.getDynamicShadowManager().isReceiving() ? "full, on models" : "full"));
 		viewer.setTextureCompression(GraphicsSettings.textureCompression(this.menu.warsmashIni,
 				gameGraphics(mapFilename), Gdx.app.getType() == ApplicationType.Android, gpuReadsEtc2()));
 		viewer.setBlockTextures((Gdx.app.getType() != ApplicationType.Android)

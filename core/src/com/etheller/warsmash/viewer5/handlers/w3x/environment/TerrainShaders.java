@@ -6,6 +6,11 @@ import com.etheller.warsmash.viewer5.Shaders;
  * Mostly copied from HiveWE!
  */
 public class TerrainShaders {
+	/** The colour balance of the Reforged ground, see {@link Shaders#HD_GRADE}; u_grade is 0 for the other graphics. */
+	private static final String GRADE = "	if (u_grade > 0.5) {\r\n" + //
+			"		color.rgb = " + Shaders.HD_GRADE + " * color.rgb;\r\n" + //
+			"	}\r\n";
+
 	public static final class Cliffs {
 		private Cliffs() {
 		}
@@ -32,7 +37,7 @@ public class TerrainShaders {
 					"out vec3 Normal;\r\n" + //
 					"out vec2 pathing_map_uv;\r\n" + //
 					"out vec3 position;\r\n" + //
-					"out float v_fogZ;\r\n" + //
+					"out vec3 v_fogPos;\r\n" + //
 					"out vec2 v_suv;\r\n" + //
 					"out vec3 shadeColor;\r\n" + //
 					"\r\n" + //
@@ -48,9 +53,9 @@ public class TerrainShaders {
 					"   position = (vec3(vPosition.y, -vPosition.x, vPosition.z) + vec3(vOffset.xy, vOffset.z + value) * 128.0 );\r\n"
 					+ //
 					"   vec4 myposition = vec4(position, 1);\r\n" + //
-					"   v_fogZ = myposition.z;\r\n" + //
 					"   myposition.x += centerOffsetX;\r\n" + //
 					"   myposition.y += centerOffsetY;\r\n" + //
+					"   v_fogPos = myposition.xyz;\r\n" + //
 					"   position.x /= (float(size.x) * 128.0);\r\n" + //
 					"   position.y /= (float(size.y) * 128.0);\r\n" + //
 					"	gl_Position = MVP * myposition;\r\n" + //
@@ -108,8 +113,9 @@ public class TerrainShaders {
 				"    }\r\n" + //
 				"\r\n" + //
 				"uniform bool show_lighting;\r\n" + //
+				"uniform float u_grade;\r\n" + //
 				"    uniform vec4 u_fogColor;\r\n" + //
-				"    uniform vec4 u_fogParams;\r\n    uniform vec4 u_fogHeight;\r\n    in float v_fogZ;\r\n" + //
+				"    uniform vec4 u_fogParams;\r\n    uniform vec4 u_fogHeight;\r\n    uniform vec3 u_fogOrigin;\r\n    in vec3 v_fogPos;\r\n" + //
 				"\r\n" + //
 				"in vec3 UV;\r\n" + //
 				"in vec3 Normal;\r\n" + //
@@ -131,6 +137,7 @@ public class TerrainShaders {
 				"		color.rgb *=  shadeColor;\r\n" + //
 				"	}\r\n" + //
 				Shaders.fogSystem(false, null) + //
+				GRADE + //
 				"\r\n" + //
 				"}";
 	}
@@ -179,7 +186,7 @@ public class TerrainShaders {
 					"out vec2 pathing_map_uv;\r\n" + //
 					"out vec3 position;\r\n" + //
 					"out vec3 ShadowCoord;\r\n" + //
-					"out float v_fogZ;\r\n" + //
+					"out vec3 v_fogPos;\r\n" + //
 					"out vec2 v_suv;\r\n" + //
 					"out vec3 shadeColor;\r\n" + //
 					"\r\n" + //
@@ -206,7 +213,7 @@ public class TerrainShaders {
 					"	vec3 positionWorld = vec3((vPosition.x + float(pos.x))*128.0 + centerOffsetX, (vPosition.y + float(pos.y))*128.0 + centerOffsetY, height.r*128.0);\r\n"
 					+ //
 					"	position = positionWorld;\r\n" + //
-					"	v_fogZ = positionWorld.z;\r\n" + //
+					"	v_fogPos = positionWorld;\r\n" + //
 					"	gl_Position = ((texture_indices.a & 32768u) == 0u) ? MVP * vec4(position.xyz, 1) : vec4(2.0, 0.0, 0.0, 1.0);\r\n"
 					+ //
 					"	ShadowCoord = (((texture_indices.a & 32768u) == 0u) ? DepthBiasMVP * vec4(position.xyz, 1) : vec4(2.0, 0.0, 0.0, 1.0)).xyz;\r\n"
@@ -225,6 +232,7 @@ public class TerrainShaders {
 				"\r\n" + //
 				"uniform bool show_pathing_map;\r\n" + //
 				"uniform bool show_lighting;\r\n" + //
+				"uniform float u_grade;\r\n" + //
 				"\r\n" + //
 				groundBankUniforms() + //
 				"uniform int groundSlot[" + GroundBanks.MAX_SLOTS + "];\r\n" + //
@@ -242,7 +250,7 @@ public class TerrainShaders {
 				"      return m;\r\n" + //
 				"    }\r\n" + //
 				"    uniform vec4 u_fogColor;\r\n" + //
-				"    uniform vec4 u_fogParams;\r\n    uniform vec4 u_fogHeight;\r\n    in float v_fogZ;\r\n" + //
+				"    uniform vec4 u_fogParams;\r\n    uniform vec4 u_fogHeight;\r\n    uniform vec3 u_fogOrigin;\r\n    in vec3 v_fogPos;\r\n" + //
 				"\r\n" + //
 				"in vec2 UV;\r\n" + //
 				"flat in uvec4 texture_indices;\r\n" + //
@@ -291,6 +299,7 @@ public class TerrainShaders {
 				"     color = vec4(color.xyz * (1.0 - shadow), 1.0);\r\n" + //
 				"	}\r\n" + //
 				Shaders.fogSystem(false, null) + //
+				GRADE + //
 //				"\r\n" + //
 //				"	if (show_pathing_map) {\r\n" + //
 //				"		uint byte_static = texelFetch(pathing_map_static, ivec2(pathing_map_uv), 0).r;\r\n" + //
@@ -334,9 +343,10 @@ public class TerrainShaders {
 					"out vec2 UV;\r\n" + //
 					"out vec4 vertexColor;\r\n" + //
 					"out vec2 position;\r\n" + //
-					"out float v_fogZ;\r\n" + //
+					"out vec3 v_fogPos;\r\n" + //
 					"out vec3 shadeColor;\r\n" + //
 					"out vec2 v_suv;\r\n" + //
+					"out vec3 v_clip;\r\n" + //
 					"\r\n" + //
 					"const float min_depth = 10.0 / 128.0;\r\n" + //
 					"const float deeplevel = 64.0 / 128.0;\r\n" + //
@@ -356,7 +366,7 @@ public class TerrainShaders {
 					"   position = vec2((vPosition.x + float(pos.x))*128.0 + centerOffsetX, (vPosition.y + float(pos.y))*128.0 + centerOffsetY);\r\n"
 					+ //
 					"   vec4 myposition = vec4(position.xy, water_height*128.0, 1);\r\n" + //
-					"   v_fogZ = myposition.z;\r\n" + //
+					"   v_fogPos = myposition.xyz;\r\n" + //
 					"   vec3 Normal = vec3(0,0,1);\r\n" + //
 					"	gl_Position = is_water ? MVP * myposition : vec4(2.0, 0.0, 0.0, 1.0);\r\n" + //
 					"\r\n" + //
@@ -376,6 +386,7 @@ public class TerrainShaders {
 					+ "\r\n" + //
 					"        shadeColor = clamp(lightFactor, 0.0, 1.0);\r\n" + //
 					"        v_suv = (vPosition + vec2(pos)) / vec2(size);\r\n" + //
+					"        v_clip = gl_Position.xyw;\r\n" + //
 					" }";
 		}
 
@@ -399,13 +410,17 @@ public class TerrainShaders {
 				"uniform int current_texture;\r\n" + //
 				"uniform vec4 mapBounds;\r\n" + //
 				"    uniform vec4 u_fogColor;\r\n" + //
-				"    uniform vec4 u_fogParams;\r\n    uniform vec4 u_fogHeight;\r\n    in float v_fogZ;\r\n" + //
+				"    uniform vec4 u_fogParams;\r\n    uniform vec4 u_fogHeight;\r\n    uniform vec3 u_fogOrigin;\r\n    in vec3 v_fogPos;\r\n" + //
 				"\r\n" + //
 				"in vec2 UV;\r\n" + //
 				"in vec4 vertexColor;\r\n" + //
 				"in vec2 position;\r\n" + //
 				"in vec3 shadeColor;\r\n" + //
 				"in vec2 v_suv;\r\n" + //
+				"in vec3 v_clip;\r\n" + //
+				// The model shadows laid on the ground, in the picture's space; the strength is 0 where water takes none.
+				"uniform sampler2D u_shadowMask;\r\n" + //
+				"uniform float u_shadowMaskStrength;\r\n" + //
 				"\r\n" + //
 				"out vec4 color;\r\n" + //
 				"\r\n" + //
@@ -415,6 +430,10 @@ public class TerrainShaders {
 				"   float fogOfWarData = softFog(fogOfWarMap, v_suv);\r\n" + //
 				"	color = texture(water_textures, vec3(UV, current_texture)) * vec4(vertexColor.rgb * d1 * shadeColor * (1.0 - fogOfWarData), vertexColor.a);\r\n"
 				+ //
+				"   if (u_shadowMaskStrength > 0.0) {\r\n" + //
+				"     vec2 screen = v_clip.xy / v_clip.z * 0.5 + 0.5;\r\n" + //
+				"     color.rgb *= 1.0 - u_shadowMaskStrength * texture(u_shadowMask, screen).r;\r\n" + //
+				"   }\r\n" + //
 				Shaders.fogSystem(false, null) + //
 				"}";
 	}

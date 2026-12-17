@@ -238,13 +238,13 @@ public final class CAbilitySellUnits extends AbstractCAbility {
 			buyer.setHeroTokens(buyer.getHeroTokens() - 1);
 		}
 		else if (!buyer.charge(unitType.getGoldCost(), unitType.getLumberCost())) {
-			sellState.restoreOne();
+			sellState.restoreStock(1);
 			return false;
 		}
 		final CUnit soldUnit = game.createUnit(unitTypeId, playerIndex, caster.getX(), caster.getY(),
 				game.getGameplayConstants().getBuildingAngle());
 		if (soldUnit == null) {
-			sellState.restoreOne();
+			sellState.restoreStock(1);
 			if (useToken) buyer.setHeroTokens(buyer.getHeroTokens() + 1);
 			else buyer.refund(unitType.getGoldCost(), unitType.getLumberCost());
 			return false;

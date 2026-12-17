@@ -78,20 +78,14 @@ public class CAbilityItemTinyStructure extends CAbilityPointTargetSpellBase {
 		receiver.targetOk(target);
 	}
 
-	/** Measured on 1.29: the point is cut toward zero onto the 64 grid, then half a cell away from zero for odd sizes. */
-	private static float gridPoint(final float value, final float offset) {
-		final float point = ((int) (value / 64f)) * 64f;
-		return value < 0 ? point - offset : point + offset;
-	}
-
 	private static Vector2 snappedPlace(final CSimulation simulation, final CUnit caster, final CUnitType unitType,
 			final float x, final float y) {
 		final ArgbImage pathing = unitType.getBuildingPathingPixelMap();
 		if (pathing == null) {
 			return new Vector2(x, y);
 		}
-		return new Vector2(gridPoint(x, ((pathing.getWidth() / 2) % 2) == 1 ? 32f : 0f),
-				gridPoint(y, ((pathing.getHeight() / 2) % 2) == 1 ? 32f : 0f));
+		return new Vector2(AbstractCAbilityBuild.roundToBuildGrid(x, pathing.getWidth()),
+				AbstractCAbilityBuild.roundToBuildGrid(y, pathing.getHeight()));
 	}
 
 	/** Measured on 1.29: the caster walks up to the structure's grid position, not to the point asked for. */

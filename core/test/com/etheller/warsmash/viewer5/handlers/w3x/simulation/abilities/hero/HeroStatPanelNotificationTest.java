@@ -40,6 +40,7 @@ class HeroStatPanelNotificationTest {
 		final CSimulation game = TestObjects.allocate(CSimulation.class);
 		TestObjects.set(game, "gameplayConstants", constants);
 		final CUnitType type = TestObjects.allocate(CUnitType.class);
+		TestObjects.set(type, "defenseType", com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CDefenseType.NORMAL);
 		TestObjects.set(type, "primaryAttribute", CPrimaryAttribute.STRENGTH);
 		TestObjects.set(type, "heroProperNames", List.of());
 		TestObjects.set(type, "classifications", EnumSet.noneOf(CUnitClassification.class));

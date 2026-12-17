@@ -248,8 +248,8 @@ final class UnitNatives extends CommonNatives {
 					final boolean useFood = arguments.get(1).visit(BooleanJassValueVisitor.getInstance());
 					if (whichUnit != null) {
 						final CPlayer player = this.simulation.getPlayer(whichUnit.getPlayerIndex());
+						// Only the food a unit eats is switched; a farm keeps the supply it makes.
 						player.setUnitFoodUsed(whichUnit, useFood ? whichUnit.getUnitType().getFoodUsed() : 0);
-						player.setUnitFoodMade(whichUnit, useFood ? whichUnit.getUnitType().getFoodMade() : 0);
 					}
 					return null;
 				});
@@ -304,7 +304,8 @@ final class UnitNatives extends CommonNatives {
 					if (whichClassification == null) {
 						return BooleanJassValue.FALSE;
 					}
-					return BooleanJassValue.of(whichUnit.addUnitType(this.simulation, whichClassification));
+					return BooleanJassValue.of(scriptEditableUnitType(whichClassification)
+							&& whichUnit.addUnitType(this.simulation, whichClassification));
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("UnitRemoveType",
 				(arguments, globalScope, triggerScope) -> {
@@ -317,7 +318,8 @@ final class UnitNatives extends CommonNatives {
 					if (whichClassification == null) {
 						return BooleanJassValue.FALSE;
 					}
-					return BooleanJassValue.of(whichUnit.removeUnitType(this.simulation, whichClassification));
+					return BooleanJassValue.of(scriptEditableUnitType(whichClassification)
+							&& whichUnit.removeUnitType(this.simulation, whichClassification));
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("GetUnitUserData",
 				(arguments, globalScope, triggerScope) -> {
@@ -713,8 +715,9 @@ final class UnitNatives extends CommonNatives {
 					final CUnit whichUnit = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
 					final boolean removePositive = arguments.get(1).visit(BooleanJassValueVisitor.getInstance());
 					final boolean removeNegative = arguments.get(2).visit(BooleanJassValueVisitor.getInstance());
+					// The plain form takes the buffs of either class and any kind, timed life and auras included.
 					for (final CBuff buff : matchingBuffs(whichUnit, removePositive, removeNegative, true, true,
-							false, false, false)) {
+							true, true, false)) {
 						if (buff instanceof CBuffTimedLife) {
 							((CBuffTimedLife) buff).markReplaced();
 						}
@@ -994,11 +997,8 @@ final class UnitNatives extends CommonNatives {
 						return unitType.getNullValue();
 					}
 					final War3ID rawcodeId = new War3ID(rawcode);
-					final CUnit newUnit = this.simulation.createUnit(rawcodeId, player.getId(),
-							(float) x, (float) y, (float) facing);
-					if (newUnit != null) {
-						newUnit.becomeCorpse(this.simulation);
-					}
+					final CUnit newUnit = this.simulation.createCorpse(rawcodeId, player.getId(), (float) x, (float) y,
+							(float) facing, true, false);
 					return new HandleJassValue(unitType, newUnit);
 				});
 		jassProgramVisitor.getJassNativeManager().createNative("BlzCreateUnitWithSkin",
@@ -1907,6 +1907,24 @@ final class UnitNatives extends CommonNatives {
 		}
 		final CAbilityShadowmeld shadowmeld = unit.getFirstAbilityOfType(CAbilityShadowmeld.class);
 		return (shadowmeld != null) && shadowmeld.isUnseenAfterCreation(this.simulation);
+	}
+
+	/** The classifications a script can add or take away; every other unit type is left alone and reads false. */
+	private static boolean scriptEditableUnitType(final CUnitTypeJass whichType) {
+		switch (whichType) {
+		case GIANT:
+		case SUMMONED:
+		case UNDEAD:
+		case MECHANICAL:
+		case PEON:
+		case SAPPER:
+		case TOWNHALL:
+		case ANCIENT:
+		case TAUREN:
+			return true;
+		default:
+			return false;
+		}
 	}
 
 	private boolean isInEntangledMine(final CUnit unit) {

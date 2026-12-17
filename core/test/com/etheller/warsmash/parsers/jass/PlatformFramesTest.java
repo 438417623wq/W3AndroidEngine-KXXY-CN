@@ -15,8 +15,7 @@ class PlatformFramesTest {
     private FrameNatives api(JassProgram program) throws Exception {
         FrameNatives api = TestObjects.allocate(FrameNatives.class);
         TestObjects.set(api, "program", program);
-        TestObjects.set(api, "frames", new ArrayList<UIFrame>());
-        TestObjects.set(api, "frameIds", new IdentityHashMap<UIFrame, Integer>());
+        TestObjects.set(api, "keep", new FrameKeep());
         program.globalScope.registerHandleType("framehandle");
         program.globalScope.registerHandleType("framepointtype");
         return api;

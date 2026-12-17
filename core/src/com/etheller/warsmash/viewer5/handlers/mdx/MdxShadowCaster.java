@@ -19,6 +19,8 @@ public final class MdxShadowCaster {
 	private static final int MARCH_STEPS = 6;
 	/** In place of the steps: the ground is level, the shadow lands on the plane of the ground under the caster. */
 	private static final int FLAT = -1;
+	/** In place of the steps: the shape is drawn as it is, from the light, into the depth map the models read. */
+	private static final int DEPTH = -2;
 	/** What of a shape is below the ground by more than this is under it, and casts no shadow. */
 	private static final int BURIED = 4;
 	private static final int HEIGHT_UNIT = 5;
@@ -41,6 +43,12 @@ public final class MdxShadowCaster {
 			Shaders.boneTexture + "\r\n";
 
 	private static String flatten(final int steps) {
+		if (steps == DEPTH) {
+			return "      v_height = 0.0;\r\n" + //
+					"      v_uv = a_uv;\r\n" + //
+					"      gl_Position = u_vp * vec4(position, 1.0);\r\n" + //
+					"    }";
+		}
 		if (steps == FLAT) {
 			return "      v_height = position.z - u_groundZ;\r\n" + //
 					"      position.xy -= u_light.xy * (max(position.z - u_groundZ, 0.0) / u_light.z);\r\n" + //
@@ -183,6 +191,10 @@ public final class MdxShadowCaster {
 	private final ProgramState flatExtended = new ProgramState();
 	private final ProgramState flatSkin = new ProgramState();
 	private final ProgramState flatSkinMesh = new ProgramState();
+	private final ProgramState depthGroups = new ProgramState();
+	private final ProgramState depthExtended = new ProgramState();
+	private final ProgramState depthSkin = new ProgramState();
+	private final ProgramState depthSkinMesh = new ProgramState();
 	private int frame;
 	private DataTexture boundBoneTexture;
 	private final float[] heightRow = new float[4];
@@ -225,8 +237,21 @@ public final class MdxShadowCaster {
 			final Vector3 light, final float groundZ, final boolean flat, final boolean scenery) {
 		prepare(webGL);
 		final MdxModel model = (MdxModel) instance.model;
-		drawGroups(webGL, instance, model.opaqueGroups, viewProjection, light, groundZ, flat, scenery);
-		drawGroups(webGL, instance, model.translucentGroups, viewProjection, light, groundZ, flat, scenery);
+		drawGroups(webGL, instance, model.opaqueGroups, viewProjection, light, groundZ, flat, false, scenery);
+		drawGroups(webGL, instance, model.translucentGroups, viewProjection, light, groundZ, flat, false, scenery);
+	}
+
+	/**
+	 * Draws the model as it stands, from the light, into the depth map that the models read to be shadowed.
+	 *
+	 * @param lightProjection the matrix of the map, from the world to its clip space
+	 */
+	public void drawDepth(final WebGL webGL, final MdxComplexInstance instance, final Matrix4 lightProjection,
+			final boolean scenery) {
+		prepare(webGL);
+		final MdxModel model = (MdxModel) instance.model;
+		drawGroups(webGL, instance, model.opaqueGroups, lightProjection, null, 0f, false, true, scenery);
+		drawGroups(webGL, instance, model.translucentGroups, lightProjection, null, 0f, false, true, scenery);
 	}
 
 	/** Compiles the programs, which on a phone's driver takes long enough to be seen in the first frame that draws. */
@@ -242,12 +267,17 @@ public final class MdxShadowCaster {
 					FRAGMENT);
 			this.flatSkin.program = webGL.createShaderProgram(vertexSkin(FLAT), FRAGMENT);
 			this.flatSkinMesh.program = webGL.createShaderProgram(vertexRigid(FLAT), FRAGMENT);
+			this.depthGroups.program = webGL.createShaderProgram(vertexGroups(DEPTH), FRAGMENT);
+			this.depthExtended.program = webGL.createShaderProgram("#define EXTENDED_BONES\r\n" + vertexGroups(DEPTH),
+					FRAGMENT);
+			this.depthSkin.program = webGL.createShaderProgram(vertexSkin(DEPTH), FRAGMENT);
+			this.depthSkinMesh.program = webGL.createShaderProgram(vertexRigid(DEPTH), FRAGMENT);
 		}
 	}
 
 	private void drawGroups(final WebGL webGL, final MdxComplexInstance instance,
 			final java.util.List<GenericGroup> groups, final Matrix4 viewProjection, final Vector3 light,
-			final float groundZ, final boolean flat, final boolean scenery) {
+			final float groundZ, final boolean flat, final boolean depth, final boolean scenery) {
 		for (int i = 0, n = groups.size(); i < n; i++) {
 			final GenericGroup group = groups.get(i);
 			if (!(group instanceof BatchGroup)) {
@@ -259,13 +289,14 @@ public final class MdxShadowCaster {
 			ShadowMesh mesh = null;
 			if (batchGroup.hd) {
 				mesh = model.shadowMesh(scenery);
-				state = mesh != null ? (flat ? this.flatSkinMesh : this.skinMesh) : (flat ? this.flatSkin : this.skin);
+				state = depth ? (mesh != null ? this.depthSkinMesh : this.depthSkin)
+						: mesh != null ? (flat ? this.flatSkinMesh : this.skinMesh) : (flat ? this.flatSkin : this.skin);
 			}
 			else if (batchGroup.skinningType == SkinningType.ExtendedVertexGroups) {
-				state = flat ? this.flatExtended : this.extended;
+				state = depth ? this.depthExtended : flat ? this.flatExtended : this.extended;
 			}
 			else {
-				state = flat ? this.flatGroups : this.groups;
+				state = depth ? this.depthGroups : flat ? this.flatGroups : this.groups;
 			}
 			final ShaderProgram shader = state.program;
 			webGL.useShaderProgram(shader);
@@ -278,13 +309,13 @@ public final class MdxShadowCaster {
 				shader.setUniformf("u_heightOrigin", this.heightRow[2], this.heightRow[3]);
 				shader.setUniformi("u_texture", 0);
 			}
-			if ((light.x != state.lightX) || (light.y != state.lightY) || (light.z != state.lightZ)) {
+			if (!depth && ((light.x != state.lightX) || (light.y != state.lightY) || (light.z != state.lightZ))) {
 				state.lightX = light.x;
 				state.lightY = light.y;
 				state.lightZ = light.z;
 				shader.setUniformf("u_light", light.x, light.y, light.z);
 			}
-			if (groundZ != state.groundZ) {
+			if (!depth && (groundZ != state.groundZ)) {
 				state.groundZ = groundZ;
 				shader.setUniformf("u_groundZ", groundZ);
 			}
@@ -325,6 +356,16 @@ public final class MdxShadowCaster {
 			}
 			batchGroup.renderShadowMesh(instance, shader, mesh, state);
 		}
+	}
+
+	/** The state of the draws into the depth map: the nearest surface wins, and nothing is written to a colour. */
+	public static void prepareDepthState(final GL20 gl) {
+		gl.glDisable(GL20.GL_BLEND);
+		gl.glDisable(GL20.GL_CULL_FACE);
+		gl.glEnable(GL20.GL_DEPTH_TEST);
+		gl.glDepthFunc(GL20.GL_LESS);
+		gl.glDepthMask(true);
+		gl.glColorMask(false, false, false, false);
 	}
 
 	public static void prepareState(final GL20 gl) {

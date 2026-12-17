@@ -24,14 +24,19 @@ public class ListItemMapProperty extends AbstractListItemProperty {
 
 		try {
 			final War3Map map = War3MapViewer.beginLoadingMap(data, rawValue);
-			final War3MapW3i mapInfo = map.readMapInformation();
-			final WTS wtsFile = Warcraft3MapObjectData.loadWTS(map);
-			gameUI.setMapStrings(wtsFile);
+			try {
+				final War3MapW3i mapInfo = map.readMapInformation();
+				final WTS wtsFile = Warcraft3MapObjectData.loadWTS(map);
+				gameUI.setMapStrings(wtsFile);
 
-			final String mapNameString = gameUI.getTrigStr(mapInfo.getName());
-			this.mapName = mapNameString == null ? mapInfo.getName() : mapNameString;
-			this.playerCount = mapInfo.getPlayers().size();
-			this.mapType = (mapInfo.hasFlag(War3MapW3iFlags.MELEE_MAP)) ? MapType.MELEE_MAP : MapType.CUSTOM_MAP;
+				final String mapNameString = gameUI.getTrigStr(mapInfo.getName());
+				this.mapName = mapNameString == null ? mapInfo.getName() : mapNameString;
+				this.playerCount = mapInfo.getPlayers().size();
+				this.mapType = (mapInfo.hasFlag(War3MapW3iFlags.MELEE_MAP)) ? MapType.MELEE_MAP : MapType.CUSTOM_MAP;
+			}
+			finally {
+				map.close();
+			}
 			this.unreadable = false;
 		}
 		catch (final IOException e) {

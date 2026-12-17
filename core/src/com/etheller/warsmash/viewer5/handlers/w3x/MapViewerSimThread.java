@@ -550,6 +550,11 @@ final class MapViewerSimThread {
 		this.unseeded.add(handle);
 	}
 
+	/** Render thread: the unit's peer was built ahead and the events of its creation are still to be played. */
+	boolean isAwaitingCreationEvents(final CUnit unit) {
+		return this.madeAhead.containsKey(unit);
+	}
+
 	/** Render thread (the create event of a unit the simulation made was played): its handle names it from now on. */
 	void unitMade(final int handle, final CUnit unit) {
 		this.units.put(handle, unit);

@@ -68,6 +68,8 @@ public abstract class Scene {
 	public boolean alpha = false;
 	/** Draws HD models with their texture colour alone, as for a sky that no light of the world reaches. */
 	public boolean unlit = false;
+	/** The shadows the models of this scene take from each other, or null when they take none. */
+	public ShadowReceiver shadowReceiver;
 	public Color backgroundColor = Color.BLACK;
 	private final SceneLightManager lightManager;
 	public FogSettings fogSettings = new FogSettings();
@@ -85,6 +87,7 @@ public abstract class Scene {
 		final CanvasProvider canvas = viewer.canvas;
 		this.viewer = viewer;
 		this.camera = new Camera();
+		this.fogSettings.origin = this.camera.location;
 
 		this.updatedParticles = 0;
 

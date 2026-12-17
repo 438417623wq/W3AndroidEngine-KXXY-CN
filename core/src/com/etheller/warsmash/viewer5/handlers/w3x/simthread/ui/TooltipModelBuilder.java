@@ -245,9 +245,7 @@ public final class TooltipModelBuilder {
 	private void armorTip(final CSimulation simulation, final CUnit unit, final TooltipModel out) {
 		final String key = armorKey(unit.getDefenseType());
 		final float armor = unit.getDefense();
-		final float armorFactor = simulation.getGameplayConstants().getDefenseArmor();
-		final float reduction = armor >= 0 ? (armor * armorFactor) / (1 + (armor * armorFactor))
-				: (float) (StrictMath.pow(1 - armorFactor, -armor) - 1);
+		final float reduction = 1f - simulation.getGameplayConstants().getDamageRatioFromDefense(armor);
 		final StringBuilder info = new StringBuilder(decorated("ARMOR_" + key));
 		info.append("|n").append(decorated("COLON_DAMAGE_REDUCTION")).append(' ')
 				.append(bonusColored(Integer.toString(Math.round(reduction * 100)),

@@ -38,16 +38,26 @@ final class MdxLocations {
 	final int teamColorMap;
 	final int environmentMap;
 	final int iblParams;
+	final int emissiveParams;
+	final int fresnelColor;
 	final int tone;
 	final int unlit;
 	final int eyePos;
 	final int fogColor;
 	final int fogParams;
 	final int fogHeight;
+	final int fogOrigin;
 	final int groundFog;
 	final int groundFogOfWarMap;
 	final int groundMapping;
 	final int fogTexel;
+	final int receiveMap;
+	final int receiveVP;
+	final int receiveParams;
+	final int receiveNormalBias;
+
+	/** The {@link com.etheller.warsmash.viewer5.ShadowReceiver#stamp} whose values the program holds. */
+	int receiveStamp = -1;
 
 	/** The ground fog placement the program holds, see {@link GroundFog#bindGroundFog(int)}. */
 	float[] groundFogPlacement;
@@ -95,16 +105,23 @@ final class MdxLocations {
 		this.teamColorMap = uniform(shader, "u_teamColorMap");
 		this.environmentMap = uniform(shader, "u_environmentMap");
 		this.iblParams = uniform(shader, "u_iblParams");
+		this.emissiveParams = uniform(shader, "u_emissiveParams");
+		this.fresnelColor = uniform(shader, "u_fresnelColor");
 		this.tone = uniform(shader, "u_tone");
 		this.unlit = uniform(shader, "u_unlit");
 		this.eyePos = uniform(shader, "u_eyePos");
 		this.fogColor = uniform(shader, "u_fogColor");
 		this.fogParams = uniform(shader, "u_fogParams");
 		this.fogHeight = uniform(shader, "u_fogHeight");
+		this.fogOrigin = uniform(shader, "u_fogOrigin");
 		this.groundFog = uniform(shader, "u_groundFog");
 		this.groundFogOfWarMap = uniform(shader, "u_groundFogOfWarMap");
 		this.groundMapping = uniform(shader, "u_groundMapping");
 		this.fogTexel = uniform(shader, "u_fogTexel");
+		this.receiveMap = uniform(shader, "u_receiveMap");
+		this.receiveVP = uniform(shader, "u_receiveVP");
+		this.receiveParams = uniform(shader, "u_receiveParams");
+		this.receiveNormalBias = uniform(shader, "u_receiveNormalBias");
 		this.position = shader.getAttributeLocation("a_position");
 		this.normal = shader.getAttributeLocation("a_normal");
 		this.uv = shader.getAttributeLocation("a_uv");

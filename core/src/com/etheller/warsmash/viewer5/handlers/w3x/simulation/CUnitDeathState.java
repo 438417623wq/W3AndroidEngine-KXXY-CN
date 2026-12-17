@@ -9,6 +9,8 @@ final class CUnitDeathState {
 	boolean corpse;
 	boolean boneCorpse;
 	boolean freshCorpse;
+	/** A corpse that lies until it is used and never decays (the Graveyard's). */
+	boolean lastingCorpse;
 	boolean falseDeath;
 	boolean animatedCorpse = false;
 	boolean explodesOnDeath;

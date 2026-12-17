@@ -27,6 +27,14 @@ public class Layer extends AnimatedObject {
 	public int blendDst;
 	public boolean blended;
 	public TextureAnimation textureAnimation;
+	/** What the HD shading takes from the layer; a layer of a file older than 1000 keeps the neutral values. */
+	public final long shaderTypeId;
+	public final float emissiveGain;
+	public final float[] fresnelColor;
+	public final float fresnelOpacity;
+	public final float fresnelTeamColor;
+	/** Whether a timeline changes any of the values above, so that the draw has to ask for the current ones. */
+	public final boolean hdAnimated;
 
 	public Layer(final MdxModel model, final MdlxLayer layer, final int layerId, final int priorityPlane,
 			final int textureCount) {
@@ -42,6 +50,13 @@ public class Layer extends AnimatedObject {
 		this.textureId = TextureIds.valid(layer.getTextureId(), textureCount);
 		this.coordId = (int) layer.getCoordId();
 		this.alpha = layer.getAlpha();
+		this.shaderTypeId = layer.shaderTypeId;
+		this.emissiveGain = layer.getEmissiveGain();
+		this.fresnelColor = layer.getFresnelColor().clone();
+		this.fresnelOpacity = layer.getFresnelOpacity();
+		this.fresnelTeamColor = layer.getFresnelTeamColor();
+		this.hdAnimated = hasTimeline(AnimationMap.KMTE.getWar3id()) || hasTimeline(AnimationMap.KFC3.getWar3id())
+				|| hasTimeline(AnimationMap.KFCA.getWar3id()) || hasTimeline(AnimationMap.KFTC.getWar3id());
 
 		final int flags = layer.getFlags();
 
@@ -138,6 +153,27 @@ public class Layer extends AnimatedObject {
 
 	public int getAlpha(final float[] out, final int sequence, final int frame, final int counter) {
 		return this.getScalarValue(out, AnimationMap.KMTA.getWar3id(), sequence, frame, counter, this.alpha);
+	}
+
+	public int getEmissiveGain(final float[] out, final int sequence, final int frame, final int counter) {
+		return this.getScalarValue(out, AnimationMap.KMTE.getWar3id(), sequence, frame, counter, this.emissiveGain);
+	}
+
+	public int getFresnelColor(final float[] out, final int sequence, final int frame, final int counter) {
+		return this.getVectorValue(out, AnimationMap.KFC3.getWar3id(), sequence, frame, counter, this.fresnelColor);
+	}
+
+	public int getFresnelOpacity(final float[] out, final int sequence, final int frame, final int counter) {
+		return this.getScalarValue(out, AnimationMap.KFCA.getWar3id(), sequence, frame, counter, this.fresnelOpacity);
+	}
+
+	/** The share of the fresnel colour that is the player's colour; the timeline holds a whole number, 0 or more. */
+	public float getFresnelTeamColor(final long[] heap, final int sequence, final int frame, final int counter) {
+		if (!hasTimeline(AnimationMap.KFTC.getWar3id())) {
+			return this.fresnelTeamColor;
+		}
+		this.getScalarValue(heap, AnimationMap.KFTC.getWar3id(), sequence, frame, counter, 0L);
+		return Math.min(heap[0], 1L);
 	}
 
 	public int getTextureId(final long[] out, final int sequence, final int frame, final int counter) {

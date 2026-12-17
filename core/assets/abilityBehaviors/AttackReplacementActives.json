@@ -228,6 +228,12 @@
 							},
 							"actions": [{
 									"type": "createUnit",
+									"owner": {
+										"type": "getOwnerOfUnit",
+										"unit": {
+											"type": "getBuffCastingUnit"
+										}
+									},
 									"id": {
 										"type": "getAbilityUnitId"
 									},

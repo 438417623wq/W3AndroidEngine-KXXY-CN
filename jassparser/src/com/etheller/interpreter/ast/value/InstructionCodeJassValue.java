@@ -33,7 +33,8 @@ public class InstructionCodeJassValue extends CodeJassValue {
 
 	@Override
 	public boolean isNull() {
-		return this.userFunctionInstructionPtr == null;
+		// The code type's own null (a variable set to null) points before the first instruction.
+		return (this.userFunctionInstructionPtr == null) || (this.userFunctionInstructionPtr < 0);
 	}
 
 	@Override

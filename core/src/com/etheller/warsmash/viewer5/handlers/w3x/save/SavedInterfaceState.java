@@ -34,6 +34,8 @@ public final class SavedInterfaceState {
 	public int fogStyle;
 	public float[] fogColor;
 	public float fogDensity;
+	/** False in saves from before the density was kept per world unit; they hold it per 1000 units. */
+	public boolean fogDensityPerUnit;
 	public float fogStart;
 	public float fogEnd;
 	/** 0 in saves from before the rest of the fog was kept; the fog then keeps what the map set. */

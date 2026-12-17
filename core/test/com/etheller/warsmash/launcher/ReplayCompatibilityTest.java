@@ -81,6 +81,17 @@ class ReplayCompatibilityTest {
 	}
 
 	@Test
+	void aReplayOfTheLastReleaseIsListedAsNotSupported() throws Exception {
+		// v0.5.467 recorded simulation version 2; combat timing changed after it, so its replays desync.
+		assertTrue(CReplay.SIMULATION_VERSION > 2);
+		write("Release", 2);
+		final GameCatalog.ReplayEntry entry = replays().get(0);
+		assertTrue(entry.unsupported);
+		assertFalse(entry.canTryAnyway());
+		assertEquals("recorded with v0.5.67, not supported in this version", entry.unplayable);
+	}
+
+	@Test
 	void aReplayOfThisSimulationVersionIsNotMarked() throws Exception {
 		write("Now", CReplay.SIMULATION_VERSION);
 		final GameCatalog.ReplayEntry entry = replays().get(0);

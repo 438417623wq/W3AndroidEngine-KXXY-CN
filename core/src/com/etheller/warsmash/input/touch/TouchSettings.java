@@ -49,6 +49,7 @@ public final class TouchSettings {
 	 */
 	public TouchStyle touchStyle = TouchStyle.DOUBLE_TAP;
 	public PenButton penButton = PenButton.SHIFT;
+	public final ArenaSettings arena;
 
 	public TouchSettings(final float tapSlopPx, final float penSlopPx, final long tapMaxMs, final long longPressMs,
 			final long twoFingerWindowMs, final long twoFingerTapMs, final float pinchStartRatio,
@@ -96,6 +97,20 @@ public final class TouchSettings {
 			final long doubleTapMs, final float doubleTapSlopPx, final TouchLayout touchLayout, final long boxHoldMs,
 			final float edgeScrollZonePx, final float edgeScrollSpeed, final float magnetTapPx,
 			final float hudScale, final TouchHudLayout hudLayout) {
+		this(tapSlopPx, penSlopPx, tapMaxMs, longPressMs, twoFingerWindowMs, twoFingerTapMs, pinchStartRatio,
+				pinchStepRatio, buildAimOffsetPx, ghostTapRadiusPx, palmTouchMajorPx, penFingerPolicy, palmRejection,
+				controlScheme, doubleTapMs, doubleTapSlopPx, touchLayout, boxHoldMs, edgeScrollZonePx, edgeScrollSpeed,
+				magnetTapPx, hudScale, hudLayout, ArenaSettings.DEFAULTS);
+	}
+
+	public TouchSettings(final float tapSlopPx, final float penSlopPx, final long tapMaxMs, final long longPressMs,
+			final long twoFingerWindowMs, final long twoFingerTapMs, final float pinchStartRatio,
+			final float pinchStepRatio, final float buildAimOffsetPx, final float ghostTapRadiusPx,
+			final float palmTouchMajorPx, final PalmFilter.PenFingerPolicy penFingerPolicy,
+			final PalmFilter.SizeRejection palmRejection, final ControlScheme controlScheme,
+			final long doubleTapMs, final float doubleTapSlopPx, final TouchLayout touchLayout, final long boxHoldMs,
+			final float edgeScrollZonePx, final float edgeScrollSpeed, final float magnetTapPx,
+			final float hudScale, final TouchHudLayout hudLayout, final ArenaSettings arena) {
 		this.tapSlopPx = tapSlopPx;
 		this.penSlopPx = penSlopPx;
 		this.tapMaxMs = tapMaxMs;
@@ -119,6 +134,7 @@ public final class TouchSettings {
 		this.magnetTapPx = magnetTapPx;
 		this.hudScale = Math.max(1, Math.min(MAX_HUD_SCALE, hudScale));
 		this.hudLayout = hudLayout;
+		this.arena = arena;
 	}
 
 	/** @param platformScheme the scheme used when the configuration names none: touch on a phone, mouse on a PC */
@@ -151,13 +167,14 @@ public final class TouchSettings {
 				controlScheme(touch, defaults.controlScheme),
 				ms(touch, "DoubleTapMs", defaults.doubleTapMs),
 				dp(touch, "DoubleTapSlopDp", defaults.doubleTapSlopPx, density),
-				TouchLayout.parse(touch.getField("TouchLayout"), defaults.touchLayout,
+				TouchLayout.parse(touch.getField("TouchLayout"), TouchLayout.DEFAULT,
 					"On".equalsIgnoreCase(touch.getField("ExperimentalControls"))),
 				ms(touch, "BoxHoldMs", defaults.boxHoldMs),
 				dp(touch, "EdgeScrollZoneDp", defaults.edgeScrollZonePx, density),
 				ratio(touch, "EdgeScrollSpeed", defaults.edgeScrollSpeed),
 				dp(touch, "MagnetTapDp", defaults.magnetTapPx, density),
-				ratio(touch, "HudScale", defaults.hudScale), TouchHudLayout.parse(touch.getField("HudLayout")));
+				ratio(touch, "HudScale", defaults.hudScale), TouchHudLayout.parse(touch.getField("HudLayout")),
+				ArenaSettings.fromIni(touch));
 		// The older builds wrote the touch style as TouchScheme: a configuration made by one of them still reads the
 		// same way it did, so that an update does not silently change how a touch gives an order.
 		settings.touchStyle = TouchStyle.parse(styleField(touch), TouchStyle.DOUBLE_TAP);

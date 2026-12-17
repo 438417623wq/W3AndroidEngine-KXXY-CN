@@ -1028,6 +1028,7 @@ public class Terrain implements GroundShading, GroundFog {
 		this.groundShader.setUniformMatrix4fv("MVP", this.camera.viewProjectionMatrix.val, 0, 16);
 		this.groundShader.setUniformi("show_pathing_map", this.viewer.renderPathing);
 		this.groundShader.setUniformi("show_lighting", this.viewer.renderLighting);
+		this.groundShader.setUniformf("u_grade", this.viewer.isHdGraphics() ? 1f : 0f);
 		this.groundShader.setUniformi("height_texture", 0);
 		this.groundShader.setUniformi("height_cliff_texture", 1);
 		this.groundShader.setUniformi("terrain_texture_list", 2);
@@ -1163,7 +1164,7 @@ public class Terrain implements GroundShading, GroundFog {
 		}
 	}
 
-	public void renderWater() {
+	public void renderWater(final DynamicShadowManager dynamicShadowManager) {
 		// Render water
 		this.webGL.useShaderProgram(this.waterShader);
 
@@ -1198,6 +1199,10 @@ public class Terrain implements GroundShading, GroundFog {
 		this.waterShader.setUniformi("water_exists_texture", 2);
 		this.waterShader.setUniformi("water_textures", 4);
 		this.waterShader.setUniformi("fogOfWarMap", 5);
+		this.waterShader.setUniformi("u_shadowMask", 6);
+		final int shadowMask = this.viewer.isPackageInterface() ? dynamicShadowManager.groundShadowMask() : 0;
+		this.waterShader.setUniformf("u_shadowMaskStrength",
+				shadowMask != 0 ? dynamicShadowManager.groundShadowStrength() : 0f);
 		uploadFogTexel(this.waterShader);
 		gl.glActiveTexture(GL30.GL_TEXTURE0);
 		gl.glBindTexture(GL30.GL_TEXTURE_2D, this.waterHeight);
@@ -1209,6 +1214,10 @@ public class Terrain implements GroundShading, GroundFog {
 		gl.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, this.waterTextureArray);
 		gl.glActiveTexture(GL30.GL_TEXTURE5);
 		gl.glBindTexture(GL30.GL_TEXTURE_2D, this.fogOfWarMap);
+		if (shadowMask != 0) {
+			gl.glActiveTexture(GL30.GL_TEXTURE6);
+			gl.glBindTexture(GL30.GL_TEXTURE_2D, shadowMask);
+		}
 
 		gl.glBindBuffer(GL30.GL_ARRAY_BUFFER, this.quadVertexBuffer);
 		gl.glVertexAttribPointer(this.waterShader.getAttributeLocation("vPosition"), 2, GL30.GL_FLOAT, false, 0, 0);
@@ -1249,6 +1258,7 @@ public class Terrain implements GroundShading, GroundFog {
 		tempMatrix.set(this.camera.viewProjectionMatrix);
 		this.cliffShader.setUniformMatrix4fv("MVP", tempMatrix.val, 0, 16);
 		this.cliffShader.setUniformi("show_lighting", this.viewer.renderLighting);
+		this.cliffShader.setUniformf("u_grade", this.viewer.isHdGraphics() ? 1f : 0f);
 
 		final W3xSceneLightManager lightManager = (W3xSceneLightManager) this.viewer.worldScene.getLightManager();
 		final DataTexture unitLightsTexture = lightManager.getTerrainLightsTexture();

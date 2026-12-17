@@ -279,13 +279,13 @@ public final class CAbilitySellItems extends AbstractCAbility {
 		// Reserve the shared stock before charge(): resource-limit triggers can issue another order synchronously.
 		stock.chargeStock(1);
 		if (!wallet.charge(gold, lumber)) {
-			stock.restoreOne();
+			stock.restoreStock(1);
 			return wallet.getGold() < gold ? CommandStringErrorKeys.NOT_ENOUGH_GOLD : CommandStringErrorKeys.NOT_ENOUGH_LUMBER;
 		}
 		final CUnit location = buyer == null ? shop : buyer;
 		final CItem item = game.createItem(id, location.getX(), location.getY());
 		if (item == null) {
-			stock.restoreOne();
+			stock.restoreStock(1);
 			wallet.refund(gold, lumber);
 			return "未能创建商品";
 		}

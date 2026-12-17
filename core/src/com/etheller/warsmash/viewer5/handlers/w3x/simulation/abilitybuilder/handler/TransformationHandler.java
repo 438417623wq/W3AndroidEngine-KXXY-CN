@@ -8,6 +8,7 @@ import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.AnimationTokens.PrimaryTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.AnimationTokens.SecondaryTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.SequenceUtils;
+import com.etheller.warsmash.viewer5.handlers.w3x.environment.PathingGrid.MovementType;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnitType;
@@ -49,7 +50,11 @@ public class TransformationHandler {
 			}
 		}
 
+		final boolean wasFlying = unit.getMovementType() == MovementType.FLY;
 		unit.setTypeId(game, newType.getTypeId(), keepRatios, updateArt);
+		if (wasFlying && (unit.getMovementType() != MovementType.FLY) && game.getGameplayConstants().isMorphLandClosest()) {
+			unit.landOnClosestGround(game, newType.getCollisionSize());
+		}
 		pl.setUnitFoodUsed(unit, newType.getFoodUsed());
 		pl.setUnitFoodMade(unit, newType.getFoodMade());
 		if (addAlternateTagAfter) {
@@ -128,6 +133,9 @@ public class TransformationHandler {
 			final CUnitType newType, final boolean addAlternateTagAfter, final boolean immediateLanding,
 			final float landingDelay, final float altitudeAdjustmentDuration) {
 		unit.setFacing(225);
+		if (game.getGameplayConstants().isMorphLandClosest()) {
+			unit.landOnClosestGround(game, newType.getCollisionSize());
+		}
 		if (immediateLanding) {
 			TransformationHandler.playMorphAnimation(unit, addAlternateTagAfter);
 		} else {

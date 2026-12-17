@@ -224,4 +224,27 @@ public final class HeldTouchTarget implements TouchTarget {
 	public void touchArenaTap(final int slot) {
 		this.hold.accept(() -> this.game.touchArenaTap(slot));
 	}
+
+	@Override
+	public boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
+			final float screenY, final long timeMillis) {
+		final boolean[] taken = new boolean[1];
+		this.hold.accept(() -> taken[0] = this.game.touchArenaHud(action, pointerId, screenX, screenY, timeMillis));
+		return taken[0];
+	}
+
+	@Override
+	public boolean touchClearSelection() {
+		final boolean[] cleared = new boolean[1];
+		this.hold.accept(() -> cleared[0] = this.game.touchClearSelection());
+		return cleared[0];
+	}
+
+	@Override
+	public boolean touchItemPickup(final PointerEvent.Action action, final int pointerId, final float screenX,
+			final float screenY) {
+		final boolean[] taken = new boolean[1];
+		this.hold.accept(() -> taken[0] = this.game.touchItemPickup(action, pointerId, screenX, screenY));
+		return taken[0];
+	}
 }

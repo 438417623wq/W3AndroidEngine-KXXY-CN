@@ -157,7 +157,8 @@ final class MapViewerUnits {
 						&& viewer.simulation.isNeutralAggressive(playerIndex) && !simulationUnit.isBuilding()
 								? simulationUnit.getUnitType().getLevel() : WorldPeerData.NO_CREEP;
 				return new WorldPeerData.Unit(simulationUnit, unitId, simulationUnit.getX(), simulationUnit.getY(),
-						unitX, unitY, simulationUnit.getFlyHeight(), playerIndex, customTeamColor,
+						unitX, unitY, simulationUnit.getFlyHeight(), simulationUnit.getFacing(),
+						simulationUnit.isBuilding(), playerIndex, customTeamColor,
 						viewer.simulation.getPlayer(playerIndex).getColor(), creepLevel);
 			}
 		}
@@ -206,8 +207,9 @@ final class MapViewerUnits {
 			buildingShadowInstance = viewer.terrain.addShadow(buildingShadow, unitX, unitY);
 		}
 
-		final RenderUnit renderUnit = new RenderUnit(viewer, unitX, unitY, unitZ, customTeamColor, simulationUnit,
-				renderUnitType, buildingShadowInstance, viewer.selectionCircleScaleFactor,
+		final RenderUnit renderUnit = new RenderUnit(viewer, unitX, unitY, unitZ, data.facing, data.flyHeight,
+				data.building, customTeamColor, simulationUnit, renderUnitType, buildingShadowInstance,
+				viewer.selectionCircleScaleFactor,
 				renderUnitType.getAnimationWalkSpeed(), renderUnitType.getAnimationRunSpeed(),
 				renderUnitType.getScalingValue());
 		viewer.unitToRenderPeer.put(simulationUnit, renderUnit);
@@ -364,7 +366,8 @@ final class MapViewerUnits {
 				+ unit.getFlyHeight();
 		final String buildingShadow = renderUnitType.getBuildingShadow();
 		final BuildingShadow shadow = buildingShadow == null ? null : viewer.terrain.addShadow(buildingShadow, x, y);
-		final RenderUnit renderUnit = new RenderUnit(viewer, x, y, z, teamColor, unit, renderUnitType, shadow,
+		final RenderUnit renderUnit = new RenderUnit(viewer, x, y, z, unit.getFacing(), unit.getFlyHeight(),
+				unit.isBuilding(), teamColor, unit, renderUnitType, shadow,
 				viewer.selectionCircleScaleFactor,
 				War3MapRenderController.animationSpeed(unit.getAnimationWalkSpeedOverride(),
 						renderUnitType.getAnimationWalkSpeed()),

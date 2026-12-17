@@ -1,5 +1,8 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.UiFrameState;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ui.UiFrameSource;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ui.UiFrameWriter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
@@ -138,8 +141,152 @@ final class MeleeUICommands {
 
 	final MeleeUI ui;
 
+	private UiFrameSource frames;
+	private final PanelIcons icons = new PanelIcons();
+	private long[] pushedSelection = new long[0];
+	private int pushedActive;
+	private int pushedSubMenu;
+	private int pushedExitMenu;
+	private boolean pushedTargeting;
+	private long pushedHovered;
+	private int pushedReserved = -1;
+	private long pushedGroupsHash;
+
 	MeleeUICommands(final MeleeUI ui) {
 		this.ui = ui;
+	}
+
+	/** The source the panels draw from; made on first use, when the viewer's data exists. */
+	UiFrameSource frames() {
+		if (this.frames == null) {
+			final War3MapViewer viewer = this.ui.war3MapViewer;
+			if (viewer instanceof UiFrameSource.Holder) {
+				this.frames = ((UiFrameSource.Holder) viewer).uiFrameSource();
+			}
+			if (this.frames == null) {
+				this.frames = new UiFrameSource(new UiFrameWriter(viewer.getAbilityDataUI(),
+						this.ui.rootFrame.getTemplates(), viewer.miscData, viewer.getAllObjectData().getUnits(),
+						viewer.getLocalPlayerIndex()));
+			}
+		}
+		return this.frames;
+	}
+
+	/**
+	 * The state every panel draws from. The render side's inputs to the writer (what is selected, which menu is open,
+	 * what is under the pointer) are handed over first; the state is brought up to date when it is written here.
+	 *
+	 * @param force write again even when no step and no input changed
+	 */
+	UiFrameState frameState(final boolean force) {
+		final UiFrameSource source = frames();
+		final UiFrameWriter writer = source.writer();
+		final War3MapViewer viewer = this.ui.war3MapViewer;
+		writer.setLocalPlayerIndex(viewer.getLocalPlayerIndex());
+		writer.setViewingPlayerIndex(viewer.getViewingPlayerIndex());
+		writer.setTimerDialogs(this.ui.timerDialogs);
+		boolean changed = false;
+		final List<RenderUnit> selection = this.ui.selectedUnits;
+		final int count = Math.min(selection.size(), UiFrameState.MAX_SELECTED);
+		boolean sameSelection = count == this.pushedSelection.length;
+		final long[] units = new long[count];
+		for (int i = 0; i < count; i++) {
+			units[i] = key(selection.get(i).getSimulationUnit());
+			if (sameSelection && (units[i] != this.pushedSelection[i])) {
+				sameSelection = false;
+			}
+		}
+		final int active = this.ui.selectedUnit == null ? 0 : this.ui.selectedUnit.getSimulationUnit().getHandleId();
+		final List<Integer> stack = this.ui.subMenuOrderIdStack;
+		final int subMenu = stack.isEmpty() ? 0 : stack.get(stack.size() - 1);
+		final int exitMenu = stack.size() > 1 ? stack.get(stack.size() - 2) : 0;
+		final boolean targeting = (this.ui.activeCommand != null) && (this.ui.draggingItem == null);
+		final RenderWidget hovered = this.ui.mouseOverUnit;
+		final long hoveredKey = hovered == null ? 0 : key(hovered.getSimulationWidget());
+		if (!sameSelection || (active != this.pushedActive)) {
+			this.pushedSelection = units;
+			this.pushedActive = active;
+			writer.setSelection(units, units.length, active);
+			changed = true;
+		}
+		if ((subMenu != this.pushedSubMenu) || (exitMenu != this.pushedExitMenu)) {
+			this.pushedSubMenu = subMenu;
+			this.pushedExitMenu = exitMenu;
+			writer.setSubMenu(subMenu, exitMenu);
+			changed = true;
+		}
+		if (targeting != this.pushedTargeting) {
+			this.pushedTargeting = targeting;
+			writer.setTargeting(targeting);
+			changed = true;
+		}
+		if (hoveredKey != this.pushedHovered) {
+			this.pushedHovered = hoveredKey;
+			writer.setHoveredUnit(hoveredKey);
+			changed = true;
+		}
+		final int reserved = this.ui.groups.reservedLocalHeroButtons();
+		if (reserved != this.pushedReserved) {
+			this.pushedReserved = reserved;
+			writer.setReservedHeroButtons(reserved);
+			changed = true;
+		}
+		long groupsHash = 1;
+		for (int group = 0; group < this.ui.controlGroups.size(); group++) {
+			for (final RenderUnit member : this.ui.controlGroups.get(group)) {
+				groupsHash = (groupsHash * 31) + key(member.getSimulationUnit()) + (group << 20);
+			}
+			groupsHash = (groupsHash * 31) + group;
+		}
+		if (groupsHash != this.pushedGroupsHash) {
+			this.pushedGroupsHash = groupsHash;
+			final long[][] members = new long[UiFrameState.CONTROL_GROUPS][];
+			for (int group = 0; group < members.length; group++) {
+				final List<RenderUnit> list = group < this.ui.controlGroups.size() ? this.ui.controlGroups.get(group)
+						: Collections.<RenderUnit>emptyList();
+				members[group] = new long[list.size()];
+				for (int i = 0; i < members[group].length; i++) {
+					members[group][i] = key(list.get(i).getSimulationUnit());
+				}
+			}
+			writer.setControlGroups(members);
+			changed = true;
+		}
+		if (changed) {
+			source.inputsChanged();
+		}
+		if (!viewer.isSimulationThreaded()) {
+			// with the thread on, the simulation's own thread writes the state, also before its first frame is shown
+			source.refresh(viewer.simulation, force);
+		}
+		return source.current();
+	}
+
+	/** A widget as the writer is told of it: a handle is given again to a later widget, the serial tells them apart. */
+	private static long key(final CWidget widget) {
+		return UiFrameWriter.unitKey(widget.getHandleId(), widget.getCreationSerial());
+	}
+
+	/** The render peer of a unit by handle, null when it has none. */
+	RenderUnit renderUnitOf(final int handle) {
+		if (handle == 0) {
+			return null;
+		}
+		for (final RenderUnit unit : this.ui.war3MapViewer.units) {
+			if (unit.getSimulationUnit().getHandleId() == handle) {
+				return unit;
+			}
+		}
+		return null;
+	}
+
+	/** Icon textures by path; the disabled art is the same name under the skin's disabled path. */
+	Texture icon(final String path) {
+		return this.icons.get(this.ui.rootFrame, path);
+	}
+
+	Texture iconDisabled(final String path) {
+		return this.icons.getDisabled(this.ui.rootFrame, path);
 	}
 
 	void createInventory() {

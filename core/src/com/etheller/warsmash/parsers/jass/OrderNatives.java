@@ -217,36 +217,13 @@ final class OrderNatives extends CommonNatives {
 					return BooleanJassValue.of((whichUnit != null) && issueImmediateOrder(whichUnit.getPlayerIndex(), whichUnit,
 							arguments.get(1).visit(IntegerJassValueVisitor.getInstance())));
 				});
-		jassProgramVisitor.getJassNativeManager().createNative("IssueInstantPointOrder",
-				(arguments, globalScope, triggerScope) -> {
-					final CUnit whichUnit = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
-					return BooleanJassValue.of((whichUnit != null) && issuePointOrder(whichUnit.getPlayerIndex(), whichUnit,
-							scriptOrderId(arguments.get(1).visit(StringJassValueVisitor.getInstance())),
-							arguments.get(2).visit(RealJassValueVisitor.getInstance()).floatValue(),
-							arguments.get(3).visit(RealJassValueVisitor.getInstance()).floatValue()));
-				});
-		jassProgramVisitor.getJassNativeManager().createNative("IssueInstantPointOrderById",
-				(arguments, globalScope, triggerScope) -> {
-					final CUnit whichUnit = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
-					return BooleanJassValue.of((whichUnit != null) && issuePointOrder(whichUnit.getPlayerIndex(), whichUnit,
-							arguments.get(1).visit(IntegerJassValueVisitor.getInstance()),
-							arguments.get(2).visit(RealJassValueVisitor.getInstance()).floatValue(),
-							arguments.get(3).visit(RealJassValueVisitor.getInstance()).floatValue()));
-				});
-		jassProgramVisitor.getJassNativeManager().createNative("IssueInstantTargetOrder",
-				(arguments, globalScope, triggerScope) -> {
-					final CUnit whichUnit = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
-					return BooleanJassValue.of((whichUnit != null) && issueTargetOrder(whichUnit.getPlayerIndex(), whichUnit,
-							scriptOrderId(arguments.get(1).visit(StringJassValueVisitor.getInstance())),
-							nullable(arguments, 2, ObjectJassValueVisitor.getInstance())));
-				});
-		jassProgramVisitor.getJassNativeManager().createNative("IssueInstantTargetOrderById",
-				(arguments, globalScope, triggerScope) -> {
-					final CUnit whichUnit = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());
-					return BooleanJassValue.of((whichUnit != null) && issueTargetOrder(whichUnit.getPlayerIndex(), whichUnit,
-							arguments.get(1).visit(IntegerJassValueVisitor.getInstance()),
-							nullable(arguments, 2, ObjectJassValueVisitor.getInstance())));
-				});
+		// Measured: an instant order was refused in every case tried (point and target orders of spells and items, by
+		// name and by id, with no widget, a unit, an item or a tree as the instant target); nothing is issued.
+		for (final String instantOrder : new String[] { "IssueInstantPointOrder", "IssueInstantPointOrderById",
+				"IssueInstantTargetOrder", "IssueInstantTargetOrderById" }) {
+			jassProgramVisitor.getJassNativeManager().createNative(instantOrder,
+					(arguments, globalScope, triggerScope) -> BooleanJassValue.FALSE);
+		}
 		jassProgramVisitor.getJassNativeManager().createNative("IssueNeutralImmediateOrder",
 				(arguments, globalScope, triggerScope) -> {
 					final CPlayer forWhichPlayer = nullable(arguments, 0, ObjectJassValueVisitor.getInstance());

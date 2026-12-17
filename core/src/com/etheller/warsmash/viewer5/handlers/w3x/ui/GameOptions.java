@@ -6,6 +6,7 @@ import java.util.Map;
 import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
+import com.etheller.warsmash.datasources.GraphicsSettings;
 import com.etheller.warsmash.launcher.LauncherOptions;
 import com.etheller.warsmash.util.DebugPaths;
 import com.etheller.warsmash.util.DisplayRateHint;
@@ -28,6 +29,7 @@ public final class GameOptions {
 	public static final int UNIT_SHADOWS_OFF = 0;
 	public static final int UNIT_SHADOWS_BLOB = 1;
 	public static final int UNIT_SHADOWS_FULL = 2;
+	private int startedUnitShadows = -1;
 	private static final String FILE_NAME = "Options.dat";
 	private static final float[] PARTICLE_FACTORS = { 0.5f, 1.0f, 1.5f };
 	private static final float SLOWEST_SCROLL_FACTOR = 0.25f;
@@ -61,6 +63,7 @@ public final class GameOptions {
 				this.values.put(key, in.readInt());
 			}
 		});
+		this.values.remove(LauncherOptions.KEY_OLD_GAMMA);
 	}
 
 	public boolean save() {
@@ -327,11 +330,11 @@ public final class GameOptions {
 	}
 
 	public int getGamma() {
-		return number("gamma", NEUTRAL_GAMMA, 100);
+		return number(LauncherOptions.KEY_BRIGHTNESS, NEUTRAL_GAMMA, 100);
 	}
 
 	public void setGamma(final int value) {
-		this.values.put("gamma", value);
+		this.values.put(LauncherOptions.KEY_BRIGHTNESS, value);
 	}
 
 	public int getParticles() {
@@ -356,6 +359,49 @@ public final class GameOptions {
 		else if (getUnitShadowMode() == UNIT_SHADOWS_OFF) {
 			this.values.remove("unitShadowMode");
 		}
+	}
+
+	/** Sets the unit shadows to Off, Blob or Full; Off acts at once, the other two with the next game. */
+	public void setUnitShadowMode(final int mode) {
+		this.values.put("unitShadowMode", Math.max(UNIT_SHADOWS_OFF, Math.min(UNIT_SHADOWS_FULL, mode)));
+		setFlag("unitShadows", mode != UNIT_SHADOWS_OFF);
+	}
+
+	/** The mode the game on screen started with, so that a player who never chose one sees what is drawn. */
+	public void noteStartedUnitShadows(final int mode) {
+		this.startedUnitShadows = mode;
+	}
+
+	/** The mode to show: the chosen one, else the one the running game started with, else a blob when shadows are on. */
+	public int shownUnitShadowMode() {
+		final int chosen = getUnitShadowMode();
+		if (chosen >= 0) {
+			return chosen;
+		}
+		if (!isUnitShadows()) {
+			return UNIT_SHADOWS_OFF;
+		}
+		return this.startedUnitShadows > UNIT_SHADOWS_OFF ? this.startedUnitShadows : UNIT_SHADOWS_BLOB;
+	}
+
+	/** The shadow quality to show (0 Off, 1 Low, 2 Medium, 3 High): the shown unit shadows, the models' own ones split by whether models take them. */
+	public int shownShadowQuality() {
+		final int mode = shownUnitShadowMode();
+		return mode < UNIT_SHADOWS_FULL ? mode : isReceiveShadows() ? 3 : 2;
+	}
+
+	/** Sets the shadow quality as the launcher stores it, Off acting at once and the others with the next game. */
+	public void setShadowQuality(final int quality) {
+		setUnitShadowMode(Math.min(UNIT_SHADOWS_FULL, quality));
+		if (quality >= 2) {
+			setFlag(LauncherOptions.KEY_RECEIVE_SHADOWS, quality == 3);
+		}
+	}
+
+	/** Whether the models take the Full unit shadows of each other and of the scenery on themselves. */
+	public boolean isReceiveShadows() {
+		return flag(LauncherOptions.KEY_RECEIVE_SHADOWS,
+				GraphicsSettings.receiveShadowsDefault(Gdx.app.getType() == Application.ApplicationType.Android));
 	}
 
 	/** One of the UNIT_SHADOWS constants, or -1 when the player has not chosen and the graphics decide. */

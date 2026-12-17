@@ -1,6 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.save;
 
 import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderWeatherEffect;
+import com.etheller.warsmash.viewer5.handlers.w3x.TextTag;
 import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.graphics.Color;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.BufferingRenderController;
@@ -41,7 +42,6 @@ import com.etheller.warsmash.parsers.jass.ai.AIController;
 import com.etheller.warsmash.parsers.lua.LuaEnvironment;
 import com.etheller.warsmash.util.Log;
 import com.etheller.warsmash.util.War3ID;
-import com.etheller.warsmash.viewer5.handlers.w3x.TextTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.War3MapViewer;
 import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ProxyTextTag;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CDestructable;
@@ -81,6 +81,7 @@ final class SavedGameRules implements SavedObjectGraph.Rules {
 
 	private final Map<SpellEffectModel, SavedEffectModel> effectModels = new IdentityHashMap<>();
 	private final Map<ProxyTextTag, TextTag> savedTags = new IdentityHashMap<>();
+	private final Map<TextTag, SavedTextTag> textTags = new IdentityHashMap<>();
 	private final War3MapViewer viewer;
 	private final CSimulation simulation;
 	private final List<GlobalScope> scopes;
@@ -335,7 +336,8 @@ final class SavedGameRules implements SavedObjectGraph.Rules {
 					|| SavedUbersplat.class.isAssignableFrom(type)
 					|| PendingEffect.class.isAssignableFrom(type) || PendingLightning.class.isAssignableFrom(type)
 						|| PendingWeather.class.isAssignableFrom(type)
-						|| SimulationRenderComponent.class.isAssignableFrom(type);
+						|| SimulationRenderComponent.class.isAssignableFrom(type)
+						|| TextTag.class.isAssignableFrom(type);
 			REPLACEABLE_CLASSES.put(type, replaceable);
 		}
 		return replaceable;
@@ -453,6 +455,14 @@ final class SavedGameRules implements SavedObjectGraph.Rules {
 			}
 			// not made yet: the creating command is still waiting for its frame
 			return SavedLightning.of(pending);
+		}
+		if (object instanceof TextTag) {
+			// the stand-in that records changes for the render side (and the drawn tag itself, without a simulation
+			// thread) holds render state; the save keeps the tag's own values, and loading makes the drawn tag again
+			if (object instanceof SavedTextTag) {
+				return object;
+			}
+			return this.textTags.computeIfAbsent((TextTag) object, SavedTextTag::new);
 		}
 		if ((object instanceof SavedEffect) || (object instanceof SavedEffectModel)
 				|| (object instanceof SavedLightning) || (object instanceof SavedWeather)

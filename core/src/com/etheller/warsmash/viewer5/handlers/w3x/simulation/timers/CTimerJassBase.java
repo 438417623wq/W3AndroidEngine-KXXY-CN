@@ -15,4 +15,9 @@ public abstract class CTimerJassBase extends CTimer {
 		return true;
 	}
 
+	@Override
+	protected boolean waitsInParts() {
+		return true;
+	}
+
 }

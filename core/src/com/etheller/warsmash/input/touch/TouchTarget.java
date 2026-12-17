@@ -233,4 +233,18 @@ public interface TouchTarget {
 	/** A short tap on the bar's hero: its own hero acts as the hero button does. */
 	default void touchArenaTap(final int slot) {
 	}
+
+	default boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
+			final float screenY, final long timeMillis) {
+		return false;
+	}
+
+	default boolean touchClearSelection() {
+		return false;
+	}
+
+	default boolean touchItemPickup(final PointerEvent.Action action, final int pointerId, final float screenX,
+			final float screenY) {
+		return false;
+	}
 }

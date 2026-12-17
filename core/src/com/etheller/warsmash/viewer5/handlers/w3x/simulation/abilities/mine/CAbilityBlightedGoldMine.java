@@ -26,6 +26,13 @@ public class CAbilityBlightedGoldMine extends CAbilityOverlayedMine {
 	/** Measured: a Haunted Gold Mine without gold unsummons itself, as with Unsummon Building: half the cost back. */
 	private static final float EMPTY_MINE_SALVAGE_RATIO = 0.5f;
 	private static final float EMPTY_MINE_LIFE_PER_SECOND = 50f;
+	/** The mining ring holds at most this many Acolytes, whatever the ability's miner count says. */
+	private static final int MAX_RING_SLOTS = 8;
+	/**
+	 * Measured: the first payment comes half a second more than an interval after the first Acolyte reaches the mine;
+	 * the Acolyte itself only starts working (and counts as a miner) a fixed delay after reaching it.
+	 */
+	private static final float FIRST_PAYMENT_DELAY = 0.5f - CBehaviorAcolyteHarvest.ENTRY_DELAY;
 	private int goldPerInterval;
 	private float intervalDuration;
 	private int maxNumberOfMiners;
@@ -46,22 +53,26 @@ public class CAbilityBlightedGoldMine extends CAbilityOverlayedMine {
 		this.intervalDuration = intervalDuration;
 		this.maxNumberOfMiners = maxNumberOfMiners;
 		this.radiusOfMiningRing = radiusOfMiningRing;
-		this.activeMiners = new CBehaviorAcolyteHarvest[maxNumberOfMiners];
-		this.minerLocs = new Vector2[maxNumberOfMiners];
+		final int ringSlots = Math.min(maxNumberOfMiners, MAX_RING_SLOTS);
+		this.activeMiners = new CBehaviorAcolyteHarvest[ringSlots];
+		this.minerLocs = new Vector2[ringSlots];
 	}
 
 	@Override
 	public void onAdd(final CSimulation game, final CUnit unit) {
+		// Slot 0 is due north of the mine and the slots follow clockwise, each facing away from the mine; the index
+		// order decides which of two equally near free slots an Acolyte takes.
+		final double angleSize = (StrictMath.PI * 2) / this.minerLocs.length;
 		for (int i = 0; i < this.minerLocs.length; i++) {
-			final double angleSize = (StrictMath.PI * 2) / this.maxNumberOfMiners;
-			final double thisMinerAngle = (angleSize * i) + (StrictMath.PI / 2);
+			final double clockwiseFromNorth = angleSize * i;
 			final float harvestStandX = unit.getX()
-					+ (float) (StrictMath.cos(thisMinerAngle) * this.radiusOfMiningRing);
+					+ (float) (StrictMath.sin(clockwiseFromNorth) * this.radiusOfMiningRing);
 			final float harvestStandY = unit.getY()
-					+ (float) (StrictMath.sin(thisMinerAngle) * this.radiusOfMiningRing);
+					+ (float) (StrictMath.cos(clockwiseFromNorth) * this.radiusOfMiningRing);
 			this.minerLocs[i] = new Vector2(harvestStandX, harvestStandY);
+			final double facing = (StrictMath.PI / 2) - clockwiseFromNorth;
 			final SimulationRenderComponent spellEffect = game.spawnSpellEffectOnPoint(harvestStandX, harvestStandY,
-					(float) (StrictMath.toDegrees(thisMinerAngle)), getAlias(), CEffectType.EFFECT, 0);
+					(float) (StrictMath.toDegrees(facing)), getAlias(), CEffectType.EFFECT, 0);
 			this.spellEffects.add(spellEffect);
 		}
 	}
@@ -95,10 +106,9 @@ public class CAbilityBlightedGoldMine extends CAbilityOverlayedMine {
 			this.mined = false;
 		}
 		else {
-			// Measured: the first payment comes half a second more than an interval after the first miner starts.
 			if (!this.mined) {
 				this.mined = true;
-				this.lastIncomeTick = game.getGameTurnTick() + CTimer.wholeSteps(0.5f);
+				this.lastIncomeTick = game.getGameTurnTick() + CTimer.wholeSteps(FIRST_PAYMENT_DELAY);
 			}
 			final float currentInterval = this.intervalDuration
 					* ((float) this.maxNumberOfMiners / this.currentActiveMinerCount);

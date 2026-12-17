@@ -18,9 +18,11 @@ public final class CExactExpiry {
 	private double expireTime = Double.POSITIVE_INFINITY;
 	private CTimer pendingTimer;
 
-	/** Ends after the given length from now. */
+	/** Ends after the given length from now, counted like a game-time timer started now. */
 	public void start(final CSimulation simulation, final double length) {
-		startRemaining(simulation, CTimer.exactLength(length));
+		cancel(simulation);
+		final double now = CTimer.currentTime(simulation);
+		this.expireTime = length > 0 ? CTimer.timeAfter(now, (float) length) : now;
 	}
 
 	/** Ends after exactly the given time from now. */

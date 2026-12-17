@@ -55,6 +55,7 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 	private float cooldownMax;
 	private long cooldownSetAt;
 	private boolean manaShort;
+	private boolean active;
 	private int numberOverlay = -1;
 
 	public CommandCardIcon(final String name, final UIFrame parent,
@@ -128,6 +129,7 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 		setVisible(false);
 		this.hotkey = '\0';
 		this.iconTexture = null;
+		this.active = false;
 		this.cooldownRemaining = 0;
 		this.numberOverlay = -1;
 		this.abilityHandleId = 0;
@@ -184,6 +186,7 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 		this.cooldownMax = cooldownMax;
 		this.cooldownSetAt = System.nanoTime();
 		this.manaShort = notEnoughMana;
+		this.active = active;
 		this.numberOverlay = numberOverlay;
 		this.abilityHandleId = abilityHandleId;
 		this.orderId = orderId;
@@ -301,6 +304,39 @@ public class CommandCardIcon extends AbstractRenderableFrame implements Clickabl
 			return this;
 		}
 		return super.touchUp(screenX, screenY, button);
+	}
+
+	public void setModelsReplaced(final boolean replaced) {
+		replaceModel(this.cooldownFrame, replaced);
+		replaceModel(this.autocastFrame, replaced);
+		replaceModel(this.effectFrame, replaced);
+	}
+
+	private static void replaceModel(final SpriteFrame frame, final boolean replaced) {
+		if ((frame != null) && (frame.isReplaced() != replaced)) {
+			frame.setReplaced(replaced);
+			frame.refreshInstance();
+		}
+	}
+
+	public Texture getTexture() {
+		return this.iconTexture;
+	}
+
+	public boolean isActive() {
+		return this.active;
+	}
+
+	public boolean isNotEnoughMana() {
+		return this.manaShort;
+	}
+
+	public float getCooldownMax() {
+		return this.cooldownMax;
+	}
+
+	public float cooldownLeft(final long nowMillis) {
+		return getCooldownRemainingSeconds();
 	}
 
 	public Texture getIconTexture() {

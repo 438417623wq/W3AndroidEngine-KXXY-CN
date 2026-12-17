@@ -1,5 +1,20 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
+import java.util.function.Supplier;
+import com.etheller.warsmash.input.touch.ArenaSetting;
+import com.etheller.warsmash.input.touch.ArenaSettings;
+import com.etheller.warsmash.input.touch.PointerEvent;
+import com.etheller.warsmash.input.touch.TouchHudGeometry;
+import com.etheller.warsmash.parsers.fdf.frames.AbstractUIFrame;
+import com.etheller.warsmash.viewer5.handlers.w3x.rendersim.RenderDestructable;
+import com.etheller.warsmash.viewer5.handlers.w3x.simthread.ui.ArenaHudModel;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidget;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CWidgetFilterFunction;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CDestructable;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CTargetType;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.attacks.CUnitAttack;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.unit.CUnitTypeJass;
+import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityMove;
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
@@ -336,6 +351,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	float questButtonFlashTime = ButtonFlash.OFF;
 	MeleeScoreScreen scoreScreen;
 	final CPlayerUnitOrderListener unitOrderListener;
+	private final CPlayerUnitOrderListener minionOrders;
 	CAbilityView activeCommand;
 	int activeCommandOrderId;
 	RenderUnit activeCommandUnit;
@@ -380,12 +396,28 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	private final Texture[] controlGroupBarIcons = new Texture[ControlGroupBar.SLOT_COUNT];
 	// The Hero Arena scheme's bar of both teams' heroes and the ring under the left thumb, made on first use.
 	private final HeroArenaRoster arenaRoster = new HeroArenaRoster();
-	private HeroArenaRoster.Source arenaSource;
 	private HeroArenaBar arenaBar;
 	private ThumbRingView ringView;
 	private ArenaSkin arenaSkin;
 	private HeroStick stick;
-	private CUnit stickHero;
+	private List<StickUnit> stickUnits = Collections.emptyList();
+	private float stickAnchorX;
+	private float stickAnchorY;
+	private volatile CUnit arenaChosenHero;
+	private RenderUnit arenaCheckedSelection;
+	/** The chosen hero that was seen dead and has not yet come back. */
+	private CUnit arenaDeadHero;
+	private final ArenaHeroPick.Heroes<CUnit> arenaHeroCheck = new ArenaHeroPick.Heroes<CUnit>() {
+		@Override
+		public boolean counts(final CUnit hero) {
+			return !hero.isIllusion() && !hero.isHideHeroBar() && (hero.getHeroData() != null);
+		}
+
+		@Override
+		public boolean dead(final CUnit hero) {
+			return hero.isDead();
+		}
+	};
 	private int arenaHeldSlot = -1;
 	private final float[] ringBounds = new float[4];
 	private final float[] ringFingerPoint = new float[2];
@@ -396,6 +428,10 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	private boolean heroAway;
 	/** The Hero Arena camera keeps to the hero since the player last acted with it, until a swipe moves it away. */
 	boolean arenaFollow;
+	/** The unit the Hero Arena camera follows now; a different one means the selection moved. */
+	private int arenaFollowedHandle;
+	/** The follow was asked for since it last looked, so that it goes on to a different unit instead of stopping. */
+	private boolean arenaFollowAsked;
 	private SetPoint hovertipSetPoint;
 	private final Rectangle hovertipClipTemp = new Rectangle();
 	private final Rectangle topHudTemp = new Rectangle();
@@ -647,16 +683,19 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		this.inventoryWidth = war3MapViewer.getGameData().isUseNineItemInventory() ? 3 : 2;
 		this.inventoryIcons = new CommandCardIcon[INVENTORY_HEIGHT][this.inventoryWidth];
 		this.rootFrameListener = rootFrameListener;
+		this.minionOrders = unitOrderListener;
 		this.unitOrderListener = unitOrderListener == null ? null
 				: new ArenaOrderWatch(unitOrderListener, this::arenaUnitActed, new ArenaOrderWatch.Orders() {
 					@Override
 					public void targetOrder(final int unitHandleId, final int abilityHandleId, final int orderId,
 							final int targetHandleId) {
+						arenaMinionOrdered(unitHandleId, abilityHandleId, orderId);
 						arenaTargetOrdered(unitHandleId, abilityHandleId, orderId, targetHandleId);
 					}
 
 					@Override
 					public void otherOrder(final int unitHandleId, final int abilityHandleId, final int orderId) {
+						arenaMinionOrdered(unitHandleId, abilityHandleId, orderId);
 						arenaOtherOrdered(unitHandleId, orderId);
 					}
 				});
@@ -1095,6 +1134,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		this.input.flushScriptSelection();
 		this.input.dropGoneWidgetSelection();
 		this.war3MapViewer.scriptUiState.flushFrames();
+		updateArenaHud();
 		updateWorldFrameViewport();
 		this.originFrames.update();
 		this.menus.updateAlliesButton();
@@ -1367,8 +1407,12 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 			}
 		}
 
-		followArenaHero();
-		updateArenaLock();
+		this.input.showSelectionOnceInFrame();
+		updateArenaChosenHero();
+		sampleArenaFrame();
+		reselectRevivedArenaHero();
+		followArenaHero(deltaTime);
+		updateArenaMinions();
 		this.cameraManager.frameTime(deltaTime, this.war3MapViewer.isGamePaused());
 		this.cameraManager.updateCamera();
 		if (this.allowDrag && (this.draggingMouseButton == Input.Buttons.MIDDLE)) {
@@ -1527,6 +1571,9 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		finally {
 			this.rootFrame.setRenderedChildren(0, Integer.MAX_VALUE);
 		}
+		if (this.arenaHudOn && arenaShown()) {
+			arenaHud().renderLower(batch, arenaHudModel(), this.meleeUIMinimap.getFilledArea());
+		}
 		if (this.cinematics.isScriptDialogDim()) {
 			final Texture black = this.rootFrame.loadTexture("Textures\\Black32.blp");
 			if (black != null) {
@@ -1656,6 +1703,9 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		}
 		if ((gameInterfaceAlpha > 0f) && arenaSchemeOn()) {
 			renderArena(batch);
+		}
+		if (gameInterfaceAlpha > 0f) {
+			renderItemPickup(batch);
 		}
 		if (fadingBatch != null) {
 			fadingBatch.setAlphaScale(1f);
@@ -1817,7 +1867,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	 * area above the console.
 	 */
 	void updateWorldFrameViewport() {
-		final boolean fullScreen = (this.reforgedCinematics && this.cinematicPanel.isVisible()) || this.mobileLayout;
+		final boolean fullScreen = (this.reforgedCinematics && this.cinematicPanel.isVisible()) || this.mobileLayout || this.arenaHudOn;
 		final Rectangle scriptRect = scriptWorldRectangle();
 		final boolean scriptChanged = (scriptRect == null) ? (this.scriptWorldRect != null)
 				: !scriptRect.equals(this.scriptWorldRect);
@@ -2261,6 +2311,15 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 				}
 
 				@Override
+				public boolean abilitiesUsual(final float[] screen, final float[] out) {
+					if (!MeleeUI.this.arenaHudOn) {
+						return false;
+					}
+					MeleeUI.this.arenaHud.editorBlockUsual(out);
+					return true;
+				}
+
+				@Override
 				public void closed() {
 					if (isSinglePlayerGame()) {
 						MeleeUI.this.war3MapViewer.setGamePaused(War3MapViewer.PauseSource.MENU, false);
@@ -2631,13 +2690,6 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		this.cameraManager.touchScroll(right, up);
 	}
 
-	/** Whether the Hero Arena scheme is in force, which brings the ring and the bar of the teams' heroes. */
-	boolean arenaSchemeOn() {
-		return TouchInputRouter.isHeroArenaActive()
-				&& !this.war3MapViewer.isReplayPlayback();
-	}
-
-	/** Stop arena state before another controller owns the screen; shared art and fonts stay with GameUI. */
 	private void closeArenaControls() {
 		this.arenaFollow = false;
 		this.arenaHeldSlot = -1;
@@ -2650,7 +2702,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 			this.stick.release();
 			this.stick = null;
 		}
-		this.stickHero = null;
+		this.stickUnits = Collections.emptyList();
 		if (this.arenaBar != null) {
 			this.arenaBar.dispose();
 			this.arenaBar = null;
@@ -2660,7 +2712,21 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 			this.ringView = null;
 		}
 		this.arenaSkin = null;
-		this.arenaSource = null;
+		this.arenaChosenHero = null;
+		this.arenaCheckedSelection = null;
+		this.arenaDeadHero = null;
+		this.arenaFollowAsked = false;
+	}
+
+	/** The player's Hero Arena settings, changed live from Options. */
+	ArenaSettings arenaSettings() {
+		return TouchInputRouter.installedArenaSettings();
+	}
+
+	/** Whether the Hero Arena scheme is in force, which brings the ring and the bar of the teams' heroes. */
+	boolean arenaSchemeOn() {
+		return TouchInputRouter.isHeroArenaActive()
+				&& !this.war3MapViewer.isReplayPlayback();
 	}
 
 	/** Whether the player has the control of the game and no menu or screen covers it. */
@@ -2669,19 +2735,11 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 				&& !this.smashEscMenu.isVisible();
 	}
 
+	/** The teams' bar takes the lists the frame carries; the simulation thread makes them. */
 	private void updateArenaRoster() {
-		if (!arenaSchemeOn()) {
-			return;
+		if (arenaSchemeOn()) {
+			this.arenaRoster.readFrom(this.commands.frameState(false).arena.roster);
 		}
-		final long now = TimeUtils.millis();
-		if (!this.arenaRoster.isDue(now)) {
-			return;
-		}
-		if (this.arenaSource == null) {
-			this.arenaSource = new SimHeroArenaSource(this.war3MapViewer.simulation, this.localPlayer::getId,
-					this.war3MapViewer.getGameData().getMaxPlayers(), this.timerDialogs);
-		}
-		this.war3MapViewer.whileSimulationHeld(() -> this.arenaRoster.update(this.arenaSource, now));
 	}
 
 	private ThumbRingView ringView() {
@@ -2741,48 +2799,695 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		return bottom;
 	}
 
-	private Texture arenaIcon(final Object unit, final boolean dead) {
-		final UnitIconUI ui = this.war3MapViewer.getAbilityDataUI()
-				.getUnitUI(((CUnit) unit).getTypeId());
+	private Texture arenaIcon(final War3ID type, final boolean dead) {
+		final UnitIconUI ui = this.war3MapViewer.getAbilityDataUI().getUnitUI(type);
 		return ui == null ? null : dead ? ui.getIconDisabled() : ui.getIcon();
 	}
 
-	/** The hero the ring brings the camera back to: the player's first living one, else the first. */
+	/**
+	 * The hero the stick walks and the ring brings the camera back to: of the player's heroes the one it selected alone
+	 * last, while it lives, else the first living one, else the first.
+	 */
 	private CUnit arenaHero() {
-		CUnit first = null;
-		for (final CUnit hero : this.localPlayer.getHeroes()) {
-			if (hero.isIllusion() || hero.isHideHeroBar() || (hero.getHeroData() == null)) {
-				continue;
+		return ArenaHeroPick.pick(this.arenaChosenHero, this.localPlayer.getHeroes(), this.arenaHeroCheck);
+	}
+
+	private HeroArenaHud arenaHud() {
+		if (this.arenaHud == null) {
+			this.arenaHud = new HeroArenaHud(this);
+		}
+		return this.arenaHud;
+	}
+
+	/** Whether the Hero Arena console stands in the place of the classic one now. */
+	boolean arenaHudOn() {
+		return this.arenaHudOn;
+	}
+
+	/**
+	 * Every frame: the Hero Arena scheme puts its console in the place of the classic one, which stays made and is only
+	 * hidden, and gives it back when the scheme is left or a map script takes the interface over.
+	 */
+	private void updateArenaHud() {
+		final boolean on = arenaSchemeOn() && !this.war3MapViewer.scriptUiState.isOriginFramesHidden();
+		if (on != this.arenaHudOn) {
+			this.arenaHudOn = on;
+			this.arenaWriter.setOn(on);
+			this.arenaWriter.setLocalPlayer(this.localPlayer.getId());
+			arenaWriterSource();
+			this.commands.frames().inputsChanged();
+			if (on) {
+				arenaHud();
+				this.meleeUIMinimap.getDisplayArea(this.arenaHudMinimapBefore);
 			}
-			if (!hero.isDead()) {
-				return hero;
+			else {
+				this.arenaHud.cancelPointer();
+				this.arenaHud.window().reset();
+				this.meleeUIMinimap.setDisplayArea(this.arenaHudMinimapBefore.x, this.arenaHudMinimapBefore.y,
+						this.arenaHudMinimapBefore.width, this.arenaHudMinimapBefore.height);
 			}
-			if (first == null) {
-				first = hero;
+			replaceConsole(on);
+			this.infoPanel.positionPortrait();
+			this.groups.anchorHeroBar();
+			this.groups.positionHeroBar();
+			this.meleeUIMinimap.setKeepIconsInside(on);
+		}
+		if (!on) {
+			return;
+		}
+		this.arenaHud.layout();
+		this.arenaHud.minimapBounds(this.arenaHudMinimap);
+		this.meleeUIMinimap.setDisplayArea(this.arenaHudMinimap[0], this.arenaHudMinimap[1], this.arenaHudMinimap[2],
+				this.arenaHudMinimap[3]);
+		this.infoPanel.positionPortrait();
+	}
+
+	/** Hides or shows again the frames of the classic console that the Hero Arena console takes the place of. */
+	private void replaceConsole(final boolean replaced) {
+		if (this.consoleUI instanceof AbstractUIFrame) {
+			for (final UIFrame child : ((AbstractUIFrame) this.consoleUI).getChildFrames()) {
+				// The top bar, its art and the resources stay; they belong to the console only as frames.
+				if ((child != this.resourceBar) && (child != this.upperButtonBar) && !inConsoleTopStrip(child)) {
+					replace(child, replaced);
+				}
 			}
 		}
-		return first;
+		replace(this.smashSimpleInfoPanel, replaced);
+		replace(this.smashCommandButtons, replaced);
+		replace(this.inventoryBarFrame, replaced);
+		for (final CommandCardIcon[] row : this.commandCard) {
+			for (final CommandCardIcon icon : row) {
+				if (icon != null) {
+					icon.setModelsReplaced(replaced);
+				}
+			}
+		}
+		for (final CommandCardIcon[] row : this.inventoryIcons) {
+			for (final CommandCardIcon icon : row) {
+				if (icon != null) {
+					icon.setModelsReplaced(replaced);
+				}
+			}
+		}
+	}
+
+	/**
+	 * The art of the top bar, which the console's frame holds together with its bottom: a child of the console whose
+	 * art lies wholly in the strip along the top of the screen, whatever its name or how the data groups it (a frame of
+	 * textures in one skin, loose textures in another).
+	 */
+	private boolean inConsoleTopStrip(final UIFrame frame) {
+		if (frame instanceof AbstractUIFrame) {
+			final List<UIFrame> children = ((AbstractUIFrame) frame).getChildFrames();
+			if (!children.isEmpty()) {
+				for (final UIFrame child : children) {
+					if (!inConsoleTopStrip(child)) {
+						return false;
+					}
+				}
+				return true;
+			}
+		}
+		if (!(frame instanceof AbstractRenderableFrame)) {
+			return false;
+		}
+		final Rectangle bounds = ((AbstractRenderableFrame) frame).getRenderBounds();
+		return (bounds != null) && (bounds.height > 0) && (bounds.y >= (this.uiViewport.getWorldHeight() * 0.88f));
+	}
+
+	private static void replace(final UIFrame frame, final boolean replaced) {
+		if (frame instanceof AbstractRenderableFrame) {
+			((AbstractRenderableFrame) frame).setReplaced(replaced);
+		}
+	}
+
+	/**
+	 * What the frame says of the unit the Hero Arena console shows, null while the console shows none: nothing is
+	 * selected, or the frame is older than the selection.
+	 */
+	private ArenaHudModel arenaHudModel() {
+		final RenderUnit selected = this.selectedUnit;
+		if (selected == null) {
+			return null;
+		}
+		final ArenaHudModel model = this.commands.frameState(false).arena;
+		return model.written && (model.unit == selected.getSimulationUnit().getHandleId()) ? model : null;
+	}
+
+	/** The unit the Hero Arena console shows: the selected one. */
+	private CUnit arenaHudUnit() {
+		return this.selectedUnit == null ? null : this.selectedUnit.getSimulationUnit();
+	}
+
+	/** The portrait's place while the Hero Arena console shows it, null while the classic console does. */
+	Rectangle arenaHudPortraitBounds(final Rectangle out) {
+		if (!this.arenaHudOn) {
+			return null;
+		}
+		// With nothing selected, as after the hero dies, the portrait has no model and its window would stay black.
+		if (this.arenaHud.window().isModal() || (arenaHudUnit() == null)) {
+			return out.set(0, 0, 0, 0);
+		}
+		return this.arenaHud.portraitBounds(out);
+	}
+
+	/** The hero the Hero Arena console buys for and attacks with. */
+	CUnit arenaHudBuyer() {
+		return arenaHero();
+	}
+
+	@Override
+	public boolean touchArenaHud(final PointerEvent.Action action, final int pointer, final float screenX,
+			final float screenY, final long timeMillis) {
+		if ((action == PointerEvent.Action.DOWN)
+				&& (!this.arenaHudOn || !arenaShown() || (this.layoutEditor != null && this.layoutEditor.isActive()))) {
+			return false;
+		}
+		if (this.arenaHud == null) {
+			return false;
+		}
+		return this.arenaHud.pointer(action, pointer, screenX, screenY, timeMillis);
+	}
+
+	/**
+	 * The Attack button: the hero attacks the target the player chose (the locked one, else an enemy or a gate
+	 * selected), else the closest enemy in the search circle, and with no unit there a destructable the attack can hit
+	 * (a gate), by an ordinary attack order, which the lock then keeps to as it keeps to one the player gave.
+	 */
+	void arenaHudAttack() {
+		final CUnit hero = arenaHero();
+		if ((hero == null) || hero.isDead() || (this.unitOrderListener == null)) {
+			return;
+		}
+		final CAbilityAttack attack = hero.getFirstAbilityOfType(CAbilityAttack.class);
+		if (attack == null) {
+			return;
+		}
+		int chosen = this.arenaLock.target();
+		CUnit chosenUnit = arenaLockUnit(chosen, this.arenaLock.targetSerial());
+		if ((chosen == 0) && (this.selectedUnits.size() == 1)) {
+			final CUnit selected = this.selectedUnits.get(0).getSimulationUnit();
+			if ((selected != null) && (selected != hero) && !selected.isUnitAlly(this.localPlayer)) {
+				chosen = selected.getHandleId();
+				chosenUnit = selected;
+			}
+		}
+		boolean chosenAttackable = (chosenUnit != null) && (arenaLockLost(chosenUnit) == null);
+		final RenderDestructable selectedDestructable = this.input.selectedDestructable();
+		if ((chosen == 0) && (selectedDestructable != null)
+				&& arenaCanAttackDestructable(hero, attack, selectedDestructable.getSimulationDestructable())) {
+			chosen = selectedDestructable.getSimulationDestructable().getHandleId();
+			chosenAttackable = true;
+		}
+		final float radius = ArenaAttackPick.radius(arenaAttackRange(hero), arenaSettings().attackReachScale());
+		this.arenaCandidates.clear();
+		for (final CUnit unit : this.war3MapViewer.simulation.getUnits()) {
+			if ((unit == hero) || unit.isDead() || (Math.abs(unit.getX() - hero.getX()) > radius)
+					|| (Math.abs(unit.getY() - hero.getY()) > radius) || (arenaLockLost(unit) != null)) {
+				continue;
+			}
+			this.arenaCandidates.add(unit);
+		}
+		final CSimulation game = this.war3MapViewer.simulation;
+		game.getWorldCollision().enumDestructablesInRange(hero.getX(), hero.getY(), radius, (destructable) -> {
+			if (arenaCanAttackDestructable(hero, attack, destructable)) {
+				this.arenaCandidates.add(destructable);
+			}
+			return false;
+		});
+		final int target = ArenaAttackPick.pick(chosen, chosenAttackable, hero.getX(), hero.getY(), radius,
+				this.arenaCandidates);
+		TouchInputRouter.debug("arena attack button: target " + target);
+		if (target == 0) {
+			return;
+		}
+		issueArenaAttack(hero, target, 0, 0, false);
+	}
+
+	/**
+	 * Whether the hero's attack order can be given on the destructable: it stands, can be damaged and the hero's
+	 * attack is allowed to target it (a gate or rocks for most heroes, a tree only for attacks that hit trees).
+	 */
+	private boolean arenaCanAttackDestructable(final CUnit hero, final CAbilityAttack attack,
+			final CDestructable destructable) {
+		if (destructable.isDead() || destructable.isInvulnerable() || destructable.isRemovalQueued()
+				|| destructable.isRemovedFromGame()) {
+			return false;
+		}
+		CWidgetAbilityTargetCheckReceiver.INSTANCE.reset();
+		attack.checkCanTarget(this.war3MapViewer.simulation, hero, this.localPlayer.getId(), OrderIds.attack, false,
+				destructable, CWidgetAbilityTargetCheckReceiver.INSTANCE);
+		return CWidgetAbilityTargetCheckReceiver.INSTANCE.getTarget() != null;
+	}
+
+	/**
+	 * The Deny button: the hero attacks the closest unit of the player's side that is under half its life and that its
+	 * attack can target, as sliding the Attack button's finger onto it does; a tower too. With none near, the
+	 * interface error sound and a short message say so.
+	 */
+	void arenaHudDeny() {
+		final CUnit hero = arenaHero();
+		if ((hero == null) || hero.isDead() || (this.unitOrderListener == null)
+				|| (hero.getFirstAbilityOfType(CAbilityAttack.class) == null)) {
+			return;
+		}
+		if (!denyArenaAlly(hero, ArenaAttackPick.radius(arenaAttackRange(hero), arenaSettings().attackReachScale()))) {
+			showInterfaceError(this.localPlayer.getId(),
+					this.rootFrame.smashString("SMASH_ARENA_DENY_NONE", "No ally to deny"));
+		}
+	}
+
+	private boolean denyArenaAlly(final CUnit hero, final float radius) {
+		final CSimulation game = this.war3MapViewer.simulation;
+		final CAbilityAttack attack = hero.getFirstAbilityOfType(CAbilityAttack.class);
+		this.arenaCandidates.clear();
+		for (final CUnit unit : game.getUnits()) {
+			if ((unit == hero) || unit.isDead() || unit.isHidden() || !unit.isUnitAlly(this.localPlayer)
+					|| (Math.abs(unit.getX() - hero.getX()) > radius) || (Math.abs(unit.getY() - hero.getY()) > radius)
+					|| !unit.isVisible(game, this.localPlayer.getId())
+					|| !ArenaAttackPick.deniable(unit.isHero(), unit.isIllusion(), unit.isInvulnerable(),
+							unit.isBuilding(), arenaTower(unit), unit.getLife(), unit.getMaximumLife())) {
+				continue;
+			}
+			CWidgetAbilityTargetCheckReceiver.INSTANCE.reset();
+			attack.checkCanTarget(game, hero, this.localPlayer.getId(), OrderIds.attack, false, unit,
+					CWidgetAbilityTargetCheckReceiver.INSTANCE);
+			if (CWidgetAbilityTargetCheckReceiver.INSTANCE.getTarget() != null) {
+				this.arenaCandidates.add(unit);
+			}
+		}
+		final int ally = ArenaAttackPick.pickDeny(hero.getX(), hero.getY(), radius, this.arenaCandidates);
+		TouchInputRouter.debug("arena deny button: deny " + ally);
+		if (ally == 0) {
+			return false;
+		}
+		issueArenaAttack(hero, ally, 0, 0, false);
+		return true;
+	}
+
+	/** A tower: a building that attacks and is neither a base nor a town hall. */
+	private static boolean arenaTower(final CUnit unit) {
+		if (!unit.isBuilding() || unit.isUnitType(CUnitTypeJass.ANCIENT) || unit.isUnitType(CUnitTypeJass.TOWNHALL)) {
+			return false;
+		}
+		final List<CUnitAttack> attacks = unit.getCurrentAttacks();
+		return (attacks != null) && !attacks.isEmpty();
+	}
+
+	/**
+	 * Attack orders of the Hero Arena console: the hero's, and, with several units selected, those of the other
+	 * selected units of the player that can attack, as an ordinary attack order gives them all.
+	 */
+	private void issueArenaAttack(final CUnit hero, final int targetHandle, final float x, final float y,
+			final boolean ground) {
+		final int count = this.selectedUnits.size();
+		for (int i = -1; i < (count > 1 ? count : 0); i++) {
+			final CUnit unit = i < 0 ? hero : this.selectedUnits.get(i).getSimulationUnit();
+			if ((unit == null) || ((i >= 0) && ((unit == hero) || unit.isDead() || unit.isHidden()
+					|| (unit.getPlayerIndex() != this.localPlayer.getId())))) {
+				continue;
+			}
+			final CAbilityAttack attack = unit.getFirstAbilityOfType(CAbilityAttack.class);
+			if (attack == null) {
+				continue;
+			}
+			if (ground) {
+				this.unitOrderListener.issuePointOrder(unit.getHandleId(), attack.getHandleId(), OrderIds.attack, x, y,
+						false);
+			}
+			else {
+				this.unitOrderListener.issueTargetOrder(unit.getHandleId(), attack.getHandleId(), OrderIds.attack,
+						targetHandle, false);
+			}
+		}
+	}
+
+	/** The second tap of a double tap on the Hero Arena Attack button: the hero stops, its swing cancelled. */
+	void arenaHudStop() {
+		final CUnit hero = arenaHero();
+		if ((hero == null) || hero.isDead() || (this.unitOrderListener == null)) {
+			return;
+		}
+		TouchInputRouter.debug("arena attack button: stop");
+		this.unitOrderListener.issueImmediateOrder(hero.getHandleId(), 0, OrderIds.stop, false);
+	}
+
+	/**
+	 * What the Hero Arena Attack button aimed at the window point (pixels, y down) would do, null when the hero cannot
+	 * attack; the unit or destructable (a gate) it would attack goes to {@link #arenaAimTarget}.
+	 */
+	ArenaAttackButton.Aim arenaHudAimAt(final int screenX, final int screenY) {
+		this.arenaAimTarget = null;
+		final CUnit hero = arenaHero();
+		if ((hero == null) || hero.isDead() || (hero.getFirstAbilityOfType(CAbilityAttack.class) == null)) {
+			return null;
+		}
+		final float worldScreenY = this.war3MapViewer.canvas.getHeight() - screenY;
+		final RenderWidget picked = this.war3MapViewer.rayPickUnit(screenX, worldScreenY);
+		final CWidget widget = picked == null ? null : picked.getSimulationWidget();
+		if (widget instanceof CDestructable) {
+			// The pick gives the nearest unit or gate under the finger and a tree only when it hits no unit, so a
+			// destructable here is the one the player aimed at.
+			if (arenaCanAttackDestructable(hero, hero.getFirstAbilityOfType(CAbilityAttack.class),
+					(CDestructable) widget)) {
+				this.arenaAimTarget = widget;
+				return ArenaAttackButton.Aim.ENEMY;
+			}
+			return ArenaAttackButton.Aim.GROUND;
+		}
+		final CUnit unit = widget instanceof CUnit ? (CUnit) widget : null;
+		final boolean under = (unit != null) && !unit.isDead() && !unit.isHidden();
+		final ArenaAttackButton.Aim aim = ArenaAttackButton.aimed(under, unit == hero,
+				under && !unit.isUnitAlly(this.localPlayer),
+				under && ArenaAttackPick.deniable(unit.isHero(), unit.isIllusion(), unit.isInvulnerable(),
+						unit.isBuilding(), arenaTower(unit), unit.getLife(), unit.getMaximumLife()));
+		if (aim != ArenaAttackButton.Aim.GROUND) {
+			this.arenaAimTarget = unit;
+		}
+		return aim;
+	}
+
+	private CWidget arenaAimTarget;
+
+	/**
+	 * The Hero Arena Attack button let go over the world after aiming: the enemy there is attacked, an ally under half
+	 * its life denied, and on the ground the hero attack-moves to the point.
+	 */
+	void arenaHudAim(final int screenX, final int screenY) {
+		final ArenaAttackButton.Aim aim = arenaHudAimAt(screenX, screenY);
+		final CUnit hero = arenaHero();
+		if ((aim == null) || (hero == null) || (this.unitOrderListener == null)) {
+			return;
+		}
+		TouchInputRouter.debug("arena attack aim: " + aim);
+		if (aim == ArenaAttackButton.Aim.GROUND) {
+			final float worldScreenY = this.war3MapViewer.canvas.getHeight() - screenY;
+			if (this.war3MapViewer.getClickLocation(clickLocationTemp, screenX, (int) worldScreenY, true, true)) {
+				issueArenaAttack(hero, 0, clickLocationTemp.x, clickLocationTemp.y, true);
+			}
+		}
+		else {
+			issueArenaAttack(hero, this.arenaAimTarget.getHandleId(), 0, 0, false);
+		}
+		this.arenaAimTarget = null;
+	}
+
+	/** An item carried off the Hero Arena inventory and let go over the world: dropped there, as a click would. */
+	void arenaHudDropCarried(final int screenX, final int screenY) {
+		if (this.draggingItem == null) {
+			return;
+		}
+		final float worldScreenY = this.war3MapViewer.canvas.getHeight() - screenY;
+		touchDown(screenX, screenY, worldScreenY, Input.Buttons.LEFT);
+		touchUp(screenX, screenY, worldScreenY, Input.Buttons.LEFT);
+	}
+
+	/** The portrait of the Hero Arena console: brings the camera to the hero, as a tap on the ring does. */
+	void arenaHudPortraitTapped() {
+		touchCenterOnHero();
+	}
+
+	/** The units the Attack button chooses from, kept between presses. */
+	/** The range of the hero's first attack, 0 for a hero that cannot attack. */
+	static float arenaAttackRange(final CUnit hero) {
+		final List<CUnitAttack> attacks = hero.getCurrentAttacks();
+		return (attacks == null) || attacks.isEmpty() ? 0 : attacks.get(0).getRange();
+	}
+
+	private static final class ArenaCandidates implements ArenaAttackPick.Candidates {
+		private final List<CWidget> widgets = new ArrayList<>();
+
+		void clear() {
+			this.widgets.clear();
+		}
+
+		void add(final CWidget widget) {
+			this.widgets.add(widget);
+		}
+
+		@Override
+		public int count() {
+			return this.widgets.size();
+		}
+
+		@Override
+		public int handleId(final int index) {
+			return this.widgets.get(index).getHandleId();
+		}
+
+		@Override
+		public float x(final int index) {
+			return this.widgets.get(index).getX();
+		}
+
+		@Override
+		public float y(final int index) {
+			return this.widgets.get(index).getY();
+		}
+
+		@Override
+		public boolean hero(final int index) {
+			final CWidget widget = this.widgets.get(index);
+			return (widget instanceof CUnit) && ((CUnit) widget).isHero();
+		}
+
+		@Override
+		public boolean structure(final int index) {
+			final CWidget widget = this.widgets.get(index);
+			return (widget instanceof CUnit) && ((CUnit) widget).isBuilding();
+		}
+
+		@Override
+		public boolean destructable(final int index) {
+			return this.widgets.get(index) instanceof CDestructable;
+		}
+	}
+
+	/** One of the player's heroes selected alone becomes the one the scheme acts for, a copy of the hero as well. */
+	private void updateArenaChosenHero() {
+		if ((this.selectedUnits.size() != 1) || !arenaSchemeOn()) {
+			this.arenaCheckedSelection = null;
+			return;
+		}
+		final RenderUnit selected = this.selectedUnits.get(0);
+		if (selected == this.arenaCheckedSelection) {
+			return;
+		}
+		final CUnit unit = selected.getSimulationUnit();
+		if (this.war3MapViewer.tryWhileSimulationHeld(() -> chooseArenaHero(unit))) {
+			this.arenaCheckedSelection = selected;
+		}
+	}
+
+	/**
+	 * A hero's death clears the selection and so hides the console; when the player's hero lives again and nothing is
+	 * selected it is selected as its button on the hero bar would.
+	 */
+	private void reselectRevivedArenaHero() {
+		if (!arenaSchemeOn() || !arenaSettings().on(ArenaSetting.RESELECT_HERO)) {
+			this.arenaDeadHero = null;
+			return;
+		}
+		// Read between two steps when one is not running; a frame that finds one running looks again on the next.
+		final RenderUnit[] revived = new RenderUnit[1];
+		if (!this.war3MapViewer.tryWhileSimulationHeld(() -> revived[0] = revivedArenaHeroPeer())) {
+			return;
+		}
+		final RenderUnit renderUnit = revived[0];
+		if (renderUnit == null) {
+			return;
+		}
+		if (!this.selectedUnits.isEmpty()) {
+			// The player selected something else meanwhile: that stays.
+			this.arenaDeadHero = null;
+			return;
+		}
+		if (!arenaShown() || !this.war3MapViewer.scriptUiState.isSelectionEnabled()) {
+			return;
+		}
+		this.arenaDeadHero = null;
+		final List<RenderWidget> selection = Collections.singletonList(renderUnit);
+		this.input.selectWidgets(selection);
+		this.war3MapViewer.doSelectUnit(selection);
+	}
+
+	/**
+	 * With the simulation held: the render peer of the hero that came back to life, else null. The hero is the one
+	 * chosen, or the one the stick walks when the player never chose one.
+	 */
+	private RenderUnit revivedArenaHeroPeer() {
+		final CUnit chosen = this.arenaChosenHero != null ? this.arenaChosenHero : arenaHero();
+		if ((chosen != null) && chosen.isDead()) {
+			this.arenaDeadHero = chosen;
+		}
+		if (this.arenaDeadHero == null) {
+			return null;
+		}
+		final CUnit hero = arenaHero();
+		if ((hero == null) || hero.isDead()) {
+			return null;
+		}
+		return this.war3MapViewer.getRenderPeer(hero);
+	}
+
+	private void chooseArenaHero(final CUnit unit) {
+		if ((unit == null) || (unit == this.arenaChosenHero) || unit.isDead() || !this.arenaHeroCheck.counts(unit)
+				|| (unit.getPlayerIndex() != this.localPlayer.getId()) || !this.localPlayer.getHeroes().contains(unit)) {
+			return;
+		}
+		final CUnit before = arenaHero();
+		this.arenaChosenHero = unit;
+		if (before != unit) {
+			// The target the other hero kept to is not this one's.
+			dropArenaLock("another hero");
+		}
+	}
+
+	/** A square of the Hero Arena console's row of a selection of several: that unit alone is selected. */
+	void arenaHudSelectOnly(final CUnit unit) {
+		final RenderUnit renderUnit = unit == null ? null : this.war3MapViewer.getRenderPeer(unit);
+		if ((renderUnit == null) || !this.war3MapViewer.scriptUiState.isSelectionEnabled()) {
+			return;
+		}
+		final List<RenderWidget> selection = Collections.singletonList(renderUnit);
+		this.input.selectWidgets(selection);
+		this.war3MapViewer.doSelectUnit(selection);
+	}
+
+	/** The handle of the player's own hero the bar of the teams shows, whose button is there; 0 without the bar. */
+	int arenaBarOwnHero() {
+		for (int i = 0; i < this.arenaRoster.allyCount(); i++) {
+			final HeroArenaRoster.Slot place = this.arenaRoster.ally(i);
+			if (place.mine) {
+				return place.heroId;
+			}
+		}
+		return 0;
+	}
+
+	private boolean arenaHeroKnown;
+	private boolean arenaHeroDead;
+	private War3ID arenaHeroType;
+	private float arenaHeroX;
+	private float arenaHeroY;
+	private boolean arenaFocusKnown;
+	private float arenaFocusX;
+	private float arenaFocusY;
+	private int arenaFocusHandle;
+
+	/** With the simulation held: what the frame shows of the player's hero. */
+	private void sampleArenaHero() {
+		final CUnit hero = arenaHero();
+		this.arenaHeroKnown = hero != null;
+		if (hero != null) {
+			this.arenaHeroDead = hero.isDead();
+			this.arenaHeroType = hero.getTypeId();
+			this.arenaHeroX = hero.getX();
+			this.arenaHeroY = hero.getY();
+		}
+		final CUnit focus = arenaFocusUnit();
+		this.arenaFocusKnown = focus != null;
+		if (focus != null) {
+			this.arenaFocusX = focus.getX();
+			this.arenaFocusY = focus.getY();
+			this.arenaFocusHandle = focus.getHandleId();
+			this.arenaFocusRef = focus;
+		}
+	}
+
+	private CUnit arenaFocusRef;
+
+	/** Whether this frame's reading of the hero was taken; a kept one does not end the follow. */
+	private boolean arenaFrameSampled;
+	private final Runnable arenaFrameSample = () -> {
+		sampleArenaHero();
+		updateArenaLock();
+	};
+
+	/**
+	 * Before the camera moves: the hero the camera follows and the locked target are read between two steps when one
+	 * is not running; the last reading is kept meanwhile.
+	 */
+	private void sampleArenaFrame() {
+		this.arenaFrameSampled = false;
+		if (this.arenaLock.target() == 0) {
+			this.arenaLockedUnit = null;
+			if (!this.arenaFollow) {
+				return;
+			}
+		}
+		if (!arenaSchemeOn()) {
+			this.arenaFollow = false;
+			dropArenaLock("hero gone");
+			return;
+		}
+		this.arenaFrameSampled = this.war3MapViewer.tryWhileSimulationHeld(this.arenaFrameSample);
+	}
+
+	/** Whether the pick-up buttons over items on the ground are shown: under a touch scheme, game in the player's hands. */
+	private boolean itemPickupShown() {
+		return TouchInputRouter.isNativeTouch() && arenaShown() && arenaSettings().on(ArenaSetting.ITEM_PICKUP)
+				&& !this.war3MapViewer.isReplayPlayback()
+				&& (this.activeCommand == null) && (this.draggingItem == null)
+				&& !(this.arenaHudOn && this.arenaHud.window().isModal());
+	}
+
+	private void renderPathDebug(final SpriteBatch batch) {
+		if (this.pathDebug == null) {
+			this.pathDebug = new PathDebugOverlay(this);
+		}
+		this.pathDebug.render(batch);
+	}
+
+	private void renderItemPickup(final SpriteBatch batch) {
+		final boolean shown = itemPickupShown();
+		if (!shown && (this.itemPickupHud == null)) {
+			return;
+		}
+		if (this.itemPickupHud == null) {
+			this.itemPickupHud = new ItemPickupHud(this);
+		}
+		this.itemPickupHud.update(TimeUtils.millis(), shown);
+		if (shown) {
+			this.itemPickupHud.render(batch);
+		}
+	}
+
+	@Override
+	public boolean touchItemPickup(final PointerEvent.Action action, final int pointer, final float screenX,
+			final float screenY) {
+		if ((this.itemPickupHud == null) || ((action == PointerEvent.Action.DOWN) && !itemPickupShown())) {
+			return false;
+		}
+		return this.itemPickupHud.pointer(action, pointer, screenX, screenY);
 	}
 
 	private void renderArena(final SpriteBatch batch) {
 		if (!arenaShown()) {
 			return;
 		}
-		if (this.arenaRoster.isArena()) {
+		if (this.arenaHudOn) {
+			final long now = TimeUtils.millis();
+			// The console draws from what the frame says of the unit, its skills, items and the minions.
+			this.arenaHud.update(now);
+			this.arenaHud.render(batch, arenaHudModel(), now);
+		}
+		if (arenaBarOn()) {
 			arenaBar().render(batch, this.arenaRoster, this::arenaIcon, TimeUtils.millis(), this.arenaHeldSlot);
 		}
-		if (!touchScrollBounds(this.ringBounds)) {
+		if ((this.arenaHudOn && this.arenaHud.window().isModal()) || !touchScrollBounds(this.ringBounds)) {
 			return;
 		}
 		ringView().layout(TouchInputRouter.hudScale());
-		final CUnit hero = arenaHero();
+		// The hero is read between two steps when one is not running; the last reading is shown meanwhile.
+		this.war3MapViewer.tryWhileSimulationHeld(this::sampleArenaHero);
 		Texture heroIcon = null;
 		boolean away = false;
-		if (hero != null) {
+		if (this.arenaHeroKnown) {
 			final UnitIconUI ui = this.war3MapViewer.getAbilityDataUI()
-					.getUnitUI(hero.getTypeId());
+					.getUnitUI(this.arenaHeroType);
 			heroIcon = ui == null ? null : ui.getIcon();
-			clickLocationTemp.set(hero.getX(), hero.getY(), 0);
+			clickLocationTemp.set(this.arenaHeroX, this.arenaHeroY, 0);
 			final Camera camera = this.war3MapViewer.worldScene.camera;
 			camera.worldToScreen(screenCoordsVector, clickLocationTemp);
 			this.heroScreenX = screenCoordsVector.x;
@@ -2791,8 +3496,8 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 			final float[] m = camera.viewProjectionMatrix.val;
 			final boolean behind = ((m[3] * clickLocationTemp.x) + (m[7] * clickLocationTemp.y)
 					+ (m[11] * clickLocationTemp.z) + m[15]) <= 0;
-			ThumbRingView.screenDirection(hero.getX() - this.cameraManager.target.x,
-					hero.getY() - this.cameraManager.target.y, camera.directionX.x, camera.directionX.y,
+			ThumbRingView.screenDirection(this.arenaHeroX - this.cameraManager.target.x,
+					this.arenaHeroY - this.cameraManager.target.y, camera.directionX.x, camera.directionX.y,
 					camera.directionY.x, camera.directionY.y, -camera.directionZ.x, -camera.directionZ.y,
 					this.heroDirection);
 			final float width = this.uiViewport.getScreenWidth();
@@ -2809,109 +3514,274 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	}
 
 	/**
-	 * The stick moves the player's hero by ordinary move orders to a point ahead of it, given again only as the
-	 * lean turns or as the last one ages, and a stop order when the stick lets go; the selection is left alone and the
-	 * camera follows the hero, gliding back to it when the stick is used after the camera was swiped away.
+	 * The stick moves what the player has selected that it can order to move, and the hero when nothing of the
+	 * selection is that, by ordinary move orders to a point ahead of each unit, given again only as the lean turns or as
+	 * the last one ages, and a stop order when the stick lets go; the selection is left alone (the hero is selected
+	 * only when the stick takes it over) and the camera follows the first unit, gliding back to it when the stick is
+	 * used after the camera was swiped away.
 	 */
 	@Override
 	public void touchStick(final float right, final float up, final boolean held) {
-		if (!held || !arenaSchemeOn()) {
-			this.stickDriving = false;
-			if (this.stick != null) {
-				this.stick.release();
-			}
-			return;
-		}
 		if (this.stick == null) {
 			this.stick = new HeroStick(new HeroStick.Orders() {
 				@Override
 				public void move(final float x, final float y) {
-					final CUnit hero = MeleeUI.this.stickHero;
-					final com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityMove ability = hero
-							.getFirstAbilityOfType(
-									com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.CAbilityMove.class);
-					if ((ability != null) && (MeleeUI.this.unitOrderListener != null)) {
-						MeleeUI.this.arenaOwnOrder = true;
-						try {
-							MeleeUI.this.unitOrderListener.issuePointOrder(hero.getHandleId(), ability.getHandleId(),
-									com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds.move, x, y,
-									false);
+					final List<StickUnit> units = MeleeUI.this.stickUnits;
+					if (units.isEmpty() || (MeleeUI.this.unitOrderListener == null)) {
+						return;
+					}
+					final float dx = x - MeleeUI.this.stickAnchorX;
+					final float dy = y - MeleeUI.this.stickAnchorY;
+					final int count = units.size();
+					final int[] unitHandleIds = new int[count];
+					final int[] abilityHandleIds = new int[count];
+					final float[] xs = new float[count];
+					final float[] ys = new float[count];
+					int given = 0;
+					boolean hasHero = false;
+					for (final StickUnit unit : units) {
+						if (unit.move == 0) {
+							continue;
 						}
-						finally {
-							MeleeUI.this.arenaOwnOrder = false;
+						unitHandleIds[given] = unit.handle;
+						abilityHandleIds[given] = unit.move;
+						xs[given] = unit.x + dx;
+						ys[given] = unit.y + dy;
+						hasHero |= unit.hero;
+						given++;
+					}
+					if (given == 0) {
+						return;
+					}
+					MeleeUI.this.arenaOwnOrder = true;
+					try {
+						if (given == 1) {
+							MeleeUI.this.unitOrderListener.issuePointOrder(unitHandleIds[0], abilityHandleIds[0],
+									OrderIds.move, xs[0], ys[0], false);
 						}
+						else {
+							MeleeUI.this.unitOrderListener.issueGroupPointOrder(Arrays.copyOf(unitHandleIds, given),
+									Arrays.copyOf(abilityHandleIds, given), OrderIds.move, Arrays.copyOf(xs, given),
+									Arrays.copyOf(ys, given), false);
+						}
+					}
+					finally {
+						MeleeUI.this.arenaOwnOrder = false;
+					}
+					if (hasHero) {
 						MeleeUI.this.arenaLock.steered();
 					}
 				}
 
 				@Override
 				public void stop() {
-					final CUnit hero = MeleeUI.this.stickHero;
-					if ((hero != null) && (MeleeUI.this.unitOrderListener != null)) {
-						if ((hero == arenaHero()) && resumeArenaAttack(hero, false)) {
-							return;
-						}
-						MeleeUI.this.arenaOwnOrder = true;
-						try {
-							MeleeUI.this.unitOrderListener.issueImmediateOrder(hero.getHandleId(), 0,
-									com.etheller.warsmash.viewer5.handlers.w3x.simulation.orders.OrderIds.stop,
-									false);
-						}
-						finally {
-							MeleeUI.this.arenaOwnOrder = false;
-						}
+					if (MeleeUI.this.unitOrderListener == null) {
+						return;
+					}
+					for (final StickUnit unit : MeleeUI.this.stickUnits) {
+						stopUnit(unit);
+					}
+				}
+
+				private void stopUnit(final StickUnit unit) {
+					if (unit.hero && resumeArenaAttackOf(unit.handle, false)) {
+						return;
+					}
+					MeleeUI.this.arenaOwnOrder = true;
+					try {
+						MeleeUI.this.unitOrderListener.issueImmediateOrder(unit.handle, 0, OrderIds.stop, false);
+					}
+					finally {
+						MeleeUI.this.arenaOwnOrder = false;
 					}
 				}
 
 				@Override
 				public boolean busy() {
-					final CUnit hero = MeleeUI.this.stickHero;
-					return (hero != null) && isCarryingOutSpell(hero);
+					for (final StickUnit unit : MeleeUI.this.stickUnits) {
+						if (unit.busy) {
+							return true;
+						}
+					}
+					return false;
 				}
 
 				@Override
 				public void letGoWhileBusy() {
-					final CUnit hero = MeleeUI.this.stickHero;
-					if ((hero != null) && (hero == arenaHero()) && (MeleeUI.this.unitOrderListener != null)) {
-						// Queued, so the spell the hero is casting is not cut and the attack follows it.
-						resumeArenaAttack(hero, true);
+					if (MeleeUI.this.unitOrderListener == null) {
+						return;
+					}
+					for (final StickUnit unit : MeleeUI.this.stickUnits) {
+						if (!unit.busy) {
+							stopUnit(unit);
+						}
+						else if (unit.hero) {
+							// Queued, so the spell the hero is casting is not cut and the attack follows it.
+							resumeArenaAttackOf(unit.handle, true);
+						}
 					}
 				}
 			});
 		}
-		final CUnit hero = arenaHero();
-		if (!held || !arenaSchemeOn() || !arenaShown() || (hero == null) || hero.isDead()) {
+		final List<StickUnit> driven = (held && arenaSchemeOn() && arenaShown()) ? stickUnitsOfFrame()
+				: Collections.<StickUnit>emptyList();
+		if (driven.isEmpty()) {
 			this.stickDriving = false;
 			this.stick.release();
 			return;
 		}
-		if (this.stickHero != hero) {
-			// A hero that is not the one given orders before gets no stop from the old one's stick.
+		if (!driven.equals(this.stickUnits)) {
+			// Units that are not the ones given orders before get no stop from the old ones' stick.
 			this.stick.release();
-			this.stickHero = hero;
 		}
+		this.stickUnits = driven;
 		if (!this.stickDriving) {
 			this.stickDriving = true;
-			if (!isArenaHeroSelected(hero)) {
-				selectArenaHeroAlone();
+			if (stickSelectsHero(driven)) {
+				this.war3MapViewer.whileSimulationHeld(this::selectArenaHeroAlone);
 			}
 		}
-		this.arenaFollow = true;
+		final StickUnit anchor = driven.get(0);
+		arenaFollowOn();
 		final float centerX = this.uiViewport.getScreenX() + (this.uiViewport.getScreenWidth() / 2);
 		final float centerY = this.uiViewport.getScreenY() + (this.uiViewport.getScreenHeight() / 2);
 		this.stickPoint[0] = 0;
 		this.stickPointB[0] = 0;
-		screenToWorld(Math.round(centerX), Math.round(centerY), this.stickPoint);
-		screenToWorld(Math.round(centerX + (right * 200)), Math.round(centerY - (up * 200)), this.stickPointB);
+		if (!screenToWorld(Math.round(centerX), Math.round(centerY), this.stickPoint)
+				|| !screenToWorld(Math.round(centerX + (right * 200)), Math.round(centerY - (up * 200)),
+						this.stickPointB)) {
+			// Screen centre or the stick target is off the map: there is no ground direction to walk.
+			return;
+		}
+		this.stickAnchorX = anchor.x;
+		this.stickAnchorY = anchor.y;
 		this.stick.update(TimeUtils.millis(), this.stickPointB[0] - this.stickPoint[0],
-				this.stickPointB[1] - this.stickPoint[1], hero.getX(), hero.getY());
+				this.stickPointB[1] - this.stickPoint[1], anchor.x, anchor.y);
+	}
+
+	/** What the stick knows of a unit it may walk, from the frame: the units are never read for it. */
+	private static final class StickUnit {
+		final int handle;
+		final boolean hero;
+		final boolean drivable;
+		final boolean busy;
+		final int move;
+		final float x;
+		final float y;
+
+		StickUnit(final int handle, final boolean hero, final boolean drivable, final boolean busy, final int move,
+				final float x, final float y) {
+			this.handle = handle;
+			this.hero = hero;
+			this.drivable = drivable;
+			this.busy = busy;
+			this.move = move;
+			this.x = x;
+			this.y = y;
+		}
+
+		@Override
+		public boolean equals(final Object other) {
+			return (other instanceof StickUnit) && (((StickUnit) other).handle == this.handle);
+		}
+
+		@Override
+		public int hashCode() {
+			return this.handle;
+		}
+	}
+
+	/**
+	 * The units the stick walks, by {@link ArenaStickPick} from the frame: the units of the selection it can drive, else
+	 * the hero when it can be driven.
+	 */
+	private List<StickUnit> stickUnitsOfFrame() {
+		final ArenaHudModel model = this.commands.frameState(false).arena;
+		if (model.stickCount == 0) {
+			return Collections.emptyList();
+		}
+		final List<StickUnit> selection = new ArrayList<>(model.stickCount);
+		StickUnit hero = null;
+		for (int i = 0; i < model.stickCount; i++) {
+			final boolean isHero = model.stickUnit[i] == model.schemeHero;
+			final StickUnit unit = new StickUnit(model.stickUnit[i], isHero, model.stickDrivable[i],
+					model.stickBusy[i], model.stickMove[i], model.stickX[i], model.stickY[i]);
+			if (isHero) {
+				hero = unit;
+			}
+			if (i < model.selectedCount) {
+				selection.add(unit);
+			}
+		}
+		return ArenaStickPick.pick(selection, hero, STICK_DRIVABLE);
+	}
+
+	private static final ArenaStickPick.Units<StickUnit> STICK_DRIVABLE = unit -> unit.drivable;
+
+	/** Whether the stick has to select the hero first: it walks the hero and the selection does not hold it. */
+	private boolean stickSelectsHero(final List<StickUnit> driven) {
+		return (driven.size() == 1) && driven.get(0).hero && !selectedHandle(driven.get(0).handle);
+	}
+
+	private boolean selectedHandle(final int handle) {
+		for (int i = 0; i < this.selectedUnits.size(); i++) {
+			if (this.selectedUnits.get(i).getSimulationUnit().getHandleId() == handle) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The hero of the scheme, when it is the unit, stops walking and attacks the locked target again. */
+	private boolean resumeArenaAttackOf(final int handle, final boolean queue) {
+		final boolean[] resumed = new boolean[1];
+		this.war3MapViewer.whileSimulationHeld(() -> {
+			final CUnit hero = arenaHero();
+			resumed[0] = (hero != null) && (hero.getHandleId() == handle) && resumeArenaAttack(hero, queue);
+		});
+		return resumed[0];
+	}
+
+	private final ArenaStickPick.Units<CUnit> arenaStickCheck = this::arenaDrivable;
+
+	private boolean arenaDrivable(final CUnit unit) {
+		return arenaDrivable(this.war3MapViewer.simulation, this.localPlayer.getId(), unit);
+	}
+
+	/** Whether the unit is the player's (or a shared one), alive, and able to move: the stick may walk it. */
+	static boolean arenaDrivable(final CSimulation game, final int localPlayer, final CUnit unit) {
+		return !unit.isHidden() && !unit.isDead()
+				&& ((unit.getPlayerIndex() == localPlayer)
+						|| game.getPlayer(unit.getPlayerIndex()).hasAlliance(localPlayer, CAllianceType.SHARED_CONTROL))
+				&& (unit.getFirstAbilityOfType(CAbilityMove.class) != null);
+	}
+
+	private List<CUnit> selectedSimulationUnits() {
+		if (this.selectedUnits.isEmpty()) {
+			return Collections.emptyList();
+		}
+		final List<CUnit> units = new ArrayList<>(this.selectedUnits.size());
+		for (final RenderUnit unit : this.selectedUnits) {
+			units.add(unit.getSimulationUnit());
+		}
+		return units;
+	}
+
+	/** The unit the Hero Arena camera follows: what the stick walks, which is the hero unless the player selected others. */
+	private CUnit arenaFocusUnit() {
+		final CUnit hero = arenaHero();
+		final List<CUnit> driven = ArenaStickPick.pick(selectedSimulationUnits(), hero, this.arenaStickCheck);
+		if (driven.isEmpty()) {
+			return null;
+		}
+		return driven.contains(hero) ? hero : driven.get(0);
 	}
 
 	/**
 	 * Whether the unit casts a spell or uses an item now, or walks into range for one; its own move, stop, attack and
 	 * smart orders are not that, and neither is the backswing after the effect or idling after the cast.
 	 */
-	private static boolean isCarryingOutSpell(final CUnit unit) {
+	static boolean isCarryingOutSpell(final CUnit unit) {
 		final com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior behavior = unit
 				.getCurrentBehavior();
 		if (behavior == null) {
@@ -2946,16 +3816,27 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	private boolean stickDriving;
 	/** The enemy the hero keeps to in the Hero Arena scheme, and the unit drawn with the lock marker this frame. */
 	private final ArenaTargetLock arenaLock = new ArenaTargetLock();
+	/** The Hero Arena console, made when the scheme is first used. */
+	HeroArenaHud arenaHud;
+	/** The round buttons over items on the ground of the touch schemes, made when first shown. */
+	private ItemPickupHud itemPickupHud;
+	private PathDebugOverlay pathDebug;
+	private ArenaMinions arenaMinions;
+	private boolean arenaMinionsOn;
+	private boolean arenaHudOn;
+	private final Rectangle arenaHudMinimapBefore = new Rectangle();
+	private final float[] arenaHudMinimap = new float[4];
+	private final ArenaCandidates arenaCandidates = new ArenaCandidates();
 	private final ArenaTargetLock.Targets arenaTargets = new ArenaTargetLock.Targets() {
 		@Override
-		public boolean attackable(final int targetHandleId) {
-			return arenaLockAttackable(targetHandleId);
+		public boolean attackable(final int targetHandleId, final int targetSerial) {
+			return arenaLockAttackable(arenaLockUnit(targetHandleId, targetSerial));
 		}
 
 		@Override
-		public float distance(final int targetHandleId) {
+		public float distance(final int targetHandleId, final int targetSerial) {
 			final CUnit hero = arenaHero();
-			final CUnit target = MeleeUI.this.war3MapViewer.simulation.getUnit(targetHandleId);
+			final CUnit target = arenaLockUnit(targetHandleId, targetSerial);
 			return (hero == null) || (target == null) ? Float.MAX_VALUE
 					: (float) hero.distance(target.getX(), target.getY());
 		}
@@ -2966,7 +3847,6 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 			return hero == null ? 0 : hero.getAcquisitionRange();
 		}
 	};
-	private final Runnable arenaLockCheck = this::checkArenaLock;
 	private RenderUnit arenaLockedUnit;
 	/** Set while the stick or the lock gives the hero an order of their own, which the lock must not read as the player's. */
 	private boolean arenaOwnOrder;
@@ -2975,7 +3855,8 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 
 	@Override
 	public boolean touchRing(final float[] out) {
-		if (!arenaSchemeOn() || !arenaShown() || (this.ringView == null) || !touchScrollBounds(this.ringBounds)) {
+		if (!arenaSchemeOn() || !arenaShown() || (this.ringView == null) || !touchScrollBounds(this.ringBounds)
+				|| (this.arenaHudOn && this.arenaHud.window().isModal())) {
 			return false;
 		}
 		this.ringView.layout(TouchInputRouter.hudScale());
@@ -2992,10 +3873,11 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	public void touchCenterOnHero() {
 		final CUnit hero = arenaHero();
 		if (hero != null) {
-			if (!hero.isDead()) {
-				selectArenaHeroAlone();
-				this.arenaFollow = true;
-			}
+			// Only the camera: a summon or other unit selected for its own orders keeps that selection, and the
+			// follow, which tracks the selection's stick unit, would carry the camera back to it.
+			this.arenaFollow = !hero.isDead() && (arenaFocusUnit() == hero)
+					&& arenaSettings().on(ArenaSetting.CAMERA_FOLLOW);
+			this.arenaFollowAsked |= this.arenaFollow;
 			this.cameraManager.panToTimed(hero.getX(), hero.getY(), 0.25f);
 		}
 	}
@@ -3003,6 +3885,17 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	@Override
 	public boolean touchSelectArenaHero() {
 		return arenaSchemeOn() && selectArenaHeroAlone();
+	}
+
+	@Override
+	public boolean touchClearSelection() {
+		if (this.selectedUnits.isEmpty() || !this.war3MapViewer.scriptUiState.isSelectionEnabled()) {
+			return false;
+		}
+		final List<RenderWidget> none = new ArrayList<>(0);
+		this.input.selectWidgets(none);
+		this.war3MapViewer.doSelectUnit(none);
+		return true;
 	}
 
 	/** Selects the player's living hero alone, as its hero key does, unless it already is. */
@@ -3024,22 +3917,28 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		return true;
 	}
 
-	private boolean isArenaHeroSelected(final CUnit hero) {
-		for (final RenderUnit unit : this.selectedUnits) {
-			if (unit.getSimulationUnit() == hero) {
-				return true;
-			}
-		}
-		return false;
-	}
-
 	/** A unit the player gave an order or selected: the hero of the Hero Arena scheme takes the camera back. */
 	private void arenaUnitActed(final int unitHandleId) {
 		if (!this.arenaFollow && arenaSchemeOn()) {
-			final CUnit hero = arenaHero();
-			if ((hero != null) && !hero.isDead() && (hero.getHandleId() == unitHandleId)) {
-				this.arenaFollow = true;
-			}
+			onSimulationSide(() -> {
+				final CUnit hero = arenaHero();
+				if ((hero != null) && !hero.isDead() && (hero.getHandleId() == unitHandleId)) {
+					afterSimulation(this::arenaFollowOn);
+				}
+			});
+		}
+	}
+
+	/**
+	 * Runs the job between two steps of the simulation, on its thread when it has one and without the render thread
+	 * waiting for a step; what the job decides for the interface goes through {@link #afterSimulation}.
+	 */
+	private void onSimulationSide(final Runnable job) {
+		if (this.war3MapViewer.isSimulationThreaded()) {
+			this.war3MapViewer.postToSimulation(job);
+		}
+		else {
+			job.run();
 		}
 	}
 
@@ -3052,6 +3951,11 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		if (this.arenaOwnOrder || !arenaSchemeOn()) {
 			return;
 		}
+		onSimulationSide(() -> arenaTargetOrderedBetweenSteps(unitHandleId, abilityHandleId, orderId, targetHandleId));
+	}
+
+	private void arenaTargetOrderedBetweenSteps(final int unitHandleId, final int abilityHandleId, final int orderId,
+			final int targetHandleId) {
 		final CUnit hero = arenaHero();
 		if ((hero == null) || (hero.getHandleId() != unitHandleId)
 				|| ((orderId != OrderIds.smart) && (orderId != OrderIds.attack))) {
@@ -3061,23 +3965,23 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		final CUnit target = this.war3MapViewer.simulation.getUnit(targetHandleId);
 		if ((attack != null) && (attack.getHandleId() == abilityHandleId) && (target != null)
 				&& !target.isUnitAlly(this.localPlayer)) {
-			if (this.arenaLock.target() != targetHandleId) {
-				TouchInputRouter.debug("arena lock: " + targetHandleId + " " + target.getUnitType().getName());
-			}
-			this.arenaLock.attacked(targetHandleId);
+			final String targetName = target.getUnitType().getName();
+			final int targetSerial = target.getCreationSerial();
+			afterSimulation(() -> {
+				if ((this.arenaLock.target() != targetHandleId) || (this.arenaLock.targetSerial() != targetSerial)) {
+					TouchInputRouter.debug("arena lock: " + targetHandleId + " " + targetName);
+				}
+				this.arenaLock.attacked(targetHandleId, targetSerial);
+			});
 		}
 		else {
-			dropArenaLock("order on another target");
+			afterSimulation(() -> dropArenaLock("order on another target"));
 		}
 	}
 
 	/** A walk, an attack on the ground, a stop or a hold: the player took the hero off the locked target. */
 	private void arenaOtherOrdered(final int unitHandleId, final int orderId) {
 		if (this.arenaOwnOrder || !arenaSchemeOn()) {
-			return;
-		}
-		final CUnit hero = arenaHero();
-		if ((hero == null) || (hero.getHandleId() != unitHandleId)) {
 			return;
 		}
 		switch (orderId) {
@@ -3088,7 +3992,12 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		case OrderIds.patrol:
 		case OrderIds.stop:
 		case OrderIds.holdposition:
-			dropArenaLock("order " + orderId);
+			onSimulationSide(() -> {
+				final CUnit hero = arenaHero();
+				if ((hero != null) && (hero.getHandleId() == unitHandleId)) {
+					afterSimulation(() -> dropArenaLock("order " + orderId));
+				}
+			});
 			break;
 		default:
 			break;
@@ -3103,30 +4012,219 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		this.arenaLockedUnit = null;
 	}
 
-	/** Lets go of a locked target the hero can no longer attack, and finds the unit the marker is drawn on. */
+	/**
+	 * With the simulation held: lets go of a locked target the hero can no longer attack, and finds the unit the marker
+	 * is drawn on.
+	 */
 	private void updateArenaLock() {
 		this.arenaLockedUnit = null;
 		if (this.arenaLock.target() == 0) {
 			return;
 		}
 		final CUnit hero = arenaHero();
-		if (!arenaSchemeOn() || (hero == null) || hero.isDead()) {
+		if ((hero == null) || hero.isDead()) {
 			dropArenaLock("hero gone");
 			return;
 		}
-		this.war3MapViewer.whileSimulationHeld(this.arenaLockCheck);
+		checkArenaLock();
 	}
 
 	private void checkArenaLock() {
 		final int locked = this.arenaLock.target();
+		final int lockedSerial = this.arenaLock.targetSerial();
 		if (!this.arenaLock.check(this.arenaTargets)) {
 			TouchInputRouter.debug("arena lock cleared: target lost at distance "
-					+ Math.round(this.arenaTargets.distance(locked)) + ", acquisition "
+					+ Math.round(this.arenaTargets.distance(locked, lockedSerial)) + ", acquisition "
 					+ Math.round(this.arenaTargets.acquisitionRange()));
 			return;
 		}
-		final CUnit target = this.war3MapViewer.simulation.getUnit(this.arenaLock.target());
+		final CUnit target = arenaLockUnit(locked, lockedSerial);
 		this.arenaLockedUnit = target == null ? null : this.war3MapViewer.getRenderPeer(target);
+	}
+
+	/** The minions of the Hero Arena scheme, made when the scheme is first used. */
+	ArenaMinions arenaMinions() {
+		if (this.arenaMinions == null) {
+			this.arenaMinions = new ArenaMinions(new ArenaMinions.Host() {
+				@Override
+				public CSimulation simulation() {
+					return MeleeUI.this.war3MapViewer.simulation;
+				}
+
+				@Override
+				public CPlayer localPlayer() {
+					return MeleeUI.this.localPlayer;
+				}
+
+				@Override
+				public CPlayerUnitOrderListener orders() {
+					return MeleeUI.this.unitOrderListener;
+				}
+
+				@Override
+				public void held(final Runnable action) {
+					MeleeUI.this.war3MapViewer.whileSimulationHeld(PerfStats.Micro.HOLD_THINK,
+							PerfStats.Count.HOLDS_THINK, action);
+				}
+			});
+			this.arenaWriter.setMinions(this.arenaMinions);
+		}
+		return this.arenaMinions;
+	}
+
+	/**
+	 * The minions of the Hero Arena scheme think while the scheme is in force, and are forgotten when it is left. The
+	 * think itself is made by the thread that runs the steps, with the frame; here the orders it came to are given.
+	 */
+	private void updateArenaMinions() {
+		final boolean scheme = arenaSchemeOn();
+		if (scheme != this.arenaSchemeWritten) {
+			this.arenaSchemeWritten = scheme;
+			this.arenaWriter.setSchemeOn(scheme);
+			this.arenaWriter.setLocalPlayer(this.localPlayer.getId());
+			this.arenaWriter.setTimerDialogs(this.timerDialogs);
+			arenaWriterSource();
+			this.commands.frames().inputsChanged();
+		}
+		final ArenaSettings settings = arenaSettings();
+		if (settings != this.arenaSettingsWritten) {
+			this.arenaSettingsWritten = settings;
+			this.arenaWriter.setSettings(settings);
+			this.commands.frames().inputsChanged();
+		}
+		if (!scheme) {
+			if (this.arenaMinionsOn) {
+				this.arenaMinionsOn = false;
+				this.war3MapViewer.whileSimulationHeld(this.arenaMinions::reset);
+			}
+			return;
+		}
+		this.arenaMinionsOn = true;
+		final ArenaMinions minions = arenaMinions();
+		this.arenaWriter.setHero(this.arenaHeroSource, this.arenaLock.target(), this.arenaLock.targetSerial());
+		minions.giveQueued(this.minionOrders);
+	}
+
+	private final Supplier<CUnit> arenaHeroSource = this::arenaHero;
+	private boolean arenaSchemeWritten;
+	private ArenaSettings arenaSettingsWritten = ArenaSettings.DEFAULTS;
+
+	/** The writer of the frame has work while the scheme is in force or its console is up. */
+	private void arenaWriterSource() {
+		this.commands.frames().writer()
+				.setArenaSource(this.arenaSchemeWritten || this.arenaHudOn ? this.arenaWriter : null);
+	}
+
+	private void arenaMinionOrdered(final int unitHandleId, final int abilityHandleId, final int orderId) {
+		// The minions' own orders are told apart here, where they are given, not when the simulation side sees them.
+		if (this.arenaMinionsOn && !this.arenaMinions.isGivingOwnOrders()) {
+			onSimulationSide(() -> this.arenaMinions.orderedByPlayer(unitHandleId, abilityHandleId, orderId));
+		}
+	}
+
+	/**
+	 * Where a finger dragged from a minion button of the Hero Arena console points (window pixels, y down): an enemy
+	 * there is attacked, anywhere else the minions walk to; the enemy goes to {@link #arenaMinionEnemy}.
+	 */
+	ArenaAttackButton.Aim arenaMinionAimAt(final int screenX, final int screenY) {
+		this.arenaMinionEnemy = null;
+		final float worldScreenY = this.war3MapViewer.canvas.getHeight() - screenY;
+		final RenderWidget picked = this.war3MapViewer.rayPickUnit(screenX, worldScreenY);
+		final CWidget widget = picked == null ? null : picked.getSimulationWidget();
+		final CUnit unit = widget instanceof CUnit ? (CUnit) widget : null;
+		if ((unit != null) && !unit.isDead() && !unit.isHidden() && !unit.isUnitAlly(this.localPlayer)
+				&& unit.isVisible(this.war3MapViewer.simulation, this.localPlayer.getId())) {
+			this.arenaMinionEnemy = unit;
+			return ArenaAttackButton.Aim.ENEMY;
+		}
+		// Each minion attacks the destructable only when its own attack can hit it, else walks there; a tree, which
+		// few attacks hit and which stands everywhere, counts as ground.
+		if ((widget instanceof CDestructable) && !widget.isDead() && !widget.isInvulnerable()
+				&& !((CDestructable) widget).getDestType().getTargetedAs().contains(CTargetType.TREE)) {
+			this.arenaMinionEnemy = widget;
+			return ArenaAttackButton.Aim.ENEMY;
+		}
+		return ArenaAttackButton.Aim.GROUND;
+	}
+
+	/**
+	 * What a finger of the chain gesture over the world points at (window pixels, y down): the unit, gate or tree the
+	 * skill's flags take, as a click on an active command picks it (the pick looks past what the skill does not take),
+	 * or null, with the ground under the finger in the first two elements of {@code ground}. With the simulation held.
+	 */
+	CWidget arenaChainPick(final int screenX, final int screenY, final float[] ground,
+			final CWidgetFilterFunction filter) {
+		final float worldScreenY = this.war3MapViewer.canvas.getHeight() - screenY;
+		if (this.war3MapViewer.getClickLocation(clickLocationTemp, screenX, (int) worldScreenY, true, true)) {
+			ground[0] = clickLocationTemp.x;
+			ground[1] = clickLocationTemp.y;
+		}
+		final RenderWidget picked = this.war3MapViewer.rayPickUnit(screenX, worldScreenY, filter);
+		return picked == null ? null : picked.getSimulationWidget();
+	}
+
+	/** Whether the unit is an ally of the local player; with the simulation held. */
+	boolean arenaAllied(final CUnit unit) {
+		return unit.isUnitAlly(this.localPlayer);
+	}
+
+	private CWidget arenaMinionEnemy;
+	private final ArenaHudWriter arenaWriter = new ArenaHudWriter();
+
+	/** A finger dragged from a minion button let go over the world: the minions of the group attack or walk there. */
+	void arenaMinionCommand(final War3ID skill, final War3ID type, final int screenX, final int screenY) {
+		if (!this.arenaMinionsOn) {
+			return;
+		}
+		this.war3MapViewer.whileSimulationHeld(() -> {
+			final ArenaMinions.Group group = skill != null ? this.arenaMinions.groupOf(skill)
+					: this.arenaMinions.extraGroupOf(type);
+			if (group == null) {
+				return;
+			}
+			final ArenaAttackButton.Aim aim = arenaMinionAimAt(screenX, screenY);
+			final float worldScreenY = this.war3MapViewer.canvas.getHeight() - screenY;
+			final boolean onMap = this.war3MapViewer.getClickLocation(clickLocationTemp, screenX, (int) worldScreenY,
+					true, true);
+			TouchInputRouter.debug("arena minion drag: " + aim);
+			if (onMap || (aim == ArenaAttackButton.Aim.ENEMY)) {
+				this.arenaMinions.command(group, aim == ArenaAttackButton.Aim.ENEMY ? this.arenaMinionEnemy : null,
+						clickLocationTemp.x, clickLocationTemp.y);
+			}
+			this.arenaMinionEnemy = null;
+		});
+	}
+
+	/** A second tap on a minion button: the minions of the skill, or of the unit type, walk back to the hero. */
+	void arenaMinionsRecall(final War3ID skill, final War3ID type) {
+		if (!this.arenaMinionsOn) {
+			return;
+		}
+		this.war3MapViewer.whileSimulationHeld(() -> this.arenaMinions
+				.recall(skill != null ? this.arenaMinions.groupOf(skill) : this.arenaMinions.extraGroupOf(type)));
+	}
+
+	/** A tap on a minion button of the Hero Arena console: its units are selected, for their own commands. */
+	void arenaHudSelectGroup(final int[] unitHandles) {
+		if ((unitHandles.length == 0) || !this.war3MapViewer.scriptUiState.isSelectionEnabled()) {
+			return;
+		}
+		final List<RenderWidget> selection = new ArrayList<>(unitHandles.length);
+		this.war3MapViewer.whileSimulationHeld(() -> {
+			for (final int handle : unitHandles) {
+				final CUnit unit = this.war3MapViewer.simulation.getUnit(handle);
+				final RenderUnit renderUnit = (unit == null) || unit.isDead() ? null
+						: this.war3MapViewer.getRenderPeer(unit);
+				if (renderUnit != null) {
+					selection.add(renderUnit);
+				}
+			}
+		});
+		if (selection.isEmpty()) {
+			return;
+		}
+		this.input.selectWidgets(selection);
+		this.war3MapViewer.doSelectUnit(selection);
 	}
 
 	/** The unit the Hero Arena lock marker is drawn on this frame, or null. */
@@ -3135,8 +4233,8 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	}
 
 	/** Whether the hero can still attack the locked unit: it lives, the player sees it and it can be attacked. */
-	private boolean arenaLockAttackable(final int targetHandleId) {
-		final String lost = arenaLockLost(targetHandleId);
+	private boolean arenaLockAttackable(final CUnit target) {
+		final String lost = arenaLockLost(target);
 		if (lost != null) {
 			TouchInputRouter.debug("arena lock target: " + lost);
 			return false;
@@ -3144,10 +4242,15 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		return true;
 	}
 
-	private String arenaLockLost(final int targetHandleId) {
+	/** The unit of a handle and serial, null when the handle names no unit now or a later one. */
+	private CUnit arenaLockUnit(final int handle, final int serial) {
+		final CUnit unit = handle == 0 ? null : this.war3MapViewer.simulation.getUnit(handle);
+		return (unit != null) && (unit.getCreationSerial() == serial) ? unit : null;
+	}
+
+	private String arenaLockLost(final CUnit target) {
 		final CUnit hero = arenaHero();
 		final CSimulation simulation = this.war3MapViewer.simulation;
-		final CUnit target = simulation.getUnit(targetHandleId);
 		if ((hero == null) || hero.isDead()) {
 			return "hero dead";
 		}
@@ -3175,23 +4278,23 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	 * queued behind a spell the hero is casting.
 	 */
 	private boolean resumeArenaAttack(final CUnit hero, final boolean queue) {
-		if (!arenaSchemeOn()) {
+		if (!arenaSettings().on(ArenaSetting.ATTACK_RESUME)) {
 			return false;
 		}
-		final int[] target = { 0 };
-		this.war3MapViewer.whileSimulationHeld(() -> target[0] = this.arenaLock.released(this.arenaTargets));
-		if (target[0] == 0) {
-			return false;
-		}
-		final CAbilityAttack attack = hero.getFirstAbilityOfType(CAbilityAttack.class);
-		if (attack == null) {
+		final int[] target = { 0, 0 };
+		this.war3MapViewer.whileSimulationHeld(() -> {
+			target[0] = this.arenaLock.released(this.arenaTargets);
+			final CAbilityAttack attack = hero.getFirstAbilityOfType(CAbilityAttack.class);
+			target[1] = attack == null ? 0 : attack.getHandleId();
+		});
+		if ((target[0] == 0) || (target[1] == 0)) {
 			return false;
 		}
 		TouchInputRouter.debug("arena resume attack: " + target[0] + (queue ? " queued" : ""));
 		this.arenaOwnOrder = true;
 		try {
-			this.unitOrderListener.issueTargetOrder(hero.getHandleId(), attack.getHandleId(), OrderIds.attack,
-					target[0], queue);
+			this.unitOrderListener.issueTargetOrder(hero.getHandleId(), target[1], OrderIds.attack, target[0],
+					queue);
 		}
 		finally {
 			this.arenaOwnOrder = false;
@@ -3200,42 +4303,83 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	}
 
 	/** The player pressed the hero's own button: in the Hero Arena scheme that is acting with it too. */
-	void arenaHeroButtonPressed(final CUnit hero) {
-		if (arenaSchemeOn() && (hero == arenaHero())) {
-			this.arenaFollow = true;
+	void arenaHeroButtonPressed(final int heroHandle) {
+		if (!arenaSchemeOn()) {
+			return;
 		}
+		this.war3MapViewer.whileSimulationHeld(() -> {
+			for (final CUnit hero : this.localPlayer.getHeroes()) {
+				if (hero.getHandleId() == heroHandle) {
+					chooseArenaHero(hero);
+					if (hero == arenaHero()) {
+						arenaFollowOn();
+					}
+					break;
+				}
+			}
+		});
+	}
+
+	private void arenaFollowOn() {
+		if (!arenaSettings().on(ArenaSetting.CAMERA_FOLLOW)) {
+			return;
+		}
+		this.arenaFollow = true;
+		this.arenaFollowAsked = true;
 	}
 
 	/**
 	 * While the camera follows the hero it glides after it on every frame; a hero that died ends the follow, and a
 	 * camera a script ties to a unit is left to the script.
 	 */
-	private void followArenaHero() {
+	private void followArenaHero(final float deltaTime) {
 		if (!this.arenaFollow) {
 			return;
 		}
-		if (!arenaSchemeOn()) {
+		final ArenaSettings settings = arenaSettings();
+		if (!arenaSchemeOn() || !settings.on(ArenaSetting.CAMERA_FOLLOW)) {
 			this.arenaFollow = false;
 			return;
 		}
 		if (!arenaShown() || (this.cameraManager.getTargetControllerUnit() != null)) {
 			return;
 		}
-		final CUnit hero = arenaHero();
-		if ((hero == null) || hero.isDead()) {
+		if (!this.arenaFocusKnown) {
+			if (this.arenaFrameSampled) {
+				this.arenaFollow = false;
+			}
+			return;
+		}
+		final boolean asked = this.arenaFollowAsked;
+		this.arenaFollowAsked = false;
+		if ((this.arenaFollowedHandle != 0) && (this.arenaFocusHandle != this.arenaFollowedHandle) && !asked) {
+			// The selection moved to other units (a control group, a minion button) while nothing asked the camera
+			// to go along: it stays where it is, as in the other schemes.
+			this.arenaFollowedHandle = this.arenaFocusHandle;
 			this.arenaFollow = false;
 			return;
 		}
-		final float dx = hero.getX() - this.cameraManager.target.x;
-		final float dy = hero.getY() - this.cameraManager.target.y;
+		this.arenaFollowedHandle = this.arenaFocusHandle;
+		float heroX = this.arenaFocusX;
+		float heroY = this.arenaFocusY;
+		final RenderUnit peer = this.arenaFocusRef == null ? null : this.war3MapViewer.getRenderPeer(this.arenaFocusRef);
+		if (peer != null) {
+			// The camera trails the hero as it is drawn, which moves smoothly between steps; the game's own position
+			// moves a step at a time and made the hero shake against the picture.
+			heroX = peer.getX();
+			heroY = peer.getY();
+		}
+		final float dx = heroX - this.cameraManager.target.x;
+		final float dy = heroY - this.cameraManager.target.y;
 		if (((dx * dx) + (dy * dy)) > 1) {
-			this.cameraManager.panToTimed(hero.getX(), hero.getY(), 0.25f);
+			final float keep = (float) Math.exp(-deltaTime / settings.cameraSeconds());
+			this.cameraManager.panToTimed(heroX - (dx * keep), heroY - (dy * keep), 0);
 		}
 	}
 
 	@Override
 	public int touchArenaSlotAt(final int screenX, final int screenY) {
-		if (!arenaSchemeOn() || !arenaShown() || (this.arenaBar == null) || !this.arenaRoster.isArena()) {
+		if (!arenaSchemeOn() || !arenaShown() || (this.arenaBar == null) || !arenaBarOn()) {
 			return -1;
 		}
 		return this.arenaBar.slotAt(this.arenaRoster, screenX, screenY);
@@ -3257,19 +4401,28 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 			return;
 		}
 		final HeroArenaRoster.Slot place = this.arenaRoster.ally(index);
-		if (place.mine && place.known && (place.unit instanceof CUnit)) {
-			this.groups.heroButtonPressed((CUnit) place.unit);
+		if (place.mine && place.known && (place.heroId != 0)) {
+			// Held by the touch target; the slot is the roster's copy, made while the simulation was held.
+			final int handle = place.heroId;
+			if (!place.dead) {
+				this.groups.heroButtonPressed(this.war3MapViewer.simulation.getUnit(handle));
+			}
 		}
+	}
+
+	/** Whether the map has teams' heroes to show and the player has not turned their bar off. */
+	private boolean arenaBarOn() {
+		return this.arenaRoster.isArena() && arenaSettings().on(ArenaSetting.HERO_BAR);
 	}
 
 	/** Whether the bar of the teams' heroes is drawn and so takes the place of the hero buttons. */
 	boolean arenaBarActive() {
-		return arenaSchemeOn() && arenaShown() && (this.arenaBar != null) && this.arenaRoster.isArena();
+		return arenaSchemeOn() && arenaShown() && (this.arenaBar != null) && arenaBarOn();
 	}
 
 	/** The bottom of the bar of the teams' heroes in viewport units, or NaN while the bar is not shown. */
 	float arenaBarBottom() {
-		if (!arenaSchemeOn() || !arenaShown() || (this.arenaBar == null) || !this.arenaRoster.isArena()) {
+		if (!arenaSchemeOn() || !arenaShown() || (this.arenaBar == null) || !arenaBarOn()) {
 			return Float.NaN;
 		}
 		return this.arenaBar.bottom(this.arenaRoster);
@@ -3283,7 +4436,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 	 * @return false when the bar is not shown
 	 */
 	boolean arenaBoardSpot(final float[] out) {
-		if (!arenaSchemeOn() || !arenaShown() || (this.arenaBar == null) || !this.arenaRoster.isArena()) {
+		if (!arenaSchemeOn() || !arenaShown() || (this.arenaBar == null) || !arenaBarOn()) {
 			return false;
 		}
 		out[0] = this.arenaBar.top(this.arenaRoster);
@@ -3294,7 +4447,23 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 
 	/** How high the console's art stands over a stretch of its right edge, in design units; NaN where it has none. */
 	float consoleRightTop(final float fromX, final float toX) {
-		return this.consoleSideFill == null ? Float.NaN : this.consoleSideFill.rightTop(fromX, toX);
+		if (this.arenaHudOn) {
+			return this.arenaHud.blockTopDesign(fromX, toX);
+		}
+		if (toX <= TouchHudGeometry.DESIGN_WIDTH) {
+			return Float.NaN;
+		}
+		return this.consoleSideFill == null ? Float.NaN
+				: this.consoleSideFill.rightTop(Math.max(fromX, TouchHudGeometry.DESIGN_WIDTH), toX);
+	}
+
+	/** The right and top of the Hero Arena console's minimap frame in design units; false while the classic console is shown. */
+	boolean arenaMinimapFrame(final float[] out) {
+		if (!this.arenaHudOn) {
+			return false;
+		}
+		this.arenaHud.minimapFrameDesign(out);
+		return true;
 	}
 
 	/** The y that the Hero Arena scheme's group buttons stay under: the bar's bottom and the shown board's. */
@@ -3308,7 +4477,10 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 
 	/** Whether the point is on the bar of the teams' heroes, where a tap gives no order. */
 	boolean isOverArena(final int screenX, final int screenY) {
-		return arenaSchemeOn() && arenaShown() && (this.arenaBar != null) && this.arenaRoster.isArena()
+		if (this.arenaHudOn && arenaShown() && this.arenaHud.covers(screenX, screenY)) {
+			return true;
+		}
+		return arenaSchemeOn() && arenaShown() && (this.arenaBar != null) && arenaBarOn()
 				&& this.arenaBar.contains(this.arenaRoster, screenX, screenY);
 	}
 
@@ -3361,6 +4533,9 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		}
 		this.shapeRenderer.dispose();
 		this.meleeUIMinimap.dispose();
+		if (this.arenaHud != null) {
+			this.arenaHud.dispose();
+		}
 		if (this.cursorModelUnderneathPathingRedGreenPixmapTexture != null) {
 			this.cursorModelUnderneathPathingRedGreenPixmapTexture.dispose();
 		}
@@ -3935,15 +5110,14 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 
 	@Override
 	public void removedUnit(final CUnit whichUnit) {
-		final int handleId = whichUnit.getHandleId();
-		afterSimulation(() -> runSimulationDriven(() -> deselectRemovedUnit(handleId)));
+		afterSimulation(() -> runSimulationDriven(() -> deselectRemovedUnit(whichUnit)));
 	}
 
-	// By handle: when this runs a frame after the removal the unit's render peer may be gone already.
-	private void deselectRemovedUnit(final int handleId) {
+	// A reused handle must never deselect a newer unit.
+	private void deselectRemovedUnit(final CUnit removed) {
 		if (this.selectedUnits != null) {
 			for (final RenderUnit selected : this.selectedUnits) {
-				if (selected.getSimulationUnit().getHandleId() == handleId) {
+				if (selected.getSimulationUnit() == removed) {
 					final List<RenderUnit> newSelectedUnits = new ArrayList<>(this.selectedUnits);
 					newSelectedUnits.remove(selected);
 					this.input.selectUnits(newSelectedUnits);
@@ -3951,7 +5125,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 				}
 			}
 		}
-		if ((this.selectedUnit != null) && (this.selectedUnit.getSimulationUnit().getHandleId() == handleId)) {
+		if ((this.selectedUnit != null) && (this.selectedUnit.getSimulationUnit() == removed)) {
 			this.input.selectUnit(null);
 		}
 	}

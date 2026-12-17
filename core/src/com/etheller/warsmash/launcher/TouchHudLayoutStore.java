@@ -1,5 +1,7 @@
 package com.etheller.warsmash.launcher;
 
+import com.etheller.warsmash.input.touch.ArenaSetting;
+import com.etheller.warsmash.input.touch.ArenaSettings;
 import com.etheller.warsmash.input.touch.TouchHudLayout;
 import com.etheller.warsmash.input.touch.TouchLayout;
 
@@ -22,6 +24,18 @@ public interface TouchHudLayoutStore {
 
 	/** Keeps the player's choice of showing the multiboards in the Hero Arena scheme. */
 	default void saveArenaMultiboard(final boolean shown) {
+	}
+
+	/** The Hero Arena scheme's settings as the platform keeps them. */
+	default ArenaSettings arenaSettings() {
+		return ArenaSettings.DEFAULTS.with(ArenaSetting.MULTIBOARD, arenaMultiboard() ? 1 : 0);
+	}
+
+	/** Keeps one of the Hero Arena scheme's settings. */
+	default void saveArena(final ArenaSetting setting, final int value) {
+		if (setting == ArenaSetting.MULTIBOARD) {
+			saveArenaMultiboard(value != 0);
+		}
 	}
 
 	/** Whether the touch schemes still in testing are offered in the game's Options. */

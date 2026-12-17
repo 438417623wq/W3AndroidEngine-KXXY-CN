@@ -861,22 +861,12 @@ public enum ArithmeticSigns implements ArithmeticSign {
 	}
 
 	private static boolean isEqual(final CodeJassValue left, final CodeJassValue right) {
-		if (left == null) {
-			if (right == null) {
-				return true;
-			}
-			else {
-				return false;
-			}
+		final boolean leftNull = (left == null) || left.isNull();
+		final boolean rightNull = (right == null) || right.isNull();
+		if (leftNull || rightNull) {
+			return leftNull && rightNull;
 		}
-		else {
-			if (right == null) {
-				return false;
-			}
-			else {
-				return (left.equals(right));
-			}
-		}
+		return left.equals(right);
 	}
 
 	private static boolean isEqual(final StructJassValue left, final HandleJassValue right) {

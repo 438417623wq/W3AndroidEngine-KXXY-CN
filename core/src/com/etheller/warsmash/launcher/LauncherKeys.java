@@ -22,6 +22,8 @@ public final class LauncherKeys {
 	public static final String KEY_PROFILES_SHARED = "profilesShared";
 	/** Set once the player was told that the session logs are kept (they are on by default). */
 	public static final String KEY_SESSION_LOG_NOTICE = "sessionLogNotice";
+	/** Set once the player accepted the notice of the map download pages. */
+	public static final String KEY_MAPDL_ACCEPTED = "mapDownloadsAccepted";
 	/** Set once the player has read what unlocking a campaign by hand does and agreed. */
 	public static final String KEY_UNLOCK_ASKED = "campaignUnlockAsked";
 	/** The desktop's in-game graphics and texture size limit; Android keeps them in the engine configuration. */

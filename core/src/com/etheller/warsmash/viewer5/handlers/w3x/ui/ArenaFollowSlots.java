@@ -51,12 +51,21 @@ final class ArenaFollowSlots {
 
 	/** The distance between the centres of the hero and a follower standing by it. */
 	static float gap(final float heroCollision, final float followerCollision) {
-		return heroCollision + followerCollision + EDGE_GAP;
+		return gap(heroCollision, followerCollision, 1f);
+	}
+
+	/** @param scale the player's follow distance as a factor of the usual one */
+	static float gap(final float heroCollision, final float followerCollision, final float scale) {
+		return heroCollision + followerCollision + (EDGE_GAP * scale);
 	}
 
 	/** Whether a follower this far away has to walk after the hero. */
 	static boolean beyondLeash(final float distance, final float gap) {
-		return distance > (gap + LEASH);
+		return beyondLeash(distance, gap, 1f);
+	}
+
+	static boolean beyondLeash(final float distance, final float gap, final float scale) {
+		return distance > (gap + (LEASH * scale));
 	}
 
 	/**
@@ -84,6 +93,13 @@ final class ArenaFollowSlots {
 	 */
 	static void slot(final float heroX, final float heroY, final float facing, final boolean heroWalks,
 			final float followerX, final float followerY, final float gap, final int ordinal, final float[] out) {
+		slot(heroX, heroY, facing, heroWalks, followerX, followerY, gap, ordinal, 1f, out);
+	}
+
+	/** @param scale the player's follow distance as a factor of the usual one, which also spaces the rings */
+	static void slot(final float heroX, final float heroY, final float facing, final boolean heroWalks,
+			final float followerX, final float followerY, final float gap, final int ordinal, final float scale,
+			final float[] out) {
 		float angle = (float) Math.atan2(followerY - heroY, followerX - heroX);
 		if (heroWalks) {
 			angle = awayFromFront(angle, facing);
@@ -96,7 +112,7 @@ final class ArenaFollowSlots {
 		if (heroWalks) {
 			placed = awayFromFront(placed, facing);
 		}
-		final float radius = gap + (ring * RING_STEP);
+		final float radius = gap + (ring * (RING_STEP * scale));
 		out[0] = heroX + ((float) Math.cos(placed) * radius);
 		out[1] = heroY + ((float) Math.sin(placed) * radius);
 	}

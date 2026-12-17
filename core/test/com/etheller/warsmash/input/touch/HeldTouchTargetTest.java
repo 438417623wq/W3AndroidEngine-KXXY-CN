@@ -36,6 +36,7 @@ class HeldTouchTargetTest {
 	private static final Set<String> GAME_READS = new HashSet<>(Arrays.asList("pointKindAt", "selectionRoles",
 			"isOwnOrderTargetAt", "selectControlGroupSlot", "assignControlGroupSlot",
 			"dragControlGroupSlot", "touchCenterOnHero", "touchArenaTap", "touchSelectArenaHero",
+			"touchClearSelection", "touchArenaHud", "touchItemPickup",
 			"autoSelectionCapabilities", "autoTargetKindAt", "attackMoveAt", "mobileControlPointer", "touchStick"));
 	/** What only reads the interface, the camera or the frame on screen, some of it on every pointer move. */
 	private static final Set<String> INTERFACE_ONLY = new HashSet<>(Arrays.asList("isOverClickableUi",
@@ -170,6 +171,26 @@ class HeldTouchTargetTest {
 		@Override
 		public boolean touchSelectArenaHero() {
 			read("touchSelectArenaHero");
+			return true;
+		}
+
+		@Override
+		public boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
+				final float screenY, final long timeMillis) {
+			read("touchArenaHud");
+			return false;
+		}
+
+		@Override
+		public boolean touchItemPickup(final PointerEvent.Action action, final int pointerId, final float screenX,
+				final float screenY) {
+			read("touchItemPickup");
+			return false;
+		}
+
+		@Override
+		public boolean touchClearSelection() {
+			read("touchClearSelection");
 			return true;
 		}
 
@@ -400,6 +421,9 @@ class HeldTouchTargetTest {
 		this.screen.target.touchCenterOnHero();
 		this.screen.target.touchArenaTap(0);
 		this.screen.target.touchSelectArenaHero();
+		this.screen.target.touchClearSelection();
+		this.screen.target.touchArenaHud(PointerEvent.Action.DOWN, 0, 0f, 0f, 0L);
+		this.screen.target.touchItemPickup(PointerEvent.Action.DOWN, 0, 0f, 0f);
 		this.screen.target.autoSelectionCapabilities();
 		this.screen.target.autoTargetKindAt(0, 0);
 		this.screen.target.attackMoveAt(0, 0);

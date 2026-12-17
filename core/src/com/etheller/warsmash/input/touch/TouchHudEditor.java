@@ -9,7 +9,7 @@ import com.etheller.warsmash.input.touch.TouchHudLayout.Element;
 public final class TouchHudEditor {
 	/** How far from the resize corner a press still takes it, in design units. */
 	public static final float HANDLE_REACH = 0.034f;
-	private final Element[] order = { Element.STICK, Element.HEROES, Element.GROUPS, Element.IDLE, Element.SHIFT };
+	private final Element[] order = { Element.STICK, Element.ABILITIES, Element.HEROES, Element.GROUPS, Element.IDLE, Element.SHIFT };
 	private final boolean[] editable = new boolean[Element.values().length];
 	private final TouchHudLayout layout;
 	private final float screenLeft;
@@ -146,7 +146,7 @@ public final class TouchHudEditor {
 			final float size = element.bySpan ? Math.abs(y - anchorY) / usualRect[3]
 					: Math.abs(x - anchorX) / usualRect[2];
 			// The button grows only as far as the free band and the screen let it, but never under its usual size.
-			final float fits = Math.min((this.freeTop - this.freeBottom) / usualRect[3],
+			final float fits = Math.min((this.freeTop - TouchHudLayout.lowest(element, this.freeBottom)) / usualRect[3],
 					(this.screenRight - this.screenLeft) / usualRect[2]);
 			this.layout.set(element, this.layout.offsetX(element), this.layout.offsetY(element),
 					Math.min(size, Math.max(1, fits)));

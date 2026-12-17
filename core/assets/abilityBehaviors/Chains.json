@@ -11,7 +11,7 @@
 		"reuseCallbacks": {
 			"firstHitDelay": {
 				"type": "rawFloat",
-				"value": 0.2
+				"value": 0.25
 			},
 			"jumpCondition": {
 				"type": "and",

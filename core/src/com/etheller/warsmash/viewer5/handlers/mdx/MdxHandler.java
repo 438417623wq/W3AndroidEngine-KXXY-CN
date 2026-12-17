@@ -47,6 +47,7 @@ public class MdxHandler extends ModelHandler {
 		// MdxShaders.fsSimple);
 		final boolean hdMenu = (viewer instanceof AbstractMdxModelViewer)
 				&& (((AbstractMdxModelViewer) viewer).shaderEnvironmentType == ShaderEnvironmentType.MENU);
+		this.hdMenu = hdMenu;
 		this.shaders.hd = viewer.webGL.createShaderProgram(MdxShaders.vsHd, MdxShaders.fsHd(hdMenu, false));
 		this.shaders.groundHd = viewer.webGL.createShaderProgram(MdxShaders.vsHd, MdxShaders.fsHd(hdMenu, true));
 		// TODO HD reforged
@@ -56,6 +57,60 @@ public class MdxHandler extends ModelHandler {
 		return this.shaders.complex.isCompiled() && this.shaders.extended.isCompiled()
 				&& this.shaders.particles.isCompiled()
 		/* && Shaders.simple.isCompiled() && Shaders.hd.isCompiled() */;
+	}
+
+	private boolean hdMenu;
+
+	/**
+	 * Compiles the programs of the models that take the dynamic shadow map while the map loads, which a phone's driver
+	 * would otherwise do in the first frame that draws one.
+	 *
+	 * @param hd whether the HD program is wanted too
+	 */
+	public void prepareReceivingShaders(final com.etheller.warsmash.viewer5.gl.WebGL webGL, final boolean hd) {
+		receivingShader(webGL, false, false, false);
+		receivingShader(webGL, false, true, false);
+		if (hd) {
+			receivingShader(webGL, true, false, false);
+			receivingShader(webGL, true, false, true);
+		}
+	}
+
+	/**
+	 * The program of a model that takes the shadows of the dynamic shadow map, made when the map loads or else when
+	 * the first one is drawn: the scenes that have no such map never compile it.
+	 *
+	 * @param ground whether the model is drawn as part of the ground (an HD model only)
+	 */
+	ShaderProgram receivingShader(final com.etheller.warsmash.viewer5.gl.WebGL webGL, final boolean hd,
+			final boolean extended, final boolean ground) {
+		if (hd && ground) {
+			if (this.shaders.receiveGroundHd == null) {
+				this.shaders.receiveGroundHd = webGL.createShaderProgram(MdxShaders.vsHd,
+						MdxShaders.fsHd(this.hdMenu, true, true));
+			}
+			return this.shaders.receiveGroundHd;
+		}
+		if (hd) {
+			if (this.shaders.receiveHd == null) {
+				this.shaders.receiveHd = webGL.createShaderProgram(MdxShaders.vsHd,
+						MdxShaders.fsHd(this.hdMenu, false, true));
+			}
+			return this.shaders.receiveHd;
+		}
+		if (extended) {
+			if (this.shaders.receiveExtended == null) {
+				this.shaders.receiveExtended = webGL.createShaderProgram(
+						MdxShaders.RECEIVE_SHADOW + "#define EXTENDED_BONES\r\n" + MdxShaders.vsComplex(),
+						MdxShaders.RECEIVE_SHADOW + MdxShaders.fsComplex);
+			}
+			return this.shaders.receiveExtended;
+		}
+		if (this.shaders.receiveComplex == null) {
+			this.shaders.receiveComplex = webGL.createShaderProgram(MdxShaders.RECEIVE_SHADOW + MdxShaders.vsComplex(),
+					MdxShaders.RECEIVE_SHADOW + MdxShaders.fsComplex);
+		}
+		return this.shaders.receiveComplex;
 	}
 
 	@Override
@@ -80,5 +135,10 @@ public class MdxHandler extends ModelHandler {
 		public ShaderProgram hd;
 		/** {@link #hd} for a model drawn as part of the ground, see {@link GroundShading}. */
 		public ShaderProgram groundHd;
+		/** The programs of the models that take the dynamic shadow map, see {@link MdxHandler#receivingShader}. */
+		public ShaderProgram receiveComplex;
+		public ShaderProgram receiveExtended;
+		public ShaderProgram receiveHd;
+		public ShaderProgram receiveGroundHd;
 	}
 }

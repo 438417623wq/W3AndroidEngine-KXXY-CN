@@ -387,6 +387,8 @@ public class CAbilityInventory extends AbstractGenericNoIconAbility {
 				useItemCharge(game, caster, slot, ability, behavior);
 				return behavior;
 			}
+			// An item-use order on an emptied slot ends like the point and no-target variants; it never turns into
+			// picking up the item it names.
 			return caster.pollNextOrderBehavior(game);
 		}
 		final CItem targetItem = target.visit(AbilityTargetVisitor.ITEM);

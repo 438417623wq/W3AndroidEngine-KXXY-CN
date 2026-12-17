@@ -91,7 +91,7 @@ class ControlSchemeTest {
 		assertEquals("Rpg", new EngineSettings(folder, "p", ini).touch("ControlScheme", ""));
 		assertEquals(TouchStyle.TAP_HOLD, migrated.touchStyle());
 		assertEquals(PenButton.DRAG, migrated.penButton());
-		assertEquals(TouchLayout.CLASSIC, engine.touchLayout());
+		assertEquals(TouchLayout.DOUBLE_TAP, engine.touchLayout());
 		engine.setControlScheme(ControlScheme.TOUCH);
 		engine.setTouchLayout(TouchLayout.DOUBLE_TAP);
 		final EngineSettings again = new EngineSettings(folder, "p", ini);

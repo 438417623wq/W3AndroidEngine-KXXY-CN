@@ -4,7 +4,6 @@ import com.etheller.warsmash.units.GameObject;
 import com.etheller.warsmash.util.War3ID;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CSimulation;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.CUnit;
-import com.etheller.warsmash.viewer5.handlers.w3x.simulation.behaviors.CBehavior;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.skills.CAbilityUnitOrPointTargetSpellBase;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityPointTarget;
 import com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.targeting.AbilityTarget;
@@ -38,13 +37,6 @@ public class CAbilityChannelUnitOrPointTarget extends CAbilityUnitOrPointTargetS
 			return;
 		}
 		super.innerCheckCanTarget(game, unit, orderId, target, receiver);
-	}
-
-	// Measured on 1.29: a point order given to a unit-or-point Channel is accepted, but the spell is never cast.
-	@Override
-	public CBehavior begin(final CSimulation game, final CUnit caster, final int playerIndex, final int orderId,
-			final boolean autoOrder, final AbilityPointTarget point) {
-		return caster.pollNextOrderBehavior(game);
 	}
 
 	@Override

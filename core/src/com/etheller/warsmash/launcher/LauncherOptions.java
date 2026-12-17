@@ -3,6 +3,8 @@ package com.etheller.warsmash.launcher;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 
 import com.etheller.warsmash.datasources.GraphicsSet;
@@ -48,6 +50,15 @@ public final class LauncherOptions {
 		/** The default the game applies while the row was never set, when it depends on other settings. */
 		private ToIntFunction<EngineSettings> fallbackOf;
 		private Applies applies = Applies.NONE;
+		/** The string resource of what the row's tip says of the setting, or null. */
+		private String tip;
+		/** Whether the row is offered under the other settings, or null for always. */
+		private Predicate<EngineSettings> shownWhen;
+		private boolean governs;
+		private boolean inverted;
+		/** A choice derived from several stored settings, with its own way of reading and writing them. */
+		private ToIntFunction<EngineSettings> reader;
+		private BiConsumer<EngineSettings, Integer> writer;
 
 		Row(final String label, final Kind kind, final String key, final int fallback, final String... choices) {
 			this(label, kind, key, null, fallback, choices);
@@ -77,10 +88,57 @@ public final class LauncherOptions {
 			return this;
 		}
 
+		Row tip(final String tipName) {
+			this.tip = tipName;
+			return this;
+		}
+
+		/** The string resource of the row's tip, or null for a row with nothing to explain. */
+		public String tip() {
+			return this.tip;
+		}
+
+		Row shownWhen(final Predicate<EngineSettings> shown) {
+			this.shownWhen = shown;
+			return this;
+		}
+
+		/** Whether the row is offered under the engine's other settings. */
+		public boolean shown(final EngineSettings engine) {
+			return (this.shownWhen == null) || this.shownWhen.test(engine);
+		}
+
+		/** A check stored as its opposite: on in the row is 0 in the file. */
+		Row inverted() {
+			this.inverted = true;
+			return this;
+		}
+
+		Row composed(final ToIntFunction<EngineSettings> read, final BiConsumer<EngineSettings, Integer> write) {
+			this.reader = read;
+			this.writer = write;
+			return this;
+		}
+
+		Row governsRows() {
+			this.governs = true;
+			return this;
+		}
+
+		/** Whether the row's value decides if another row is shown, so the page lays itself out anew on a change. */
+		public boolean governs() {
+			return this.governs;
+		}
+
 		/** The row's value in the engine's settings; a check is 1 or 0. */
 		public int value(final EngineSettings engine) {
+			if (this.reader != null) {
+				return Math.max(0, Math.min(this.choices.size() - 1, this.reader.applyAsInt(engine)));
+			}
 			if (this.kind == Kind.CHECK) {
-				return engine.flag(this.key, this.fallback != 0) ? 1 : 0;
+				return engine.flag(this.key,
+						this.fallbackOf != null ? this.fallbackOf.applyAsInt(engine) != 0 : this.fallback != 0)
+								!= this.inverted ? 1 : 0;
 			}
 			if ((this.legacyFlag != null) && (engine.number(this.key, -1) < 0) && !engine.flag(this.legacyFlag, true)) {
 				return 0;
@@ -91,8 +149,12 @@ public final class LauncherOptions {
 		}
 
 		public void set(final EngineSettings engine, final int value) {
+			if (this.writer != null) {
+				this.writer.accept(engine, value);
+				return;
+			}
 			if (this.kind == Kind.CHECK) {
-				engine.setFlag(this.key, value != 0);
+				engine.setFlag(this.key, (value != 0) != this.inverted);
 			}
 			else {
 				engine.setNumber(this.key, value);
@@ -118,17 +180,53 @@ public final class LauncherOptions {
 	public static final int PERF_FPS = 1;
 	public static final int PERF_FULL = 2;
 
-	/** Graphics after the graphics set and the animated background, which are the launcher's own. */
-	public static final List<Row> GRAPHICS = Collections.unmodifiableList(Arrays.asList(
-			new Row("options_particles", Kind.RADIO, "particles", 2, "options_low", "options_medium", "options_high")
-					.applies(Applies.LIVE),
-			new Row("options_unit_shadows", Kind.RADIO, "unitShadowMode", "unitShadows", 2, "options_shadows_off",
-					"options_shadows_blob", "options_shadows_full").defaultedBy(LauncherOptions::unitShadowsDefault)
-							.applies(Applies.NEXT_GAME),
-			new Row("options_gamma", Kind.SLIDER, "gamma", 50, "options_low", "options_high").applies(Applies.LIVE),
-			new Row("options_perf_indicator", Kind.RADIO, KEY_PERF_INDICATOR, PERF_FPS, "options_perf_off",
-					"options_perf_fps", "options_perf_full").applies(Applies.LIVE)));
+	/**
+	 * Whether the models take the model shadows of each other and of the scenery on themselves, stored in Options.dat;
+	 * only with the Full unit shadows.
+	 */
+	public static final String KEY_RECEIVE_SHADOWS = "modelShadowReceive";
 
+	public static final Row PARTICLES = new Row("options_particles", Kind.RADIO, "particles", 2, "options_low",
+			"options_medium", "options_high").applies(Applies.LIVE);
+	/** The stored unit shadows: 0 off, 1 a blob, 2 the models' own shadows. Shown as part of {@link #SHADOW_QUALITY}. */
+	private static final Row UNIT_SHADOWS = new Row("options_shadow_quality", Kind.RADIO, "unitShadowMode",
+			"unitShadows", 2, "options_shadows_off", "options_low", "options_high")
+					.defaultedBy(LauncherOptions::unitShadowsDefault).applies(Applies.NEXT_GAME);
+	private static final Row RECEIVE_SHADOWS = new Row("options_shadow_quality", Kind.CHECK, KEY_RECEIVE_SHADOWS, 1)
+			.defaultedBy(engine -> GraphicsSettings.receiveShadowsDefault(engine.mobile()) ? 1 : 0)
+			.applies(Applies.NEXT_GAME);
+	/**
+	 * The shadows as one choice: Off, Low (a round blob), Medium (the models' own shadows) and High (the models'
+	 * own shadows, which the models also take on themselves). It is read from and written to the unit shadows and the
+	 * shadows on models above, so a game and the in-game Options read the same stored values.
+	 */
+	public static final Row SHADOW_QUALITY = new Row("options_shadow_quality", Kind.RADIO, "unitShadowMode", 1,
+			"options_shadows_off", "options_low", "options_medium", "options_high").composed(
+					LauncherOptions::shadowQuality, LauncherOptions::setShadowQuality).applies(Applies.NEXT_GAME);
+	/** The brightness, a display gamma with 50 as the unchanged picture, stored in Options.dat. */
+	public static final String KEY_BRIGHTNESS = "brightness";
+	/**
+	 * The brightness of earlier releases, a gain that clipped lit surfaces to white; a swipe over its launcher slider
+	 * often left it at an end unnoticed, so it is dropped and those profiles start from the unchanged picture.
+	 */
+	public static final String KEY_OLD_GAMMA = "gamma";
+	public static final Row GAMMA = new Row("options_brightness", Kind.SLIDER, KEY_BRIGHTNESS, 50, "options_low",
+			"options_high").applies(Applies.LIVE);
+	public static final Row PERF_INDICATOR = new Row("options_perf_indicator", Kind.RADIO, KEY_PERF_INDICATOR,
+			PERF_FPS, "options_perf_off", "options_perf_fps", "options_perf_full").applies(Applies.LIVE);
+
+	/** The shadow quality the stored unit shadows and shadows on models make. */
+	public static int shadowQuality(final EngineSettings engine) {
+		final int mode = UNIT_SHADOWS.value(engine);
+		return mode < 2 ? mode : RECEIVE_SHADOWS.value(engine) != 0 ? 3 : 2;
+	}
+
+	public static void setShadowQuality(final EngineSettings engine, final int quality) {
+		UNIT_SHADOWS.set(engine, Math.min(2, quality));
+		if (quality >= 2) {
+			RECEIVE_SHADOWS.set(engine, quality == 3 ? 1 : 0);
+		}
+	}
 
 	/**
 	 * The unit shadows a game casts while the player never chose a mode: what the configuration names, else a round
@@ -158,17 +256,28 @@ public final class LauncherOptions {
 	/** The render scale choices, in the order of {@link GraphicsSettings#RENDER_SCALES}. */
 	public static final String[] RENDER_SCALES = { "options_scale_100", "options_scale_85", "options_scale_70",
 		"options_scale_50" };
-	/** The frame rate caps, where vertical sync cannot be turned off; 0 is none. Stored in Options.dat as frameCap. */
-	public static final int[] FRAME_CAPS = { 0, 30, 40, 45, 60, 90, 120 };
-	public static final String[] FRAME_CAP_NAMES = { "options_cap_none", "options_cap_30", "options_cap_40",
-		"options_cap_45", "options_cap_60", "options_cap_90", "options_cap_120" };
+	/** The sharpening choices, in the order of {@link GraphicsSettings#SHARPENING_LEVELS}. */
+	public static final String[] SHARPENING_NAMES = { "options_shadows_off", "options_low", "options_medium",
+		"options_high" };
+	/**
+	 * The frame rate caps in the order of the slider, where vertical sync cannot be turned off; 0 is none and comes
+	 * last, as the highest step. Stored in Options.dat as frameCap.
+	 */
+	public static final int[] FRAME_CAPS = { 30, 40, 45, 60, 90, 120, 0 };
+	public static final String[] FRAME_CAP_NAMES = { "options_cap_30", "options_cap_40", "options_cap_45",
+		"options_cap_60", "options_cap_90", "options_cap_120", "options_cap_none" };
 	public static final String KEY_FRAME_CAP = "frameCap";
 	public static final String KEY_VSYNC = "vsync";
 
 	/** The choice of a frame rate cap, the nearest lower one for a cap the launcher does not offer. */
 	public static int frameCapChoice(final int cap) {
+		// A stored cap below the lowest step was never offered and stays unlimited, as it was before.
+		final int unlimited = FRAME_CAPS.length - 1;
+		if ((cap <= 0) || (cap < FRAME_CAPS[0])) {
+			return unlimited;
+		}
 		int best = 0;
-		for (int i = 1; i < FRAME_CAPS.length; i++) {
+		for (int i = 0; i < unlimited; i++) {
 			if (FRAME_CAPS[i] <= cap) {
 				best = i;
 			}
@@ -187,22 +296,54 @@ public final class LauncherOptions {
 		return sizes.length - 1;
 	}
 
-	/** Sound before the menu music, which is the launcher's own; music at 40, as Warcraft III has it. */
-	public static final List<Row> SOUND = Collections.unmodifiableList(Arrays.asList(
-			check("options_sound_effects", "sound", true),
-			slider("options_sound_volume", "soundVolume", 100, "options_low", "options_high"),
-			check("launcher_music", "music", true),
-			slider("options_music_volume", "musicVolume", 40, "options_low", "options_high"),
-			check("options_ambient", "ambientSounds", true), check("options_movement", "movementSounds", true),
-			check("options_unit_sounds", "unitSounds", true), check("options_subtitles", "subtitles", true)));
+	/** Music at 40, as Warcraft III has it. */
+	public static final Row SOUND_EFFECTS = check("options_sound_effects", "sound", true);
+	public static final Row SOUND_VOLUME = slider("options_sound_volume", "soundVolume", 100, "options_low",
+			"options_high");
+	public static final Row MUSIC = check("launcher_music", "music", true);
+	public static final Row MUSIC_VOLUME = slider("options_music_volume", "musicVolume", 40, "options_low",
+			"options_high");
+	public static final Row AMBIENT_SOUNDS = check("options_ambient", "ambientSounds", true);
+	public static final Row MOVEMENT_SOUNDS = check("options_movement", "movementSounds", true);
+	public static final Row UNIT_SOUNDS = check("options_unit_sounds", "unitSounds", true);
+	public static final Row SUBTITLES = check("options_subtitles", "subtitles", true);
 
-	/** Gameplay before the profile line; with touch the mouse scroll speed is the speed of a camera drag. */
-	public static final List<Row> GAMEPLAY = Collections.unmodifiableList(Arrays.asList(
-			slider("options_scroll", "mouseScroll", 50, "options_slow", "options_fast"),
-			check("options_tooltips", "enhancedTooltips", true), check("options_health_bars", "statusBars", false),
-			check("options_formation", "formationMovement", true),
-			check("options_cine_portraits", "cinePortraits", false),
-			check("options_hero_bars", "newHeroBars", true)));
+	/** With touch the mouse scroll speed is the speed of a camera drag. */
+	public static final Row DRAG_SCROLL = slider("options_scroll", "mouseScroll", 50, "options_slow", "options_fast")
+			.applies(Applies.LIVE);
+	public static final Row KEY_SCROLL = slider("options_key_scroll", "keyboardScroll", 50, "options_slow",
+			"options_fast").applies(Applies.LIVE);
+	/** Stored the other way round, as the game's own "disable mouse scrolling" box. */
+	public static final Row EDGE_SCROLL = new Row("options_edge_scroll", Kind.CHECK, "mouseScrollDisabled", 0)
+			.inverted().applies(Applies.LIVE);
+	public static final Row TOOLTIPS = check("options_tooltips", "enhancedTooltips", true);
+	public static final Row HEALTH_BARS = check("options_health_bars", "statusBars", false);
+	public static final Row FORMATION = check("options_formation", "formationMovement", true);
+	public static final Row CINE_PORTRAITS = check("options_cine_portraits", "cinePortraits", false);
+	public static final Row HERO_BARS = check("options_hero_bars", "newHeroBars", true);
+
+	/** Every engine setting of the table, each shown in exactly one place of the Options. */
+	public static final List<Row> ALL = Collections.unmodifiableList(Arrays.asList(PARTICLES, SHADOW_QUALITY,
+			GAMMA, PERF_INDICATOR, SOUND_EFFECTS, SOUND_VOLUME, MUSIC, MUSIC_VOLUME, AMBIENT_SOUNDS,
+			MOVEMENT_SOUNDS, UNIT_SOUNDS, SUBTITLES, DRAG_SCROLL, KEY_SCROLL, EDGE_SCROLL, TOOLTIPS, HEALTH_BARS,
+			FORMATION, CINE_PORTRAITS, HERO_BARS));
+
+	/** The tabs of the Options, in their order, as string resource names. */
+	public enum Tab {
+		GENERAL("options_general"),
+		GAMEPLAY("options_gameplay"),
+		GRAPHICS("options_graphics"),
+		SOUNDS("options_sounds"),
+		CONTROLS("options_controls"),
+		ACCESSIBILITY("options_accessibility"),
+		DEV("options_dev");
+
+		public final String label;
+
+		Tab(final String label) {
+			this.label = label;
+		}
+	}
 
 	private LauncherOptions() {
 	}

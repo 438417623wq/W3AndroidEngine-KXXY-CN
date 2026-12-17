@@ -1,6 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
 
+import com.etheller.warsmash.input.touch.PointerEvent;
 import com.badlogic.gdx.audio.Music;
 import com.etheller.interpreter.ast.scope.GlobalScope;
 import com.etheller.warsmash.input.touch.PointKind;
@@ -212,6 +213,20 @@ public interface WarsmashUI extends CommandErrorListener, WarsmashBaseUI {
 	}
 
 	default void touchArenaTap(final int slot) {
+	}
+
+	default boolean touchArenaHud(final PointerEvent.Action action, final int pointerId, final float screenX,
+			final float screenY, final long timeMillis) {
+		return false;
+	}
+
+	default boolean touchClearSelection() {
+		return false;
+	}
+
+	default boolean touchItemPickup(final PointerEvent.Action action, final int pointerId, final float screenX,
+			final float screenY) {
+		return false;
 	}
 
 	default boolean touchSelectArenaHero() {

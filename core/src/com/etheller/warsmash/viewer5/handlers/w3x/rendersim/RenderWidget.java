@@ -388,9 +388,16 @@ public interface RenderWidget {
 					this.currentAnimationSecondaryTags = secondaryAnimationTags;
 					this.currentlyAllowingRarityVariations = allowRarityVariations;
 					this.currentSequenceIndex = -1;
-					this.currentSpeedRatio = ((sequence.getInterval()[1] - sequence.getInterval()[0]) / 1000.0f)
-							/ duration;
+					// A script's zero or negative duration has no speed to fit: the sequence plays at its own pace.
+					this.currentSpeedRatio = duration > 0
+							? ((sequence.getInterval()[1] - sequence.getInterval()[0]) / 1000.0f) / duration
+							: 1.0f;
 					applyAnimationSpeed();
+					if (this.currentSpeedRatio == 0) {
+						// An endless duration (a corpse that never decays) holds the first frame; a blend into a
+						// pose that never advances would never finish.
+						this.instance.endBlending();
+					}
 				}
 			}
 		}

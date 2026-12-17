@@ -97,6 +97,12 @@ final class FrameReadCache implements FrameWatcher {
 	private final Map<UIFrame, Entry> entries = new ConcurrentHashMap<>();
 	private final Map<String, Named> named = new ConcurrentHashMap<>();
 
+	/** Lets go of the frame: its copy and the name lookups that found it. */
+	void forget(final UIFrame frame) {
+		this.entries.remove(frame);
+		this.named.values().removeIf(hit -> hit.frame == frame);
+	}
+
 	/** The kept copy of the frame, or null when there is none or it is out of date. */
 	State lookup(final UIFrame frame) {
 		final Entry entry = this.entries.get(frame);

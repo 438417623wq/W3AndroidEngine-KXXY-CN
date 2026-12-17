@@ -58,7 +58,7 @@ public final class ScriptMinimapIcon {
 		if (this.unit == null) {
 			return false;
 		}
-		final int row = frameUnits.indexOf(this.unitHandle);
+		final int row = frameUnits.indexOf(this.unitHandle, this.unit.getCreationSerial());
 		if (row < 0) {
 			return this.orphanDestroy && this.seenInFrames;
 		}

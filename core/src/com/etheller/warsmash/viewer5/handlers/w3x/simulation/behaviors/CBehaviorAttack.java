@@ -45,8 +45,10 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 	private float swingCooldownTime;
 	/** Game time an attack order's first swing may start (1.29: after a random wait); 0 for none. */
 	private double firstSwingTime;
-	/** The first swing still waits a random time, drawn once the unit stands in range and faces its target. */
+	/** The first swing still waits its random time, counted once the unit stands in range and faces its target. */
 	private boolean firstSwingWaitPending;
+	/** The random wait of the first swing, drawn when the order or the target was taken. */
+	private double firstSwingWait;
 	private double firstSwingOrderTime;
 	/** Whether the unit has stood in range and facing its target since the order, so its wait runs from the order. */
 	private boolean firstSwingReadyAtOrder;
@@ -108,6 +110,7 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 		this.thisOrderCooldownEndTime = 0;
 		this.firstSwingTime = 0;
 		this.firstSwingWaitPending = false;
+		this.firstSwingWait = 0;
 		this.holdUntil = 0;
 		this.firstSwingOnArrival = false;
 		cancelSwingReady(game);
@@ -140,11 +143,13 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 	 * Measured on 1.29: the first swing of an attack order (also smart, attack-move and auto-acquired targets) starts
 	 * on the first unit tick after a random wait of up to 0.25 s, even when the target is already in range and in
 	 * front; later swings follow the cooldown. The wait runs from the order when the unit stands ready at once, else
-	 * from the moment it has walked into range and turned to its target.
+	 * from the moment it has walked into range and turned to its target. The wait is drawn here, once per order or
+	 * taken target, uniform on [0, ReactionDelay); later swings draw nothing.
 	 */
 	public void delayFirstSwing(final CSimulation game) {
 		this.firstSwingTime = 0;
 		this.firstSwingWaitPending = true;
+		this.firstSwingWait = game.getCombatRandom().nextFloat() * game.getGameplayConstants().getReactionDelay();
 		this.firstSwingOrderTime = this.firstSwingOrigin >= 0 ? this.firstSwingOrigin : CTimer.currentTime(game);
 		this.firstSwingReadyAtOrder = true;
 		this.firstSwingOrderX = this.unit.getX();
@@ -164,7 +169,7 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 		}
 		this.firstSwingWaitPending = false;
 		this.firstSwingOnArrival = true;
-		this.firstSwingTime = this.firstSwingOrderTime + (game.getCombatRandom().nextFloat() * game.getGameplayConstants().getReactionDelay());
+		this.firstSwingTime = this.firstSwingOrderTime + this.firstSwingWait;
 		// the step whose update finds the hold over begins the walk, which moves the unit on the next step
 		this.holdUntil = Math.max(this.firstSwingTime - WarsmashConstants.SIMULATION_STEP_TIME, TIME_EPSILON);
 		return this;
@@ -206,9 +211,8 @@ public class CBehaviorAttack extends CAbstractRangedBehavior {
 				&& (this.unit.distance(this.firstSwingOrderX, this.firstSwingOrderY) < 1);
 		final double now = CTimer.currentTime(game);
 		final double from = readyAtOrder ? this.firstSwingOrderTime : now;
-		final double wait = game.getCombatRandom().nextFloat() * game.getGameplayConstants().getReactionDelay();
 		// a wait that ran out before this update still starts the swing on a unit tick
-		this.firstSwingTime = Math.max(nextUnitTick(from + wait), nextUnitTick(now));
+		this.firstSwingTime = Math.max(nextUnitTick(from + this.firstSwingWait), nextUnitTick(now));
 	}
 
 	public CBehavior reset(final CSimulation game, final int highlightOrderId, final CUnitAttack unitAttack,

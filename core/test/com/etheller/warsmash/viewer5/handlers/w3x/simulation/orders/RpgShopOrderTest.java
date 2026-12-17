@@ -135,6 +135,7 @@ class RpgShopOrderTest {
 
     private static CUnitType unitType() {
         CUnitType type = TestObjects.allocate(CUnitType.class);
+        TestObjects.set(type, "defenseType", com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CDefenseType.NORMAL);
         TestObjects.set(type, "classifications", EnumSet.noneOf(CUnitClassification.class));
         TestObjects.set(type, "targetedAs", EnumSet.noneOf(com.etheller.warsmash.viewer5.handlers.w3x.simulation.combat.CTargetType.class));
         TestObjects.set(type, "requirements", List.of());
@@ -189,6 +190,7 @@ class RpgShopOrderTest {
         final List<String> trace = new ArrayList<>();
         static CPlayer player(int id) { return new CPlayer(null,new float[2],new War3MapConfigPlayer(id,3),null); }
         NativeShop() {
+            TestObjects.set(game,"seededRandom",new Random(1));
             TestObjects.set(game,"players", List.of(p1,p2,owner));
             TestObjects.set(game,"handleIdToUnit", Map.of(2,shop,10,requester,11,patron,12,p1Unit));
             TestObjects.set(game,"handleIdToAbility",abilities);
@@ -315,7 +317,7 @@ class RpgShopOrderTest {
         CUnitData data = TestObjects.allocate(CUnitData.class);
         TestObjects.set(data,"unitIdToUnitType",Map.of(UNIT,f.units)); TestObjects.set(f.game,"unitData",data);
         TestObjects.set(f.game,"gameplayConstants",TestObjects.allocate(CGameplayConstants.class));
-        TestObjects.set(f.game,"queuedRequirementUpdates",new HashSet<>()); TestObjects.set(f.game,"postUpdateCallbacks",new ArrayList<>());
+        TestObjects.set(f.game,"queuedRequirementUpdates",new HashMap<>()); TestObjects.set(f.game,"postUpdateCallbacks",new ArrayList<>());
         TestObjects.set(f.units,"goldCost",75); TestObjects.set(f.units,"lumberCost",2); TestObjects.set(f.units,"foodUsed",1);
         f.p2.initFoodCapCeiling(10); f.p2.setFoodCap(3); recruit.addToStock(f.game,UNIT,1,1);
         on(f.shop,JassGameEventsWar3.EVENT_UNIT_SELL,s->{

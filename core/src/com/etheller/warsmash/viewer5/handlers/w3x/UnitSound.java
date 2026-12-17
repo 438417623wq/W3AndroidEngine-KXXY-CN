@@ -112,6 +112,7 @@ public final class UnitSound {
 			return;
 		}
 		this.unresolvedFiles = null;
+		String firstMissing = null;
 		for (final String labelPath : files) {
 			final String resolvedPath = resolveSoundPath(this.dataSource, labelPath);
 			if (this.dataSource.has(resolvedPath)) {
@@ -121,9 +122,14 @@ public final class UnitSound {
 				this.durations.add(null);
 				this.labelPaths.add(labelPath);
 			}
-			else if (!labelPath.endsWith("\\") && !labelPath.isEmpty()) {
-				Log.warn("Sound file not found: " + resolvedPath);
+			else if (!labelPath.endsWith("\\") && !labelPath.isEmpty() && (firstMissing == null)) {
+				firstMissing = resolvedPath;
 			}
+		}
+		// A set that still plays something is no problem: Blizzard's own sets name files that no folder holds (the
+		// Blizzard spell's "BlizzardBlizzardTarget2"), and the game plays the others.
+		if ((firstMissing != null) && this.sounds.isEmpty()) {
+			Log.warn("Sound file not found: " + firstMissing);
 		}
 	}
 

@@ -22,6 +22,7 @@ final class EmitterLocations {
 	final int fogColor;
 	final int fogParams;
 	final int fogHeight;
+	final int fogOrigin;
 	final int lightTexture;
 	final int lightCount;
 	final int lightTextureHeight;
@@ -60,6 +61,7 @@ final class EmitterLocations {
 		this.fogColor = uniform(shader, "u_fogColor");
 		this.fogParams = uniform(shader, "u_fogParams");
 		this.fogHeight = uniform(shader, "u_fogHeight");
+		this.fogOrigin = uniform(shader, "u_fogOrigin");
 		this.lightTexture = uniform(shader, "u_lightTexture");
 		this.lightCount = uniform(shader, "u_lightCount");
 		this.lightTextureHeight = uniform(shader, "u_lightTextureHeight");

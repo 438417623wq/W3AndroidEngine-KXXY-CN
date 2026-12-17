@@ -1,7 +1,6 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.simulation.abilities.item;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
@@ -89,9 +88,10 @@ public class CAbilityItemRecall extends CAbilityPointTargetSpellBase {
 			}
 			return false;
 		});
+		// The original takes the units in the order its unit search finds them, which follows its memory layout: the
+		// same in every run of a game but neither creation nor position order, and drawn from no random numbers. The
+		// handle order stands in for it, so a recall leaves the game's random numbers alone.
 		units.sort(Comparator.comparingInt(CUnit::getHandleId));
-		// Measured on 1.29: the units are taken in a seeded random order, not in creation order.
-		Collections.shuffle(units, simulation.getSeededRandom());
 		while (units.size() > this.numberOfUnits) {
 			units.remove(units.size() - 1);
 		}
