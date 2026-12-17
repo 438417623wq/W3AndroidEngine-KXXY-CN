@@ -15,6 +15,7 @@ import com.etheller.warsmash.android.KxFeatures.Section;
 import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.input.touch.RtsOverlayState;
 import com.etheller.warsmash.launcher.KxRuntime;
+import com.etheller.warsmash.launcher.LauncherBoard;
 
 import android.content.SharedPreferences;
 
@@ -58,7 +59,73 @@ public class KxFeaturesTest {
 			assertTrue(count > 0 && count <= 8);
 		}
 		assertEquals(Item.values().length, ids.size());
-		assertEquals(4, Section.values().length);
+		for (Section section : Section.values()) {
+			assertTrue(java.util.Arrays.stream(Group.values()).anyMatch(g -> g.section == section));
+		}
+	}
+
+	@Test public void launcherDefaultsAndIndependentSwitchesSurviveReopen() {
+		KxFeatures k = features();
+		for (Item item : new Item[] { Item.GOLD_THEME, Item.FULL_SCENE, Item.ZIP_SHORTCUT, Item.DIALOG_AUTO }) {
+			assertEquals(Section.LAUNCHER, item.group.section);
+			assertTrue(k.enabled(item));
+		}
+		k.set(Item.ZIP_SHORTCUT, false);
+		k.set(Section.LAUNCHER, false);
+		assertFalse(features().enabled(Item.FULL_SCENE));
+		assertTrue(features().enabled(Item.MAP_MANAGE));
+		k.set(Section.LAUNCHER, true);
+		assertFalse(features().enabled(Item.ZIP_SHORTCUT));
+		assertTrue(features().enabled(Item.GOLD_THEME));
+	}
+
+	@Test public void backdropUsesTheWholeScreenWithoutScalingButtonsOutOfBounds() {
+		for (int[] size : new int[][] { { 2400, 1080 }, { 2560, 1080 }, { 1920, 1080 }, { 2048, 1536 }, { 2160, 1080 } }) {
+			LauncherBoard b = LauncherBoard.fullScreenDevice(size[0], size[1]);
+			assertEquals(size[0], Math.round(b.width * b.scale));
+			assertEquals(size[1], Math.round(b.height * b.scale));
+			assertTrue(b.holderY + b.holderPitch * 6 + b.holderH <= b.height);
+			assertTrue(b.contentX + b.contentW <= b.width);
+			assertEquals(LauncherBoard.device(size[0], size[1]).scale, b.scale, 0f);
+		}
+	}
+
+	@Test public void fullSceneCoversBothBoardsAndRailCanBeRestored() {
+		for (boolean tablet : new boolean[] { false, true }) {
+			LauncherBoard board = new LauncherBoard(tablet);
+			KxFeatures k = features();
+			k.set(Item.FULL_SCENE, true);
+			for (String scene : new String[] { "mainmenu", "mainmenu_tft", "roc_human" }) {
+				float[] visible = k.placement(scene, board, 16f / 9)
+						.visible(0, 0, board.width, board.height)[1];
+				org.junit.Assert.assertArrayEquals(new float[] { 0, 0, board.width, board.height }, visible, .01f);
+			}
+			k.set(Item.FULL_SCENE, false);
+			assertTrue(k.placement("mainmenu", board, 1).x > 0);
+		}
+	}
+
+	@Test public void onlyExplicitDirectMapTestsMayAnswerAndNormalStartsResetTheProperty() {
+		KxFeatures k = features();
+		String key = "warsmash.dialogAuto";
+		String saved = System.getProperty(key);
+		try {
+			k.configureMapTest(false, "map.w3x", "常规");
+			assertEquals("常规", System.getProperty(key));
+			k.configureMapTest(true, "map.w3x", "last");
+			org.junit.Assert.assertNull(System.getProperty(key));
+			k.configureMapTest(false, null, "first");
+			org.junit.Assert.assertNull(System.getProperty(key));
+			k.configureMapTest(false, "map.w3x", "  ");
+			org.junit.Assert.assertNull(System.getProperty(key));
+			k.set(Item.DIALOG_AUTO, false);
+			k.configureMapTest(false, "map.w3x", "1");
+			org.junit.Assert.assertNull(System.getProperty(key));
+		}
+		finally {
+			if (saved == null) System.clearProperty(key);
+			else System.setProperty(key, saved);
+		}
 	}
 
 	@Test public void modeFallbackDoesNotChangeSavedChoice() {

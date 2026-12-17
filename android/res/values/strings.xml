@@ -899,6 +899,7 @@ Android will not install the release over this copy, because it is signed with a
     <string name="profile_xp_custom">Custom game ×%1$s</string>
     <string name="profile_xp_daily">Games that day ×%1$s</string>
     <string name="profile_team">Team %1$d</string>
+    <string name="kx_import_zip">Import ZIP</string>
     <string name="data_folder_import_file">Import file</string>
     <string name="data_folder_import_file_tip">A game data package (.zip) or war3.mpq of your game</string>
     <string name="data_folder_old_game">Warcraft III game files found</string>

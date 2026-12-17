@@ -897,6 +897,7 @@
     <string name="profile_xp_custom">自定义游戏 ×%1$s</string>
     <string name="profile_xp_daily">当日对局数 ×%1$s</string>
     <string name="profile_team">队伍 %1$d</string>
+    <string name="kx_import_zip">导入 ZIP</string>
     <string name="data_folder_import_file">导入文件</string>
     <string name="data_folder_import_file_tip">游戏数据包（.zip）或你游戏中的 war3.mpq</string>
     <string name="data_folder_old_game">找到 Warcraft III 游戏文件</string>

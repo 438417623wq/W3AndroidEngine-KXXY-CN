@@ -35,6 +35,13 @@ public final class LauncherBoard {
 		return new LauncherBoard(tablet, false, 0, 0, Math.min(longSide / shape.width, shortSide / shape.height));
 	}
 
+	/** Keep the device's control scale and let the scene fill any space outside the design rectangle. */
+	public static LauncherBoard fullScreenDevice(final float screenW, final float screenH) {
+		final LauncherBoard base = device(screenW, screenH);
+		return new LauncherBoard(base.tablet, false, Math.max(screenW, screenH) / base.scale,
+				Math.min(screenW, screenH) / base.scale, base.scale);
+	}
+
 	/** The interface scale a window of this height starts with, in percent. */
 	public static int autoScale(final int windowHeight) {
 		return Math.min(UI_MAX, Math.max(100, Math.round(((810f / windowHeight) * 100) / 5) * 5));
@@ -163,8 +170,8 @@ public final class LauncherBoard {
 			bottom = 104;
 			cap = 1500;
 		}
-		final float width = window ? windowW : baseW;
-		final float height = window ? windowH : baseH;
+		final float width = window || windowW > 0 ? windowW : baseW;
+		final float height = window || windowH > 0 ? windowH : baseH;
 		if (window && tablet && (height < baseH)) {
 			// A larger interface scale leaves less design height: the logo and the rail pitch give way so that Quit
 			// stays above the footer.

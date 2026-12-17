@@ -127,7 +127,8 @@ final class KxHub extends LauncherViews {
 		for (Section s : Section.values()) if (model.chosen(s)) n++;
 		String caption = open ? "◆  自定义内容  ›  开心小元  ▾" : "◆  开心小元  ▸";
 		TextView title = label(header, caption, font * 1.12f, ModernUiKit.TEXT_GOLD, gap * 2, 0, w * .48f - gap * 2, unit);
-		TextView summary = label(header, model.master() ? "已开启 " + n + " / 4 个板块" : "已暂停 · 保留设置", font * .82f,
+		int sections = Section.values().length;
+		TextView summary = label(header, model.master() ? "已开启 " + n + " / " + sections + " 个板块" : "已暂停 · 保留设置", font * .82f,
 				ModernUiKit.TEXT_MUTED, w * .49f, 0, w * .49f - power, unit);
 		summary.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
 		onTap(title, false, v -> { open = !open; rebuild(true); });
@@ -141,7 +142,7 @@ final class KxHub extends LauncherViews {
 		}
 		if (!open) return;
 		float left = w * .285f, x = left + gap * 1.7f, right = w - x;
-		float tabH = (h - unit) / 4 - gap;
+		float tabH = (h - unit) / sections - gap;
 		for (Section s : Section.values()) {
 			FrameLayout tab = new FrameLayout(activity);
 			tab.setBackground(ModernUiKit.cardDrawable(px(gap), Math.max(1, px(2))));
@@ -208,6 +209,17 @@ final class KxHub extends LauncherViews {
 					width / 2, row, v -> change(selected, item, v));
 		}
 		String hint = "关闭板块会保留勾选，重新开启即可恢复。";
+		if (detail == Group.APPEARANCE) hint = "返回首页后生效。";
+		if (detail == Group.MAP_TEST) hint = "仅限带 loadfile 和 dialogauto 的地图直启，普通对局仍由玩家选择。";
+		if (detail == Group.IMPORT) {
+			View zip = button(getString(R.string.kx_import_zip), row * .86f, font * .9f, v -> activity.openGameData(true));
+			View folder = button(getString(R.string.launcher_other_source), row * .86f, font * .9f, v -> activity.openGameData());
+			zip.setEnabled(on);
+			folder.setEnabled(on);
+			place(root, zip, x, top + row, width * .48f, row * .86f);
+			place(root, folder, x + width * .51f, top + row, width * .48f, row * .86f);
+			hint = getString(R.string.data_folder_import_file_tip);
+		}
 		if (selected == Section.INPUT) hint = "对局设置下次进入游戏生效，停用当前方案将使用原生触控。";
 		if (detail == Group.COMPAT) hint = "地图启动或技能异常时可尝试开启兼容，下次载入地图生效。";
 		if (detail == Group.MODS) {

@@ -44,8 +44,9 @@ import com.etheller.warsmash.viewer5.handlers.w3x.ui.dialog.CTimerDialog;
  * leaderboard and script dialogs.
  */
 final class MeleeUIMessages {
-	private static final String DIALOG_AUTO = System.getProperty("warsmash.dialogAuto");
-	private static final int DIALOG_AUTO_STEPS = Math.max(0,
+	// Snapshot the test request per game, never at class loading time.
+	private final String dialogAuto = System.getProperty("warsmash.dialogAuto");
+	private final int dialogAutoSteps = Math.max(0,
 			Math.min(MeleeUI.SCRIPT_DIALOG_PAUSE_STEPS, Integer.getInteger("warsmash.dialogAutoSteps", 1)));
 
 	private CScriptDialog autoAnsweredDialog;
@@ -1078,7 +1079,7 @@ final class MeleeUIMessages {
 	 * step of the dialog's display it is pressed at (at most the steps a dialog lets the game go on for).
 	 */
 	void autoAnswerScriptDialog() {
-		if (DIALOG_AUTO == null) {
+		if (this.dialogAuto == null) {
 			return;
 		}
 		final War3MapViewer viewer = this.ui.war3MapViewer;
@@ -1089,7 +1090,7 @@ final class MeleeUIMessages {
 		if ((dialog == null) || dialog.getButtons().isEmpty()) {
 			return;
 		}
-		if (viewer.simulation.getGameTurnTick() < (dialog.getShownTick() + DIALOG_AUTO_STEPS)) {
+		if (viewer.simulation.getGameTurnTick() < (dialog.getShownTick() + this.dialogAutoSteps)) {
 			return;
 		}
 		// The press is a command that takes effect at a later step; it is sent once for each display.
@@ -1098,18 +1099,22 @@ final class MeleeUIMessages {
 		}
 		this.autoAnsweredDialog = dialog;
 		this.autoAnsweredOrder = dialog.getShownOrder();
-		final List<CScriptDialogButton> buttons = dialog.getButtons();
+		pressScriptDialogButton(dialog, autoAnswer(dialog.getButtons()));
+	}
+
+	CScriptDialogButton autoAnswer(final List<CScriptDialogButton> buttons) {
+		if (this.dialogAuto == null || buttons.isEmpty()) return null;
 		CScriptDialogButton chosen = buttons.get(0);
-		if ("last".equals(DIALOG_AUTO)) {
+		if ("last".equals(this.dialogAuto)) {
 			chosen = buttons.get(buttons.size() - 1);
 		}
-		else if (!"first".equals(DIALOG_AUTO)) {
+		else if (!"first".equals(this.dialogAuto)) {
 			try {
-				final int index = Integer.parseInt(DIALOG_AUTO);
+				final int index = Integer.parseInt(this.dialogAuto);
 				chosen = buttons.get(Math.max(0, Math.min(index, buttons.size() - 1)));
 			}
 			catch (final NumberFormatException e) {
-				final String wanted = DIALOG_AUTO.toLowerCase(Locale.ROOT);
+				final String wanted = this.dialogAuto.toLowerCase(Locale.ROOT);
 				for (final CScriptDialogButton button : buttons) {
 					if ((button.getText() != null) && button.getText().toLowerCase(Locale.ROOT).contains(wanted)) {
 						chosen = button;
@@ -1118,7 +1123,7 @@ final class MeleeUIMessages {
 				}
 			}
 		}
-		pressScriptDialogButton(dialog, chosen);
+		return chosen;
 	}
 
 	public void destroyDialog(final CScriptDialog dialog) {

@@ -4,14 +4,12 @@ import static com.etheller.warsmash.launcher.LauncherKeys.KEY_EDITION;
 
 import java.io.File;
 
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -34,8 +32,12 @@ import com.etheller.warsmash.launcher.SkinArt;
 final class HomePage extends LauncherViews {
 	/** The size of the icon under the profile's name, in parts of the chip's height. */
 	private static final float NAME_ICON = 0.4f;
+	private final KxLauncher kx;
+	private boolean gold;
+
 	HomePage(final LauncherActivity activity) {
 		super(activity);
+		this.kx = new KxLauncher(activity);
 	}
 
 	/** The main menu scene of the chosen edition, as the engine's menu shows it, over the free area. */
@@ -62,6 +64,9 @@ final class HomePage extends LauncherViews {
 		this.activity.art = new SkinCache.Art(this.activity.cache);
 		final LauncherBoard b = this.activity.board;
 		final boolean home = selected < 0;
+		final KxFeatures features = new KxFeatures(this.activity);
+		this.gold = features.enabled(KxFeatures.Item.GOLD_THEME);
+		final boolean railVisible = !features.enabled(KxFeatures.Item.FULL_SCENE);
 		final boolean roc = "roc".equals(this.activity.preferences.getString(KEY_EDITION, "tft"));
 		final FrameLayout view = new FrameLayout(this.activity);
 		if (editionScene) {
@@ -75,20 +80,22 @@ final class HomePage extends LauncherViews {
 			}
 		}
 
-		final View rail = new View(this.activity);
-		final Bitmap stone = this.activity.art.bitmap(SkinArt.RAIL_BACKGROUND);
-		if (stone != null) {
-			rail.setBackground(new LauncherKit.CoverDrawable(stone, 0.5f, Color.argb(0x33, 0, 0, 0)));
+		if (railVisible) {
+			final View rail = new View(this.activity);
+			final Bitmap stone = this.activity.art.bitmap(SkinArt.RAIL_BACKGROUND);
+			if (stone != null) {
+				rail.setBackground(new LauncherKit.CoverDrawable(stone, 0.5f, Color.argb(0x33, 0, 0, 0)));
+			}
+			else {
+				rail.setBackground(gradient(false, new int[] { Color.argb(0xDB, 0, 0, 0), Color.argb(0xB3, 0, 0, 0) },
+						null));
+			}
+			place(view, rail, 0, 0, b.railW - 6, b.height);
+			final View railEdge = new View(this.activity);
+			railEdge.setBackgroundColor(
+					this.activity.art.reforged() ? Color.rgb(0x6A, 0x65, 0x5C) : Color.rgb(0x2C, 0x24, 0x16));
+			place(view, railEdge, b.railW - 6, 0, 6, b.height);
 		}
-		else {
-			rail.setBackground(gradient(false, new int[] { Color.argb(0xDB, 0, 0, 0), Color.argb(0xB3, 0, 0, 0) },
-					null));
-		}
-		place(view, rail, 0, 0, b.railW - 6, b.height);
-		final View railEdge = new View(this.activity);
-		railEdge.setBackgroundColor(
-				this.activity.art.reforged() ? Color.rgb(0x6A, 0x65, 0x5C) : Color.rgb(0x2C, 0x24, 0x16));
-		place(view, railEdge, b.railW - 6, 0, 6, b.height);
 
 		final ImageView logo = new ImageView(this.activity);
 		logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -101,7 +108,7 @@ final class HomePage extends LauncherViews {
 			}
 			showHome();
 		});
-		if (b.tablet) {
+		if (railVisible && b.tablet) {
 			// Only Home darkens the top of the rail under the logo; the other pages show the rail's stone.
 			final View shade = new View(this.activity);
 			shade.setVisibility(home ? View.VISIBLE : View.GONE);
@@ -124,14 +131,16 @@ final class HomePage extends LauncherViews {
 		}
 		if (b.quitY >= 0) {
 			addHolder(view, glue("KEY_QUIT"), b.quitY, false, v -> this.activity.dialogs.showExit());
-			addFooter(view);
+			addFooter(view, !home);
 		}
 		// On the phone a section takes the profile's room; the tablet keeps the profile on every page.
 		if (home || (!b.compactTop && (selected != LauncherActivity.RAIL_NONE))) {
 			addProfile(view);
 		}
 		if (home) {
-			addBuildBadge(view);
+			if (features.enabled(KxFeatures.Item.ZIP_SHORTCUT)) {
+				this.kx.addImport(view);
+			}
 			if (!b.tablet) {
 				addEditionIcons(view, roc);
 			}
@@ -156,6 +165,13 @@ final class HomePage extends LauncherViews {
 		final float size = 96;
 		final int shown = roc ? 1 : 0;
 		final Bitmap up = this.activity.art.bitmap(SkinArt.editionIcon(shown, 0));
+		if (this.gold) {
+			this.kx.addEditionSwitch(parent, roc, v -> {
+				chooseEdition(roc ? LauncherKeys.EDITION_TFT : LauncherKeys.EDITION_ROC);
+				showHome();
+			});
+			return;
+		}
 		addVersionLine(parent, roc);
 		if (up == null) {
 			addEditionButton(parent, roc);
@@ -199,7 +215,7 @@ final class HomePage extends LauncherViews {
 	/** The same version line the tablet footer shows, right-aligned in the bottom-right corner. */
 	private void addVersionLine(final FrameLayout parent, final boolean roc) {
 		final LauncherBoard b = this.activity.board;
-		final TextView version = text(buildLine() + dataVersion(), 20, LauncherKit.CAPTION);
+		final TextView version = text(BuildInfo.current().displayVersion() + dataVersion(), 20, LauncherKit.CAPTION);
 		version.setSingleLine(true);
 		version.setEllipsize(android.text.TextUtils.TruncateAt.START);
 		version.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
@@ -236,26 +252,36 @@ final class HomePage extends LauncherViews {
 			final View.OnClickListener listener, final boolean lan) {
 		final LauncherBoard b = this.activity.board;
 		final FrameLayout holder = new FrameLayout(this.activity);
-		final Bitmap frame = this.activity.art.bitmap(SkinArt.HOLDER);
-		final boolean held = (frame != null) && !this.activity.art.reforged();
-		if (held) {
-			final ImageView image = new ImageView(this.activity);
-			image.setScaleType(ImageView.ScaleType.FIT_XY);
-			image.setImageBitmap(frame);
-			holder.addView(image, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-					ViewGroup.LayoutParams.MATCH_PARENT));
-		}
-		final float buttonH = b.holderH * (held ? 0.594f : 0.72f);
-		final LauncherKit.GlueButton button = new LauncherKit.GlueButton(this.activity, this.activity.art, px(buttonH),
-				b.holderH * 0.594f * 0.52f * this.activity.scale);
-		button.setText(LauncherKit.glueText(label));
-		button.setDuplicateParentStateEnabled(true);
-		if (held) {
-			place(holder, button, b.holderW * 0.0455f, b.holderH * 0.188f, b.holderW * 0.909f, buttonH);
+		final TextView button;
+		final float buttonH, buttonX, buttonY, buttonW;
+		if (this.gold) {
+			buttonH = b.holderH * 0.84f;
+			button = this.kx.goldButton(label);
+			buttonX = b.holderW * 0.03f;
+			buttonY = (b.holderH - buttonH) / 2;
+			buttonW = b.holderW * 0.94f;
 		}
 		else {
-			place(holder, button, b.holderW * 0.04f, b.holderH * 0.14f, b.holderW * 0.92f, buttonH);
+			final Bitmap frame = this.activity.art.bitmap(SkinArt.HOLDER);
+			final boolean held = (frame != null) && !this.activity.art.reforged();
+			if (held) {
+				final ImageView image = new ImageView(this.activity);
+				image.setScaleType(ImageView.ScaleType.FIT_XY);
+				image.setImageBitmap(frame);
+				holder.addView(image, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+						ViewGroup.LayoutParams.MATCH_PARENT));
+			}
+			buttonH = b.holderH * (held ? 0.594f : 0.72f);
+			button = new LauncherKit.GlueButton(this.activity, this.activity.art, px(buttonH),
+					b.holderH * 0.594f * 0.52f * this.activity.scale);
+			button.setText(LauncherKit.glueText(label));
+			button.setDuplicateParentStateEnabled(true);
+			buttonX = b.holderW * (held ? 0.0455f : 0.04f);
+			buttonY = b.holderH * (held ? 0.188f : 0.14f);
+			buttonW = b.holderW * (held ? 0.909f : 0.92f);
 		}
+		place(holder, button, buttonX, buttonY, buttonW, buttonH);
+		if (this.gold && selected) this.kx.addAccent(holder, buttonH);
 		holder.setSelected(selected);
 		if (listener != null) {
 			holder.setClickable(true);
@@ -276,7 +302,7 @@ final class HomePage extends LauncherViews {
 			glow.addView(tint, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
 					ViewGroup.LayoutParams.MATCH_PARENT));
 			final Bitmap starArt = glowStar();
-			final float gw = held ? b.holderW * 0.909f : b.holderW * 0.92f;
+			final float gw = buttonW;
 			for (int i = 0; i < 2; i++) {
 				final ImageView star = new ImageView(this.activity);
 				star.setScaleType(ImageView.ScaleType.FIT_XY);
@@ -287,12 +313,7 @@ final class HomePage extends LauncherViews {
 			}
 			glow.setVisibility(View.INVISIBLE);
 			glow.setClickable(false);
-			if (held) {
-				place(holder, glow, b.holderW * 0.0455f, b.holderH * 0.188f, b.holderW * 0.909f, buttonH);
-			}
-			else {
-				place(holder, glow, b.holderW * 0.04f, b.holderH * 0.14f, b.holderW * 0.92f, buttonH);
-			}
+			place(holder, glow, buttonX, buttonY, buttonW, buttonH);
 			final View dot = new View(this.activity);
 			final android.graphics.drawable.GradientDrawable round = new android.graphics.drawable.GradientDrawable();
 			round.setShape(android.graphics.drawable.GradientDrawable.OVAL);
@@ -395,20 +416,40 @@ final class HomePage extends LauncherViews {
 		}
 		onTap(chip, false, v -> this.activity.profilePage.showProfile());
 		chip.setContentDescription(profile);
+		if (this.gold) {
+			chip.setBackground(ModernUiKit.pillDrawable(px(b.tablet ? 16 : 10), Math.max(2, px(b.tablet ? 3 : 2))));
+			chip.setPadding(px(14), px(8), px(14), px(8));
+		}
+		final int portraitSize = px(b.chipH - (this.gold ? 16 : 0));
 		if (!b.compactTop) {
-			chip.addView(portraitView, new LinearLayout.LayoutParams(px(b.chipH), px(b.chipH)));
+			chip.addView(portraitView, new LinearLayout.LayoutParams(portraitSize, portraitSize));
 			final LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
 					ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 			nameParams.leftMargin = px(28);
 			chip.addView(nameBlock(name, icon, profile, Gravity.START), nameParams);
-			place(parent, chip, b.chipX, b.chipY, Math.min(1400, right - b.chipX), b.chipH);
+			place(parent, chip, b.chipX, b.chipY, this.gold ? -1 : Math.min(1400, right - b.chipX), b.chipH);
+			return;
+		}
+		if (this.gold) {
+			chip.setPadding(px(18), px(8), px(10), px(8));
+			name.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+			chip.addView(nameBlock(name, icon, profile, Gravity.END),
+					new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+			final LinearLayout.LayoutParams portraitParams = new LinearLayout.LayoutParams(portraitSize, portraitSize);
+			portraitParams.leftMargin = px(14);
+			chip.addView(portraitView, portraitParams);
+			final FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+					ViewGroup.LayoutParams.WRAP_CONTENT, px(b.chipH), Gravity.TOP | Gravity.END);
+			lp.rightMargin = px(16);
+			lp.topMargin = px(b.chipY + 6);
+			parent.addView(chip, lp);
 			return;
 		}
 		// On the phone the portrait stands at the right edge and the name before it.
 		name.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
 		chip.addView(nameBlock(name, icon, profile, Gravity.END),
 				new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-		final LinearLayout.LayoutParams portraitParams = new LinearLayout.LayoutParams(px(b.chipH), px(b.chipH));
+		final LinearLayout.LayoutParams portraitParams = new LinearLayout.LayoutParams(portraitSize, portraitSize);
 		portraitParams.leftMargin = px(18);
 		chip.addView(portraitView, portraitParams);
 		place(parent, chip, b.chipX, b.chipY, right - b.chipX, b.chipH);
@@ -472,11 +513,16 @@ final class HomePage extends LauncherViews {
 	}
 
 	/** The tablet footer: which game art the data holds and the versions. */
-	private void addFooter(final FrameLayout parent) {
+	private void addFooter(final FrameLayout parent, final boolean showVersion) {
 		final LinearLayout row = new LinearLayout(this.activity);
 		row.setOrientation(LinearLayout.HORIZONTAL);
 		row.setGravity(Gravity.CENTER_VERTICAL);
-		row.setBackgroundColor(Color.argb(0x8C, 0, 0, 0));
+		if (this.gold) {
+			row.setBackground(ModernUiKit.pillDrawable(px(14), Math.max(2, px(2))));
+		}
+		else {
+			row.setBackgroundColor(Color.argb(0x8C, 0, 0, 0));
+		}
 		row.setPadding(px(20), 0, px(12), 0);
 		row.addView(indicator(getString(R.string.launcher_classic), true));
 		final View gap = new View(this.activity);
@@ -484,11 +530,12 @@ final class HomePage extends LauncherViews {
 		row.addView(indicator(getString(R.string.launcher_reforged), SkinCache.hasReforged(this.activity)));
 		onTap(row, false, v -> this.activity.optionsPage.showOptions(OptionsPage.TAB_DEV));
 		place(parent, row, 24, 1600, 592, 88);
+		if (!showVersion) return;
 
-		final TextView version = text(buildLine() + dataVersion(), 24, LauncherKit.CAPTION);
+		final TextView version = text(BuildInfo.current().displayVersion() + dataVersion(), 24, LauncherKit.CAPTION);
 		version.setPadding(px(20), 0, 0, 0);
 		version.setShadowLayer(0, 0, 0, 0);
-		place(parent, version, 24, showsBuildBadge() ? 1766 : 1730, 592, 48);
+		place(parent, version, 24, 1730, 592, 48);
 	}
 
 	private View indicator(final String label, final boolean present) {
@@ -517,46 +564,6 @@ final class HomePage extends LauncherViews {
 		}
 		return BuildInfo.current().displayVersion()
 				+ (BuildInfo.current().isOfficial() ? "" : " - " + getString(R.string.build_unofficial));
-	}
-
-	private boolean showsBuildBadge() {
-		final String origin = WarsmashApplication.originLabel(this.activity);
-		return !origin.isEmpty() && !BuildOrigin.DEBUG.equals(origin);
-	}
-
-	/**
-	 * A small label on Home for a build that is not signed with the project's key; the About page says it too. A debug
-	 * build is named in the version line already, so the label would only say it twice.
-	 */
-	private static final float BADGE_W = 380;
-
-	private void addBuildBadge(final FrameLayout parent) {
-		if (!showsBuildBadge()) {
-			return;
-		}
-		final String origin = WarsmashApplication.originLabel(this.activity);
-		final LauncherBoard b = this.activity.board;
-		final String notice = BuildOrigin.notice(origin);
-		final TextView badge = text(notice, b.tablet ? 24 : 18, LauncherKit.GOLD);
-		badge.setSingleLine(false);
-		badge.setMaxLines(2);
-		onTap(badge, false, v -> {
-			try {
-				this.activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ProjectLink.url())));
-			}
-			catch (final RuntimeException e) {
-				// No browser on the device; the address stays readable on Home.
-			}
-		});
-		if (b.tablet) {
-			place(parent, badge, 48, 1694, 560, 68);
-		}
-		else {
-			// Under the profile, which stands at the right edge; the address needs a width of its own.
-			badge.setGravity(Gravity.END);
-			final float left = b.chipRight() - BADGE_W;
-			place(parent, badge, left, b.chipY + b.chipH + 6, b.chipRight() - left, 52);
-		}
 	}
 
 	String versionName() {

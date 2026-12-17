@@ -5,7 +5,9 @@ import android.content.SharedPreferences;
 import com.etheller.warsmash.android.hall.HallManager;
 import com.etheller.warsmash.input.touch.ControlScheme;
 import com.etheller.warsmash.input.touch.PenButton;
+import com.etheller.warsmash.launcher.LauncherBoard;
 import com.etheller.warsmash.launcher.LauncherKeys;
+import com.etheller.warsmash.launcher.ScenePlacement;
 import com.etheller.warsmash.launcher.KxRuntime;
 
 /** Parent switches mask saved choices without overwriting the individual settings. */
@@ -14,7 +16,8 @@ public final class KxFeatures {
 		INPUT("悬浮球与按键"),
 		LIBRARY("地图与战役"),
 		CONTENT("兼容与模组"),
-		HALL("联机大厅");
+		HALL("联机大厅"),
+		LAUNCHER("启动器与测试");
 		final String title;
 		Section(String title) { this.title = title; }
 	}
@@ -31,7 +34,10 @@ public final class KxFeatures {
 		MODS(Section.CONTENT, "外置资源包"),
 		ROOM(Section.HALL, "大厅与房间"),
 		NETWORK(Section.HALL, "连接与测速"),
-		DOT(Section.HALL, "大厅悬浮球");
+		DOT(Section.HALL, "大厅悬浮球"),
+		APPEARANCE(Section.LAUNCHER, "启动器外观"),
+		IMPORT(Section.LAUNCHER, "游戏数据导入"),
+		MAP_TEST(Section.LAUNCHER, "地图测试");
 		final Section section;
 		final String title;
 		Group(Section section, String title) { this.section = section; this.title = title; }
@@ -89,7 +95,11 @@ public final class KxFeatures {
 		LATENCY(Group.NETWORK, "低延迟模式"),
 		QUALITY(Group.NETWORK, "连接质量显示"),
 		HALL_BALL(Group.DOT, "显示大厅悬浮球"),
-		STATUS(Group.DOT, "显示房间状态");
+		STATUS(Group.DOT, "显示房间状态"),
+		GOLD_THEME(Group.APPEARANCE, "深色鎏金主题"),
+		FULL_SCENE(Group.APPEARANCE, "全屏背景"),
+		ZIP_SHORTCUT(Group.IMPORT, "首页 ZIP 导入入口"),
+		DIALOG_AUTO(Group.MAP_TEST, "允许自动应答参数");
 		final Group group;
 		final String title, key;
 		final boolean initial;
@@ -165,6 +175,22 @@ public final class KxFeatures {
 		}
 		return true;
 	}
+	ScenePlacement placement(final String scene, final LauncherBoard board, final float aspect) {
+		return enabled(Item.FULL_SCENE) ? ScenePlacement.fullBoard(scene, board, aspect) : ScenePlacement.onBoard(scene, board, aspect);
+	}
+
+	/** Only explicit test launches supply an answer. The Android process can host the next game too. */
+	void configureMapTest(final boolean fromLauncher, final String file,
+			final String answer) {
+		if (!fromLauncher && enabled(Item.DIALOG_AUTO) && file != null && !file.trim().isEmpty()
+				&& answer != null && !answer.trim().isEmpty()) {
+			System.setProperty("warsmash.dialogAuto", answer.trim());
+		}
+		else {
+			System.clearProperty("warsmash.dialogAuto");
+		}
+	}
+
 	void installRuntime() {
 		java.util.EnumSet<KxRuntime> features = java.util.EnumSet.noneOf(KxRuntime.class);
 		for (KxRuntime feature : KxRuntime.values()) {
