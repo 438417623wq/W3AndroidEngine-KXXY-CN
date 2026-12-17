@@ -1148,6 +1148,7 @@ public class MeleeUI implements CUnitStateListener, CommandButtonListener, Comma
 		}
 		this.cinematics.updateInterfaceFade(deltaTime);
 		this.portrait.update(deltaTime);
+		this.portrait.showWhenTexturesReady();
 		if (this.lipSync != null) {
 			this.lipSync.update();
 		}
