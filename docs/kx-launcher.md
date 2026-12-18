@@ -10,3 +10,11 @@
 - **地图测试** AndroidLauncher 将 loadfile 和 dialogauto 交给 KxFeatures.configureMapTest。用 `--es loadfile /sdcard/Maps/test.w3x --es dialogauto 常规` 直启测试地图。答案支持 first、last、从 0 开始的序号和按钮文字片段。文字不匹配时沿用首项回退。普通对局或关闭测试开关时清空参数，MeleeUIMessages 每局重新读取，回放不自动操作。
 
 合并后运行 KxFeaturesTest、MapExtensionsTest、LauncherLanguageTest、DataPackageTest 和 KxDialogAutoTest。设备验收时分别用手机和平板检查首次配置中文、首页、切换版本、打开 ZIP 选择器后取消、导入有效数据包，再从测试直启切回普通对局验证手动应答。用同一地图分别测试三种恢复模式，检查返回耗时、单位和头像显示，以及连续切换应用和锁屏唤醒后的表现。
+
+## Bug
+
+- [单位变身和建筑升级后模型消失](../core/src/com/etheller/warsmash/viewer5/handlers/w3x/MapViewerSimThread.java#L539)
+- [开局短暂只显示建筑地基和黑影](../core/src/com/etheller/warsmash/viewer5/handlers/w3x/MapViewerSimThread.java#L693)
+- [加载界面地图预览空白](../core/src/com/etheller/warsmash/viewer5/handlers/w3x/ui/MenuLoadingScreen.java#L1001)
+- [大量自定义战役返回主菜单卡顿闪退](../core/src/com/etheller/warsmash/launcher/GameCatalog.java#L540)
+- [大量自定义游戏地图加载卡顿及闪退](../android/src/com/etheller/warsmash/android/CustomGamePage.java)

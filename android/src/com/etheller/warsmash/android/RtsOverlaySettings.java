@@ -284,6 +284,15 @@ final class RtsOverlaySettings {
 		edit.apply();
 	}
 
+	void saveRpgEditor(final RtsOverlayState state) {
+		SharedPreferences.Editor edit = prefs.edit().putString(KEY_RPG_LAYOUT, state.rpgLayout().toJson())
+				.putFloat(KEY_PAN, state.savedPanSpeed()).putFloat(KEY_VIEW_ZOOM, state.savedViewZoom())
+				.putString(KEY_RPG_ZOOM_PRESETS, state.rpgZoomPresetsCsv())
+				.putBoolean(KEY_RPG_DEFAULT_CAM_LOCK, state.rpgDefaultCameraLocked());
+		saveHealthBarColors(edit, state, ControlScheme.RPG, KEY_RPG_HEALTH_BAR_COLOR_PREFIX);
+		edit.apply();
+	}
+
 	private static void saveHealthBarColors(final SharedPreferences.Editor edit, final RtsOverlayState state,
 			final ControlScheme scheme, final String prefix) {
 		for (int group = 0; group < RpgHealthBarPalette.GROUP_COUNT; group++) {

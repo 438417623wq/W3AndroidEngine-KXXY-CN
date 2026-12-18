@@ -154,7 +154,7 @@ final class ProfilePage extends ProfileViews {
 			read.run();
 			return;
 		}
-		this.activity.catalog.campaigns(found -> {
+		this.activity.catalog.story(found -> {
 			if ((found != null) && (generation == this.activity.generation)
 					&& (this.activity.shown == LauncherActivity.PAGE_PROFILE)) {
 				this.activity.campaigns = found;

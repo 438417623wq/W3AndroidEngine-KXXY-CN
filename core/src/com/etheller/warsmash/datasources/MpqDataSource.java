@@ -63,6 +63,20 @@ public class MpqDataSource implements DataSource {
 		return newInputStream;
 	}
 
+	/** A preview needs only a few sectors of a nested archive. Bound the decompression buffer before allocation. */
+	public SeekableByteChannel previewChannel(final String path) throws IOException {
+		try {
+			final ArchivedFile file = this.archive.lookupHash2(new HashLookup(archivePath(path)));
+			if (file.fileSize <= 0 || Math.min(file.fileSize, file.sectorSize()) > (8 << 20)) {
+				throw new IOException("Excessive preview sector size");
+			}
+			return stream(file);
+		}
+		catch (final MPQException e) {
+			throw new IOException(e);
+		}
+	}
+
 	/**
 	 * Every stream has an extractor of its own, whose buffers and decoders keep state, and a channel whose position is
 	 * its own: threads read streams of this data source at the same time. A {@link FileReadChannel} keeps its position

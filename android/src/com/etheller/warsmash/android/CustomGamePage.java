@@ -35,6 +35,11 @@ import com.etheller.warsmash.launcher.SkinArt;
 final class CustomGamePage extends LauncherViews {
 	private List<GameCatalog.MapEntry> maps;
 	private GameCatalog.MapDetails mapDetails;
+	private volatile Object pendingList;
+	private MapSelection selection;
+	private android.graphics.Bitmap preview;
+
+	boolean loadingList() { return pendingList != null; }
 	/** The custom game's choices for the shown map. */
 	private final CustomGame lobby = new CustomGame();
 	/** Search, favorites, and bulk manage state kept across refreshes. */
@@ -64,13 +69,19 @@ final class CustomGamePage extends LauncherViews {
 
 	void showCustom() {
 		if (this.maps == null) {
+			if (loadingList()) return;
 			final int generation = loadingPage(LauncherActivity.RAIL_CUSTOM, LauncherActivity.PAGE_CUSTOM);
-			this.activity.catalog.maps(found -> {
+			final Object token = new Object();
+			pendingList = token;
+			this.activity.catalog.maps(() -> pendingList == token, found -> {
+				if (pendingList != token) return;
+				pendingList = null;
 				if (generation != this.activity.generation) {
 					return;
 				}
 				if (found == null) {
 					unreadable();
+					offerRetry(this::showCustom);
 					return;
 				}
 				this.maps = found;
@@ -80,7 +91,9 @@ final class CustomGamePage extends LauncherViews {
 		}
 		final LauncherBoard b = this.activity.board;
 		final boolean t = b.tablet;
-		this.mapDetails = null;
+		releaseDetails();
+		final int side = Math.max(1, Math.min(512, px(t ? 400 : 120 - 2 * b.pageInset)));
+		this.selection = new MapSelection(this.activity.catalog::mapDetails, side, this::showDetails);
 		this.lobby.advanced = advancedOptions();
 		final FrameLayout view = this.activity.homePage.shell(LauncherActivity.RAIL_CUSTOM);
 		// The list spans the whole free height; the tablet's right side keeps Start game's row below it.
@@ -138,13 +151,37 @@ final class CustomGamePage extends LauncherViews {
 	}
 
 	/** The list is read again the next time the page is shown, as after a map was added. */
+	private void releaseDetails() {
+		if (selection != null) selection.cancel();
+		selection = null;
+		preview = null;
+		mapDetails = null;
+		libraryPanel = null;
+		folderList = null;
+		customRight = null;
+		customStart = null;
+	}
+
 	void forget() {
+		pendingList = null;
 		this.maps = null;
+		releaseDetails();
 	}
 
 	void imported() { this.libraryState.reset(); }
 
-	void libraryPageLeft() { this.libraryState.leavePage(); }
+	void libraryPageLeft() {
+		this.libraryState.leavePage();
+		forget();
+	}
+
+	private void offerRetry(Runnable retry) {
+		final int generation = activity.generation;
+		activity.dialogs.showQuestion(getString(R.string.game_unreadable), null,
+				new CharSequence[] { getString(R.string.data_folder_retry), "返回主菜单" },
+				new Runnable[] { () -> { if (generation == activity.generation) retry.run(); },
+						() -> { if (generation == activity.generation) activity.homePage.showHome(); } });
+	}
 
 	/** A file of the player's own map folders that is not listed: its name and why. */
 	View skippedRow(final MapListCache.Skipped left, final float w, final float rowH) {
@@ -213,7 +250,9 @@ final class CustomGamePage extends LauncherViews {
 	}
 
 	private void loadMapDetails(final String path) {
+		if (selection == null || (mapDetails != null && path.equals(mapDetails.path))) return;
 		this.mapDetails = null;
+		this.preview = null;
 		if (this.customStart != null) {
 			this.customStart.setEnabled(false);
 		}
@@ -221,26 +260,33 @@ final class CustomGamePage extends LauncherViews {
 		place(this.customRight, text(getString(R.string.game_loading_list), this.activity.board.body,
 				this.activity.art.text2()), 0, 0,
 				-1, -1);
-		final int generation = this.activity.generation;
-		this.activity.catalog.mapDetails(path, details -> {
-			if ((generation != this.activity.generation) || !path.equals(chosenMap())) {
-				return;
-			}
-			this.customRight.removeAllViews();
-			if (details == null) {
-				final TextView failed = text(getString(R.string.game_unreadable), this.activity.board.body, ERROR);
-				place(this.customRight, failed, 0, 0, -1, -1);
-				return;
-			}
-			this.mapDetails = details;
-			this.lobby.chooseSlots(details);
-			this.lobby.restoreSlots(details,
-					this.activity.preferences.getString(CustomGame.slotsKey(details.path), null));
-			fillMapDetails(details);
-			if (this.customStart != null) {
-				this.customStart.setEnabled(true);
-			}
-		});
+		selection.choose(path);
+	}
+
+	private void showDetails(GameCatalog.MapDetails details) {
+		if (customRight == null || activity.shown != LauncherActivity.PAGE_CUSTOM) return;
+		customRight.removeAllViews();
+		if (details == null) {
+			final String path = chosenMap();
+			// Keep the library interactive even when the saved selection is no longer readable.
+			final LauncherBoard b = activity.board;
+			final float width = b.contentW - (b.tablet ? 656 : 430);
+			final float h = b.rowH * .8f;
+			place(customRight, text(getString(R.string.game_unreadable), b.body, ERROR), 0, h, width, h);
+			place(customRight, button(getString(R.string.data_folder_retry), h, b.body, v -> {
+				if (path != null && path.equals(chosenMap())) loadMapDetails(path);
+			}), 0, 2.2f * h, width * .46f, h);
+			place(customRight, button("返回主菜单", h, b.body, v -> activity.homePage.showHome()),
+					width * .50f, 2.2f * h, width * .46f, h);
+			return;
+		}
+		this.mapDetails = details;
+		this.preview = GameCatalog.bitmap(details.minimap);
+		details.minimap = null;
+		this.lobby.chooseSlots(details);
+		this.lobby.restoreSlots(details, activity.preferences.getString(CustomGame.slotsKey(details.path), null));
+		fillMapDetails(details);
+		if (customStart != null) customStart.setEnabled(true);
 	}
 
 	private void fillMapDetails(final GameCatalog.MapDetails details) {
@@ -257,7 +303,7 @@ final class CustomGamePage extends LauncherViews {
 		minimap.setBackground(minimapFrame(t ? 8 : 4));
 		final int rim = px(t ? 8 : 4);
 		minimap.setPadding(rim, rim, rim, rim);
-		minimap.setImageBitmap(details.minimap != null ? GameCatalog.bitmap(details.minimap)
+		minimap.setImageBitmap(preview != null ? preview
 				: this.activity.art.bitmap(SkinArt.MINIMAP_UNKNOWN));
 		minimap.setContentDescription(LauncherKit.glueText(details.name).toString());
 		place(map, minimap, frame, frame, picture, picture);

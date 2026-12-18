@@ -209,6 +209,12 @@ public final class CCampaignProgress {
 		return new Snapshot(parseCustom(in).get(key));
 	}
 
+	public static Map<String, Snapshot> readCustomSnapshots(final DataInputStream in) throws IOException {
+		final Map<String, Snapshot> result = new HashMap<>();
+		parseCustom(in).forEach((key, value) -> result.put(key, new Snapshot(value)));
+		return result;
+	}
+
 	public static void writeAll(final DataOutputStream out) throws IOException {
 		out.writeInt(STORE_VERSION);
 		out.writeInt(PROGRESS.size());

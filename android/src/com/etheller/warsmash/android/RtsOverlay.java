@@ -2330,7 +2330,7 @@ final class RtsOverlay extends FrameLayout {
 	}
 
 	private void enterRpgLayoutEditor() {
-		if (!features.enabled(this.scheme == ControlScheme.CUSTOM ? KxFeatures.Item.LOL_EDITOR : KxFeatures.Item.EDITOR)) {
+		if (!features.enabled(this.scheme == ControlScheme.CUSTOM ? KxFeatures.Item.LOL_EDITOR : KxFeatures.Item.RPG_EDITOR)) {
 			hint("请先在开心小元中开启布局编辑器");
 			return;
 		}

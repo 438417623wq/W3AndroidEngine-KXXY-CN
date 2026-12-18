@@ -27,6 +27,28 @@ import com.etheller.warsmash.units.Element;
 import com.etheller.warsmash.util.StringBundle;
 
 public class KxFeaturesTest {
+	@Test public void rpgEditorOptionsAndCampaignBug() {
+		KxFeatures k = features();
+		int count = 0;
+		for (Item item : Item.values()) if (item.group == Group.RPG_LAYOUT) {
+			assertTrue(k.enabled(item));
+			count++;
+		}
+		assertEquals(8, count);
+		k.set(Item.RPG_SINGLE, false);
+		k.set(Item.RPG_EDITOR, false);
+		assertFalse(features().enabled(Item.RPG_LOCK));
+		assertTrue(features().enabled(Item.RPG_ICONS));
+		k.set(Item.RPG_EDITOR, true);
+		assertFalse(features().enabled(Item.RPG_SINGLE));
+		assertTrue(features().enabled(Item.RPG_LOCK));
+		k.set(Item.RPG, false);
+		assertFalse(features().enabled(Item.RPG_ICONS));
+		assertTrue(features().enabled(Item.LOL_EDITOR));
+		assertEquals(Section.BUG, Group.CAMPAIGN_RETURN.section);
+		assertEquals(Section.BUG, Group.CUSTOM_MAP_LOADING.section);
+	}
+
 	private final Map<String, Object> saved = new HashMap<>();
 
 	private SharedPreferences preferences() {
@@ -60,7 +82,7 @@ public class KxFeaturesTest {
 				assertTrue(ids.add(i.key));
 				count++;
 			}
-			if (g == Group.IMPORT || g == Group.RESUME) assertEquals(0, count);
+			if (g == Group.IMPORT || g == Group.RESUME || g.section == Section.BUG) assertEquals(0, count);
 			else assertTrue(count > 0 && count <= 8);
 		}
 		assertEquals(Item.values().length, ids.size());

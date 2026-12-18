@@ -539,6 +539,14 @@ final class MapViewerSimThread {
 	void attachAnimationListener(final CUnit unit, final UnitAnimationListenerImpl real) {
 		final int handle = unit.getHandleId();
 		if (unit.getUnitAnimationListener() instanceof BufferedAnimationListener) {
+			if (this.units.get(handle) == unit) {
+				// This unit is already live. A change of form replaces its model without another create event.
+				this.listeners.put(handle, real);
+				this.madeAhead.remove(unit);
+				// Match the initial pose set by CUnit.setUnitAnimationListener, even for a delayed morph.
+				real.playAnimation(true, AnimationTokens.PrimaryTag.STAND, SequenceUtils.EMPTY, 1.0f, true);
+				return;
+			}
 			// Handles are given out again once a unit is gone, and a peer is built before the events of the unit
 			// that held the handle before are played, so the handle names this unit only from its create event on.
 			this.madeAhead.put(unit, real);
@@ -683,6 +691,17 @@ final class MapViewerSimThread {
 	 * @return the number of steps made
 	 */
 	int playOpeningSteps(final int count) {
+		if (this.free == null) {
+			// SERIAL still needs the regular simulation thread, order queue and event player during loading.
+			this.presenting = true;
+			this.viewer.beginSimulationFrame();
+			final int played = MapViewerUpdate.playOpeningSteps(this.viewer, count);
+			this.peers.flush();
+			// No interpolation during loading. Keep the last played frame for the first visible pose,
+			// freeing earlier frames even when commands publish extra frames in the same tick.
+			this.ring.release(this.nextFrame - 1);
+			return played;
+		}
 		this.free.start();
 		if ((this.writer != null) && (this.ring.publishedCount() == 0)) {
 			// the presentation clock needs the game as it was before the first step

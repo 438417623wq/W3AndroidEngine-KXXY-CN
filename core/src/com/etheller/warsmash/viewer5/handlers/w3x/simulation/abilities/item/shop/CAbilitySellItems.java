@@ -68,6 +68,26 @@ public final class CAbilitySellItems extends AbstractCAbility {
 		return this.makeItems;
 	}
 
+	// Only Makeitems depends on the shop owner's tech. Sellitems can list the very same scrolls.
+	private boolean requirementsMet(final CSimulation game, final CUnit shop, final CItemType itemType,
+			final AbilityActivationReceiver receiver) {
+		if (!this.makeItems) {
+			return true;
+		}
+		final CPlayer owner = game.getPlayer(shop.getPlayerIndex());
+		boolean met = true;
+		for (final CUnitTypeRequirement requirement : itemType.getRequirements()) {
+			if (!owner.isRequirementMet(requirement.getRequirement(), requirement.getRequiredLevel())) {
+				if (receiver == null) {
+					return false;
+				}
+				receiver.missingRequirement(requirement.getRequirement(), requirement.getRequiredLevel());
+				met = false;
+			}
+		}
+		return met;
+	}
+
 	@Override
 	protected void innerCheckCanUse(final CSimulation game, final CUnit unit, final int playerIndex, final int orderId,
 			final AbilityActivationReceiver receiver) {
@@ -76,20 +96,8 @@ public final class CAbilitySellItems extends AbstractCAbility {
 		if (itemSellState != null) {
 			final CItemType itemType = game.getItemData().getItemType(itemTypeId);
 			if (itemType != null) {
-				final CPlayer requirementsPlayer = game.getPlayer(unit.getPlayerIndex());
-				if (this.makeItems) {
-					final List<CUnitTypeRequirement> requirements = itemType.getRequirements();
-					boolean requirementsMet = true;
-					for (final CUnitTypeRequirement requirement : requirements) {
-						if (!requirementsPlayer.isRequirementMet(requirement.getRequirement(),
-								requirement.getRequiredLevel())) {
-							requirementsMet = false;
-							receiver.missingRequirement(requirement.getRequirement(), requirement.getRequiredLevel());
-						}
-					}
-					if (!requirementsMet) {
-						return; // call made by missingRequirement above
-					}
+				if (!requirementsMet(game, unit, itemType, receiver)) {
+					return;
 				}
 				if (!CAbilityNeutralBuilding.hasPatron(unit, playerIndex)) {
 					receiver.activationCheckFailed(CommandStringErrorKeys.A_VALID_PATRON_MUST_BE_NEARBY);
@@ -211,23 +219,11 @@ public final class CAbilitySellItems extends AbstractCAbility {
 	@Override
 	public void onTick(final CSimulation game, final CUnit unit) {
 		if (!isDisabled()) {
-			final CPlayer requirementsPlayer = game.getPlayer(unit.getPlayerIndex());
 			final int gameTurnTick = game.getGameTurnTick();
 			for (final Map.Entry<War3ID, SellStockState> entry : this.itemToSellState.entrySet()) {
-				final SellStockState itemSellState = entry.getValue();
 				final CItemType itemType = game.getItemData().getItemType(entry.getKey());
-				if (itemType != null) {
-					final List<CUnitTypeRequirement> requirements = itemType.getRequirements();
-					boolean requirementsMet = true;
-					for (final CUnitTypeRequirement requirement : requirements) {
-						if (!requirementsPlayer.isRequirementMet(requirement.getRequirement(),
-								requirement.getRequiredLevel())) {
-							requirementsMet = false;
-						}
-					}
-					if (requirementsMet) {
-						itemSellState.update(gameTurnTick);
-					}
+				if ((itemType != null) && requirementsMet(game, unit, itemType, null)) {
+					entry.getValue().update(gameTurnTick);
 				}
 			}
 		}

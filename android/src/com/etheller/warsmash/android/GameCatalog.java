@@ -7,7 +7,6 @@ import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
 
-import com.etheller.warsmash.launcher.LauncherImages;
 import com.etheller.warsmash.launcher.MapListCache;
 import com.etheller.warsmash.launcher.Profiles;
 import com.etheller.warsmash.units.DataTable;
@@ -22,7 +21,39 @@ final class GameCatalog extends com.etheller.warsmash.launcher.GameCatalog {
 	private GameCatalog(final Context context, final DataTable ini, final String dataKey, final Handler main) {
 		super(ini, dataKey, com.etheller.warsmash.android.Profiles.saves(context), () -> currentProfile(context),
 				mapListFile(context), main::post);
+		this.context = context;
 		shareMaps(context);
+	}
+
+	private final java.util.Map<String, java.util.List<java.util.function.Consumer<Campaigns>>> pending = new java.util.HashMap<>();
+	final android.util.LruCache<String, Bitmap> thumbnails = new android.util.LruCache<>(48);
+	private final Context context;
+	private String edition;
+	private long revision;
+	@Override public void setEdition(String value) {
+		super.setEdition(value);
+		if (!java.util.Objects.equals(edition, value)) thumbnails.evictAll();
+		edition = value;
+		revision++;
+	}
+
+	// Called on the main thread. Only the profile and story pages share requests without custom data.
+	void story(java.util.function.Consumer<Campaigns> done) {
+		String profile = currentProfile(context);
+		String key = revision + ":" + edition + ":" + profile;
+		java.util.List<java.util.function.Consumer<Campaigns>> readers = pending.get(key);
+		if (readers != null) {
+			readers.add(done);
+			return;
+		}
+		java.util.List<java.util.function.Consumer<Campaigns>> callbacks = new java.util.ArrayList<>();
+		callbacks.add(done);
+		pending.put(key, callbacks);
+		long requested = revision;
+		campaignList(false, null, () -> true, result -> {
+			pending.remove(key);
+			for (java.util.function.Consumer<Campaigns> reader : callbacks) reader.accept(requested == revision && java.util.Objects.equals(profile, currentProfile(context)) ? result : null);
+		});
 	}
 
 	static void shareMaps(final Context context) {
@@ -47,7 +78,7 @@ final class GameCatalog extends com.etheller.warsmash.launcher.GameCatalog {
 		}
 		final Bitmap bitmap = Bitmap.createBitmap(image.getWidth(), image.getHeight(), Bitmap.Config.ARGB_8888);
 		// setPixels takes straight colours and multiplies them by alpha as bitmaps keep them.
-		bitmap.setPixels(LauncherImages.pixels(image), 0, image.getWidth(), 0, 0, image.getWidth(),
+		bitmap.setPixels(image.getPixels(), 0, image.getWidth(), 0, 0, image.getWidth(),
 				image.getHeight());
 		return bitmap;
 	}

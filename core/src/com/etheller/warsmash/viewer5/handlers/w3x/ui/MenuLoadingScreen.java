@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
 
 import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
@@ -997,24 +998,34 @@ final class MenuLoadingScreen {
 		return "RANDOM";
 	}
 
+	static Texture mapPreview(final boolean hidden, final Function<String, Texture> load) {
+		if (hidden) {
+			return null;
+		}
+		for (final String name : new String[] { "war3mapPreview.blp", "war3mapMap.blp" }) {
+			try {
+				final Texture texture = load.apply(name);
+				if (texture != null) {
+					return texture;
+				}
+			}
+			catch (final RuntimeException missingOrInvalid) {
+				// Missing images can throw on desktop or return null on Android.
+			}
+		}
+		return null;
+	}
+
 	private void setLoadingMinimap(final War3Map map, final War3MapW3i mapInfo) {
 		if (this.loadingMinimapUnmanagedTexture != null) {
 			this.loadingMinimapUnmanagedTexture.dispose();
 			this.loadingMinimapUnmanagedTexture = null;
 		}
-		Texture minimapTexture;
-		if (mapInfo.hasFlag(War3MapW3iFlags.HIDE_MINIMAP_IN_PREVIEW_SCREENS)) {
-			minimapTexture = this.menu.rootFrame.loadTexture("ui\\widgets\\glues\\minimap-unknown.blp");
-		}
-		else {
-			try {
-				minimapTexture = ImageUtils.getAnyExtensionTexture(map, "war3mapPreview.blp");
-			}
-			catch (final Exception exc) {
-				minimapTexture = ImageUtils.getAnyExtensionTexture(map, "war3mapMap.blp");
-			}
-			this.loadingMinimapUnmanagedTexture = minimapTexture;
-		}
+		this.loadingMinimapUnmanagedTexture = mapPreview(mapInfo.hasFlag(War3MapW3iFlags.HIDE_MINIMAP_IN_PREVIEW_SCREENS),
+				name -> ImageUtils.getAnyExtensionTexture(map, name));
+		// The unknown image belongs to the UI cache, never to the map.
+		final Texture minimapTexture = this.loadingMinimapUnmanagedTexture != null ? this.loadingMinimapUnmanagedTexture
+				: this.menu.rootFrame.loadTexture("ui\\widgets\\glues\\minimap-unknown.blp");
 		this.loadingMinimapTexture.setTexture(minimapTexture);
 		this.loadingPreviewTexture = minimapTexture;
 	}

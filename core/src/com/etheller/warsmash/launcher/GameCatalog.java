@@ -23,7 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-import org.apache.commons.compress.utils.SeekableInMemoryByteChannel;
+import java.nio.channels.SeekableByteChannel;
 
 import com.badlogic.gdx.files.FileHandle;
 import com.etheller.warsmash.WarsmashGdxMapScreen;
@@ -86,6 +86,10 @@ public class GameCatalog {
 		private final Map<String, MapIssue> mapIssues;
 		/** The custom campaigns of the content folder, by file name, each with its own progress. */
 		public final List<CampaignCatalog.Entry> custom;
+		public boolean libraryLoaded;
+		public boolean includes(String file) {
+			return file == null ? libraryLoaded : customCampaign(file) != null;
+		}
 		/** The pictures of the custom campaigns that have one, by entry. */
 		public final Map<CampaignCatalog.Entry, ArgbImage> customPictures;
 		/** Why each mission of a custom campaign cannot be played, by entry and button. */
@@ -529,8 +533,21 @@ public class GameCatalog {
 
 	/** null when the game data cannot be read */
 	public void campaigns(final Consumer<Campaigns> done) {
+		loadCampaigns(true, true, null, () -> true, done);
+	}
+
+	/** Empty selection reads story progress only. A named mission never scans the library. */
+	public void campaignList(final boolean library, final String selected, final Supplier<Boolean> active,
+			final Consumer<Campaigns> done) {
+		loadCampaigns(false, library, selected, active, done);
+	}
+
+	private void loadCampaigns(final boolean images, final boolean library, final String selected,
+			final Supplier<Boolean> active, final Consumer<Campaigns> done) {
 		final String asked = this.edition;
 		run(() -> {
+			if (closed || !active.get()) return null;
+			final long start = System.nanoTime();
 			final CampaignCatalog catalog = campaignCatalog(asked);
 			Set<String> movies = this.campaignMovies.get(catalog);
 			if (movies == null) {
@@ -544,72 +561,87 @@ public class GameCatalog {
 			final Map<CampaignCatalog.Entry, ArgbImage> pictures = new HashMap<>();
 			final Map<CampaignCatalog.Entry, MapIssue[]> issues = new HashMap<>();
 			final Map<CampaignCatalog.Entry, ArgbImage[]> missionPictures = new HashMap<>();
-			readCustomCampaigns(catalog, custom, pictures, issues, missionPictures);
-			return new Campaigns(catalog, progress, movies, findMapIssues(data(), catalog), custom, pictures, issues)
+			if (library || selected != null) {
+				final File folder = CustomContent.folder(this.ini);
+				List<File> files = Collections.emptyList();
+				if (library) files = CustomCampaigns.list(folder);
+				else if (folder != null && selected.indexOf('/') < 0 && selected.indexOf('\\') < 0
+						&& selected.equals(new File(selected).getName()) && War3Campaign.isCampaignFile(selected)) {
+					final File named = new File(new File(folder, CustomCampaigns.FOLDER), selected);
+					if (named.isFile()) files = Collections.singletonList(named);
+				}
+				final Map<String, CCampaignProgress.Snapshot> snapshots = readCustomProgress(
+						new File(profileFolder(), CCampaignProgress.CUSTOM_STORE_FILE));
+				GameLanguage.useInGame(this.ini);
+				final String configuration = dataKey + "|" + asked + "|" + GameLanguage.inGame() + "|" + WarsmashConstants.GAME_VERSION;
+				for (File file : files) {
+					if (closed || !active.get()) return null;
+					try {
+						CampaignIndex item = CampaignIndex.load(file, configuration, catalog);
+						CampaignCatalog.Entry entry = item.entry.withCustomProgress(snapshots.getOrDefault(
+								War3Campaign.keyOf(file), CCampaignProgress.emptySnapshot()));
+						List<CampaignMission> missions = entry.getMissions(false);
+						MapIssue[] found = new MapIssue[missions.size()];
+						for (int i = 0; i < found.length; i++) {
+							String map = missions.get(i).getMapFilename();
+							found[i] = item.embedded[i] ? MapIssue.ofName(map) : MapIssue.ofData(data(), map);
+						}
+						custom.add(entry);
+						issues.put(entry, found);
+						if (images) {
+							try (War3Campaign archive = War3Campaign.open(file)) {
+								ArgbImage[] previews = new ArgbImage[missions.size()];
+								for (int i = 0; i < previews.length && !closed; i++) {
+									previews[i] = missionPreview(archive, missions.get(i).getMapFilename(), false);
+								}
+								missionPictures.put(entry, previews);
+								if (entry.getCustomPicture() != null) pictures.put(entry, cover(archive, entry, false));
+							}
+						}
+					}
+					catch (IOException | RuntimeException problem) {
+						LauncherLog.w("Cannot read campaign " + file.getName(), problem);
+					}
+				}
+			}
+			Campaigns result = new Campaigns(catalog, progress, movies, findMapIssues(data(), catalog), custom, pictures, issues)
 					.withMissionPictures(missionPictures);
+			result.libraryLoaded = library;
+			Runtime runtime = Runtime.getRuntime();
+			LauncherLog.i("Campaigns custom=" + custom.size() + " chapters=" + issues.values().stream().mapToInt(v -> v.length).sum()
+					+ " ms=" + (System.nanoTime() - start) / 1000000 + " heapMiB=" + ((runtime.totalMemory() - runtime.freeMemory()) >> 20));
+			return result;
 		}, done);
 	}
 
-	/**
-	 * The custom campaigns of the content folder, with their pictures and the missions that cannot be played; a file
-	 * that cannot be read as a campaign is left out.
-	 */
-	private void readCustomCampaigns(final CampaignCatalog catalog, final List<CampaignCatalog.Entry> custom,
-			final Map<CampaignCatalog.Entry, ArgbImage> pictures, final Map<CampaignCatalog.Entry, MapIssue[]> issues,
-			final Map<CampaignCatalog.Entry, ArgbImage[]> missionPictures) {
-		final List<File> files = CustomCampaigns.list(CustomContent.folder(this.ini));
-		if (files.isEmpty()) {
-			return;
-		}
-		GameLanguage.useInGame(this.ini);
-		final File progressFile = new File(profileFolder(), CCampaignProgress.CUSTOM_STORE_FILE);
-		for (final File file : files) {
-			try (War3Campaign campaign = War3Campaign.open(file)) {
-				final CampaignCatalog.Entry entry = catalog.customEntry(campaign,
-						readCustomProgress(progressFile, campaign.getKey()));
-				final List<CampaignMission> missions = entry.getMissions(false);
-				final MapIssue[] missionIssues = new MapIssue[missions.size()];
-				for (int i = 0; i < missionIssues.length; i++) {
-					final String map = missions.get(i).getMapFilename();
-					missionIssues[i] = campaign.hasMap(map) ? MapIssue.ofName(map) : MapIssue.ofData(data(), map);
-				}
-				custom.add(entry);
-				issues.put(entry, missionIssues);
-				final ArgbImage[] previews = new ArgbImage[missions.size()];
-				for (int i = 0; i < previews.length; i++) {
-					previews[i] = missionPreview(campaign, missions.get(i).getMapFilename());
-				}
-				missionPictures.put(entry, previews);
-				if (entry.getCustomPicture() != null) {
-					try {
-						// The path is given in the campaign information with its extension; decode adds its own.
-						final String picture = entry.getCustomPicture();
-						final int dot = picture.lastIndexOf('.');
-						pictures.put(entry, LauncherImages.decode(campaign.getContents(),
-								dot > picture.lastIndexOf('\\') ? picture.substring(0, dot) : picture));
-					}
-					catch (final IOException | RuntimeException e) {
-						LauncherLog.w("No picture for the campaign " + file.getName(), e);
-					}
-				}
+	private static ArgbImage cover(War3Campaign archive, CampaignCatalog.Entry entry, boolean thumbnail) throws IOException {
+		String path = entry.getCustomPicture();
+		if (path == null) return null;
+		int dot = path.lastIndexOf('.');
+		return LauncherImages.decode(archive.getContents(), dot > path.lastIndexOf('\\') ? path.substring(0, dot) : path, thumbnail);
+	}
+
+	public void thumbnail(CampaignCatalog.Entry entry, int mission, Supplier<Boolean> active, Consumer<ArgbImage> done) {
+		run(() -> {
+			if (closed || !active.get()) return null;
+			try (War3Campaign archive = War3Campaign.open(entry.getCustomFile())) {
+				ArgbImage image = mission < 0 ? cover(archive, entry, true)
+						: missionPreview(archive, entry.getMissions(false).get(mission).getMapFilename(), true);
+				if (image == null || !active.get()) return null;
+				return LauncherImages.fit(image, 128);
 			}
-			catch (final IOException | RuntimeException e) {
-				LauncherLog.w("Not a campaign: " + file.getName(), e);
-			}
-		}
+		}, done);
 	}
 
 	/** The preview picture of a campaign mission's map, read from the map inside the campaign; null when it has none. */
-	private static ArgbImage missionPreview(final War3Campaign campaign, final String map) {
+	private static ArgbImage missionPreview(final War3Campaign campaign, final String map, boolean thumbnail) {
 		if (!campaign.hasMap(map)) {
 			return null;
 		}
-		try {
-			final SeekableInMemoryByteChannel channel = new SeekableInMemoryByteChannel(
-					campaign.getContents().read(map).array());
+		try (SeekableByteChannel channel = campaign.previewChannel(map)) {
 			final MpqDataSource archive = new MpqDataSource(new MPQArchive(channel), channel);
 			try {
-				return LauncherImages.minimap(archive);
+				return LauncherImages.minimap(archive, thumbnail);
 			}
 			finally {
 				archive.close();
@@ -621,16 +653,14 @@ public class GameCatalog {
 		}
 	}
 
-	private static CCampaignProgress.Snapshot readCustomProgress(final File file, final String key) {
-		if (!file.isFile()) {
-			return CCampaignProgress.emptySnapshot();
-		}
+	private static Map<String, CCampaignProgress.Snapshot> readCustomProgress(File file) {
+		if (!file.isFile()) return Collections.emptyMap();
 		try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
-			return CCampaignProgress.readCustomSnapshot(in, key);
+			return CCampaignProgress.readCustomSnapshots(in);
 		}
-		catch (final IOException e) {
+		catch (IOException | RuntimeException e) {
 			LauncherLog.w("Unable to read the custom campaign progress", e);
-			return CCampaignProgress.emptySnapshot();
+			return Collections.emptyMap();
 		}
 	}
 
@@ -816,22 +846,35 @@ public class GameCatalog {
 	 * added, replaced or removed since the last answer makes the list again.
 	 */
 	public void maps(final Consumer<List<MapEntry>> done) {
+		maps(() -> true, done);
+	}
+
+	public void maps(final Supplier<Boolean> requested, final Consumer<List<MapEntry>> done) {
+		final Supplier<Boolean> active = () -> !closed && requested.get();
 		run(() -> {
-			final String header = MapListCache.header(this.dataKey, this.ini);
-			GameLanguage.useInGame(this.ini);
-			if ((this.maps == null) || !header.equals(this.mapsHeader)) {
-				MapListCache.Listing listing = MapListCache.read(this.mapList, header);
-				if (listing == null) {
-					listing = MapListCache.refresh(this.mapList, header, this.dataKey, this.ini, data());
+			if (!active.get()) return null;
+			try {
+				final String header = MapListCache.header(dataKey, ini, active);
+				if (!active.get()) return null;
+				GameLanguage.useInGame(ini);
+				if (maps == null || !header.equals(mapsHeader)) {
+					MapListCache.Listing listing = MapListCache.read(mapList, header);
+					if (!active.get()) return null;
+					if (listing == null) listing = MapListCache.refresh(mapList, header, dataKey, ini, data(), active);
+					if (!active.get()) return null;
+					labelNamesakes(listing.maps);
+					MapFolders.Folder tree = MapFolders.build(listing.maps, listing.skipped);
+					if (!active.get()) return null;
+					mapsHeader = header;
+					maps = listing.maps;
+					skipped = listing.skipped;
+					mapTree = tree;
 				}
-				this.mapsHeader = header;
-				this.maps = listing.maps;
-				this.skipped = listing.skipped;
-				labelNamesakes(this.maps);
-				// Made here, off the launcher's thread, so a list of thousands of maps does not hold a page up.
-				this.mapTree = MapFolders.build(this.maps, this.skipped);
+				return maps;
 			}
-			return this.maps;
+			catch (java.util.concurrent.CancellationException canceled) {
+				return null;
+			}
 		}, done);
 	}
 
@@ -1146,12 +1189,20 @@ public class GameCatalog {
 
 	/** A map's information pane and player slots; null when the map cannot be read. */
 	public void mapDetails(final String path, final Consumer<MapDetails> done) {
+		mapDetails(path, 0, () -> true, done);
+	}
+
+	/** A page can abandon stale work before opening a map and again before decoding the picture. */
+	public void mapDetails(final String path, final int previewSide, final Supplier<Boolean> active,
+			final Consumer<MapDetails> done) {
 		run(() -> {
+			if (closed || !active.get()) return null;
 			final DataSource data = data();
 			// A replay's map can be one outside the game data, named by its file.
 			final War3Map map = War3Map.hasMap(data, path) ? War3Map.openForListing(data, path)
 					: War3MapViewer.beginLoadingMap(data, path);
 			try {
+				if (closed || !active.get()) return null;
 				final War3MapW3i info = map.readMapInformation();
 				final WTS wts = Warcraft3MapObjectData.loadWTS(map);
 				final MapDetails details = new MapDetails(path);
@@ -1180,10 +1231,11 @@ public class GameCatalog {
 					details.slots.add(slot);
 				}
 				Collections.sort(details.slots, (a, b) -> Integer.compare(a.id, b.id));
+				if (closed || !active.get()) return null;
 				if (!info.hasFlag(War3MapW3iFlags.HIDE_MINIMAP_IN_PREVIEW_SCREENS)) {
-					details.minimap = LauncherImages.minimap(map);
+					details.minimap = LauncherImages.minimap(map.getInternalContentsDataSource(), previewSide);
 				}
-				return details;
+				return active.get() ? details : null;
 			}
 			finally {
 				map.close();

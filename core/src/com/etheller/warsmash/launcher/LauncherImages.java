@@ -7,6 +7,7 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 import com.etheller.warsmash.datasources.DataSource;
+import com.etheller.warsmash.datasources.MpqDataSource;
 import com.etheller.warsmash.parsers.w3x.War3Map;
 import com.etheller.warsmash.util.ArgbImage;
 import com.etheller.warsmash.viewer5.handlers.blp.BlpDecoder;
@@ -20,23 +21,38 @@ public final class LauncherImages {
 
 	/** The image at a path given without extension: DDS in data from 1.30 on, BLP before; null when absent. */
 	public static ArgbImage decode(final DataSource data, final String path) throws IOException {
+		return decode(data, path, false);
+	}
+
+	static ArgbImage decode(final DataSource data, final String path, boolean thumbnail) throws IOException {
+		return decode(data, path, thumbnail ? 128 : 0);
+	}
+
+	private static InputStream pictureStream(DataSource data, String path, int limit) throws IOException {
+		if (limit > 0 && data instanceof MpqDataSource) {
+			return java.nio.channels.Channels.newInputStream(((MpqDataSource) data).previewChannel(path));
+		}
+		return data.getResourceAsStream(path);
+	}
+
+	private static ArgbImage decode(DataSource data, String path, int limit) throws IOException {
 		for (final String extension : new String[] { ".dds", ".blp" }) {
 			if (!data.has(path + extension)) {
 				continue;
 			}
 			// A map archive's read leaves the buffer at its end; the stream reads it whole from the start.
 			final ByteBuffer file;
-			try (InputStream stream = data.getResourceAsStream(path + extension)) {
+			try (InputStream stream = pictureStream(data, path + extension, limit)) {
 				if (stream == null) {
 					continue;
 				}
-				file = ByteBuffer.wrap(bytes(stream));
+				file = limit > 0 ? previewBytes(stream, false) : ByteBuffer.wrap(bytes(stream));
 			}
 			if (DdsDecoder.isDds(file)) {
-				final DdsDecoder image = DdsDecoder.decode(file);
+				final DdsDecoder image = limit > 0 ? DdsDecoder.decode(file, limit, false) : DdsDecoder.decode(file);
 				return argb(image.getWidth(), image.getHeight(), image.getRgba());
 			}
-			final BlpDecoder image = BlpDecoder.decode(file);
+			final BlpDecoder image = limit > 0 ? BlpDecoder.decode(file, limit, false) : BlpDecoder.decode(file);
 			return argb(image.getWidth(), image.getHeight(), image.getRgba());
 		}
 		return null;
@@ -49,17 +65,26 @@ public final class LauncherImages {
 
 	/** The picture of a map from its own archive. */
 	public static ArgbImage minimap(final DataSource archive) {
+		return minimap(archive, false);
+	}
+
+	static ArgbImage minimap(final DataSource archive, boolean thumbnail) {
+		return minimap(archive, thumbnail ? 128 : 0);
+	}
+
+	static ArgbImage minimap(final DataSource archive, int limit) {
 		for (final String name : new String[] { "war3mapPreview", "war3mapMap" }) {
 			try {
 				// The editor saves the map picture as TGA; Reforged-era maps carry a BLP2 that decode reads.
 				if (archive.has(name + ".tga")) {
-					try (InputStream stream = archive.getResourceAsStream(name + ".tga")) {
-						return opaqueIfBlank(TgaFile.readTGAPixels(name + ".tga", stream));
+					try (InputStream stream = pictureStream(archive, name + ".tga", limit)) {
+						return fit(opaqueIfBlank(TgaFile.readTGAPixels(name + ".tga", limit > 0
+								? new java.io.ByteArrayInputStream(previewBytes(stream, true).array()) : stream)), limit);
 					}
 				}
-				final ArgbImage image = decode(archive, name);
+				final ArgbImage image = decode(archive, name, limit);
 				if (image != null) {
-					return opaqueIfBlank(image);
+					return fit(opaqueIfBlank(image), limit);
 				}
 			}
 			catch (final IOException | RuntimeException e) {
@@ -69,9 +94,20 @@ public final class LauncherImages {
 		return null;
 	}
 
+	static ArgbImage fit(ArgbImage image, int limit) {
+		int w = image.getWidth(), h = image.getHeight(), side = Math.max(w, h);
+		if (limit <= 0 || side <= limit) return image;
+		int tw = Math.max(1, w * limit / side), th = Math.max(1, h * limit / side);
+		int[] pixels = new int[tw * th];
+		for (int y = 0; y < th; y++) {
+			for (int x = 0; x < tw; x++) pixels[y * tw + x] = image.getRGB(x * w / tw, y * h / th);
+		}
+		return new ArgbImage(tw, th, pixels);
+	}
+
 	/** Editor map pictures often carry an all-zero alpha channel that only the picture's colours are meant to override. */
 	private static ArgbImage opaqueIfBlank(final ArgbImage image) {
-		final int[] pixels = pixels(image);
+		final int[] pixels = image.getPixels();
 		for (final int colour : pixels) {
 			if ((colour >>> 24) != 0) {
 				return image;
@@ -80,7 +116,7 @@ public final class LauncherImages {
 		for (int i = 0; i < pixels.length; i++) {
 			pixels[i] |= 0xFF000000;
 		}
-		return new ArgbImage(image.getWidth(), image.getHeight(), pixels);
+		return image;
 	}
 
 	/** The pixels of an image row by row, as int ARGB. */
@@ -205,11 +241,28 @@ public final class LauncherImages {
 		return 0xFF000000 | (r << 16) | (g << 8) | b;
 	}
 
+	// Reject huge custom pictures before their decoders allocate full-size pixel buffers.
+	private static ByteBuffer previewBytes(InputStream in, boolean tga) throws IOException {
+		ByteBuffer file = ByteBuffer.wrap(bytes(in, 8 << 20)).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+		if (file.remaining() < (tga ? 18 : 20)) throw new IOException("Short preview");
+		int a = tga ? file.getShort(12) & 0xffff : file.getInt(12);
+		int b = tga ? file.getShort(14) & 0xffff : file.getInt(16);
+		if (a <= 0 || b <= 0 || a > 4096 || b > 4096 || (long) a * b > (2 << 20)) {
+			throw new IOException("Preview dimensions outside budget");
+		}
+		return file;
+	}
+
 	public static byte[] bytes(final InputStream in) throws IOException {
+		return bytes(in, Integer.MAX_VALUE);
+	}
+
+	private static byte[] bytes(final InputStream in, int limit) throws IOException {
 		final ByteArrayOutputStream out = new ByteArrayOutputStream();
 		final byte[] buffer = new byte[65536];
 		int read;
 		while ((read = in.read(buffer)) > 0) {
+			if (read > limit - out.size()) throw new IOException("Picture exceeds size limit");
 			out.write(buffer, 0, read);
 		}
 		return out.toByteArray();

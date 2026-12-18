@@ -125,12 +125,16 @@ final class KxHub extends LauncherViews {
 		gold.setStroke(Math.max(1, px(2)), ModernUiKit.BORDER_GOLD);
 		header.setBackground(gold);
 		place(root, header, 0, 0, w, unit);
-		int n = 0;
-		for (Section s : Section.values()) if (model.chosen(s)) n++;
+		int n = 0, switchable = 0;
+		for (Section s : Section.values()) {
+			if (s == Section.BUG) continue;
+			switchable++;
+			if (model.chosen(s)) n++;
+		}
 		String caption = open ? "◆  自定义内容  ›  开心小元  ▾" : "◆  开心小元  ▸";
 		TextView title = label(header, caption, font * 1.12f, ModernUiKit.TEXT_GOLD, gap * 2, 0, w * .48f - gap * 2, unit);
 		int sections = Section.values().length;
-		TextView summary = label(header, model.master() ? "已开启 " + n + " / " + sections + " 个板块" : "已暂停 · 保留设置", font * .82f,
+		TextView summary = label(header, model.master() ? "已开启 " + n + " / " + switchable + " 个板块" : "已暂停 · 保留设置", font * .82f,
 				ModernUiKit.TEXT_MUTED, w * .49f, 0, w * .49f - power, unit);
 		summary.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
 		onTap(title, false, v -> { open = !open; rebuild(true); });
@@ -150,8 +154,12 @@ final class KxHub extends LauncherViews {
 			tab.setBackground(ModernUiKit.cardDrawable(px(gap), Math.max(1, px(2))));
 			tab.setSelected(s == selected);
 			place(root, tab, 0, unit + gap + s.ordinal() * (tabH + gap), left, tabH);
-			label(tab, s.title, font, ModernUiKit.TEXT_PRIMARY, gap * 2, tabH * .09f, left - 4 * gap, tabH * .47f);
-			label(tab, count(s, null), font * .78f, ModernUiKit.TEXT_MUTED, gap * 2, tabH * .53f, left - 4 * gap, tabH * .36f);
+			if (s == Section.BUG) {
+				label(tab, s.title, font, ModernUiKit.TEXT_PRIMARY, gap * 2, 0, left - 4 * gap, tabH);
+			} else {
+				label(tab, s.title, font, ModernUiKit.TEXT_PRIMARY, gap * 2, tabH * .09f, left - 4 * gap, tabH * .47f);
+				label(tab, count(s, null), font * .78f, ModernUiKit.TEXT_MUTED, gap * 2, tabH * .53f, left - 4 * gap, tabH * .36f);
+			}
 			if (s == selected) {
 				View bar = new View(activity);
 				bar.setBackgroundColor(ModernUiKit.BORDER_GOLD_BRIGHT);
@@ -163,6 +171,15 @@ final class KxHub extends LauncherViews {
 		TextView sub = label(root, detail == null ? selected.title : "‹ 返回   " + detail.title, font, activity.art.gold(),
 				x, top, right - power, head);
 		if (detail != null) onTap(sub, false, v -> back());
+		if (selected == Section.BUG) {
+			for (Group group : Group.values()) {
+				if (group.section != selected) continue;
+				top += head;
+				divider(x, top, right);
+				label(root, group.title, font * .95f, activity.art.text(), x, top, right, head);
+			}
+			return;
+		}
 		toggle(root, "板块开关", model.chosen(selected), model.master(), w - power, top, power, head, v -> change(selected, null, v));
 		top += head;
 		if (detail == null) overview(x, top, right);
@@ -203,7 +220,7 @@ final class KxHub extends LauncherViews {
 	private void details(float x, float top, float width) {
 		List<Item> items = new ArrayList<>();
 		for (Item item : Item.values()) if (item.group == detail) items.add(item);
-		float row = (h - top - unit * .63f) / Math.max(3, (items.size() + 1) / 2);
+		float row = (h - top - unit * (detail == Group.RPG_LAYOUT ? .91f : .63f)) / Math.max(3, (items.size() + 1) / 2);
 		boolean on = model.enabled(selected);
 		for (int i = 0; i < items.size(); i++) {
 			Item item = items.get(i);
@@ -213,6 +230,15 @@ final class KxHub extends LauncherViews {
 					width / 2, row, v -> change(selected, item, v));
 		}
 		String hint = "关闭板块会保留勾选，重新开启即可恢复。";
+		if (detail == Group.RPG_LAYOUT) {
+			View launch = button("进入 RPG 布局编辑器", unit * .78f, font * .9f,
+					v -> activity.startActivity(new android.content.Intent(activity, RpgEditorActivity.class)));
+			boolean allowed = model.enabled(Item.RPG_EDITOR);
+			launch.setEnabled(allowed);
+			launch.setAlpha(allowed ? 1f : .45f);
+			place(root, launch, x, h - unit * .83f, width, unit * .78f);
+			return;
+		}
 		if (detail == Group.APPEARANCE) {
 			String[] names = LauncherLanguage.names();
 			int current = LauncherLanguage.index(LauncherLanguage.current());

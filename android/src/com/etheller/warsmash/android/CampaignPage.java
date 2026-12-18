@@ -13,7 +13,7 @@ import java.util.Locale;
 import java.util.function.LongConsumer;
 
 import android.animation.ValueAnimator;
-import android.graphics.Bitmap;
+
 import android.graphics.Color;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
@@ -65,23 +65,40 @@ final class CampaignPage extends LauncherViews {
 		super(activity);
 	}
 
+	private volatile Object pending;
+	private boolean showingLoader;
+	boolean reading() { return pending != null || showingLoader; }
+	void cancelRead() { pending = null; }
+
 	private boolean campaignsReady(final int kind) {
-		if (this.activity.campaigns != null) {
-			return true;
-		}
-		final int generation = loadingPage(kind == LauncherActivity.PAGE_CUSTOM_CAMPAIGNS
-				? LauncherActivity.RAIL_CUSTOM_CAMPAIGNS : LauncherActivity.RAIL_CAMPAIGN, kind);
-		this.activity.catalog.campaigns(found -> {
-			if (generation != this.activity.generation) {
-				return;
-			}
-			if (found == null) {
+		final boolean library = kind == LauncherActivity.PAGE_CUSTOM_CAMPAIGNS;
+		final boolean custom = kind == LauncherActivity.PAGE_MISSIONS
+				&& Integer.valueOf(CampaignCatalog.CUSTOM_CAMPAIGN).equals(storedCampaign());
+		final String selected = custom ? this.activity.preferences.getString(KEY_CUSTOM_CAMPAIGN, null) : null;
+		final GameCatalog.Campaigns current = activity.campaigns;
+		if (current != null && (!library && !custom || current.includes(selected))) return true;
+		if (pending != null && activity.shown == kind) return false;
+		showingLoader = true;
+		final int generation = loadingPage(library || custom ? LauncherActivity.RAIL_CUSTOM_CAMPAIGNS
+				: LauncherActivity.RAIL_CAMPAIGN, kind);
+		showingLoader = false;
+		final Object request = new Object();
+		pending = request;
+		final java.util.function.Consumer<GameCatalog.Campaigns> finish = found -> {
+			if (pending != request || generation != activity.generation) return;
+			pending = null;
+			if (found == null || (custom && found.customCampaign(selected) == null)) {
 				unreadable();
+				activity.dialogs.showQuestion(getString(R.string.game_unreadable), null,
+						new CharSequence[] { getString(R.string.data_folder_retry), "返回主菜单" },
+						new Runnable[] { () -> activity.showPage(kind), () -> activity.homePage.showHome() });
 				return;
 			}
-			this.activity.campaigns = found;
-			this.activity.showPage(kind);
-		});
+			activity.campaigns = found;
+			activity.showPage(kind);
+		};
+		if (library || custom) activity.catalog.campaignList(library, selected, () -> pending == request, finish);
+		else activity.catalog.story(finish);
 		return false;
 	}
 
@@ -168,25 +185,19 @@ final class CampaignPage extends LauncherViews {
 
 	/** A custom campaign with a picture of its own shows it in the arrow's place. */
 	private View campaignRow(final String header, final String name, final boolean chosen,
-			final View.OnClickListener listener, final MapIssue issue, final Bitmap picture) {
+			final View.OnClickListener listener, final MapIssue issue, final CampaignThumbnail picture) {
 		return campaignRow(header, name, chosen, listener, issue, picture, campaignListW());
 	}
 
 	private View campaignRow(final String header, final String name, final boolean chosen,
-			final View.OnClickListener listener, final MapIssue issue, final Bitmap picture, final float w) {
+			final View.OnClickListener listener, final MapIssue issue, final CampaignThumbnail picture, final float w) {
 		final float rowH = campaignRowH();
 		final FrameLayout row = new FrameLayout(this.activity);
 		// The design's row: the button takes 86 % of the row, the header and name follow at fixed fractions of it;
 		// 15 % of the text size stands for the space the page's text boxes keep above the letters.
 		final float arrow = rowH * 0.86f;
 		final boolean reforged = this.activity.art.reforged() && this.activity.art.has(SkinArt.CHEVRON_RIGHT);
-		if (picture != null) {
-			final ImageView mark = new ImageView(this.activity);
-			mark.setImageBitmap(picture);
-			mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
-			place(row, mark, 0, (rowH - arrow) / 2, arrow, arrow);
-		}
-		else if (reforged) {
+		if (reforged) {
 			// The Reforged campaign list's arrow: a small blue button with a gold chevron, its text in capitals.
 			final float button = arrow * 0.62f;
 			final View backdrop = new View(this.activity);
@@ -201,6 +212,10 @@ final class CampaignPage extends LauncherViews {
 		else {
 			place(row, image(SkinArt.CAMPAIGN_ARROW, ImageView.ScaleType.FIT_CENTER), 0, (rowH - arrow) / 2, arrow,
 					arrow);
+		}
+		if (picture != null) {
+			picture.fallback(row);
+			place(row, picture, 0, (rowH - arrow) / 2, arrow, arrow);
 		}
 		final float textX = arrow + (rowH * 0.14f);
 		final float headerSize = rowH * 0.27f;
@@ -358,7 +373,7 @@ final class CampaignPage extends LauncherViews {
 
 	View chooseRow(final CampaignCatalog.Entry entry, final CampaignCatalog.Entry chosen, final float width) {
 		return campaignRow(entry.getData().getHeader(), entry.getData().getName(), entry == chosen,
-				v -> choose(entry), MapIssue.NONE, GameCatalog.bitmap(this.activity.campaigns.customPictures.get(entry)), width);
+				v -> choose(entry), MapIssue.NONE, entry.getCustomPicture() == null ? null : new CampaignThumbnail(activity, entry, -1), width);
 	}
 
 	void choose(final CampaignCatalog.Entry entry) {
@@ -925,26 +940,20 @@ final class CampaignPage extends LauncherViews {
 	}
 
 	/** The picture of a mission of a custom campaign, its map's own preview; null for none. */
-	private Bitmap missionPicture(final CampaignCatalog.Entry entry, final int mission) {
-		return (mission >= 0) && entry.isCustom()
-				? GameCatalog.bitmap(this.activity.campaigns.missionPicture(entry, mission)) : null;
+	private CampaignThumbnail missionPicture(final CampaignCatalog.Entry entry, final int mission) {
+		return entry.isCustom() && mission >= 0 ? new CampaignThumbnail(activity, entry, mission) : null;
 	}
 
-	/** A Reforged chapter row: its icon (cinematic, won or not yet), the chapter's kind in gold and its name. */
 	private View chapterRow(final CampaignMission mission, final boolean chosen, final boolean underHeader,
-			final Bitmap picture, final String icon, final View.OnClickListener listener, final MapIssue issue) {
+			final CampaignThumbnail picture, final String icon, final View.OnClickListener listener, final MapIssue issue) {
 		final float rowH = chapterRowH();
 		final float w = campaignListW();
 		final FrameLayout row = new FrameLayout(this.activity);
 		final float a = rowH * 0.62f;
+		place(row, image(icon, ImageView.ScaleType.FIT_CENTER), rowH * 0.12f, (rowH - a) / 2, a, a);
 		if (picture != null) {
-			final ImageView mark = new ImageView(this.activity);
-			mark.setImageBitmap(picture);
-			mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
-			place(row, mark, rowH * 0.12f, (rowH - a) / 2, a, a);
-		}
-		else {
-			place(row, image(icon, ImageView.ScaleType.FIT_CENTER), rowH * 0.12f, (rowH - a) / 2, a, a);
+			picture.fallback(row);
+			place(row, picture, rowH * 0.12f, (rowH - a) / 2, a, a);
 		}
 		final float textX = (rowH * 0.24f) + a;
 		final float headerSize = rowH * 0.22f;

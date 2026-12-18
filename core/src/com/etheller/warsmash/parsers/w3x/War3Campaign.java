@@ -104,6 +104,12 @@ public final class War3Campaign implements Closeable {
 		return this.info;
 	}
 
+	public java.nio.channels.SeekableByteChannel previewChannel(final String path) throws IOException {
+		final String folder = GameLanguage.mapFolder(GameLanguage.inGame());
+		return this.archive.previewChannel(this.contents != this.archive && folder != null && this.archive.has(folder + path)
+				? folder + path : path);
+	}
+
 	/** The campaign's files, its maps among them. */
 	public DataSource getContents() {
 		return this.contents;

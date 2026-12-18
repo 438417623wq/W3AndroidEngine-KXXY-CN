@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -14,6 +15,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.function.Supplier;
 import java.util.zip.CRC32;
 
 import com.etheller.warsmash.datasources.DataSource;
@@ -117,8 +120,14 @@ public final class MapListCache {
 	 */
 	public static Listing refresh(final File file, final String header, final String dataKey, final DataTable ini,
 			final DataSource data) {
+		return refresh(file, header, dataKey, ini, data, () -> true);
+	}
+
+	static Listing refresh(File file, String header, String dataKey, DataTable ini, DataSource data, Supplier<Boolean> active) {
+		checkActive(active);
 		final String identity = identity(dataKey, ini);
-		final Listing listing = scan(data, previous(file, identity), archiveStamp(ini));
+		final Listing listing = scan(data, previous(file, identity), archiveStamp(ini), active);
+		checkActive(active);
 		write(file, header, identity, listing);
 		return listing;
 	}
@@ -129,10 +138,14 @@ public final class MapListCache {
 	}
 
 	static String header(final String dataKey, final DataTable ini) {
+		return header(dataKey, ini, () -> true);
+	}
+
+	static String header(String dataKey, DataTable ini, Supplier<Boolean> active) {
 		// The titles are read in the game's language, so a list kept for another language is made again.
 		final String language = GameLanguage.mapFolder(GameLanguage.effective(ini)) == null ? ""
 				: "|" + GameLanguage.effective(ini);
-		return FORMAT + "|" + dataKey + "|" + fingerprint(ini) + language;
+		return FORMAT + "|" + dataKey + "|" + fingerprint(ini, active) + language;
 	}
 
 	/**
@@ -141,9 +154,18 @@ public final class MapListCache {
 	 * changes them without touching any map, and an added, removed or renamed map shows in the file names.
 	 */
 	static String fingerprint(final DataTable ini) {
+		return fingerprint(ini, () -> true);
+	}
+
+	private static void checkActive(Supplier<Boolean> active) {
+		if (!active.get()) throw new CancellationException();
+	}
+
+	private static String fingerprint(DataTable ini, Supplier<Boolean> active) {
 		final Element sources = ini.get("DataSources");
 		final StringBuilder facts = new StringBuilder();
 		for (int i = 0; (sources != null) && (i < sources.size()); i++) {
+			checkActive(active);
 			final String id = String.format(Locale.ROOT, "%02d", i);
 			final String path = sources.getField("Path" + id);
 			if ((path == null) || path.isEmpty()) {
@@ -153,10 +175,10 @@ public final class MapListCache {
 			final String type = sources.getField("Type" + id);
 			facts.append('#').append(i).append('\n');
 			if ("Folder".equals(type)) {
-				addMapFacts(facts, root, "", 0, false);
+				addMapFacts(facts, root, "", 0, false, active);
 			}
 			else if (CustomContent.SOURCE_TYPE.equals(type)) {
-				addMapFacts(facts, new File(root, "Maps"), "/Maps", 1, true);
+				addMapFacts(facts, new File(root, "Maps"), "/Maps", 1, true, active);
 			}
 			else {
 				addArchiveFacts(facts, root);
@@ -209,28 +231,40 @@ public final class MapListCache {
 	 * nothing else is looked into, since the data folders hold tens of thousands of files.
 	 */
 	private static void addMapFacts(final StringBuilder facts, final File folder, final String name, final int depth,
-			final boolean inMaps) {
+			final boolean inMaps, Supplier<Boolean> active) {
+		checkActive(active);
 		final File[] children = folder.listFiles();
 		if (children == null) {
 			return;
 		}
 		Arrays.sort(children);
 		for (final File child : children) {
-			final String childName = name + "/" + child.getName();
-			if (child.isDirectory()) {
-				if (MapListContainer.isListedMap(child.getName())) {
-					addFileFacts(facts, child, childName);
+			checkActive(active);
+			final String leaf = child.getName();
+			final String childName = name + "/" + leaf;
+			final String lower = leaf.toLowerCase(Locale.ROOT);
+			// Fetch type, length and timestamp together instead of three storage calls per map.
+			if (lower.endsWith(".w3x") || lower.endsWith(".w3m")) {
+				try {
+					BasicFileAttributes attrs = Files.readAttributes(child.toPath(), BasicFileAttributes.class);
+					if (!attrs.isDirectory()) {
+						facts.append(childName).append('\t').append(attrs.size()).append('\t')
+								.append(attrs.lastModifiedTime().toMillis()).append('\n');
+						continue;
+					}
 				}
-				final boolean maps = child.getName().equalsIgnoreCase("Maps");
-				if ((depth < MAP_FOLDER_DEPTH) && (inMaps || maps || (depth == 0))) {
-					addMapFacts(facts, child, childName, depth + 1, inMaps || maps);
+				catch (IOException | UnsupportedOperationException ignored) {
+					if (!child.isDirectory()) {
+						addFileFacts(facts, child, childName);
+						continue;
+					}
 				}
 			}
-			else {
-				final String lower = child.getName().toLowerCase(Locale.ROOT);
-				if (lower.endsWith(".w3x") || lower.endsWith(".w3m")) {
-					addFileFacts(facts, child, childName);
-				}
+			else if (!child.isDirectory()) continue;
+			if (MapListContainer.isListedMap(leaf)) addFileFacts(facts, child, childName);
+			final boolean maps = leaf.equalsIgnoreCase("Maps");
+			if (depth < MAP_FOLDER_DEPTH && (inMaps || maps || depth == 0)) {
+				addMapFacts(facts, child, childName, depth + 1, inMaps || maps, active);
 			}
 		}
 	}
@@ -341,6 +375,11 @@ public final class MapListCache {
 	 * opened. A map is opened only to read its information, from its file and not from a copy in memory, and closed.
 	 */
 	static Listing scan(final DataSource data, final Listing kept, final String archiveStamp) {
+		return scan(data, kept, archiveStamp, () -> true);
+	}
+
+	private static Listing scan(DataSource data, Listing kept, String archiveStamp, Supplier<Boolean> active) {
+		checkActive(active);
 		final List<GameCatalog.MapEntry> entries = new ArrayList<>();
 		final List<Skipped> skipped = new ArrayList<>();
 		final Map<String, String> stamps = new HashMap<>();
@@ -357,6 +396,7 @@ public final class MapListCache {
 		final Set<String> seen = new HashSet<>();
 		final Set<String> campaignMaps = DataContentCheck.campaignMapFiles(data);
 		for (final String path : MapListContainer.listedMaps(data)) {
+			checkActive(active);
 			if (campaignMaps.contains(path.replace('/', '\\').toLowerCase(Locale.ROOT))) {
 				continue;
 			}

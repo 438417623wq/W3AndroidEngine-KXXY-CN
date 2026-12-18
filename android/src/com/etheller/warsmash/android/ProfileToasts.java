@@ -52,11 +52,12 @@ final class ProfileToasts extends ProfileViews {
 				|| (this.activity.shown == LauncherActivity.PAGE_PREP)) {
 			return;
 		}
+		if (this.activity.campaignPage.reading()) return;
 		if (this.activity.campaigns == null) {
 			// The campaigns tell which missions a campaign has, which the tier and the chapters' achievements need.
 			if (!this.loadingCampaigns) {
 				this.loadingCampaigns = true;
-				this.activity.catalog.campaigns(found -> {
+				this.activity.catalog.story(found -> {
 					this.loadingCampaigns = false;
 					if (found == null) {
 						return;

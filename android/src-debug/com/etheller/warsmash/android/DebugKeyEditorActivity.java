@@ -31,8 +31,22 @@ public final class DebugKeyEditorActivity extends Activity {
 	@Override
 	protected void onCreate(final Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
+		if (getIntent().getBooleanExtra("standalone", false)) {
+			startActivity(new android.content.Intent(this, RpgEditorActivity.class));
+			finish();
+			return;
+		}
 		final FrameLayout root = new FrameLayout(this);
 		this.root = root;
+		if (getIntent().getBooleanExtra("rpg", false)) {
+			root.setBackgroundColor(0xFF264135);
+			root.addView(new RpgLayoutEditorView(this, this.state.rpgLayout(), new RpgLayoutEditorView.Callback() {
+				@Override public void onLayoutChanged(com.etheller.warsmash.input.touch.RpgHudLayout layout) { }
+				@Override public void onEditorClosed(com.etheller.warsmash.input.touch.RpgHudLayout layout) { finish(); }
+			}));
+			setContentView(root);
+			return;
+		}
 
 		final RtsGridBackdrop grid = new RtsGridBackdrop(this);
 		root.addView(grid, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,

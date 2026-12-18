@@ -30,7 +30,7 @@ class RpgHudLayoutTest {
 		assertNotNull(roundTrip);
 		assertEquals(4, RpgHudLayout.SKILL_SLOT_COUNT);
 		for (final RpgHudLayout layout : new RpgHudLayout[] { migrated, roundTrip }) {
-			assertEquals(30, layout.modules().size());
+			assertEquals(32 + RpgControls.parents().size(), layout.modules().size());
 			assertConfig(layout, RpgHudLayout.MOD_COMBAT, LEGACY_COMBAT);
 			for (int slot = 0; slot < SKILLS.length; slot++) {
 				assertEquals(SKILLS[slot], RpgHudLayout.skillModuleId(slot));
@@ -109,8 +109,8 @@ class RpgHudLayoutTest {
 		final float[] actual = new float[3];
 		for (final float[] size : sizes) {
 			for (final float scale : new float[] { RpgHudLayout.MIN_SCALE, RpgHudLayout.MAX_SCALE }) {
-				for (final float dx : new float[] { -0.85f, 0.85f }) {
-					for (final float dy : new float[] { -0.85f, 0.85f }) {
+				for (final float dx : new float[] { -1f, 1f }) {
+					for (final float dy : new float[] { -1f, 1f }) {
 						for (int slot = 0; slot < SKILLS.length; slot++) {
 							final RpgHudLayout layout = RpgHudLayout.defaultLayout().withModule(SKILLS[slot],
 									new RpgHudLayout.ModuleConfig(dx, dy, scale, 1f, true));

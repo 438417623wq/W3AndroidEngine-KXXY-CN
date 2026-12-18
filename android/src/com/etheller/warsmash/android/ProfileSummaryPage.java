@@ -107,7 +107,7 @@ final class ProfileSummaryPage extends ProfileViews {
 			read.run();
 			return;
 		}
-		this.activity.catalog.campaigns(found -> {
+		this.activity.catalog.story(found -> {
 			if ((generation != this.activity.generation) || (this.activity.shown != LauncherActivity.PAGE_PROFILE)) {
 				return;
 			}

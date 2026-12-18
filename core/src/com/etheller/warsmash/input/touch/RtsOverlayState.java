@@ -109,6 +109,12 @@ public final class RtsOverlayState {
 	private volatile float[] rpgZoomPresets = DEFAULT_RPG_ZOOM_PRESETS.clone();
 	private volatile String rpgCustomCommands = DEFAULT_RPG_CUSTOM_COMMANDS;
 	private volatile RpgHudLayout rpgLayout = RpgHudLayout.defaultLayout();
+	private volatile int rpgPassiveCount;
+	private volatile int rpgLearningCount;
+	public int rpgLearningCount() { return this.rpgLearningCount; }
+	public void setRpgLearningCount(int count) { this.rpgLearningCount = count; }
+	public int rpgPassiveCount() { return this.rpgPassiveCount; }
+	public void setRpgPassiveCount(int count) { this.rpgPassiveCount = count; }
 	private volatile RpgHudLayout customRpgLayout = RpgHudLayout.lolDefaultLayout();
 	private volatile int[] customSkillKeys = { com.badlogic.gdx.Input.Keys.Q, com.badlogic.gdx.Input.Keys.W,
 			com.badlogic.gdx.Input.Keys.E, com.badlogic.gdx.Input.Keys.R, com.badlogic.gdx.Input.Keys.G,

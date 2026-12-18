@@ -84,6 +84,14 @@ public final class CampaignCatalog {
 			return this.customFile != null;
 		}
 
+		public Entry withCustomProgress(final CCampaignProgress.Snapshot snapshot) {
+			final Entry copy = customEntry(data, section, customFile, visibleFromStart, snapshot, customPicture);
+			copy.variableDifficulty = variableDifficulty;
+			copy.ownBackground = ownBackground;
+			copy.chapterLooks = chapterLooks;
+			return copy;
+		}
+
 		/** The custom campaign's file; null for a campaign of the game's list. */
 		public File getCustomFile() {
 			return this.customFile;

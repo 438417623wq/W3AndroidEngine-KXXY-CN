@@ -92,7 +92,7 @@ final class MapViewerTypePrewarm {
 	 * Start of a frame: the models of the units the simulation just made are asked for, so that their files are read
 	 * while the frame goes on and the models are built at its end, before the next frame plays the units' events.
 	 */
-	void loadUrgent(final War3MapViewer viewer) {
+	boolean loadUrgent(final War3MapViewer viewer) {
 		final long urgentEnd = System.nanoTime() + URGENT_SLICE_NANOS;
 		War3ID made;
 		while ((made = this.feed.pollUrgent()) != null) {
@@ -102,9 +102,10 @@ final class MapViewerTypePrewarm {
 				this.urgentFrames = URGENT_FRAMES;
 			}
 			if (System.nanoTime() >= urgentEnd) {
-				break;
+				return false;
 			}
 		}
+		return true;
 	}
 
 	/**

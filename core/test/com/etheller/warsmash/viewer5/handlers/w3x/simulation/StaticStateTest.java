@@ -259,6 +259,9 @@ class StaticStateTest {
 			"core.compat.CompatProfiles#ENTRIES", "core.compat.DzApiFamily#NAMES", "core.compat.XFamily#NAMES",
 			// Custom key mappings, default layout coordinates, themes and palettes are process-wide constants.
 			"core.input.touch.LolCommandGrid#KEYS", "core.input.touch.LolCommandGrid#LETTERS",
+			// Fixed editor IDs and labels, initialized once. No player layouts or game objects.
+			"core.input.touch.RpgControls#LABELS", "core.input.touch.RpgControls#PARENTS",
+			"core.input.touch.RpgControls#BAG", "core.input.touch.RpgControls#ORB", "core.input.touch.RpgControls#PASSIVE",
 			"core.input.touch.RpgHealthBarPalette#DEFAULTS", "core.input.touch.RpgHudLayout#SKILL_MODULES",
 			"core.input.touch.RpgHudLayout#LOL_UTILITY_MODULES", "core.input.touch.RpgHudLayout#SKILL_ANGLES",
 			"core.input.touch.RpgHudLayout#EXTRA_SKILL_ANGLES", "core.input.touch.RtsKeyCatalog#ENTRIES",
@@ -278,6 +281,8 @@ class StaticStateTest {
 			"core.util.IconImageLoader#rasterDecoder",
 			// Immutable published copy of player preferences, refreshed before each Android launch. No map references.
 			"core.launcher.KxRuntime#active",
+			// LRU of at most 256 campaign descriptions with empty progress, no maps, archives or images.
+			"core.launcher.CampaignIndex#INDEX",
 			// The map site list asks no faster than a set gap and reads the site's robots.txt once per run.
 			"core.launcher.EpicWar#lastRequest", "core.launcher.EpicWar#robotsChecked",
 			// Process-wide caches bounded by their key space or their size: the build info, the CASC mounts and parsed

@@ -109,8 +109,8 @@ final class MapViewerUpdate {
 		int played = 0;
 		while ((played < count) && !viewer.gameEnded && !viewer.worldHidden && !viewer.isGamePausedOnSimulation()
 				&& (viewer.gameTurnManager.getLatestCompletedTurn() >= viewer.simulation.getGameTurnTick())) {
-			viewer.simulation.update();
-			viewer.gameTurnManager.turnCompleted(viewer.simulation.getGameTurnTick());
+			viewer.runSimulationUpdate();
+			viewer.runTurnCompleted();
 			MapViewerSaves.runPendingSaveRequests(viewer);
 			played++;
 		}

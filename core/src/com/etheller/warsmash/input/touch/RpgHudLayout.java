@@ -76,11 +76,11 @@ public final class RpgHudLayout {
 
 	public static final String CMD_ESCAPE = "__ESC__";
 	public static final String KEY_PREFIX = "__KEY__:";
-	public static final float MIN_SCALE = 0.65f;
-	public static final float MAX_SCALE = 1.45f;
+	public static final float MIN_SCALE = 0.50f;
+	public static final float MAX_SCALE = 2.00f;
 	public static final float MIN_DIMENSION_SCALE = 0.50f;
 	public static final float MAX_DIMENSION_SCALE = 2.00f;
-	public static final float MIN_ALPHA = 0.25f;
+	public static final float MIN_ALPHA = 0f;
 	public static final float MAX_ALPHA = 1.00f;
 
 	public static final class ModuleConfig {
@@ -91,6 +91,9 @@ public final class RpgHudLayout {
 		public final float heightScale;
 		public final float alpha;
 		public final boolean visible;
+		public final boolean locked;
+		public final float hitScale;
+		public final int layer;
 
 		public ModuleConfig(final float dx, final float dy, final float scale, final float alpha,
 				final boolean visible) {
@@ -99,13 +102,29 @@ public final class RpgHudLayout {
 
 		public ModuleConfig(final float dx, final float dy, final float scale, final float alpha,
 				final boolean visible, final float widthScale, final float heightScale) {
-			this.dx = clamp(dx, -0.85f, 0.85f);
-			this.dy = clamp(dy, -0.85f, 0.85f);
+			this(dx, dy, scale, alpha, visible, widthScale, heightScale, false, 1f, 0);
+		}
+
+		private ModuleConfig(float dx, float dy, float scale, float alpha, boolean visible, float widthScale,
+				float heightScale, boolean locked, float hitScale, int layer) {
+			this.locked = locked;
+			this.hitScale = clamp(hitScale, 0.5f, 2f);
+			this.layer = Math.max(-1, Math.min(1, layer));
+			this.dx = clamp(dx, -1f, 1f);
+			this.dy = clamp(dy, -1f, 1f);
 			this.scale = clamp(scale, MIN_SCALE, MAX_SCALE);
 			this.alpha = clamp(alpha, MIN_ALPHA, MAX_ALPHA);
 			this.visible = visible;
 			this.widthScale = clamp(widthScale, MIN_DIMENSION_SCALE, MAX_DIMENSION_SCALE);
 			this.heightScale = clamp(heightScale, MIN_DIMENSION_SCALE, MAX_DIMENSION_SCALE);
+		}
+
+		public ModuleConfig options(boolean locked, float hitScale, int layer) {
+			return new ModuleConfig(dx, dy, scale, alpha, visible, widthScale, heightScale, locked, hitScale, layer);
+		}
+
+		public ModuleConfig moved(float x, float y) {
+			return new ModuleConfig(x, y, scale, alpha, visible, widthScale, heightScale, locked, hitScale, layer);
 		}
 
 		public static ModuleConfig defaults() {
@@ -156,6 +175,12 @@ public final class RpgHudLayout {
 				// Existing layouts kept the skills inside combat. Split them without moving the player's buttons.
 				cfg = modules.get(MOD_COMBAT);
 			}
+			if (cfg == null && modules != null) {
+				final String group = RpgControls.parents().get(id);
+				final ModuleConfig parent = group == null ? null : modules.get(group);
+				// Old container positions are already baked into the shared anchors.
+				if (parent != null) cfg = new ModuleConfig(0, 0, 1, parent.alpha, parent.visible);
+			}
 			copy.put(id, (cfg == null) ? ModuleConfig.defaults() : cfg);
 		}
 		this.modules = Collections.unmodifiableMap(copy);
@@ -164,7 +189,7 @@ public final class RpgHudLayout {
 	}
 
 	public static List<String> allModuleIds() {
-		final List<String> ids = new ArrayList<>(17);
+		final List<String> ids = new ArrayList<>(30 + RpgControls.parents().size());
 		ids.add(MOD_MINIMAP);
 		ids.add(MOD_UNITS);
 		ids.add(MOD_TOP_ACTIONS);
@@ -183,12 +208,15 @@ public final class RpgHudLayout {
 		ids.add(MOD_RECALL);
 		ids.add(MOD_COMBAT);
 		ids.add(MOD_LEARN_BUTTON);
+		ids.add("learnAnchor");
+		ids.add("pageAnchor");
 		ids.add(MOD_LEARN_BAR);
 		ids.add(MOD_LEARN_BADGE);
 		ids.add(MOD_PASSIVE_BAR);
 		ids.add(MOD_ITEM_SKILLS);
 		Collections.addAll(ids, SKILL_MODULES);
 		Collections.addAll(ids, LOL_UTILITY_MODULES);
+		ids.addAll(RpgControls.parents().keySet());
 		return ids;
 	}
 
@@ -222,10 +250,11 @@ public final class RpgHudLayout {
 	public void learningGeometry(final String id, final int skillCount, final float width, final float height,
 			final float[] out) {
 		final float s = Math.min(width, height);
-		final ModuleConfig button = module(MOD_LEARN_BUTTON);
+		final ModuleConfig button = module(MOD_LEARN_BUTTON.equals(id) ? MOD_LEARN_BUTTON : "learnAnchor");
 		final float buttonSize = s * 0.09f * button.scale;
-		final float bx = clamp(width - s * 0.22f + button.dx * width, 0, width - buttonSize);
-		final float by = clamp(s * 0.47f + button.dy * height, 0, height - buttonSize);
+		final boolean legacy = !module("pageAnchor").visible;
+		final float bx = clamp(width - s * (legacy ? .22f : .277f) + button.dx * width, 0, width - buttonSize);
+		final float by = clamp(s * (legacy ? .47f : .54f) + button.dy * height, 0, height - buttonSize);
 		final ModuleConfig cfg = module(id);
 		float x = bx, y = by, w = buttonSize, h = buttonSize;
 		if (MOD_LEARN_BAR.equals(id)) {
@@ -245,8 +274,8 @@ public final class RpgHudLayout {
 		}
 		else if (MOD_LEARN_BADGE.equals(id)) {
 			w = h = s * 0.035f * cfg.scale;
-			x = bx + buttonSize - w * 0.65f;
-			y = by + buttonSize - h * 0.65f;
+			x = bx + buttonSize - w * 0.65f + cfg.dx * width;
+			y = by + buttonSize - h * 0.65f + cfg.dy * height;
 		}
 		out[0] = clamp(x, 0, Math.max(0, width - w));
 		out[1] = clamp(y, 0, Math.max(0, height - h));
@@ -296,7 +325,7 @@ public final class RpgHudLayout {
 		final int count = Math.max(1, skillCount);
 		final float s = Math.min(width, height);
 		final float[] btn = new float[4];
-		learningGeometry(MOD_LEARN_BUTTON, width, height, btn);
+		learningGeometry("learnAnchor", width, height, btn);
 		final ModuleConfig barCfg = module(MOD_LEARN_BAR);
 		final float gapRatio = 0.11f;
 		final float leftMargin = s * 0.03f;
@@ -407,7 +436,7 @@ public final class RpgHudLayout {
 		final float w = (3f * (orbR * 2f)) + (2f * gap);
 		final float h = (2f * (orbR * 2f)) + gap;
 		final float baseX = width - w - (s * 0.21f);
-		final float baseY = (s * 0.45f) - (h * 0.5f);
+		final float baseY = (s * (module("pageAnchor").visible ? .75f : .45f)) - (h * 0.5f);
 		out[2] = Math.min(width, w);
 		out[3] = Math.min(height, h);
 		out[0] = clamp(baseX + (cfg.dx * width), 0f, Math.max(0f, width - out[2]));
@@ -464,8 +493,14 @@ public final class RpgHudLayout {
 		final float step = cell * (1f + gapRatio);
 		out[0] = bar[0] + padX + (index * step);
 		out[1] = bar[1] + padY;
-		out[2] = cell;
-		out[3] = cell;
+		out[2] = out[3] = cell;
+		if (index >= 0 && index < RpgControls.PASSIVE_SLOTS) {
+			final ModuleConfig item = module(RpgControls.PASSIVE[index]);
+			final float side = cell * item.scale;
+			out[0] = clamp(out[0] + (cell - side) / 2 + width * item.dx, 0f, width - side);
+			out[1] = clamp(out[1] + (cell - side) / 2 + height * item.dy, 0f, height - side);
+			out[2] = out[3] = side;
+		}
 	}
 
 	/** Bottom-left X/Y, width/height, shared by the game and layout editor. */
@@ -698,6 +733,7 @@ public final class RpgHudLayout {
 	}
 
 	public static String moduleDisplayName(final String id) {
+		if (RpgControls.label(id) != null) return RpgControls.label(id);
 		if (MOD_LOOT_DRAWER.equals(id)) return "附近掉落面板";
 		for (int i = 0; i < LOL_UTILITY_MODULES.length; i++) {
 			if (LOL_UTILITY_MODULES[i].equals(id)) return "技能 " + "GCFD".charAt(i);
@@ -830,6 +866,13 @@ public final class RpgHudLayout {
 	public RpgHudLayout withModule(final String id, final ModuleConfig cfg) {
 		final Map<String, ModuleConfig> next = new LinkedHashMap<>(this.modules);
 		next.put(id, cfg == null ? ModuleConfig.defaults() : cfg);
+		// Re-enable a legacy hidden group only when restoring an individual key.
+		// Its siblings keep their own migrated hidden flags.
+		final String group = RpgControls.parents().get(id);
+		if (group != null && next.get(id).visible && !next.get(group).visible) {
+			final ModuleConfig g = next.get(group);
+			next.put(group, new ModuleConfig(g.dx, g.dy, g.scale, g.alpha, true, g.widthScale, g.heightScale));
+		}
 		return new RpgHudLayout(next, this.commands, this.learning);
 	}
 
@@ -839,7 +882,7 @@ public final class RpgHudLayout {
 
 	public String toJson() {
 		final StringBuilder sb = new StringBuilder(512);
-		sb.append("{\"v\":2,\"modules\":{");
+		sb.append("{\"v\":3,\"modules\":{");
 		boolean first = true;
 		for (final Map.Entry<String, ModuleConfig> entry : this.modules.entrySet()) {
 			if (!first) {
@@ -854,6 +897,9 @@ public final class RpgHudLayout {
 					.append(",\"w\":").append(m.widthScale)
 					.append(",\"h\":").append(m.heightScale)
 					.append(",\"a\":").append(m.alpha)
+					.append(",\"locked\":").append(m.locked)
+					.append(",\"hit\":").append(m.hitScale)
+					.append(",\"layer\":").append(m.layer)
 					.append(",\"v\":").append(m.visible).append('}');
 		}
 		sb.append("},\"commands\":[");
@@ -898,7 +944,8 @@ public final class RpgHudLayout {
 							child.getFloat("a", 1f),
 							child.getBoolean("v", true),
 							child.getFloat("w", 1f),
-							child.getFloat("h", 1f)));
+							child.getFloat("h", 1f), child.getBoolean("locked", false),
+							child.getFloat("hit", 1f), child.getInt("layer", 0)));
 				}
 			}
 			final List<CommandButton> cmds = new ArrayList<>();
@@ -917,6 +964,11 @@ public final class RpgHudLayout {
 				}
 			}
 			final JsonValue learning = root.get("learning");
+			if (root.getInt("v", 1) < 3) {
+				// Keep the previous page and item positions for existing players.
+				if (mods.containsKey(MOD_LEARN_BUTTON)) mods.put("learnAnchor", mods.get(MOD_LEARN_BUTTON));
+				mods.put("pageAnchor", new ModuleConfig(0, 0, 1, 1, false));
+			}
 			if (root.getInt("v", 1) < 2) cmds.removeIf(RpgHudLayout::untouchedLegacyCommand);
 			return new RpgHudLayout(mods, cmds, learning == null ? new LearningConfig(4, 0, 0.12f, true)
 					: new LearningConfig(learning.getInt("pageSize", 4), learning.getInt("direction", 0),

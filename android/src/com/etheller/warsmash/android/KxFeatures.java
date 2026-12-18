@@ -19,13 +19,15 @@ public final class KxFeatures {
 		LIBRARY("地图与战役"),
 		CONTENT("兼容与模组"),
 		HALL("联机大厅"),
-		LAUNCHER("启动器与测试");
+		LAUNCHER("启动器与测试"),
+		BUG("Bug");
 		final String title;
 		Section(String title) { this.title = title; }
 	}
 	enum Group {
 		SCHEME(Section.INPUT, "悬浮球与操作方案"),
 		KEYS(Section.INPUT, "按键与布局"),
+		RPG_LAYOUT(Section.INPUT, "RPG 布局与编辑"),
 		CAMERA(Section.INPUT, "镜头与轮盘"),
 		BATTLE(Section.INPUT, "战斗与交互"),
 		HUD(Section.INPUT, "显示与反馈"),
@@ -40,7 +42,12 @@ public final class KxFeatures {
 		APPEARANCE(Section.LAUNCHER, "启动器外观与语言"),
 		RESUME(Section.LAUNCHER, "后台恢复"),
 		IMPORT(Section.LAUNCHER, "游戏数据导入"),
-		MAP_TEST(Section.LAUNCHER, "地图测试");
+		MAP_TEST(Section.LAUNCHER, "地图测试"),
+		UNIT_MODEL_REPLACEMENT(Section.BUG, "单位变身和建筑升级后模型消失"),
+		OPENING_FRAME(Section.BUG, "开局短暂只显示建筑地基和黑影"),
+		LOADING_PREVIEW(Section.BUG, "加载界面地图预览空白"),
+		CAMPAIGN_RETURN(Section.BUG, "大量自定义战役返回主菜单卡顿闪退"),
+		CUSTOM_MAP_LOADING(Section.BUG, "大量自定义游戏地图加载卡顿及闪退");
 		final Section section;
 		final String title;
 		Group(Section section, String title) { this.section = section; this.title = title; }
@@ -55,6 +62,14 @@ public final class KxFeatures {
 		KEYS(Group.KEYS, "虚拟按键层"),
 		GROUP_KEYS(Group.KEYS, "编队快捷键"),
 		EDITOR(Group.KEYS, "按键编辑器"),
+		RPG_EDITOR(Group.RPG_LAYOUT, "RPG 新版布局编辑器"),
+		RPG_SINGLE(Group.RPG_LAYOUT, "单个按键独立编辑"),
+		RPG_SIZE(Group.RPG_LAYOUT, "独立缩放与透明度"),
+		RPG_LOCK(Group.RPG_LAYOUT, "按键锁定与隐藏"),
+		RPG_LAYERS(Group.RPG_LAYOUT, "图层管理"),
+		RPG_HISTORY(Group.RPG_LAYOUT, "撤销与重做"),
+		RPG_PREVIEW(Group.RPG_LAYOUT, "实战布局预览"),
+		RPG_ICONS(Group.RPG_LAYOUT, "新版三个攻击图标"),
 		LOL_EDITOR(Group.KEYS, "LOL八键布局编辑"),
 		TRANSFER(Group.KEYS, "方案导入导出"),
 		PEN(Group.KEYS, "手写笔右键"),
@@ -164,6 +179,10 @@ public final class KxFeatures {
 		case TUCK: case HAPTIC: return chosen(Item.BALL);
 		case GROUP_KEYS: return chosen(Item.KEYS) && chosen(Item.RTS);
 		case LOL_EDITOR: return chosen(Item.LOL);
+		case RPG_ICONS: return chosen(Item.RPG);
+		case RPG_EDITOR: return chosen(Item.RPG) && chosen(Item.EDITOR);
+		case RPG_SINGLE: case RPG_SIZE: case RPG_LOCK: case RPG_LAYERS: case RPG_HISTORY: case RPG_PREVIEW:
+			return enabled(Item.RPG_EDITOR);
 		case STATS: case CAST: return chosen(Item.RPG);
 		case FOLLOW: case STICK: case DEADZONE: case RANGE: case INVERT: case BUZZ:
 			return chosen(Item.RPG) || chosen(Item.LOL);

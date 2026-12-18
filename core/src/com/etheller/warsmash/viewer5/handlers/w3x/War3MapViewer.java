@@ -236,6 +236,8 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 	private static final long URGENT_MODEL_FINISH_SLICE_NANOS = 6_000_000L;
 	/** Up to the first fog update, 0.4 s into the game, the last of the game's slow first steps. */
 	private static final int OPENING_STEPS = 8;
+	private static final long OPENING_ASSET_WAIT_NANOS = 2_000_000_000L;
+	private long openingAssetWaitStart;
 	private static final int FIRST_FRAME_SHADOWS = 0;
 	private static final int FIRST_FRAME_STEPS = 1;
 	private static final int FIRST_FRAME_SOUNDS = 2;
@@ -2196,14 +2198,13 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 					this.dynamicShadowManager.receiveUnsupported();
 				}
 			}
-			// Without the thread's own steps (SERIAL) the frames are made as the steps are, so they are left to the frames.
-			this.firstFrameStage = (!this.anyReady || NO_RENDER || ((this.simThread != null) && !this.simThread.isThreaded())
-					|| (this.fastForwardTarget >= 0) || isReplayPlayback() || (this.simulation.getGameTurnTick() != 0))
+			this.firstFrameStage = (!this.anyReady || !playsOpeningSteps() || (this.simulation.getGameTurnTick() != 0)
+					|| ((this.simThread != null) && !isSimulationThreaded() && isNetworkGame()))
 							? FIRST_FRAME_DONE : FIRST_FRAME_STEPS;
 			break;
 		case FIRST_FRAME_STEPS: {
 			final long start = System.nanoTime();
-			if ((isSimulationThreaded() ? this.simThread.playOpeningSteps(1)
+			if (((this.simThread != null) ? this.simThread.playOpeningSteps(1)
 					: MapViewerUpdate.playOpeningSteps(this, 1)) == 0) {
 				afterOpeningSteps(this.openingStepsDone == 0 ? FIRST_FRAME_DONE : FIRST_FRAME_SOUNDS);
 			}
@@ -2267,6 +2268,16 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 			break;
 		default: {
 			final long start = System.nanoTime();
+			if ((this.simThread != null) && !isSimulationThreaded()) {
+				if (!finishOpeningAssets(start)) {
+					this.openingStepsNanos += System.nanoTime() - start;
+					break;
+				}
+				this.simThread.advancePresentation(0, this.timeScale, isGamePaused());
+				if (this.mapFog != null) {
+					this.mapFog.update();
+				}
+			}
 			// The loading time must not be played as game time on top of them.
 			this.openingStepsPlayed = true;
 			if ((this.soundsToPreload != null) && (getPresentedTick() > 0)) {
@@ -2287,6 +2298,24 @@ public class War3MapViewer extends AbstractMdxModelViewer implements MdxAssetLoa
 		}
 		}
 		return this.firstFrameStage == FIRST_FRAME_DONE;
+	}
+
+	/** Drain the artwork requested by starting units in slices. A slow or missing asset must not block entry. */
+	private boolean finishOpeningAssets(final long now) {
+		if (this.openingAssetWaitStart == 0) {
+			this.openingAssetWaitStart = now;
+		}
+		if (this.gameEnded || (now - this.openingAssetWaitStart >= OPENING_ASSET_WAIT_NANOS)) {
+			return true;
+		}
+		final boolean requestsDrained = (this.renderUnitTypeData == null) || this.typePrewarm.loadUrgent(this);
+		if (hasPendingModels()) {
+			finishReadyModels(URGENT_MODEL_FINISH_SLICE_NANOS);
+		}
+		final long deadline = System.nanoTime() + MODEL_FINISH_SLICE_NANOS;
+		while (hasDeferredTextures() && (System.nanoTime() < deadline) && finishReadyDeferredTexture()) {
+		}
+		return requestsDrained && !hasPendingModels() && !hasDeferredTextures();
 	}
 
 	/** The part of {@link #prepareFirstFrameNext} done, for the loading bar: the steps take most of it. */

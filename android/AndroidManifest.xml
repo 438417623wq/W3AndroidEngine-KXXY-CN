@@ -56,6 +56,11 @@
                 android:resource="@xml/shortcuts" />
         </activity>
         <activity
+            android:name=".RpgEditorActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+        <activity
             android:name=".LauncherActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale|layoutDirection|locale"
             android:exported="false"

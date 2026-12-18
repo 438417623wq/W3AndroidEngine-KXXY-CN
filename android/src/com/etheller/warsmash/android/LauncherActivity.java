@@ -470,21 +470,6 @@ public class LauncherActivity extends AndroidApplication {
 	 * from. Null when the game gave nothing to tell of or the campaigns are not known yet.
 	 */
 	ProgressDelta returnDelta() {
-		if ((this.returnDeltaOf != null) && (this.campaigns != null)) {
-			final String name = this.returnDeltaOf;
-			this.returnDeltaOf = null;
-			final ProfileData data = ProfileData.load(this.profiles, name, this.campaigns, this.catalog.achievementDefs());
-			final ProgressDelta delta = data.lastGameDelta();
-			this.returnData = data;
-			this.returnDelta = delta;
-			if (delta != null) {
-				for (final ProgressDelta.Toast toast : delta.toasts()) {
-					data.progress.pending.add(toast.encode());
-				}
-				data.progress.write(new File(this.profiles.folder(name), ProfileProgress.FILE));
-				this.toasts.markDirty();
-			}
-		}
 		return this.returnDelta;
 	}
 
@@ -514,17 +499,25 @@ public class LauncherActivity extends AndroidApplication {
 		this.deltaRunning = true;
 		this.deltaWaiters.add(then);
 		final GameCatalog.Campaigns known = this.campaigns;
-		final com.etheller.warsmash.launcher.AchievementDefs defs = this.catalog.achievementDefs();
+		final GameCatalog source = this.catalog;
 		new Thread(() -> {
-			final ProfileData data = ProfileData.load(this.profiles, name, known, defs);
-			final ProgressDelta delta = data.lastGameDelta();
-			if (delta != null) {
-				for (final ProgressDelta.Toast toast : delta.toasts()) {
-					data.progress.pending.add(toast.encode());
+			ProfileData loaded = null;
+			ProgressDelta gains = null;
+			try {
+				loaded = ProfileData.load(this.profiles, name, known, source.achievementDefs());
+				gains = loaded.lastGameDelta();
+				if (gains != null) {
+					for (final ProgressDelta.Toast toast : gains.toasts()) loaded.progress.pending.add(toast.encode());
+					loaded.progress.write(new File(this.profiles.folder(name), ProfileProgress.FILE));
 				}
-				data.progress.write(new File(this.profiles.folder(name), ProfileProgress.FILE));
 			}
+			catch (RuntimeException failure) {
+				Log.w(TAG, "Unable to build game summary", failure);
+			}
+			final ProfileData data = loaded;
+			final ProgressDelta delta = gains;
 			runOnUiThread(() -> {
+				if (isDestroyed() || isFinishing()) return;
 				this.returnData = data;
 				this.returnDelta = delta;
 				this.deltaRunning = false;
@@ -720,6 +713,7 @@ public class LauncherActivity extends AndroidApplication {
 			LauncherKit.clicks = null;
 		}
 		this.cancelled[0] = true;
+		this.customPage.forget();
 		if (this.catalog != null) {
 			this.catalog.close();
 		}
@@ -814,6 +808,7 @@ public class LauncherActivity extends AndroidApplication {
 	static final String HINT_TAG = "launcher-hint";
 
 	void setPage(final FrameLayout view, final int kind) {
+		this.campaignPage.cancelRead();
 		if ((this.shown == PAGE_CUSTOM) && (kind != PAGE_CUSTOM)) {
 			this.customPage.libraryPageLeft();
 		}
@@ -1046,6 +1041,7 @@ public class LauncherActivity extends AndroidApplication {
 			this.lanPage.showLan();
 		}
 		else if (entry == RAIL_CUSTOM) {
+			if (this.customPage.loadingList()) return;
 			// Maps added to the folders since the list was read are found by reading it again.
 			this.customPage.forget();
 			this.customPage.showCustom();
@@ -1206,6 +1202,7 @@ public class LauncherActivity extends AndroidApplication {
 			return;
 		}
 		this.lanChecksumAsked = false;
+		this.campaignPage.cancelRead();
 		final GameCatalog old = this.catalog;
 		this.catalog = newCatalog();
 		if (old != null) {
